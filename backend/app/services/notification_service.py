@@ -1,0 +1,378 @@
+"""Notification service for creating and sending notifications."""
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from uuid import UUID
+from datetime import datetime
+import httpx
+import os
+
+from app.models.notification import Notification, NotificationType
+from app.models.order import Order, OrderStatus
+from app.models.user import User
+from app.websocket import manager
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+
+
+# Status change titles and messages
+STATUS_MESSAGES = {
+    OrderStatus.PENDING: {
+        "type": NotificationType.ORDER_CREATED,
+        "title": "Order Created",
+        "message": "Your order {order_number} has been created and is awaiting payment."
+    },
+    OrderStatus.CONFIRMED: {
+        "type": NotificationType.ORDER_CONFIRMED,
+        "title": "Payment Confirmed",
+        "message": "Payment for order {order_number} has been confirmed! A booster will be assigned soon."
+    },
+    OrderStatus.IN_PROGRESS: {
+        "type": NotificationType.ORDER_IN_PROGRESS,
+        "title": "Order In Progress",
+        "message": "Your order {order_number} is now being worked on by a booster!"
+    },
+    OrderStatus.COMPLETED: {
+        "type": NotificationType.ORDER_COMPLETED,
+        "title": "Order Completed",
+        "message": "Your order {order_number} has been completed! Thank you for choosing us."
+    },
+    OrderStatus.CANCELLED: {
+        "type": NotificationType.ORDER_CANCELLED,
+        "title": "Order Cancelled",
+        "message": "Your order {order_number} has been cancelled."
+    }
+}
+
+
+async def create_notification(
+    db: AsyncSession,
+    user_id: UUID,
+    notification_type: NotificationType,
+    title: str,
+    message: str,
+    order_id: UUID | None = None
+) -> Notification:
+    """Create a notification in the database."""
+    notification = Notification(
+        user_id=user_id,
+        order_id=order_id,
+        type=notification_type,
+        title=title,
+        message=message
+    )
+    db.add(notification)
+    await db.flush()
+    return notification
+
+
+async def notify_order_status_change(
+    db: AsyncSession,
+    order: Order,
+    old_status: OrderStatus,
+    new_status: OrderStatus,
+    service_name: str = None
+):
+    """Create notification and send via WebSocket/Discord when order status changes."""
+    if old_status == new_status:
+        return
+
+    # Get customer info
+    customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+    customer = customer_result.scalar_one_or_none()
+    if not customer:
+        return
+
+    # Get status message config
+    status_config = STATUS_MESSAGES.get(new_status)
+    if not status_config:
+        return
+
+    # Format message
+    title = status_config["title"]
+    message = status_config["message"].format(order_number=order.order_number)
+
+    # Create notification in database
+    notification = await create_notification(
+        db=db,
+        user_id=customer.id,
+        notification_type=status_config["type"],
+        title=title,
+        message=message,
+        order_id=order.id
+    )
+
+    # Send via WebSocket to connected clients
+    await manager.send_personal(
+        {
+            "type": "notification",
+            "data": {
+                "id": str(notification.id),
+                "notification_type": notification.type.value,
+                "title": title,
+                "message": message,
+                "order_number": order.order_number,
+                "order_id": str(order.id),
+                "created_at": notification.created_at.isoformat()
+            }
+        },
+        str(customer.id)
+    )
+
+    # Send Discord DM via bot webhook
+    if customer.discord_id:
+        # For completed orders, use the order-complete webhook with feedback button
+        if new_status == OrderStatus.COMPLETED:
+            await send_order_complete_notification(
+                discord_id=customer.discord_id,
+                order_number=order.order_number,
+                service_name=service_name,
+                discord_channel_id=order.discord_channel_id
+            )
+        else:
+            await send_discord_notification(
+                discord_id=customer.discord_id,
+                title=title,
+                message=message,
+                order_number=order.order_number,
+                status=new_status.value,
+                service_name=service_name
+            )
+
+
+async def notify_price_set(
+    db: AsyncSession,
+    order: Order,
+    new_price: int
+):
+    """Notify customer when price is set for custom order."""
+    customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+    customer = customer_result.scalar_one_or_none()
+    if not customer:
+        return
+
+    title = "Price Set for Your Order"
+    message = f"The price for your custom order {order.order_number} has been set to {new_price:,}g. Please proceed with payment."
+
+    notification = await create_notification(
+        db=db,
+        user_id=customer.id,
+        notification_type=NotificationType.PRICE_SET,
+        title=title,
+        message=message,
+        order_id=order.id
+    )
+
+    # Send via WebSocket
+    await manager.send_personal(
+        {
+            "type": "notification",
+            "data": {
+                "id": str(notification.id),
+                "notification_type": notification.type.value,
+                "title": title,
+                "message": message,
+                "order_number": order.order_number,
+                "order_id": str(order.id),
+                "created_at": notification.created_at.isoformat()
+            }
+        },
+        str(customer.id)
+    )
+
+    # Send Discord DM
+    if customer.discord_id:
+        await send_discord_notification(
+            discord_id=customer.discord_id,
+            title=title,
+            message=message,
+            order_number=order.order_number,
+            status="price_set"
+        )
+
+
+async def notify_booster_assigned(
+    db: AsyncSession,
+    order: Order,
+    booster_name: str
+):
+    """Notify customer when booster is assigned."""
+    customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+    customer = customer_result.scalar_one_or_none()
+    if not customer:
+        return
+
+    title = "Booster Assigned"
+    message = f"A booster ({booster_name}) has been assigned to your order {order.order_number}!"
+
+    notification = await create_notification(
+        db=db,
+        user_id=customer.id,
+        notification_type=NotificationType.BOOSTER_ASSIGNED,
+        title=title,
+        message=message,
+        order_id=order.id
+    )
+
+    # Send via WebSocket
+    await manager.send_personal(
+        {
+            "type": "notification",
+            "data": {
+                "id": str(notification.id),
+                "notification_type": notification.type.value,
+                "title": title,
+                "message": message,
+                "order_number": order.order_number,
+                "order_id": str(order.id),
+                "created_at": notification.created_at.isoformat()
+            }
+        },
+        str(customer.id)
+    )
+
+    # Send Discord DM
+    if customer.discord_id:
+        await send_discord_notification(
+            discord_id=customer.discord_id,
+            title=title,
+            message=message,
+            order_number=order.order_number,
+            status="booster_assigned"
+        )
+
+
+async def send_discord_notification(
+    discord_id: str,
+    title: str,
+    message: str,
+    order_number: str,
+    status: str,
+    service_name: str = None
+):
+    """Send notification via Discord DM through bot webhook."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/notification",
+                json={
+                    "discord_id": discord_id,
+                    "title": title,
+                    "message": message,
+                    "order_number": order_number,
+                    "status": status,
+                    "service_name": service_name
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        print(f"[Notification] Failed to send Discord notification: {e}")
+
+
+async def send_order_complete_notification(
+    discord_id: str,
+    order_number: str,
+    service_name: str = None,
+    discord_channel_id: str = None
+):
+    """Send order completion notification with feedback button."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/order-complete",
+                json={
+                    "customer_discord_id": discord_id,
+                    "order_number": order_number,
+                    "service_name": service_name,
+                    "discord_channel_id": discord_channel_id,
+                    "frontend_url": FRONTEND_URL
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        print(f"[Notification] Failed to send order complete notification: {e}")
+
+
+async def notify_gift_card_delivered(
+    db: AsyncSession,
+    user_id: UUID,
+    gift_card_code: str,
+    gift_card_value: int,
+    order_id: UUID | None = None,
+    recipient_name: str = None
+):
+    """Notify customer when their gift card is ready."""
+    customer_result = await db.execute(select(User).where(User.id == user_id))
+    customer = customer_result.scalar_one_or_none()
+    if not customer:
+        return
+
+    title = "Your Gift Card is Ready! 🎁"
+    message = f"Your gift card has been created!\n\n**Code:** `{gift_card_code}`\n**Value:** {gift_card_value:,} Gold\n\nYou can redeem this code on the Gift Cards page or share it with someone special."
+
+    if recipient_name:
+        message = f"Gift card for {recipient_name} has been created!\n\n**Code:** `{gift_card_code}`\n**Value:** {gift_card_value:,} Gold\n\nShare this code with {recipient_name} - they can redeem it on the Gift Cards page!"
+
+    notification = await create_notification(
+        db=db,
+        user_id=user_id,
+        notification_type=NotificationType.GIFT_CARD_DELIVERED,
+        title=title,
+        message=message,
+        order_id=order_id
+    )
+
+    # Send via WebSocket
+    await manager.send_personal(
+        {
+            "type": "notification",
+            "data": {
+                "id": str(notification.id),
+                "notification_type": notification.type.value,
+                "title": title,
+                "message": message,
+                "gift_card_code": gift_card_code,
+                "gift_card_value": gift_card_value,
+                "order_id": str(order_id) if order_id else None,
+                "created_at": notification.created_at.isoformat()
+            }
+        },
+        str(customer.id)
+    )
+
+    # Send Discord DM
+    if customer.discord_id:
+        await send_discord_gift_card_notification(
+            discord_id=customer.discord_id,
+            gift_card_code=gift_card_code,
+            gift_card_value=gift_card_value,
+            recipient_name=recipient_name
+        )
+
+
+async def send_discord_gift_card_notification(
+    discord_id: str,
+    gift_card_code: str,
+    gift_card_value: int,
+    recipient_name: str = None
+):
+    """Send gift card code via Discord DM through bot webhook."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/gift-card",
+                json={
+                    "discord_id": discord_id,
+                    "gift_card_code": gift_card_code,
+                    "gift_card_value": gift_card_value,
+                    "recipient_name": recipient_name,
+                    "frontend_url": f"{FRONTEND_URL}/gift-cards"
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        print(f"[Notification] Failed to send gift card Discord notification: {e}")

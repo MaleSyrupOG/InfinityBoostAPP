@@ -1,0 +1,343 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
+from uuid import UUID
+from datetime import datetime
+import httpx
+import os
+import logging
+
+logger = logging.getLogger(__name__)
+
+from app.database import get_db
+from app.models.user import User, UserRole
+from app.models.order import Order, OrderStatus
+from app.models.transaction import Transaction, TransactionType
+from app.models.service import Service
+from app.schemas.transaction import (
+    TransactionCreate,
+    TransactionResponse,
+    TransactionWithOrderResponse,
+    TransactionListResponse
+)
+from app.services.auth import get_current_user, get_admin_user
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+router = APIRouter(prefix="/transactions", tags=["Transactions"])
+
+
+@router.get("", response_model=TransactionListResponse)
+async def list_transactions(
+    order_id: UUID | None = None,
+    type: TransactionType | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all transactions (admin only)."""
+    query = select(Transaction).options(selectinload(Transaction.order))
+
+    if order_id:
+        query = query.where(Transaction.order_id == order_id)
+    if type:
+        query = query.where(Transaction.type == type)
+
+    # Count total
+    count_result = await db.execute(select(func.count()).select_from(query.subquery()))
+    total = count_result.scalar() or 0
+
+    # Paginate
+    query = query.order_by(Transaction.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
+
+    result = await db.execute(query)
+    transactions = result.scalars().all()
+
+    # Build response with order info
+    response_list = []
+    for t in transactions:
+        t_dict = {
+            "id": t.id,
+            "order_id": t.order_id,
+            "type": t.type,
+            "gold_amount": t.gold_amount,
+            "paid_by_discord_id": t.paid_by_discord_id,
+            "paid_by_character": t.paid_by_character,
+            "paid_by_realm": t.paid_by_realm,
+            "character_received": t.character_received,
+            "realm_received": t.realm_received,
+            "payment_method": t.payment_method,
+            "screenshot_url": t.screenshot_url,
+            "confirmed_by": t.confirmed_by,
+            "confirmed_by_discord_id": t.confirmed_by_discord_id,
+            "confirmed_at": t.confirmed_at,
+            "notes": t.notes,
+            "created_at": t.created_at,
+            "order_number": t.order.order_number if t.order else None,
+            "service_name": None,
+            "customer_discord_id": None
+        }
+
+        # Get order details
+        if t.order:
+            # Get service name
+            service_result = await db.execute(
+                select(Service).where(Service.id == t.order.service_id)
+            )
+            service = service_result.scalar_one_or_none()
+            if service:
+                t_dict["service_name"] = service.name
+
+            # Get customer discord_id
+            customer_result = await db.execute(
+                select(User).where(User.id == t.order.customer_id)
+            )
+            customer = customer_result.scalar_one_or_none()
+            if customer:
+                t_dict["customer_discord_id"] = customer.discord_id
+
+        response_list.append(TransactionWithOrderResponse(**t_dict))
+
+    return TransactionListResponse(
+        transactions=response_list,
+        total=total,
+        page=page,
+        page_size=page_size
+    )
+
+
+@router.get("/{transaction_id}", response_model=TransactionWithOrderResponse)
+async def get_transaction(
+    transaction_id: UUID,
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get a specific transaction."""
+    result = await db.execute(
+        select(Transaction)
+        .options(selectinload(Transaction.order))
+        .where(Transaction.id == transaction_id)
+    )
+    transaction = result.scalar_one_or_none()
+
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    t_dict = {
+        "id": transaction.id,
+        "order_id": transaction.order_id,
+        "type": transaction.type,
+        "gold_amount": transaction.gold_amount,
+        "paid_by_discord_id": transaction.paid_by_discord_id,
+        "paid_by_character": transaction.paid_by_character,
+        "paid_by_realm": transaction.paid_by_realm,
+        "character_received": transaction.character_received,
+        "realm_received": transaction.realm_received,
+        "payment_method": transaction.payment_method,
+        "screenshot_url": transaction.screenshot_url,
+        "confirmed_by": transaction.confirmed_by,
+        "confirmed_by_discord_id": transaction.confirmed_by_discord_id,
+        "confirmed_at": transaction.confirmed_at,
+        "notes": transaction.notes,
+        "created_at": transaction.created_at,
+        "order_number": transaction.order.order_number if transaction.order else None,
+        "service_name": None,
+        "customer_discord_id": None
+    }
+
+    return TransactionWithOrderResponse(**t_dict)
+
+
+@router.post("", response_model=TransactionResponse)
+async def create_transaction(
+    data: TransactionCreate,
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create a new transaction (admin only)."""
+    # Get order by ID or order_number
+    order = None
+    if data.order_id:
+        result = await db.execute(select(Order).where(Order.id == data.order_id))
+        order = result.scalar_one_or_none()
+    elif data.order_number:
+        result = await db.execute(
+            select(Order).where(Order.order_number == data.order_number.upper())
+        )
+        order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Create transaction
+    transaction = Transaction(
+        order_id=order.id,
+        type=data.type,
+        gold_amount=data.gold_amount,
+        paid_by_discord_id=data.paid_by_discord_id,
+        paid_by_character=data.paid_by_character,
+        paid_by_realm=data.paid_by_realm,
+        character_received=data.character_received,
+        realm_received=data.realm_received,
+        payment_method=data.payment_method,
+        screenshot_url=data.screenshot_url,
+        confirmed_by=user.id,
+        confirmed_by_discord_id=user.discord_id,
+        confirmed_at=datetime.utcnow(),
+        notes=data.notes
+    )
+
+    db.add(transaction)
+
+    # Update total_gold if provided (price negotiation)
+    if data.total_gold is not None:
+        order.total_gold = data.total_gold
+
+    # Handle different transaction types
+    if data.type == TransactionType.PAYMENT:
+        order.gold_paid = (order.gold_paid or 0) + data.gold_amount
+        # If fully paid and order is pending, confirm it
+        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
+            order.status = OrderStatus.CONFIRMED
+    elif data.type == TransactionType.REFUND:
+        order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+    # PAYOUT doesn't modify order.gold_paid
+
+    await db.commit()
+    await db.refresh(transaction)
+
+    # For payout transactions, notify booster via Discord webhook
+    logger.info(f"Transaction type: {data.type}, Order booster_id: {order.booster_id}")
+    if data.type == TransactionType.PAYOUT and order.booster_id:
+        logger.info(f"Payout detected for order {order.order_number}, sending webhook...")
+        try:
+            # Get booster info
+            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
+            booster = booster_result.scalar_one_or_none()
+
+            # Get service name
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+
+            logger.info(f"Booster: {booster.discord_username if booster else 'None'}, Discord ID: {booster.discord_id if booster else 'None'}")
+
+            if booster and booster.discord_id:
+                async with httpx.AsyncClient() as client:
+                    response = await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/booster-payout",
+                        json={
+                            "booster_discord_id": booster.discord_id,
+                            "order_number": order.order_number,
+                            "gold_amount": data.gold_amount,
+                            "character_received": data.character_received,
+                            "realm_received": data.realm_received,
+                            "service_name": service.name if service else None
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0
+                    )
+                    logger.info(f"Webhook response: {response.status_code} - {response.text}")
+        except Exception as e:
+            # Don't fail the transaction if webhook fails
+            logger.error(f"Failed to send payout notification: {e}")
+
+    return TransactionResponse.model_validate(transaction)
+
+
+@router.get("/order/{order_number}", response_model=list[TransactionResponse])
+async def get_order_transactions(
+    order_number: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get all transactions for an order."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Check access
+    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Get transactions
+    result = await db.execute(
+        select(Transaction)
+        .where(Transaction.order_id == order.id)
+        .order_by(Transaction.created_at.desc())
+    )
+    transactions = result.scalars().all()
+
+    return [TransactionResponse.model_validate(t) for t in transactions]
+
+
+@router.get("/stats/summary")
+async def get_transaction_stats(
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get transaction statistics."""
+    # Total payments received
+    payments_result = await db.execute(
+        select(func.sum(Transaction.gold_amount))
+        .where(Transaction.type == TransactionType.PAYMENT)
+    )
+    total_payments = payments_result.scalar() or 0
+
+    # Total refunds
+    refunds_result = await db.execute(
+        select(func.sum(Transaction.gold_amount))
+        .where(Transaction.type == TransactionType.REFUND)
+    )
+    total_refunds = refunds_result.scalar() or 0
+
+    # Total payouts to boosters
+    payouts_result = await db.execute(
+        select(func.sum(Transaction.gold_amount))
+        .where(Transaction.type == TransactionType.PAYOUT)
+    )
+    total_payouts = payouts_result.scalar() or 0
+
+    # Transaction count
+    count_result = await db.execute(select(func.count(Transaction.id)))
+    total_count = count_result.scalar() or 0
+
+    # Payments by receiving character
+    by_character = await db.execute(
+        select(
+            Transaction.character_received,
+            Transaction.realm_received,
+            func.sum(Transaction.gold_amount).label("total"),
+            func.count(Transaction.id).label("count")
+        )
+        .where(Transaction.type == TransactionType.PAYMENT)
+        .group_by(Transaction.character_received, Transaction.realm_received)
+        .order_by(func.sum(Transaction.gold_amount).desc())
+        .limit(10)
+    )
+    top_receivers = [
+        {
+            "character": row.character_received,
+            "realm": row.realm_received,
+            "total_gold": row.total,
+            "transaction_count": row.count
+        }
+        for row in by_character
+    ]
+
+    return {
+        "total_payments_received": total_payments,
+        "total_refunds": total_refunds,
+        "total_payouts": total_payouts,
+        "net_gold": total_payments - total_refunds - total_payouts,
+        "total_transactions": total_count,
+        "top_receiving_characters": top_receivers
+    }

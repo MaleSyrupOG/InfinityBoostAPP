@@ -1,0 +1,960 @@
+"""Operations service for scheduling, auto-assign, disputes, capacity, and SLA monitoring."""
+import uuid
+from datetime import datetime, timedelta
+from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, or_, update
+from sqlalchemy.orm import selectinload
+
+from app.models.operations import (
+    BoosterShift, ShiftStatus, ShiftTemplate,
+    AutoAssignConfig,
+    Dispute, DisputeStatus, DisputeCategory, DisputeResolution, DisputeEvidence, DisputeMessage,
+    ServiceCapacity, BoosterCapacity,
+    SLAConfig, SLABreach, SLABreachStatus
+)
+from app.models.order import Order, OrderStatus
+from app.models.user import User, UserRole
+from app.models.gamification import BoosterStats
+
+
+class OperationsService:
+    """Service for operations management."""
+
+    # ==================== SHIFT SCHEDULING ====================
+
+    async def get_shifts(
+        self,
+        db: AsyncSession,
+        booster_id: Optional[uuid.UUID] = None,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+        status: Optional[ShiftStatus] = None
+    ) -> list[BoosterShift]:
+        """Get shifts with optional filters."""
+        query = select(BoosterShift).options(selectinload(BoosterShift.booster))
+
+        if booster_id:
+            query = query.where(BoosterShift.booster_id == booster_id)
+        if start_date:
+            query = query.where(BoosterShift.start_time >= start_date)
+        if end_date:
+            query = query.where(BoosterShift.end_time <= end_date)
+        if status:
+            query = query.where(BoosterShift.status == status)
+
+        query = query.order_by(BoosterShift.start_time)
+        result = await db.execute(query)
+        return list(result.scalars().all())
+
+    async def create_shift(
+        self,
+        db: AsyncSession,
+        booster_id: uuid.UUID,
+        start_time: datetime,
+        end_time: datetime,
+        specialties: list[str] = None,
+        max_orders: int = 3,
+        notes: str = None
+    ) -> BoosterShift:
+        """Create a new shift for a booster."""
+        shift = BoosterShift(
+            booster_id=booster_id,
+            start_time=start_time,
+            end_time=end_time,
+            specialties=specialties or [],
+            max_orders=max_orders,
+            notes=notes
+        )
+        db.add(shift)
+        await db.commit()
+        await db.refresh(shift)
+        return shift
+
+    async def update_shift(
+        self,
+        db: AsyncSession,
+        shift_id: uuid.UUID,
+        **kwargs
+    ) -> Optional[BoosterShift]:
+        """Update a shift."""
+        result = await db.execute(
+            select(BoosterShift).where(BoosterShift.id == shift_id)
+        )
+        shift = result.scalar_one_or_none()
+        if not shift:
+            return None
+
+        for key, value in kwargs.items():
+            if hasattr(shift, key) and value is not None:
+                setattr(shift, key, value)
+
+        await db.commit()
+        await db.refresh(shift)
+        return shift
+
+    async def delete_shift(self, db: AsyncSession, shift_id: uuid.UUID) -> bool:
+        """Delete a shift."""
+        result = await db.execute(
+            select(BoosterShift).where(BoosterShift.id == shift_id)
+        )
+        shift = result.scalar_one_or_none()
+        if not shift:
+            return False
+
+        await db.delete(shift)
+        await db.commit()
+        return True
+
+    async def get_available_boosters_for_shift(
+        self,
+        db: AsyncSession,
+        start_time: datetime,
+        specialty: str = None
+    ) -> list[dict]:
+        """Get boosters available during a time slot."""
+        query = select(BoosterShift).options(
+            selectinload(BoosterShift.booster)
+        ).where(
+            and_(
+                BoosterShift.start_time <= start_time,
+                BoosterShift.end_time > start_time,
+                BoosterShift.status == ShiftStatus.AVAILABLE,
+                BoosterShift.orders_taken < BoosterShift.max_orders
+            )
+        )
+
+        if specialty:
+            # Filter by specialty (JSON contains)
+            query = query.where(BoosterShift.specialties.contains([specialty]))
+
+        result = await db.execute(query)
+        shifts = result.scalars().all()
+
+        return [
+            {
+                "shift_id": str(shift.id),
+                "booster_id": str(shift.booster_id),
+                "booster_name": shift.booster.discord_username if shift.booster else "Unknown",
+                "specialties": shift.specialties,
+                "orders_taken": shift.orders_taken,
+                "max_orders": shift.max_orders,
+                "available_slots": shift.max_orders - shift.orders_taken
+            }
+            for shift in shifts
+        ]
+
+    # ==================== AUTO-ASSIGN ALGORITHM ====================
+
+    async def get_auto_assign_config(self, db: AsyncSession) -> AutoAssignConfig:
+        """Get auto-assign configuration, creating default if not exists."""
+        result = await db.execute(select(AutoAssignConfig).limit(1))
+        config = result.scalar_one_or_none()
+
+        if not config:
+            config = AutoAssignConfig()
+            db.add(config)
+            await db.commit()
+            await db.refresh(config)
+
+        return config
+
+    async def update_auto_assign_config(
+        self,
+        db: AsyncSession,
+        admin_id: uuid.UUID,
+        **kwargs
+    ) -> AutoAssignConfig:
+        """Update auto-assign configuration."""
+        config = await self.get_auto_assign_config(db)
+
+        for key, value in kwargs.items():
+            if hasattr(config, key) and value is not None:
+                setattr(config, key, value)
+
+        config.updated_by = admin_id
+        await db.commit()
+        await db.refresh(config)
+        return config
+
+    async def calculate_booster_score(
+        self,
+        db: AsyncSession,
+        booster_id: uuid.UUID,
+        service_category: str,
+        config: AutoAssignConfig
+    ) -> float:
+        """Calculate a booster's score for auto-assignment."""
+        score = 0.0
+
+        # Get booster stats
+        stats_result = await db.execute(
+            select(BoosterStats).where(BoosterStats.user_id == booster_id)
+        )
+        stats = stats_result.scalar_one_or_none()
+
+        # Get current workload
+        workload_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(
+                    Order.booster_id == booster_id,
+                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+                )
+            )
+        )
+        current_orders = workload_result.scalar() or 0
+
+        # Get booster's shift (if on shift)
+        now = datetime.utcnow()
+        shift_result = await db.execute(
+            select(BoosterShift).where(
+                and_(
+                    BoosterShift.booster_id == booster_id,
+                    BoosterShift.start_time <= now,
+                    BoosterShift.end_time > now,
+                    BoosterShift.status == ShiftStatus.AVAILABLE
+                )
+            )
+        )
+        current_shift = shift_result.scalar_one_or_none()
+
+        # 1. Specialty score (0-100)
+        specialty_score = 0
+        if current_shift and service_category in current_shift.specialties:
+            specialty_score = 100
+        elif stats and stats.total_orders > 0:
+            # Approximate based on historical orders in category
+            specialty_score = 50
+
+        # 2. Rating score (0-100)
+        rating_score = 0
+        if stats and stats.average_rating:
+            rating_score = (stats.average_rating / 5.0) * 100
+
+        # 3. Workload score (0-100, less is better)
+        workload_score = max(0, 100 - (current_orders * 20))
+
+        # 4. Availability score (0-100)
+        availability_score = 100 if current_shift else 50
+
+        # 5. Response time score (placeholder, would need historical data)
+        response_score = 70  # Default middle score
+
+        # Calculate weighted total
+        score = (
+            (specialty_score * config.weight_specialty / 100) +
+            (rating_score * config.weight_rating / 100) +
+            (workload_score * config.weight_workload / 100) +
+            (availability_score * config.weight_availability / 100) +
+            (response_score * config.weight_response_time / 100)
+        )
+
+        return score
+
+    async def get_booster_recommendations(
+        self,
+        db: AsyncSession,
+        order: Order,
+        limit: int = 10
+    ) -> list[dict]:
+        """Get ranked booster recommendations for an order (for admin to choose from)."""
+        config = await self.get_auto_assign_config(db)
+
+        # Get all eligible boosters
+        boosters_result = await db.execute(
+            select(User).where(
+                and_(
+                    User.role.in_([UserRole.BOOSTER, UserRole.ADMIN]),
+                    User.is_available == True
+                )
+            )
+        )
+        boosters = boosters_result.scalars().all()
+
+        if not boosters:
+            return []
+
+        # Get service category
+        category = order.service.category.value if order.service and order.service.category else "unknown"
+
+        # Score each booster
+        recommendations = []
+        for booster in boosters:
+            # Get workload
+            workload_result = await db.execute(
+                select(func.count(Order.id)).where(
+                    and_(
+                        Order.booster_id == booster.id,
+                        Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+                    )
+                )
+            )
+            current_orders = workload_result.scalar() or 0
+
+            # Get stats
+            stats_result = await db.execute(
+                select(BoosterStats).where(BoosterStats.user_id == booster.id)
+            )
+            stats = stats_result.scalar_one_or_none()
+
+            # Check if booster is on shift
+            now = datetime.utcnow()
+            shift_result = await db.execute(
+                select(BoosterShift).where(
+                    and_(
+                        BoosterShift.booster_id == booster.id,
+                        BoosterShift.start_time <= now,
+                        BoosterShift.end_time > now,
+                        BoosterShift.status == ShiftStatus.AVAILABLE
+                    )
+                )
+            )
+            current_shift = shift_result.scalar_one_or_none()
+
+            # Calculate score
+            score = await self.calculate_booster_score(db, booster.id, category, config)
+
+            # Determine if at capacity
+            at_capacity = current_orders >= config.max_concurrent_orders
+
+            # Determine if below minimum rating
+            below_min_rating = stats and stats.average_rating and stats.average_rating < config.min_rating
+
+            # Check specialty match
+            has_specialty = current_shift and category in current_shift.specialties
+
+            recommendations.append({
+                "booster_id": str(booster.id),
+                "booster_name": booster.discord_username,
+                "booster_avatar": booster.discord_avatar,
+                "score": round(score, 1),
+                "rating": round(stats.average_rating, 2) if stats and stats.average_rating else None,
+                "total_orders": stats.total_orders if stats else 0,
+                "current_orders": current_orders,
+                "max_concurrent": config.max_concurrent_orders,
+                "is_on_shift": current_shift is not None,
+                "has_specialty": has_specialty,
+                "specialties": current_shift.specialties if current_shift else [],
+                "at_capacity": at_capacity,
+                "below_min_rating": below_min_rating,
+                "is_eligible": not at_capacity and not below_min_rating,
+                "flags": {
+                    "recommended": score >= 70 and not at_capacity and not below_min_rating,
+                    "top_choice": False,  # Will be set for #1
+                    "capacity_warning": current_orders >= config.max_concurrent_orders - 1,
+                }
+            })
+
+        # Sort by score descending
+        recommendations.sort(key=lambda x: x["score"], reverse=True)
+
+        # Mark top choice
+        if recommendations and recommendations[0]["is_eligible"]:
+            recommendations[0]["flags"]["top_choice"] = True
+
+        return recommendations[:limit]
+
+    # ==================== DISPUTE RESOLUTION ====================
+
+    async def create_dispute(
+        self,
+        db: AsyncSession,
+        order_id: uuid.UUID,
+        customer_id: uuid.UUID,
+        category: DisputeCategory,
+        subject: str,
+        description: str,
+        booster_id: Optional[uuid.UUID] = None,
+        priority: int = 1
+    ) -> Dispute:
+        """Create a new dispute."""
+        dispute = Dispute(
+            order_id=order_id,
+            customer_id=customer_id,
+            booster_id=booster_id,
+            category=category,
+            subject=subject,
+            description=description,
+            priority=priority
+        )
+        db.add(dispute)
+        await db.commit()
+        await db.refresh(dispute)
+        return dispute
+
+    async def get_disputes(
+        self,
+        db: AsyncSession,
+        status: Optional[DisputeStatus] = None,
+        category: Optional[DisputeCategory] = None,
+        customer_id: Optional[uuid.UUID] = None,
+        assigned_to: Optional[uuid.UUID] = None,
+        limit: int = 50
+    ) -> list[Dispute]:
+        """Get disputes with filters."""
+        query = select(Dispute).options(
+            selectinload(Dispute.order),
+            selectinload(Dispute.customer),
+            selectinload(Dispute.booster),
+            selectinload(Dispute.assigned_admin),
+            selectinload(Dispute.evidence),
+            selectinload(Dispute.messages)
+        )
+
+        if status:
+            query = query.where(Dispute.status == status)
+        if category:
+            query = query.where(Dispute.category == category)
+        if customer_id:
+            query = query.where(Dispute.customer_id == customer_id)
+        if assigned_to:
+            query = query.where(Dispute.assigned_to == assigned_to)
+
+        query = query.order_by(Dispute.priority.desc(), Dispute.created_at.desc()).limit(limit)
+        result = await db.execute(query)
+        return list(result.scalars().all())
+
+    async def get_dispute(self, db: AsyncSession, dispute_id: uuid.UUID) -> Optional[Dispute]:
+        """Get a single dispute with all relations."""
+        result = await db.execute(
+            select(Dispute).options(
+                selectinload(Dispute.order),
+                selectinload(Dispute.customer),
+                selectinload(Dispute.booster),
+                selectinload(Dispute.assigned_admin),
+                selectinload(Dispute.evidence),
+                selectinload(Dispute.messages).selectinload(DisputeMessage.author)
+            ).where(Dispute.id == dispute_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def update_dispute_status(
+        self,
+        db: AsyncSession,
+        dispute_id: uuid.UUID,
+        status: DisputeStatus,
+        assigned_to: Optional[uuid.UUID] = None
+    ) -> Optional[Dispute]:
+        """Update dispute status."""
+        dispute = await self.get_dispute(db, dispute_id)
+        if not dispute:
+            return None
+
+        dispute.status = status
+        if assigned_to:
+            dispute.assigned_to = assigned_to
+
+        await db.commit()
+        await db.refresh(dispute)
+        return dispute
+
+    async def resolve_dispute(
+        self,
+        db: AsyncSession,
+        dispute_id: uuid.UUID,
+        resolution_type: DisputeResolution,
+        resolution_notes: str,
+        refund_amount: Optional[int] = None
+    ) -> Optional[Dispute]:
+        """Resolve a dispute."""
+        dispute = await self.get_dispute(db, dispute_id)
+        if not dispute:
+            return None
+
+        dispute.status = DisputeStatus.RESOLVED
+        dispute.resolution_type = resolution_type
+        dispute.resolution_notes = resolution_notes
+        dispute.refund_amount = refund_amount
+        dispute.resolved_at = datetime.utcnow()
+
+        await db.commit()
+        await db.refresh(dispute)
+        return dispute
+
+    async def add_dispute_message(
+        self,
+        db: AsyncSession,
+        dispute_id: uuid.UUID,
+        author_id: uuid.UUID,
+        message: str,
+        is_internal: bool = False
+    ) -> DisputeMessage:
+        """Add a message to a dispute."""
+        msg = DisputeMessage(
+            dispute_id=dispute_id,
+            author_id=author_id,
+            message=message,
+            is_internal=is_internal
+        )
+        db.add(msg)
+        await db.commit()
+        await db.refresh(msg)
+        return msg
+
+    async def add_dispute_evidence(
+        self,
+        db: AsyncSession,
+        dispute_id: uuid.UUID,
+        uploaded_by: uuid.UUID,
+        file_url: str,
+        file_type: str,
+        description: Optional[str] = None
+    ) -> DisputeEvidence:
+        """Add evidence to a dispute."""
+        evidence = DisputeEvidence(
+            dispute_id=dispute_id,
+            uploaded_by=uploaded_by,
+            file_url=file_url,
+            file_type=file_type,
+            description=description
+        )
+        db.add(evidence)
+        await db.commit()
+        await db.refresh(evidence)
+        return evidence
+
+    async def get_dispute_stats(self, db: AsyncSession) -> dict:
+        """Get dispute statistics."""
+        total_result = await db.execute(select(func.count(Dispute.id)))
+        total = total_result.scalar() or 0
+
+        open_result = await db.execute(
+            select(func.count(Dispute.id)).where(
+                Dispute.status.in_([DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.AWAITING_RESPONSE])
+            )
+        )
+        open_count = open_result.scalar() or 0
+
+        resolved_result = await db.execute(
+            select(func.count(Dispute.id)).where(Dispute.status == DisputeStatus.RESOLVED)
+        )
+        resolved = resolved_result.scalar() or 0
+
+        # By category
+        by_category = {}
+        for cat in DisputeCategory:
+            cat_result = await db.execute(
+                select(func.count(Dispute.id)).where(Dispute.category == cat)
+            )
+            by_category[cat.value] = cat_result.scalar() or 0
+
+        return {
+            "total": total,
+            "open": open_count,
+            "resolved": resolved,
+            "resolution_rate": round(resolved / total * 100, 1) if total > 0 else 0,
+            "by_category": by_category
+        }
+
+    # ==================== CAPACITY LIMITS ====================
+
+    async def get_service_capacity(
+        self,
+        db: AsyncSession,
+        service_id: uuid.UUID
+    ) -> Optional[ServiceCapacity]:
+        """Get capacity for a service."""
+        result = await db.execute(
+            select(ServiceCapacity).where(ServiceCapacity.service_id == service_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def set_service_capacity(
+        self,
+        db: AsyncSession,
+        service_id: uuid.UUID,
+        max_daily: Optional[int] = None,
+        max_weekly: Optional[int] = None,
+        max_concurrent: Optional[int] = None
+    ) -> ServiceCapacity:
+        """Set or update capacity for a service."""
+        capacity = await self.get_service_capacity(db, service_id)
+
+        if not capacity:
+            capacity = ServiceCapacity(
+                service_id=service_id,
+                max_daily_orders=max_daily,
+                max_weekly_orders=max_weekly,
+                max_concurrent_orders=max_concurrent
+            )
+            db.add(capacity)
+        else:
+            if max_daily is not None:
+                capacity.max_daily_orders = max_daily
+            if max_weekly is not None:
+                capacity.max_weekly_orders = max_weekly
+            if max_concurrent is not None:
+                capacity.max_concurrent_orders = max_concurrent
+
+        await db.commit()
+        await db.refresh(capacity)
+        return capacity
+
+    async def check_service_capacity(
+        self,
+        db: AsyncSession,
+        service_id: uuid.UUID
+    ) -> dict:
+        """Check if a service has capacity available."""
+        capacity = await self.get_service_capacity(db, service_id)
+
+        if not capacity:
+            return {"available": True, "reason": None}
+
+        now = datetime.utcnow()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = today_start - timedelta(days=today_start.weekday())
+
+        # Reset daily counter if needed
+        if capacity.daily_reset_at is None or capacity.daily_reset_at < today_start:
+            capacity.current_daily = 0
+            capacity.daily_reset_at = today_start
+
+        # Reset weekly counter if needed
+        if capacity.weekly_reset_at is None or capacity.weekly_reset_at < week_start:
+            capacity.current_weekly = 0
+            capacity.weekly_reset_at = week_start
+
+        # Count current concurrent
+        concurrent_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(
+                    Order.service_id == service_id,
+                    Order.status.in_([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+                )
+            )
+        )
+        capacity.current_concurrent = concurrent_result.scalar() or 0
+
+        await db.commit()
+
+        # Check limits
+        if capacity.max_daily_orders and capacity.current_daily >= capacity.max_daily_orders:
+            return {"available": False, "reason": "Daily limit reached"}
+        if capacity.max_weekly_orders and capacity.current_weekly >= capacity.max_weekly_orders:
+            return {"available": False, "reason": "Weekly limit reached"}
+        if capacity.max_concurrent_orders and capacity.current_concurrent >= capacity.max_concurrent_orders:
+            return {"available": False, "reason": "Maximum concurrent orders reached"}
+
+        return {
+            "available": True,
+            "reason": None,
+            "daily": {"current": capacity.current_daily, "max": capacity.max_daily_orders},
+            "weekly": {"current": capacity.current_weekly, "max": capacity.max_weekly_orders},
+            "concurrent": {"current": capacity.current_concurrent, "max": capacity.max_concurrent_orders}
+        }
+
+    async def increment_service_capacity(
+        self,
+        db: AsyncSession,
+        service_id: uuid.UUID
+    ) -> None:
+        """Increment capacity counters when order is created."""
+        capacity = await self.get_service_capacity(db, service_id)
+        if capacity:
+            capacity.current_daily += 1
+            capacity.current_weekly += 1
+            await db.commit()
+
+    async def get_booster_capacity(
+        self,
+        db: AsyncSession,
+        booster_id: uuid.UUID
+    ) -> Optional[BoosterCapacity]:
+        """Get capacity for a booster."""
+        result = await db.execute(
+            select(BoosterCapacity).where(BoosterCapacity.booster_id == booster_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def check_booster_capacity(
+        self,
+        db: AsyncSession,
+        booster_id: uuid.UUID
+    ) -> dict:
+        """Check if a booster has capacity available."""
+        capacity = await self.get_booster_capacity(db, booster_id)
+
+        # Count current orders
+        concurrent_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(
+                    Order.booster_id == booster_id,
+                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+                )
+            )
+        )
+        current = concurrent_result.scalar() or 0
+
+        max_orders = capacity.max_concurrent_orders if capacity else 5  # Default 5
+
+        return {
+            "available": current < max_orders,
+            "current": current,
+            "max": max_orders,
+            "reason": "Maximum concurrent orders reached" if current >= max_orders else None
+        }
+
+    # ==================== SLA MONITORING ====================
+
+    async def get_sla_config(
+        self,
+        db: AsyncSession,
+        service_id: Optional[uuid.UUID] = None,
+        category: Optional[str] = None
+    ) -> Optional[SLAConfig]:
+        """Get SLA config for a service or category, falling back to global."""
+        # Try service-specific
+        if service_id:
+            result = await db.execute(
+                select(SLAConfig).where(
+                    and_(SLAConfig.service_id == service_id, SLAConfig.is_active == True)
+                )
+            )
+            config = result.scalar_one_or_none()
+            if config:
+                return config
+
+        # Try category-specific
+        if category:
+            result = await db.execute(
+                select(SLAConfig).where(
+                    and_(SLAConfig.category == category, SLAConfig.is_active == True)
+                )
+            )
+            config = result.scalar_one_or_none()
+            if config:
+                return config
+
+        # Fall back to global
+        result = await db.execute(
+            select(SLAConfig).where(
+                and_(
+                    SLAConfig.service_id.is_(None),
+                    SLAConfig.category.is_(None),
+                    SLAConfig.is_active == True
+                )
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def create_or_update_sla_config(
+        self,
+        db: AsyncSession,
+        service_id: Optional[uuid.UUID] = None,
+        category: Optional[str] = None,
+        **kwargs
+    ) -> SLAConfig:
+        """Create or update SLA configuration."""
+        config = await self.get_sla_config(db, service_id, category)
+
+        if not config:
+            config = SLAConfig(
+                service_id=service_id,
+                category=category,
+                **kwargs
+            )
+            db.add(config)
+        else:
+            for key, value in kwargs.items():
+                if hasattr(config, key) and value is not None:
+                    setattr(config, key, value)
+
+        await db.commit()
+        await db.refresh(config)
+        return config
+
+    async def check_order_sla(
+        self,
+        db: AsyncSession,
+        order: Order
+    ) -> dict:
+        """Check SLA status for an order."""
+        category = order.service.category.value if order.service and order.service.category else None
+        config = await self.get_sla_config(db, order.service_id, category)
+
+        if not config:
+            return {"status": "no_sla", "breaches": []}
+
+        now = datetime.utcnow()
+        breaches = []
+
+        # Check assignment SLA
+        if order.status == OrderStatus.PENDING and not order.booster_id:
+            expected_by = order.created_at + timedelta(minutes=config.max_assignment_time)
+            elapsed = (now - order.created_at).total_seconds() / 60
+            percentage = (elapsed / config.max_assignment_time) * 100
+
+            if percentage >= 100:
+                breaches.append({
+                    "type": "assignment",
+                    "status": "breached",
+                    "expected_by": expected_by.isoformat(),
+                    "minutes_over": int(elapsed - config.max_assignment_time)
+                })
+            elif percentage >= config.critical_threshold:
+                breaches.append({
+                    "type": "assignment",
+                    "status": "critical",
+                    "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1)
+                })
+            elif percentage >= config.warning_threshold:
+                breaches.append({
+                    "type": "assignment",
+                    "status": "warning",
+                    "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1)
+                })
+
+        # Check start SLA
+        if order.status == OrderStatus.CONFIRMED and order.booster_id and not order.started_at:
+            # Booster assigned but hasn't started
+            assigned_at = order.updated_at  # Assuming updated_at reflects assignment
+            expected_by = assigned_at + timedelta(minutes=config.max_start_time)
+            elapsed = (now - assigned_at).total_seconds() / 60
+            percentage = (elapsed / config.max_start_time) * 100
+
+            if percentage >= 100:
+                breaches.append({
+                    "type": "start",
+                    "status": "breached",
+                    "expected_by": expected_by.isoformat(),
+                    "minutes_over": int(elapsed - config.max_start_time)
+                })
+            elif percentage >= config.warning_threshold:
+                breaches.append({
+                    "type": "start",
+                    "status": "warning",
+                    "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1)
+                })
+
+        # Check completion SLA
+        if order.status == OrderStatus.IN_PROGRESS and order.started_at and config.max_completion_time:
+            expected_by = order.started_at + timedelta(minutes=config.max_completion_time)
+            elapsed = (now - order.started_at).total_seconds() / 60
+            percentage = (elapsed / config.max_completion_time) * 100
+
+            if percentage >= 100:
+                breaches.append({
+                    "type": "completion",
+                    "status": "breached",
+                    "expected_by": expected_by.isoformat(),
+                    "minutes_over": int(elapsed - config.max_completion_time)
+                })
+            elif percentage >= config.warning_threshold:
+                breaches.append({
+                    "type": "completion",
+                    "status": "warning",
+                    "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1)
+                })
+
+        return {
+            "status": "breached" if any(b["status"] == "breached" for b in breaches) else
+                     "warning" if breaches else "ok",
+            "breaches": breaches,
+            "config": {
+                "max_assignment_time": config.max_assignment_time,
+                "max_start_time": config.max_start_time,
+                "max_completion_time": config.max_completion_time
+            }
+        }
+
+    async def record_sla_breach(
+        self,
+        db: AsyncSession,
+        order_id: uuid.UUID,
+        breach_type: str,
+        expected_by: datetime,
+        status: SLABreachStatus = SLABreachStatus.BREACHED
+    ) -> SLABreach:
+        """Record an SLA breach."""
+        # Check if already recorded
+        existing = await db.execute(
+            select(SLABreach).where(
+                and_(
+                    SLABreach.order_id == order_id,
+                    SLABreach.breach_type == breach_type,
+                    SLABreach.status != SLABreachStatus.RESOLVED
+                )
+            )
+        )
+        if existing.scalar_one_or_none():
+            return existing.scalar_one_or_none()
+
+        breach = SLABreach(
+            order_id=order_id,
+            breach_type=breach_type,
+            expected_by=expected_by,
+            status=status,
+            actual_time=datetime.utcnow(),
+            time_over_minutes=int((datetime.utcnow() - expected_by).total_seconds() / 60)
+        )
+        db.add(breach)
+        await db.commit()
+        await db.refresh(breach)
+        return breach
+
+    async def get_sla_breaches(
+        self,
+        db: AsyncSession,
+        status: Optional[SLABreachStatus] = None,
+        limit: int = 50
+    ) -> list[SLABreach]:
+        """Get SLA breaches."""
+        query = select(SLABreach).options(selectinload(SLABreach.order))
+
+        if status:
+            query = query.where(SLABreach.status == status)
+
+        query = query.order_by(SLABreach.created_at.desc()).limit(limit)
+        result = await db.execute(query)
+        return list(result.scalars().all())
+
+    async def get_sla_stats(self, db: AsyncSession, days: int = 30) -> dict:
+        """Get SLA statistics."""
+        start_date = datetime.utcnow() - timedelta(days=days)
+
+        # Total orders in period
+        total_result = await db.execute(
+            select(func.count(Order.id)).where(Order.created_at >= start_date)
+        )
+        total_orders = total_result.scalar() or 0
+
+        # Total breaches
+        breach_result = await db.execute(
+            select(func.count(SLABreach.id)).where(
+                and_(
+                    SLABreach.created_at >= start_date,
+                    SLABreach.status == SLABreachStatus.BREACHED
+                )
+            )
+        )
+        total_breaches = breach_result.scalar() or 0
+
+        # By type
+        by_type = {}
+        for breach_type in ["assignment", "start", "completion"]:
+            type_result = await db.execute(
+                select(func.count(SLABreach.id)).where(
+                    and_(
+                        SLABreach.created_at >= start_date,
+                        SLABreach.breach_type == breach_type
+                    )
+                )
+            )
+            by_type[breach_type] = type_result.scalar() or 0
+
+        return {
+            "period_days": days,
+            "total_orders": total_orders,
+            "total_breaches": total_breaches,
+            "breach_rate": round(total_breaches / total_orders * 100, 1) if total_orders > 0 else 0,
+            "by_type": by_type
+        }
+
+
+# Singleton instance
+operations_service = OperationsService()

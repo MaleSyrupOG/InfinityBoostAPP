@@ -1,0 +1,5 @@
+Now I have a clear picture. Let me implement the gift card integration:
+
+  1. Add admin endpoint to create gift cards
+  2. Add a GIFT_CARD category to the service types
+  3. Hook into order confirmation to auto-generate gift cards

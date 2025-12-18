@@ -1,0 +1,249 @@
+import { useState, useRef, useEffect } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { notificationsApi, Notification } from '../services/api'
+import { Link } from 'react-router-dom'
+
+const notificationConfig: Record<string, { color: string; icon: string }> = {
+  order_created: { color: 'text-blue-400', icon: '📦' },
+  order_confirmed: { color: 'text-green-400', icon: '✅' },
+  order_in_progress: { color: 'text-blue-400', icon: '🔄' },
+  order_completed: { color: 'text-wow-gold', icon: '🎉' },
+  order_cancelled: { color: 'text-red-400', icon: '❌' },
+  price_set: { color: 'text-purple-400', icon: '💰' },
+  booster_assigned: { color: 'text-teal-400', icon: '👤' },
+  progress_update: { color: 'text-blue-400', icon: '📊' },
+  payment_received: { color: 'text-green-400', icon: '💵' },
+}
+
+export default function NotificationBell() {
+  const [isOpen, setIsOpen] = useState(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+  const queryClient = useQueryClient()
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const { data: unreadData } = useQuery({
+    queryKey: ['notifications-unread-count'],
+    queryFn: () => notificationsApi.getUnreadCount(),
+    refetchInterval: 30000, // Refetch every 30 seconds
+  })
+
+  const { data: notificationsData, isLoading } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => notificationsApi.list({ page_size: 10 }),
+    enabled: isOpen,
+  })
+
+  const markAsReadMutation = useMutation({
+    mutationFn: (id: string) => notificationsApi.markAsRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] })
+    },
+  })
+
+  const markAllAsReadMutation = useMutation({
+    mutationFn: () => notificationsApi.markAllAsRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => notificationsApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] })
+    },
+  })
+
+  const unreadCount = unreadData?.data?.unread_count || 0
+  const notifications: Notification[] = notificationsData?.data?.notifications || []
+
+  const formatTime = (dateString: string) => {
+    const date = new Date(dateString)
+    const now = new Date()
+    const diff = now.getTime() - date.getTime()
+    const minutes = Math.floor(diff / 60000)
+    const hours = Math.floor(diff / 3600000)
+    const days = Math.floor(diff / 86400000)
+
+    if (minutes < 1) return 'Just now'
+    if (minutes < 60) return `${minutes}m ago`
+    if (hours < 24) return `${hours}h ago`
+    if (days < 7) return `${days}d ago`
+    return date.toLocaleDateString()
+  }
+
+  const handleNotificationClick = (notification: Notification) => {
+    if (!notification.is_read) {
+      markAsReadMutation.mutate(notification.id)
+    }
+    setIsOpen(false)
+  }
+
+  return (
+    <div className="relative" ref={dropdownRef}>
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="relative p-2 text-midnight-silver/80 hover:text-wow-gold transition-colors"
+        aria-label="Notifications"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          className="h-6 w-6"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+          />
+        </svg>
+        {unreadCount > 0 && (
+          <span className="absolute -top-1 -right-1 flex items-center justify-center min-w-[20px] h-5 px-1 text-xs font-bold bg-red-500 text-white rounded-full">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-wow-card border border-midnight-purple/30 rounded-lg shadow-lg z-50 overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
+            <h3 className="font-semibold">Notifications</h3>
+            {unreadCount > 0 && (
+              <button
+                onClick={() => markAllAsReadMutation.mutate()}
+                className="text-sm text-wow-gold hover:underline"
+                disabled={markAllAsReadMutation.isPending}
+              >
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-96 overflow-y-auto">
+            {isLoading ? (
+              <div className="p-4 text-center text-gray-400">Loading...</div>
+            ) : notifications.length === 0 ? (
+              <div className="p-8 text-center text-gray-400">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="h-12 w-12 mx-auto mb-3 opacity-50"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.5}
+                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"
+                  />
+                </svg>
+                <p>No notifications yet</p>
+              </div>
+            ) : (
+              notifications.map((notification) => {
+                const config = notificationConfig[notification.type] || {
+                  color: 'text-gray-400',
+                  icon: '🔔',
+                }
+
+                return (
+                  <div
+                    key={notification.id}
+                    className={`group block px-4 py-3 border-b border-gray-800 hover:bg-wow-accent/30 transition-colors cursor-pointer ${
+                      !notification.is_read ? 'bg-midnight-void/50' : ''
+                    }`}
+                    onClick={() => handleNotificationClick(notification)}
+                  >
+                    <div className="flex items-start space-x-3">
+                      <span className="text-xl flex-shrink-0">{config.icon}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className={`font-medium ${config.color}`}>
+                          {notification.title}
+                        </p>
+                        <p className="text-sm text-gray-400 line-clamp-2">
+                          {notification.message}
+                        </p>
+                        <div className="flex items-center justify-between mt-1">
+                          {notification.order_number && (
+                            <Link
+                              to={`/lookup?order=${notification.order_number}`}
+                              className="text-xs text-wow-gold hover:underline"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              View Order
+                            </Link>
+                          )}
+                          <span className="text-xs text-gray-500">
+                            {formatTime(notification.created_at)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-2 flex-shrink-0">
+                        {!notification.is_read && (
+                          <span className="w-2 h-2 bg-blue-500 rounded-full mt-2"></span>
+                        )}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            deleteMutation.mutate(notification.id)
+                          }}
+                          className="p-1 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                          title="Delete notification"
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            className="h-4 w-4"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M6 18L18 6M6 6l12 12"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+
+          {notifications.length > 0 && (
+            <div className="px-4 py-3 border-t border-gray-700 text-center">
+              <Link
+                to="/dashboard"
+                className="text-sm text-wow-gold hover:underline"
+                onClick={() => setIsOpen(false)}
+              >
+                View All in Dashboard
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

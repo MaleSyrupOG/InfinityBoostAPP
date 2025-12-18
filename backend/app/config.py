@@ -1,0 +1,46 @@
+from pydantic_settings import BaseSettings
+from functools import lru_cache
+
+
+class Settings(BaseSettings):
+    app_name: str = "Infinity Boost"
+    debug: bool = False
+
+    # Database
+    database_url: str = "postgresql+asyncpg://postgres:password@localhost:5432/wow_pos"
+
+    # Discord
+    discord_client_id: str = ""
+    discord_client_secret: str = ""
+    discord_bot_token: str = ""
+    discord_guild_id: str = ""
+    discord_redirect_uri: str = "http://localhost:3000/auth/callback"
+
+    # Discord Channel/Role IDs (optional, used by bot)
+    order_channel_id: str = ""
+    ticket_category_id: str = ""
+    admin_role_id: str = ""
+    booster_role_id: str = ""
+
+    # Bot API Key
+    bot_api_key: str = "bot-secret-key-change-me"
+
+    # JWT
+    secret_key: str = "your-secret-key-change-in-production"
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 60 * 24  # 24 hours (reduced from 7 days for security)
+
+    # Frontend
+    frontend_url: str = "http://localhost:3000"
+
+    # ngrok domain (for public access)
+    ngrok_domain: str = ""
+
+    class Config:
+        env_file = ".env"
+        extra = "ignore"
+
+
+@lru_cache()
+def get_settings() -> Settings:
+    return Settings()

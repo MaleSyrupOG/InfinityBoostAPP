@@ -1,0 +1,426 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, or_
+from sqlalchemy.orm import selectinload
+from uuid import UUID
+from datetime import datetime
+import httpx
+import os
+
+from app.database import get_db
+from app.models.user import User, UserRole
+from app.models.order import Order, OrderStatus
+from app.models.transaction import Transaction, TransactionType
+from app.models.service import Service, ServiceCategory
+from app.models.customer import Review
+from app.schemas.user import UserResponse, UserUpdate
+from app.schemas.transaction import TransactionCreate, TransactionResponse
+from app.services.auth import get_admin_user
+from app.services.order_service import get_order_stats
+from app.services.marketing_service import marketing_service
+from app.services.notification_service import notify_gift_card_delivered
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+router = APIRouter(prefix="/admin", tags=["Admin"])
+
+
+@router.get("/stats")
+async def get_stats(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get dashboard statistics."""
+    return await get_order_stats(db)
+
+
+@router.get("/users", response_model=list[UserResponse])
+async def list_users(
+    role: UserRole | None = None,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all users."""
+    query = select(User)
+    if role:
+        query = query.where(User.role == role)
+    query = query.order_by(User.created_at.desc())
+
+    result = await db.execute(query)
+    users = result.scalars().all()
+
+    return [UserResponse.model_validate(u) for u in users]
+
+
+@router.patch("/users/{user_id}", response_model=UserResponse)
+async def update_user(
+    user_id: UUID,
+    data: UserUpdate,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update user role or details (admin only)."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    update_data = data.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(user, field, value)
+
+    await db.commit()
+    await db.refresh(user)
+
+    return UserResponse.model_validate(user)
+
+
+@router.get("/boosters", response_model=list[UserResponse])
+async def list_boosters(
+    available_only: bool = False,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all boosters and admins (who can also be assigned to orders)."""
+    query = select(User).where(
+        or_(User.role == UserRole.BOOSTER, User.role == UserRole.ADMIN)
+    )
+    if available_only:
+        query = query.where(User.is_available == True)
+
+    result = await db.execute(query)
+    boosters = result.scalars().all()
+
+    return [UserResponse.model_validate(b) for b in boosters]
+
+
+@router.post("/orders/{order_id}/assign", response_model=dict)
+async def assign_booster(
+    order_id: UUID,
+    booster_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Assign a booster to an order."""
+    # Get order
+    order_result = await db.execute(select(Order).where(Order.id == order_id))
+    order = order_result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get booster (can be booster or admin role)
+    booster_result = await db.execute(select(User).where(User.id == booster_id))
+    booster = booster_result.scalar_one_or_none()
+    if not booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+    if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=400, detail="User is not a booster or admin")
+
+    order.booster_id = booster_id
+    if order.status == OrderStatus.CONFIRMED:
+        order.status = OrderStatus.IN_PROGRESS
+
+    await db.commit()
+
+    return {"message": f"Booster {booster.discord_username} assigned to order {order.order_number}"}
+
+
+@router.post("/transactions", response_model=TransactionResponse)
+async def record_transaction(
+    data: TransactionCreate,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Record a gold payment/transaction."""
+    # Get order with service info
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.id == data.order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Create transaction
+    transaction = Transaction(
+        order_id=data.order_id,
+        type=data.type,
+        gold_amount=data.gold_amount,
+        character_received=data.character_received,
+        realm_received=data.realm_received,
+        confirmed_by=admin.id,
+        confirmed_at=datetime.utcnow(),
+        notes=data.notes
+    )
+    db.add(transaction)
+
+    # Update order gold_paid
+    gift_card_created = None
+    if data.type == TransactionType.PAYMENT:
+        order.gold_paid += data.gold_amount
+        # Auto-confirm if fully paid
+        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
+            order.status = OrderStatus.CONFIRMED
+
+            # Check if this is a gift card order - auto-fulfill it
+            if order.service and order.service.category == ServiceCategory.GIFT_CARD:
+                gift_card, error = await marketing_service.fulfill_gift_card_order(db, order.id)
+                if gift_card:
+                    gift_card_created = gift_card
+                    # The fulfill function already marks order as completed
+                else:
+                    print(f"[Admin] Failed to fulfill gift card order {order.order_number}: {error}")
+
+    elif data.type == TransactionType.REFUND:
+        order.gold_paid -= data.gold_amount
+
+    await db.commit()
+    await db.refresh(transaction)
+
+    # Send gift card notification if one was created
+    if gift_card_created:
+        recipient_name = None
+        if order.selected_options:
+            recipient_name = order.selected_options.get("recipient_name")
+        await notify_gift_card_delivered(
+            db=db,
+            user_id=order.customer_id,
+            gift_card_code=gift_card_created.code,
+            gift_card_value=gift_card_created.initial_value,
+            order_id=order.id,
+            recipient_name=recipient_name
+        )
+
+    # For payout transactions, notify booster via Discord webhook
+    if data.type == TransactionType.PAYOUT and order.booster_id:
+        try:
+            # Get booster info
+            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
+            booster = booster_result.scalar_one_or_none()
+
+            # Get service name
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+
+            if booster and booster.discord_id:
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/booster-payout",
+                        json={
+                            "booster_discord_id": booster.discord_id,
+                            "order_number": order.order_number,
+                            "gold_amount": data.gold_amount,
+                            "character_received": data.character_received,
+                            "realm_received": data.realm_received,
+                            "service_name": service.name if service else None
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0
+                    )
+        except Exception as e:
+            # Don't fail the transaction if webhook fails
+            print(f"Failed to send payout webhook: {e}")
+
+    return TransactionResponse.model_validate(transaction)
+
+
+@router.get("/transactions", response_model=list[TransactionResponse])
+async def list_transactions(
+    order_id: UUID | None = None,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List transactions."""
+    query = select(Transaction).order_by(Transaction.created_at.desc())
+    if order_id:
+        query = query.where(Transaction.order_id == order_id)
+
+    result = await db.execute(query)
+    transactions = result.scalars().all()
+
+    return [TransactionResponse.model_validate(t) for t in transactions]
+
+
+@router.get("/booster-earnings")
+async def get_booster_earnings(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get booster earnings for in_progress and completed orders."""
+    # Get all orders with boosters assigned (in_progress or completed)
+    query = select(Order).where(
+        Order.booster_id.isnot(None),
+        Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED])
+    ).order_by(Order.created_at.desc())
+
+    result = await db.execute(query)
+    orders = result.scalars().all()
+
+    # Get all payouts for these orders
+    payout_query = select(Transaction).where(
+        Transaction.type == TransactionType.PAYOUT
+    )
+    payout_result = await db.execute(payout_query)
+    payouts = payout_result.scalars().all()
+
+    # Create a map of order_id -> total paid out
+    payout_map = {}
+    for payout in payouts:
+        if payout.order_id not in payout_map:
+            payout_map[payout.order_id] = 0
+        payout_map[payout.order_id] += payout.gold_amount
+
+    # Build response with booster earnings
+    earnings = []
+    booster_totals = {}  # Track totals by booster
+
+    for order in orders:
+        # Get booster info
+        booster_result = await db.execute(
+            select(User).where(User.id == order.booster_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+        if not booster:
+            continue
+
+        # Get service name
+        from app.models.service import Service
+        service_result = await db.execute(
+            select(Service).where(Service.id == order.service_id)
+        )
+        service = service_result.scalar_one_or_none()
+
+        # Calculate earnings (70% of gold_paid)
+        booster_earnings = int(order.gold_paid * 0.7)
+        paid_out = payout_map.get(order.id, 0)
+        unpaid = booster_earnings - paid_out
+
+        # Track totals by booster
+        if str(booster.id) not in booster_totals:
+            booster_totals[str(booster.id)] = {
+                "booster_id": str(booster.id),
+                "booster_name": booster.discord_username,
+                "booster_avatar": booster.discord_avatar,
+                "total_earnings": 0,
+                "total_paid": 0,
+                "total_unpaid": 0,
+                "order_count": 0
+            }
+        booster_totals[str(booster.id)]["total_earnings"] += booster_earnings
+        booster_totals[str(booster.id)]["total_paid"] += paid_out
+        booster_totals[str(booster.id)]["total_unpaid"] += unpaid
+        booster_totals[str(booster.id)]["order_count"] += 1
+
+        earnings.append({
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "service_name": service.name if service else "Unknown",
+            "booster_id": str(booster.id),
+            "booster_name": booster.discord_username,
+            "booster_avatar": booster.discord_avatar,
+            "gold_paid": order.gold_paid,
+            "booster_earnings": booster_earnings,
+            "paid_out": paid_out,
+            "unpaid": unpaid,
+            "created_at": order.created_at.isoformat(),
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None
+        })
+
+    return {
+        "orders": earnings,
+        "booster_totals": list(booster_totals.values())
+    }
+
+
+@router.get("/reviews")
+async def list_all_reviews(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all customer reviews with detailed ratings (admin only)."""
+    query = select(Review).order_by(Review.created_at.desc())
+    result = await db.execute(query)
+    reviews = result.scalars().all()
+
+    review_list = []
+    for review in reviews:
+        # Get customer info
+        customer_result = await db.execute(
+            select(User).where(User.id == review.customer_id)
+        )
+        customer = customer_result.scalar_one_or_none()
+
+        # Get booster info
+        booster = None
+        if review.booster_id:
+            booster_result = await db.execute(
+                select(User).where(User.id == review.booster_id)
+            )
+            booster = booster_result.scalar_one_or_none()
+
+        # Get order info
+        order_result = await db.execute(
+            select(Order).where(Order.id == review.order_id)
+        )
+        order = order_result.scalar_one_or_none()
+
+        # Get service name
+        service_name = "Unknown"
+        if order:
+            service_result = await db.execute(
+                select(Service).where(Service.id == order.service_id)
+            )
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+
+        review_list.append({
+            "id": str(review.id),
+            "order_id": str(review.order_id),
+            "order_number": order.order_number if order else None,
+            "customer_id": str(review.customer_id),
+            "customer_name": customer.discord_username if customer else "Unknown",
+            "customer_avatar": customer.discord_avatar if customer else None,
+            "booster_id": str(review.booster_id) if review.booster_id else None,
+            "booster_name": booster.discord_username if booster else None,
+            "booster_avatar": booster.discord_avatar if booster else None,
+            "service_name": service_name,
+            "rating": review.rating,
+            "communication_rating": review.communication_rating,
+            "speed_rating": review.speed_rating,
+            "skill_rating": review.skill_rating,
+            "would_recommend": review.would_recommend,
+            "comment": review.comment,
+            "is_public": review.is_public,
+            "created_at": review.created_at.isoformat(),
+        })
+
+    # Calculate stats
+    total_reviews = len(review_list)
+    avg_rating = sum(r["rating"] for r in review_list) / total_reviews if total_reviews > 0 else 0
+    avg_communication = sum(r["communication_rating"] for r in review_list if r["communication_rating"]) / len([r for r in review_list if r["communication_rating"]]) if any(r["communication_rating"] for r in review_list) else 0
+    avg_speed = sum(r["speed_rating"] for r in review_list if r["speed_rating"]) / len([r for r in review_list if r["speed_rating"]]) if any(r["speed_rating"] for r in review_list) else 0
+    avg_skill = sum(r["skill_rating"] for r in review_list if r["skill_rating"]) / len([r for r in review_list if r["skill_rating"]]) if any(r["skill_rating"] for r in review_list) else 0
+    recommend_rate = len([r for r in review_list if r["would_recommend"]]) / len([r for r in review_list if r["would_recommend"] is not None]) * 100 if any(r["would_recommend"] is not None for r in review_list) else 0
+
+    # Rating distribution
+    rating_distribution = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}
+    for r in review_list:
+        rating_distribution[r["rating"]] = rating_distribution.get(r["rating"], 0) + 1
+
+    return {
+        "reviews": review_list,
+        "stats": {
+            "total_reviews": total_reviews,
+            "average_rating": round(avg_rating, 2),
+            "average_communication": round(avg_communication, 2),
+            "average_speed": round(avg_speed, 2),
+            "average_skill": round(avg_skill, 2),
+            "recommend_rate": round(recommend_rate, 1),
+            "rating_distribution": rating_distribution,
+        }
+    }

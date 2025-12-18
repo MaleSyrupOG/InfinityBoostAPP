@@ -1,0 +1,1162 @@
+import discord
+from discord.ext import commands
+import asyncio
+import os
+from aiohttp import web
+from config import Config
+
+# Bot setup with intents
+intents = discord.Intents.default()
+intents.message_content = True
+intents.members = True
+intents.guilds = True
+
+
+class WoWBoostBot(commands.Bot):
+    def __init__(self):
+        super().__init__(
+            command_prefix="!",
+            intents=intents,
+            help_command=None
+        )
+
+    async def setup_hook(self):
+        # Load cogs
+        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications"]
+        for cog in cog_files:
+            try:
+                await self.load_extension(f"cogs.{cog}")
+                print(f"Loaded cog: {cog}")
+            except Exception as e:
+                print(f"Failed to load cog {cog}: {e}")
+
+        # Sync slash commands
+        if Config.GUILD_ID:
+            guild = discord.Object(id=Config.GUILD_ID)
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+            print(f"Synced commands to guild {Config.GUILD_ID}")
+        else:
+            await self.tree.sync()
+            print("Synced global commands")
+
+    async def on_ready(self):
+        print(f"Bot is ready! Logged in as {self.user}")
+        await self.change_presence(
+            activity=discord.Activity(
+                type=discord.ActivityType.watching,
+                name="for /services"
+            )
+        )
+
+
+bot = WoWBoostBot()
+
+
+# Feedback button view for order completion
+class FeedbackView(discord.ui.View):
+    def __init__(self, order_number: str, frontend_url: str):
+        super().__init__(timeout=None)  # Persistent view
+        self.order_number = order_number
+        # Add link button to leave feedback on web app
+        feedback_url = f"{frontend_url}/lookup?order={order_number}"
+        self.add_item(discord.ui.Button(
+            label="Leave Feedback",
+            style=discord.ButtonStyle.primary,
+            emoji="⭐",
+            url=feedback_url
+        ))
+
+
+# Webhook server for backend notifications
+async def handle_order_complete(request):
+    """Handle order completion webhook from backend."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        customer_discord_id = data.get("customer_discord_id")
+        service_name = data.get("service_name")
+        discord_channel_id = data.get("discord_channel_id")
+        frontend_url = data.get("frontend_url", "http://localhost:3000")
+
+        print(f"[Webhook] Order completed: {order_number}")
+
+        # Send DM to customer with feedback button
+        if customer_discord_id:
+            try:
+                customer = await bot.fetch_user(int(customer_discord_id))
+                if customer:
+                    embed = discord.Embed(
+                        title="✅ Order Completed!",
+                        description=f"Your order **{order_number}** has been completed successfully!",
+                        color=discord.Color.green()
+                    )
+                    embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+                    embed.add_field(
+                        name="Thank You!",
+                        value="Thank you for using our boosting service. We hope you're satisfied with the results!",
+                        inline=False
+                    )
+                    embed.add_field(
+                        name="⭐ Leave Feedback",
+                        value="We'd love to hear about your experience! Click the button below to rate your booster.",
+                        inline=False
+                    )
+                    embed.set_footer(text="Your feedback helps us improve!")
+
+                    # Create feedback button view
+                    view = FeedbackView(order_number, frontend_url)
+                    await customer.send(embed=embed, view=view)
+                    print(f"[Webhook] Sent completion DM with feedback button to customer {customer_discord_id}")
+            except Exception as e:
+                print(f"[Webhook] Failed to DM customer: {e}")
+
+        # Delete ticket channel after 60 seconds
+        if discord_channel_id:
+            for guild in bot.guilds:
+                channel = guild.get_channel(int(discord_channel_id))
+                if channel:
+                    try:
+                        # Send completion message to the ticket
+                        complete_embed = discord.Embed(
+                            title="✅ Order Completed",
+                            description=f"Order **{order_number}** has been marked as completed.\n\nThis ticket will be deleted in 60 seconds.",
+                            color=discord.Color.green()
+                        )
+                        await channel.send(embed=complete_embed)
+
+                        # Schedule channel deletion
+                        async def delete_channel():
+                            await asyncio.sleep(60)
+                            try:
+                                await channel.delete(reason=f"Order {order_number} completed")
+                                print(f"[Webhook] Deleted ticket channel for {order_number}")
+                            except (discord.NotFound, discord.Forbidden) as e:
+                                print(f"[Webhook] Failed to delete channel: {e}")
+
+                        asyncio.create_task(delete_channel())
+                    except Exception as e:
+                        print(f"[Webhook] Error handling ticket channel: {e}")
+                    break
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_order_created(request):
+    """Handle new order webhook from backend - creates payment ticket."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        customer_discord_id = data.get("customer_discord_id")
+        service_name = data.get("service_name")
+        total_gold = data.get("total_gold", 0)
+        character_name = data.get("character_name")
+        character_realm = data.get("character_realm")
+        region = data.get("region", "eu")
+
+        print(f"[Webhook] New order created: {order_number}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Get the orders cog to use its create_payment_ticket method
+        orders_cog = bot.get_cog("OrdersCog")
+        if not orders_cog:
+            print("[Webhook] OrdersCog not found")
+            return web.json_response({"error": "OrdersCog not found"}, status=500)
+
+        # Get customer member
+        customer = None
+        if customer_discord_id:
+            try:
+                customer = guild.get_member(int(customer_discord_id))
+                if not customer:
+                    customer = await guild.fetch_member(int(customer_discord_id))
+            except Exception as e:
+                print(f"[Webhook] Could not find customer {customer_discord_id}: {e}")
+
+        if not customer:
+            print(f"[Webhook] Customer not found in guild: {customer_discord_id}")
+            return web.json_response({"error": "Customer not in guild"}, status=400)
+
+        # Create payment ticket
+        payment_channel = await orders_cog.create_payment_ticket(
+            guild=guild,
+            order_number=order_number,
+            customer=customer,
+            service_name=service_name,
+            total_gold=total_gold,
+            character_name=character_name,
+            character_realm=character_realm,
+            region=region
+        )
+
+        if payment_channel:
+            print(f"[Webhook] Created payment ticket for {order_number}: {payment_channel.id}")
+            return web.json_response({"success": True, "channel_id": str(payment_channel.id)})
+        else:
+            return web.json_response({"error": "Failed to create payment ticket"}, status=500)
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Error creating payment ticket: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_booster_payout(request):
+    """Handle booster payout webhook from backend - sends DM to booster."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        booster_discord_id = data.get("booster_discord_id")
+        order_number = data.get("order_number")
+        gold_amount = data.get("gold_amount", 0)
+        character_received = data.get("character_received")
+        realm_received = data.get("realm_received")
+        service_name = data.get("service_name")
+
+        print(f"[Webhook] Booster payout: {order_number} - {gold_amount}g to {booster_discord_id}")
+
+        # Send DM to booster
+        if booster_discord_id:
+            try:
+                booster = await bot.fetch_user(int(booster_discord_id))
+                if booster:
+                    embed = discord.Embed(
+                        title="Payout Received!",
+                        description=f"You've been paid for order **{order_number}**",
+                        color=discord.Color.gold()
+                    )
+                    embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
+                    embed.add_field(name="Sent To", value=f"{character_received}-{realm_received}", inline=True)
+                    if service_name:
+                        embed.add_field(name="Service", value=service_name, inline=True)
+                    embed.set_footer(text="Thank you for boosting with Infinity Boost!")
+                    await booster.send(embed=embed)
+                    print(f"[Webhook] Sent payout DM to booster {booster_discord_id}")
+            except Exception as e:
+                print(f"[Webhook] Failed to DM booster: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_notification(request):
+    """Handle notification webhook from backend - sends DM to customer."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        title = data.get("title")
+        message = data.get("message")
+        order_number = data.get("order_number")
+        status = data.get("status")
+        service_name = data.get("service_name")
+
+        print(f"[Webhook] Notification for {discord_id}: {title}")
+
+        if not discord_id:
+            return web.json_response({"error": "No discord_id provided"}, status=400)
+
+        # Color based on status
+        status_colors = {
+            "order_created": discord.Color.blue(),
+            "order_confirmed": discord.Color.green(),
+            "order_in_progress": discord.Color.blue(),
+            "order_completed": discord.Color.gold(),
+            "order_cancelled": discord.Color.red(),
+            "price_set": discord.Color.purple(),
+            "booster_assigned": discord.Color.teal(),
+        }
+        color = status_colors.get(status, discord.Color.blue())
+
+        # Emoji based on status
+        status_emojis = {
+            "order_created": "📦",
+            "order_confirmed": "✅",
+            "order_in_progress": "🔄",
+            "order_completed": "🎉",
+            "order_cancelled": "❌",
+            "price_set": "💰",
+            "booster_assigned": "👤",
+        }
+        emoji = status_emojis.get(status, "🔔")
+
+        try:
+            user = await bot.fetch_user(int(discord_id))
+            if user:
+                embed = discord.Embed(
+                    title=f"{emoji} {title}",
+                    description=message,
+                    color=color
+                )
+                if order_number:
+                    embed.add_field(name="Order", value=order_number, inline=True)
+                if service_name:
+                    embed.add_field(name="Service", value=service_name, inline=True)
+                embed.set_footer(text="Infinity Boost | Check your order on our website")
+
+                await user.send(embed=embed)
+                print(f"[Webhook] Sent notification DM to {discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to send notification DM: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Notification error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_new_application(request):
+    """Handle new booster application webhook from backend - posts to admin channel."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        application_id = data.get("application_id")
+        discord_id = data.get("discord_id")
+        discord_username = data.get("discord_username")
+        character_name = data.get("character_name")
+        character_realm = data.get("character_realm")
+        region = data.get("region")
+        specialties = data.get("specialties", [])
+        hours_per_week = data.get("hours_per_week")
+        raiderio_url = data.get("raiderio_url")
+        warcraftlogs_url = data.get("warcraftlogs_url")
+
+        print(f"[Webhook] New application: {discord_username}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Post to applications channel
+        if Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
+            channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
+            if channel:
+                # Get member for avatar
+                member = guild.get_member(int(discord_id)) if discord_id else None
+
+                embed = discord.Embed(
+                    title="New Booster Application",
+                    description=f"**{discord_username}** has applied to become a booster.",
+                    color=discord.Color.blue()
+                )
+                if member:
+                    embed.set_thumbnail(url=member.display_avatar.url)
+
+                embed.add_field(name="Discord", value=f"<@{discord_id}>\n`{discord_id}`", inline=True)
+                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
+                embed.add_field(name="Region", value=region, inline=True)
+                embed.add_field(name="Hours/Week", value=str(hours_per_week), inline=True)
+                embed.add_field(name="Specialties", value=", ".join(specialties) if specialties else "None", inline=True)
+
+                if raiderio_url:
+                    embed.add_field(name="Raider.io", value=raiderio_url, inline=False)
+                if warcraftlogs_url:
+                    embed.add_field(name="Warcraftlogs", value=warcraftlogs_url, inline=False)
+
+                embed.set_footer(text=f"Application ID: {application_id}")
+
+                # Create review buttons using the applications cog
+                applications_cog = bot.get_cog("ApplicationsCog")
+                if applications_cog:
+                    from cogs.applications import ApplicationReviewView, APIClient
+                    api_client = APIClient()
+                    view = ApplicationReviewView(application_id, api_client)
+                    message = await channel.send(embed=embed, view=view)
+
+                    # Save message ID for later deletion when reviewed
+                    await api_client.update_message_id(application_id, str(message.id))
+                    print(f"[Webhook] Saved message ID {message.id} for application {application_id}")
+                else:
+                    await channel.send(embed=embed)
+
+                print(f"[Webhook] Posted application to channel {Config.BOOSTER_APPLICATIONS_CHANNEL_ID}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] New application error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_application_result(request):
+    """Handle booster application approval/rejection webhook from backend."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        approved = data.get("approved", False)
+        admin_notes = data.get("admin_notes")
+        discord_message_id = data.get("discord_message_id")
+
+        print(f"[Webhook] Application result: {discord_id} - {'approved' if approved else 'rejected'}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Delete the Discord message from applications channel
+        if discord_message_id and Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
+            try:
+                channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
+                if channel:
+                    message = await channel.fetch_message(int(discord_message_id))
+                    await message.delete()
+                    print(f"[Webhook] Deleted application message {discord_message_id}")
+            except discord.NotFound:
+                print(f"[Webhook] Application message {discord_message_id} not found (already deleted)")
+            except Exception as e:
+                print(f"[Webhook] Failed to delete application message: {e}")
+
+        # Get the member
+        member = None
+        if discord_id:
+            try:
+                member = guild.get_member(int(discord_id))
+                if not member:
+                    member = await guild.fetch_member(int(discord_id))
+            except Exception as e:
+                print(f"[Webhook] Could not find member {discord_id}: {e}")
+
+        if approved and member:
+            # Assign booster role
+            if Config.BOOSTER_ROLE_ID:
+                booster_role = guild.get_role(Config.BOOSTER_ROLE_ID)
+                if booster_role:
+                    try:
+                        await member.add_roles(booster_role, reason="Booster application approved")
+                        print(f"[Webhook] Added booster role to {member}")
+                    except discord.Forbidden:
+                        print(f"[Webhook] Failed to add booster role - insufficient permissions")
+                    except Exception as e:
+                        print(f"[Webhook] Failed to add booster role: {e}")
+
+            # Send welcome DM
+            try:
+                welcome_embed = discord.Embed(
+                    title="Welcome to the Infinity Boost Team!",
+                    description="Congratulations! Your booster application has been approved.",
+                    color=discord.Color.gold()
+                )
+                welcome_embed.add_field(
+                    name="Getting Started",
+                    value=(
+                        "1. **Toggle availability**: `/booster available`\n"
+                        "2. **Watch for orders**: Check the orders channel\n"
+                        "3. **Claim orders**: Click the Roll button on orders you want\n"
+                        "4. **Complete orders**: A ticket is created for you and the customer\n"
+                        "5. **Get paid**: You earn 70% of the gold paid"
+                    ),
+                    inline=False
+                )
+                welcome_embed.add_field(
+                    name="Useful Commands",
+                    value=(
+                        "`/booster myorders` - View your assigned orders\n"
+                        "`/booster earnings` - Check your earnings\n"
+                        "`/booster progress` - Update customer on progress"
+                    ),
+                    inline=False
+                )
+                welcome_embed.add_field(
+                    name="Need Help?",
+                    value="Use `/ticket` to open a support ticket if you have questions.",
+                    inline=False
+                )
+                welcome_embed.set_footer(text="Happy boosting!")
+
+                await member.send(embed=welcome_embed)
+                print(f"[Webhook] Sent welcome DM to {member}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM member {discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to send welcome DM: {e}")
+
+        elif not approved and discord_id:
+            # Send rejection DM
+            try:
+                user = await bot.fetch_user(int(discord_id))
+                if user:
+                    reject_embed = discord.Embed(
+                        title="Application Update",
+                        description="Thank you for your interest in joining our boosting team.",
+                        color=discord.Color.orange()
+                    )
+                    reject_embed.add_field(
+                        name="Status",
+                        value="Unfortunately, your application was not approved at this time.",
+                        inline=False
+                    )
+                    if admin_notes:
+                        reject_embed.add_field(name="Feedback", value=admin_notes, inline=False)
+                    reject_embed.add_field(
+                        name="Next Steps",
+                        value="You may reapply in the future. Feel free to gain more experience and try again!",
+                        inline=False
+                    )
+                    reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
+
+                    await user.send(embed=reject_embed)
+                    print(f"[Webhook] Sent rejection DM to {discord_id}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to send rejection DM: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Application result error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_new_review(request):
+    """Handle new review webhook from backend - notifies booster of feedback."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        booster_discord_id = data.get("booster_discord_id")
+        order_number = data.get("order_number")
+        service_name = data.get("service_name")
+        rating = data.get("rating", 0)
+        communication_rating = data.get("communication_rating")
+        speed_rating = data.get("speed_rating")
+        skill_rating = data.get("skill_rating")
+        would_recommend = data.get("would_recommend")
+        comment = data.get("comment")
+        customer_name = data.get("customer_name")
+
+        print(f"[Webhook] New review for booster {booster_discord_id}: {rating}/5 stars")
+
+        if not booster_discord_id:
+            return web.json_response({"success": True, "message": "No booster to notify"})
+
+        # Send DM to booster
+        try:
+            booster = await bot.fetch_user(int(booster_discord_id))
+            if booster:
+                # Create stars display
+                stars = "⭐" * rating + "☆" * (5 - rating)
+
+                embed = discord.Embed(
+                    title="New Review Received!",
+                    description=f"You received a review for order **{order_number}**",
+                    color=discord.Color.gold() if rating >= 4 else discord.Color.orange() if rating >= 3 else discord.Color.red()
+                )
+                embed.add_field(name="Overall Rating", value=stars, inline=True)
+                embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+
+                # Add detailed ratings if available
+                if communication_rating or speed_rating or skill_rating:
+                    details = []
+                    if communication_rating:
+                        details.append(f"Communication: {communication_rating}/5")
+                    if speed_rating:
+                        details.append(f"Speed: {speed_rating}/5")
+                    if skill_rating:
+                        details.append(f"Skill: {skill_rating}/5")
+                    embed.add_field(name="Detailed Ratings", value="\n".join(details), inline=False)
+
+                if would_recommend is not None:
+                    embed.add_field(
+                        name="Would Recommend",
+                        value="Yes" if would_recommend else "No",
+                        inline=True
+                    )
+
+                if comment:
+                    embed.add_field(name="Comment", value=f'"{comment}"', inline=False)
+
+                embed.set_footer(text=f"From: {customer_name or 'Anonymous'}")
+                await booster.send(embed=embed)
+                print(f"[Webhook] Sent review notification to booster {booster_discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to send review notification: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] New review error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_screenshot_uploaded(request):
+    """Handle screenshot upload webhook from backend - notifies customer with actual image."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        customer_discord_id = data.get("customer_discord_id")
+        order_number = data.get("order_number")
+        service_name = data.get("service_name")
+        booster_name = data.get("booster_name")
+        caption = data.get("caption")
+        screenshot_count = data.get("screenshot_count", 1)
+        image_path = data.get("image_path")  # Full path from backend
+        image_filename = data.get("image_filename")
+
+        print(f"[Webhook] Screenshot uploaded for order {order_number}, path: {image_path}")
+
+        if not customer_discord_id:
+            return web.json_response({"success": True, "message": "No customer to notify"})
+
+        # Send DM to customer with the actual screenshot
+        try:
+            customer = await bot.fetch_user(int(customer_discord_id))
+            if customer:
+                embed = discord.Embed(
+                    title="New Screenshot Uploaded!",
+                    description=f"Your booster has uploaded a progress screenshot for order **{order_number}**",
+                    color=discord.Color.blue()
+                )
+                embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+                embed.add_field(name="Booster", value=booster_name or "N/A", inline=True)
+                embed.add_field(name="Screenshots", value=f"{screenshot_count} total", inline=True)
+
+                if caption:
+                    embed.add_field(name="Caption", value=caption, inline=False)
+
+                # Try to attach the actual screenshot
+                file_to_send = None
+                if image_path and image_filename:
+                    # The image_path from backend is /app/uploads/screenshots/xxx
+                    # In the bot container, uploads are mounted at /app/uploads
+                    try:
+                        if os.path.exists(image_path):
+                            file_to_send = discord.File(image_path, filename=image_filename)
+                            embed.set_image(url=f"attachment://{image_filename}")
+                            print(f"[Webhook] Attaching screenshot from {image_path}")
+                        else:
+                            print(f"[Webhook] Screenshot file not found at {image_path}")
+                            embed.set_footer(text="View screenshots on your order page!")
+                    except Exception as file_error:
+                        print(f"[Webhook] Error reading screenshot file: {file_error}")
+                        embed.set_footer(text="View screenshots on your order page!")
+                else:
+                    embed.set_footer(text="View screenshots on your order page!")
+
+                if file_to_send:
+                    await customer.send(embed=embed, file=file_to_send)
+                else:
+                    await customer.send(embed=embed)
+                print(f"[Webhook] Sent screenshot notification to customer {customer_discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to send screenshot notification: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Screenshot upload error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_tracking_update(request):
+    """Handle tracking step update webhook from backend - notifies customer."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        customer_discord_id = data.get("customer_discord_id")
+        order_number = data.get("order_number")
+        service_name = data.get("service_name")
+        step_name = data.get("step_name")
+        step_description = data.get("step_description")
+        step_order = data.get("step_order", 0)
+        total_steps = data.get("total_steps", 6)
+        booster_name = data.get("booster_name")
+
+        print(f"[Webhook] Tracking update for order {order_number}: {step_name}")
+
+        if not customer_discord_id:
+            return web.json_response({"success": True, "message": "No customer to notify"})
+
+        # Send DM to customer
+        try:
+            customer = await bot.fetch_user(int(customer_discord_id))
+            if customer:
+                # Progress bar
+                filled = step_order
+                empty = total_steps - step_order
+                progress_bar = "▓" * filled + "░" * empty
+
+                embed = discord.Embed(
+                    title="Order Progress Update",
+                    description=f"Your order **{order_number}** has been updated!",
+                    color=discord.Color.blue()
+                )
+                embed.add_field(name="Service", value=service_name or "N/A", inline=True)
+                embed.add_field(name="Booster", value=booster_name or "N/A", inline=True)
+                embed.add_field(name="Current Step", value=step_name, inline=False)
+
+                if step_description:
+                    embed.add_field(name="Status", value=step_description, inline=False)
+
+                embed.add_field(
+                    name=f"Progress ({step_order}/{total_steps})",
+                    value=f"`{progress_bar}`",
+                    inline=False
+                )
+
+                embed.set_footer(text="Track live progress on your order page!")
+                await customer.send(embed=embed)
+                print(f"[Webhook] Sent tracking update to customer {customer_discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to send tracking update: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Tracking update error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_dispute_created(request):
+    """Handle dispute creation webhook from backend - creates dispute ticket channel."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        dispute_id = data.get("dispute_id")
+        customer_discord_id = data.get("customer_discord_id")
+        customer_name = data.get("customer_name")
+        booster_discord_id = data.get("booster_discord_id")
+        order_number = data.get("order_number")
+        service_name = data.get("service_name")
+        category = data.get("category")
+        subject = data.get("subject")
+        description = data.get("description")
+        priority = data.get("priority", 1)
+
+        print(f"[Webhook] Creating dispute ticket for {order_number}: {subject}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Get dispute category
+        dispute_category = None
+        if Config.DISPUTE_CATEGORY_ID:
+            dispute_category = guild.get_channel(Config.DISPUTE_CATEGORY_ID)
+
+        # Get customer member
+        customer = None
+        if customer_discord_id:
+            try:
+                customer = guild.get_member(int(customer_discord_id))
+                if not customer:
+                    customer = await guild.fetch_member(int(customer_discord_id))
+            except Exception as e:
+                print(f"[Webhook] Could not find customer {customer_discord_id}: {e}")
+
+        # Get booster member
+        booster = None
+        if booster_discord_id:
+            try:
+                booster = guild.get_member(int(booster_discord_id))
+                if not booster:
+                    booster = await guild.fetch_member(int(booster_discord_id))
+            except Exception as e:
+                print(f"[Webhook] Could not find booster {booster_discord_id}: {e}")
+
+        # Set up channel permissions
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(read_messages=False),
+            guild.me: discord.PermissionOverwrite(
+                read_messages=True,
+                send_messages=True,
+                manage_channels=True
+            )
+        }
+
+        if customer:
+            overwrites[customer] = discord.PermissionOverwrite(
+                read_messages=True,
+                send_messages=True,
+                attach_files=True
+            )
+
+        if booster:
+            overwrites[booster] = discord.PermissionOverwrite(
+                read_messages=True,
+                send_messages=True,
+                attach_files=True
+            )
+
+        # Add admin role permissions
+        if Config.ADMIN_ROLE_ID:
+            admin_role = guild.get_role(Config.ADMIN_ROLE_ID)
+            if admin_role:
+                overwrites[admin_role] = discord.PermissionOverwrite(
+                    read_messages=True,
+                    send_messages=True,
+                    manage_channels=True
+                )
+
+        # Create channel name
+        channel_name = f"dispute-{order_number.lower()}"[:100]
+
+        try:
+            channel = await guild.create_text_channel(
+                name=channel_name,
+                category=dispute_category,
+                overwrites=overwrites,
+                reason=f"Dispute ticket for order {order_number}"
+            )
+
+            # Priority colors and labels
+            priority_info = {
+                1: {"label": "Low", "color": discord.Color.blue()},
+                2: {"label": "Medium", "color": discord.Color.orange()},
+                3: {"label": "High", "color": discord.Color.red()}
+            }
+            p_info = priority_info.get(priority, priority_info[1])
+
+            # Create welcome embed
+            embed = discord.Embed(
+                title=f"🎫 Dispute: {subject}",
+                description=description,
+                color=p_info["color"]
+            )
+            embed.add_field(name="Order", value=order_number, inline=True)
+            embed.add_field(name="Category", value=category.replace("_", " ").title(), inline=True)
+            embed.add_field(name="Priority", value=p_info["label"], inline=True)
+
+            if service_name:
+                embed.add_field(name="Service", value=service_name, inline=True)
+
+            customer_mention = customer.mention if customer else f"Customer ({customer_name})"
+            embed.add_field(name="Customer", value=customer_mention, inline=True)
+
+            if booster:
+                embed.add_field(name="Booster", value=booster.mention, inline=True)
+
+            embed.set_footer(text=f"Dispute ID: {dispute_id}")
+
+            await channel.send(embed=embed)
+
+            # Ping admin and participants
+            ping_parts = []
+            if Config.ADMIN_ROLE_ID:
+                ping_parts.append(f"<@&{Config.ADMIN_ROLE_ID}>")
+            if customer:
+                ping_parts.append(customer.mention)
+            if booster:
+                ping_parts.append(booster.mention)
+
+            if ping_parts:
+                await channel.send(
+                    f"{' '.join(ping_parts)}\n\n"
+                    "A new dispute has been opened. An admin will review this shortly.\n"
+                    "Please provide any additional information or evidence that may help resolve this issue."
+                )
+
+            print(f"[Webhook] Created dispute ticket for {order_number}: {channel.id}")
+            return web.json_response({"success": True, "channel_id": str(channel.id)})
+
+        except discord.Forbidden:
+            print("[Webhook] Failed to create dispute channel - insufficient permissions")
+            return web.json_response({"error": "Insufficient permissions"}, status=500)
+        except Exception as e:
+            print(f"[Webhook] Error creating dispute channel: {e}")
+            return web.json_response({"error": str(e)}, status=500)
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Dispute creation error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_dispute_resolved(request):
+    """Handle dispute resolution webhook - notifies users and deletes ticket channel."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_channel_id = data.get("discord_channel_id")
+        customer_discord_id = data.get("customer_discord_id")
+        booster_discord_id = data.get("booster_discord_id")
+        order_number = data.get("order_number")
+        resolution_type = data.get("resolution_type")
+        resolution_notes = data.get("resolution_notes")
+        refund_amount = data.get("refund_amount")
+
+        print(f"[Webhook] Resolving dispute for order {order_number}: {resolution_type}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Resolution type labels and colors
+        resolution_info = {
+            "full_refund": {"label": "Full Refund", "color": discord.Color.green(), "is_penalty": False},
+            "partial_refund": {"label": "Partial Refund", "color": discord.Color.gold(), "is_penalty": False},
+            "redo_service": {"label": "Redo Service", "color": discord.Color.blue(), "is_penalty": False},
+            "booster_warning": {"label": "Booster Warning", "color": discord.Color.orange(), "is_penalty": True},
+            "booster_suspended": {"label": "Booster Suspended", "color": discord.Color.red(), "is_penalty": True},
+            "no_action": {"label": "No Action Needed", "color": discord.Color.greyple(), "is_penalty": False},
+            "customer_banned": {"label": "Customer Banned", "color": discord.Color.dark_red(), "is_penalty": False},
+        }
+        r_info = resolution_info.get(resolution_type, {"label": resolution_type, "color": discord.Color.greyple(), "is_penalty": False})
+
+        # DM the customer with resolution
+        if customer_discord_id:
+            try:
+                customer = guild.get_member(int(customer_discord_id))
+                if not customer:
+                    customer = await guild.fetch_member(int(customer_discord_id))
+
+                if customer:
+                    customer_embed = discord.Embed(
+                        title="Dispute Resolved",
+                        description=f"Your dispute for order **{order_number}** has been resolved.",
+                        color=r_info["color"]
+                    )
+                    customer_embed.add_field(name="Resolution", value=r_info["label"], inline=True)
+                    if refund_amount:
+                        customer_embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
+                    customer_embed.add_field(name="Details", value=resolution_notes, inline=False)
+                    customer_embed.set_footer(text="Thank you for your patience.")
+
+                    try:
+                        await customer.send(embed=customer_embed)
+                        print(f"[Webhook] Sent resolution DM to customer {customer_discord_id}")
+                    except discord.Forbidden:
+                        print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Error DMing customer: {e}")
+
+        # DM the booster if there's a penalty
+        if booster_discord_id and r_info["is_penalty"]:
+            try:
+                booster = guild.get_member(int(booster_discord_id))
+                if not booster:
+                    booster = await guild.fetch_member(int(booster_discord_id))
+
+                if booster:
+                    booster_embed = discord.Embed(
+                        title="Dispute Resolution - Action Taken",
+                        description=f"A dispute for order **{order_number}** has resulted in action against your account.",
+                        color=r_info["color"]
+                    )
+                    booster_embed.add_field(name="Action", value=r_info["label"], inline=True)
+                    booster_embed.add_field(name="Reason", value=resolution_notes, inline=False)
+
+                    if resolution_type == "booster_warning":
+                        booster_embed.set_footer(text="Please review our guidelines to avoid future issues.")
+                    elif resolution_type == "booster_suspended":
+                        booster_embed.set_footer(text="Contact an admin if you wish to appeal this decision.")
+
+                    try:
+                        await booster.send(embed=booster_embed)
+                        print(f"[Webhook] Sent penalty DM to booster {booster_discord_id}")
+                    except discord.Forbidden:
+                        print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Error DMing booster: {e}")
+
+        # Handle the ticket channel
+        if discord_channel_id:
+            try:
+                channel = guild.get_channel(int(discord_channel_id))
+                if not channel:
+                    channel = await bot.fetch_channel(int(discord_channel_id))
+
+                if channel:
+                    # Send resolution message to channel
+                    resolve_embed = discord.Embed(
+                        title="Dispute Resolved",
+                        description="This dispute has been resolved by an administrator.",
+                        color=r_info["color"]
+                    )
+                    resolve_embed.add_field(name="Resolution", value=r_info["label"], inline=True)
+                    if refund_amount:
+                        resolve_embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
+                    resolve_embed.add_field(name="Details", value=resolution_notes, inline=False)
+                    resolve_embed.set_footer(text="This channel will be deleted in 60 seconds.")
+
+                    await channel.send(embed=resolve_embed)
+
+                    # Schedule channel deletion
+                    async def delete_channel_after_delay():
+                        await asyncio.sleep(60)
+                        try:
+                            await channel.delete(reason=f"Dispute resolved for order {order_number}")
+                            print(f"[Webhook] Deleted dispute channel {discord_channel_id}")
+                        except Exception as e:
+                            print(f"[Webhook] Error deleting channel: {e}")
+
+                    asyncio.create_task(delete_channel_after_delay())
+                    print(f"[Webhook] Scheduled deletion of dispute channel {discord_channel_id}")
+
+            except Exception as e:
+                print(f"[Webhook] Error handling dispute channel: {e}")
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Dispute resolution error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def start_webhook_server():
+    """Start the webhook server."""
+    app = web.Application()
+    app.router.add_post("/webhook/order-complete", handle_order_complete)
+    app.router.add_post("/webhook/order-created", handle_order_created)
+    app.router.add_post("/webhook/booster-payout", handle_booster_payout)
+    app.router.add_post("/webhook/notification", handle_notification)
+    app.router.add_post("/webhook/new-application", handle_new_application)
+    app.router.add_post("/webhook/application-result", handle_application_result)
+    app.router.add_post("/webhook/new-review", handle_new_review)
+    app.router.add_post("/webhook/screenshot-uploaded", handle_screenshot_uploaded)
+    app.router.add_post("/webhook/tracking-update", handle_tracking_update)
+    app.router.add_post("/webhook/dispute-created", handle_dispute_created)
+    app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", 8080)
+    await site.start()
+    print("[Webhook] Server started on port 8080")
+
+
+@bot.tree.command(name="ping", description="Check if the bot is responsive")
+async def ping(interaction: discord.Interaction):
+    latency = round(bot.latency * 1000)
+    await interaction.response.send_message(f"Pong! Latency: {latency}ms", ephemeral=True)
+
+
+@bot.tree.command(name="help", description="Show available commands")
+async def help_command(interaction: discord.Interaction):
+    embed = discord.Embed(
+        title="Infinity Boost Commands",
+        color=discord.Color.gold()
+    )
+
+    embed.add_field(
+        name="Customer Commands",
+        value=(
+            "`/services` - Browse available services\n"
+            "`/order` - Create a new order\n"
+            "`/quickorder` - Quick order from popular services\n"
+            "`/mystatus [order_number]` - Check your order status\n"
+            "`/myorders` - View your order history\n"
+            "`/profile` - View your loyalty status & stats\n"
+            "`/apply-booster` - Apply to join our boosting team"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="Booster Commands",
+        value=(
+            "`/booster available` - Toggle your availability\n"
+            "`/booster myorders` - View your assigned orders\n"
+            "`/booster complete <order>` - Mark order complete\n"
+            "`/booster earnings` - View your earnings stats\n"
+            "*Click the Roll button on orders to claim them*"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="Admin Commands",
+        value=(
+            "`/admin orders` - View all orders\n"
+            "`/admin assign <order> <booster>` - Assign booster\n"
+            "`/admin confirm <order>` - Confirm payment\n"
+            "`/admin stats` - View statistics\n"
+            "`/report` - Generate performance report"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="Support",
+        value=(
+            "`/ticket` - Create a support ticket\n"
+            "*Use the Quick Replies button in tickets for common responses*"
+        ),
+        inline=False
+    )
+
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+async def main():
+    """Main entry point - starts both bot and webhook server."""
+    # Start webhook server
+    await start_webhook_server()
+
+    # Start bot
+    async with bot:
+        await bot.start(Config.BOT_TOKEN)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

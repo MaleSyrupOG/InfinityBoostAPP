@@ -1,0 +1,378 @@
+import { useState, useEffect } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { ordersApi, customerApi, Order } from '../services/api'
+import OrderTimeline from '../components/OrderTimeline'
+import LiveTracker from '../components/LiveTracker'
+import ScreenshotGallery from '../components/ScreenshotGallery'
+import FeedbackSurvey from '../components/FeedbackSurvey'
+import SaveAsFavorite from '../components/SaveAsFavorite'
+import { useAuth } from '../context/AuthContext'
+
+const statusConfig = {
+  pending: { label: 'Pending Payment', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
+  confirmed: { label: 'Payment Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
+  in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
+  completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
+  cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
+}
+
+function OrderLookup() {
+  const { isAuthenticated } = useAuth()
+  const [searchParams] = useSearchParams()
+  const [orderNumber, setOrderNumber] = useState('')
+  const [order, setOrder] = useState<Order | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // Check if order already has a review
+  const { data: hasReviewData, refetch: refetchHasReview } = useQuery({
+    queryKey: ['hasReview', order?.id],
+    queryFn: () => customerApi.checkHasReview(order!.id),
+    enabled: !!order && order.status === 'completed' && isAuthenticated,
+  })
+
+  const hasReview = hasReviewData?.data?.has_review ?? false
+
+  const lookupOrder = useMutation({
+    mutationFn: (num: string) => ordersApi.lookup(num),
+    onSuccess: (response) => {
+      setOrder(response.data)
+      setError(null)
+    },
+    onError: (err: any) => {
+      if (err.response?.status === 403) {
+        setError('You can only view your own orders.')
+      } else if (err.response?.status === 401) {
+        setError('Please log in to view orders.')
+      } else {
+        setError('Order not found. Please check the order number.')
+      }
+      setOrder(null)
+    },
+  })
+
+  // Auto-load order from URL query parameter
+  useEffect(() => {
+    const orderFromUrl = searchParams.get('order')
+    if (orderFromUrl && isAuthenticated && !order) {
+      setOrderNumber(orderFromUrl.toUpperCase())
+      lookupOrder.mutate(orderFromUrl)
+    }
+  }, [searchParams, isAuthenticated])
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (orderNumber.trim()) {
+      lookupOrder.mutate(orderNumber.trim())
+    }
+  }
+
+  const formatGold = (amount: number) => {
+    return amount.toLocaleString()
+  }
+
+  // Check if order is a custom order (price TBD)
+  const isCustomOrder = (order: Order) => {
+    return order.total_gold === 0
+  }
+
+  const formatPrice = (order: Order) => {
+    if (isCustomOrder(order)) {
+      return 'Price TBD'
+    }
+    return `${formatGold(order.total_gold)}g`
+  }
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+
+  return (
+    <div className="py-8 sm:py-12">
+      <div className="container mx-auto px-4 max-w-2xl">
+        <div className="text-center mb-8 sm:mb-12">
+          <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Order Lookup</h1>
+          <p className="text-sm sm:text-base text-gray-400">
+            Enter your order number to check the status of your boost.
+          </p>
+        </div>
+
+        {/* Login Required Message */}
+        {!isAuthenticated && (
+          <div className="bg-yellow-500/20 border border-yellow-500 rounded-lg p-3 sm:p-4 text-yellow-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
+            Please log in with Discord to look up your orders.
+          </div>
+        )}
+
+        {/* Search Form */}
+        <form onSubmit={handleSubmit} className="card mb-6 sm:mb-8">
+          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+            <input
+              type="text"
+              value={orderNumber}
+              onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
+              placeholder="Enter order number (e.g., WOW-0001)"
+              className="input flex-1"
+              disabled={!isAuthenticated}
+            />
+            <button
+              type="submit"
+              disabled={lookupOrder.isPending || !isAuthenticated}
+              className="btn-primary px-6 sm:px-8 py-2"
+            >
+              {lookupOrder.isPending ? 'Searching...' : 'Search'}
+            </button>
+          </div>
+        </form>
+
+        {/* Error Message */}
+        {error && (
+          <div className="bg-red-500/20 border border-red-500 rounded-lg p-3 sm:p-4 text-red-400 text-center text-sm sm:text-base mb-6 sm:mb-8">
+            {error}
+          </div>
+        )}
+
+        {/* Order Details */}
+        {order && (
+          <div className="card p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
+              <div className="flex items-center gap-4">
+                <h2 className="text-xl sm:text-2xl font-bold">{order.order_number}</h2>
+                {order.service_id && (
+                  <SaveAsFavorite
+                    serviceId={order.service_id}
+                    serviceName={order.order_number}
+                    characterName={order.character_name}
+                    characterRealm={order.character_realm}
+                    characterClass={order.character_class || undefined}
+                    faction={order.faction}
+                    region={order.region}
+                    selectedOptions={order.selected_options || undefined}
+                  />
+                )}
+              </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs sm:text-sm font-medium w-fit ${
+                  statusConfig[order.status].bg
+                } ${statusConfig[order.status].color}`}
+              >
+                {statusConfig[order.status].label}
+              </span>
+            </div>
+
+            {/* Progress Bar */}
+            <div className="mb-6 sm:mb-8">
+              <div className="flex justify-between mb-2">
+                {['pending', 'confirmed', 'in_progress', 'completed'].map((step, index) => {
+                  const steps = ['pending', 'confirmed', 'in_progress', 'completed']
+                  const currentIndex = steps.indexOf(order.status)
+                  const isActive = index <= currentIndex
+                  const isCurrent = step === order.status
+
+                  return (
+                    <div
+                      key={step}
+                      className={`flex flex-col items-center ${
+                        isActive ? 'text-wow-gold' : 'text-gray-600'
+                      }`}
+                    >
+                      <div
+                        className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-bold ${
+                          isActive ? 'bg-wow-gold text-black' : 'bg-gray-700'
+                        } ${isCurrent ? 'ring-2 ring-wow-gold ring-offset-2 ring-offset-wow-card' : ''}`}
+                      >
+                        {index + 1}
+                      </div>
+                      <span className="text-xs mt-1 hidden sm:block">
+                        {statusConfig[step as keyof typeof statusConfig].label.split(' ')[0]}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-wow-gold transition-all duration-500"
+                  style={{
+                    width: `${
+                      (['pending', 'confirmed', 'in_progress', 'completed'].indexOf(
+                        order.status
+                      ) +
+                        1) *
+                      25
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Order Info */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Order Details</h3>
+                <dl className="space-y-2">
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Total Price</dt>
+                    <dd className={`font-bold ${isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}`}>
+                      {formatPrice(order)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Gold Paid</dt>
+                    <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
+                      {formatGold(order.gold_paid)}g
+                    </dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Region</dt>
+                    <dd>{order.region.toUpperCase()}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Created</dt>
+                    <dd>{formatDate(order.created_at)}</dd>
+                  </div>
+                  {order.completed_at && (
+                    <div className="flex justify-between">
+                      <dt className="text-gray-400">Completed</dt>
+                      <dd>{formatDate(order.completed_at)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+
+              <div>
+                <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Character</h3>
+                <dl className="space-y-2 text-sm sm:text-base">
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Name</dt>
+                    <dd>{order.character_name}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Realm</dt>
+                    <dd>{order.character_realm}</dd>
+                  </div>
+                  {order.character_class && (
+                    <div className="flex justify-between">
+                      <dt className="text-gray-400">Class</dt>
+                      <dd className="capitalize">{order.character_class}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <dt className="text-gray-400">Faction</dt>
+                    <dd
+                      className={
+                        order.faction === 'alliance'
+                          ? 'text-blue-400'
+                          : 'text-red-400'
+                      }
+                    >
+                      {order.faction.charAt(0).toUpperCase() + order.faction.slice(1)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+
+            {order.notes && (
+              <div className="mt-6 pt-6 border-t border-gray-700">
+                <h3 className="text-lg font-bold mb-2">Notes</h3>
+                <p className="text-gray-400">{order.notes}</p>
+              </div>
+            )}
+
+            {/* Status-specific messages */}
+            <div className="mt-6 pt-6 border-t border-gray-700">
+              {order.status === 'pending' && isCustomOrder(order) && (
+                <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
+                  <p className="text-purple-400">
+                    <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request
+                    and provide a price quote in your Discord ticket. Please check your ticket channel.
+                  </p>
+                </div>
+              )}
+              {order.status === 'pending' && !isCustomOrder(order) && (
+                <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
+                  <p className="text-yellow-400">
+                    <strong>Awaiting Payment:</strong> Please trade{' '}
+                    {formatGold(order.total_gold - order.gold_paid)}g to our designated
+                    character. Contact us on Discord for details.
+                  </p>
+                </div>
+              )}
+              {order.status === 'confirmed' && (
+                <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
+                  <p className="text-green-400">
+                    <strong>Payment Confirmed!</strong> Your order is in queue and will
+                    be assigned to a booster soon.
+                  </p>
+                </div>
+              )}
+              {order.status === 'in_progress' && (
+                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
+                  <p className="text-blue-400">
+                    <strong>In Progress:</strong> A booster is currently working on your
+                    order. You'll be notified when it's complete.
+                  </p>
+                </div>
+              )}
+              {order.status === 'completed' && (
+                <div className="bg-wow-gold/10 border border-wow-gold/50 rounded p-4">
+                  <p className="text-wow-gold">
+                    <strong>Completed!</strong> Your boost has been completed. Thank you
+                    for using our services!
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Live Tracking for in-progress orders */}
+        {order && order.status === 'in_progress' && (
+          <div className="mt-8">
+            <LiveTracker orderId={order.id} orderStatus={order.status} />
+          </div>
+        )}
+
+        {/* Screenshot Gallery */}
+        {order && (order.status === 'in_progress' || order.status === 'completed') && (
+          <div className="mt-8">
+            <ScreenshotGallery orderId={order.id} orderStatus={order.status} />
+          </div>
+        )}
+
+        {/* Order Timeline for in-progress orders */}
+        {order && (order.status === 'in_progress' || order.status === 'completed') && (
+          <div className="mt-8">
+            <OrderTimeline
+              orderId={order.id}
+              orderStatus={order.status}
+              createdAt={order.created_at}
+              completedAt={order.completed_at}
+            />
+          </div>
+        )}
+
+        {/* Feedback Survey for completed orders */}
+        {order && order.status === 'completed' && (
+          <div className="mt-8">
+            <FeedbackSurvey
+              orderId={order.id}
+              orderStatus={order.status}
+              hasReview={hasReview}
+              onReviewSubmitted={() => refetchHasReview()}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default OrderLookup

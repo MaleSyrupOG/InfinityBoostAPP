@@ -1,0 +1,659 @@
+"""Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from pydantic import BaseModel, field_validator
+from uuid import UUID
+from datetime import datetime, timedelta
+import os
+import uuid as uuid_mod
+import aiofiles
+import httpx
+
+from app.database import get_db
+from app.models.user import User, UserRole
+from app.models.order import Order, OrderStatus, BoostStep
+from app.models.service import Service
+from app.models.customer_experience import OrderFavorite, OrderScreenshot
+from app.services.auth import get_current_user
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+router = APIRouter(tags=["Customer Experience"])
+
+UPLOAD_DIR = "/app/uploads/screenshots"
+
+
+# ==================== SCHEMAS ====================
+
+class OrderFavoriteCreate(BaseModel):
+    name: str
+    service_id: UUID
+    character_name: str
+    character_realm: str
+    character_class: str | None = None
+    faction: str
+    region: str
+    selected_options: dict | None = None
+
+
+class OrderFavoriteResponse(BaseModel):
+    id: UUID
+    name: str
+    service_id: UUID
+    service_name: str
+    character_name: str
+    character_realm: str
+    character_class: str | None
+    faction: str
+    region: str
+    selected_options: dict | None
+    times_used: int
+    last_used_at: datetime | None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ReorderFromFavoriteRequest(BaseModel):
+    favorite_id: UUID
+    notes: str | None = None
+
+
+class LiveTrackingUpdate(BaseModel):
+    step: str
+
+    @field_validator('step')
+    @classmethod
+    def validate_step(cls, v):
+        valid_steps = [s.value for s in BoostStep]
+        if v not in valid_steps:
+            raise ValueError(f"Invalid step. Must be one of: {', '.join(valid_steps)}")
+        return v
+
+
+class LiveTrackingResponse(BaseModel):
+    order_id: UUID
+    order_number: str
+    current_step: str | None
+    step_name: str
+    step_description: str
+    step_order: int
+    total_steps: int
+    step_updated_at: datetime | None
+    started_at: datetime | None
+    estimated_completion: datetime | None
+    service_name: str
+
+    class Config:
+        from_attributes = True
+
+
+class OrderScreenshotResponse(BaseModel):
+    id: UUID
+    order_id: UUID
+    image_url: str
+    caption: str | None
+    booster_name: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ETAResponse(BaseModel):
+    order_id: UUID
+    started_at: datetime | None
+    estimated_minutes: int | None
+    estimated_completion: datetime | None
+    elapsed_minutes: int | None
+    remaining_minutes: int | None
+    progress_percent: int | None
+
+
+# Step information
+STEP_INFO = {
+    "waiting": {"name": "Waiting to Start", "description": "Your booster will begin shortly", "order": 1},
+    "preparing": {"name": "Preparing", "description": "Booster is getting ready", "order": 2},
+    "in_progress": {"name": "In Progress", "description": "Your boost is underway", "order": 3},
+    "final_stage": {"name": "Final Stage", "description": "Almost there!", "order": 4},
+    "wrapping_up": {"name": "Wrapping Up", "description": "Finishing final details", "order": 5},
+    "completed": {"name": "Completed", "description": "Your boost is complete!", "order": 6},
+}
+TOTAL_STEPS = len(STEP_INFO)
+
+
+# ==================== ORDER FAVORITES ====================
+
+@router.get("/customer/favorites", response_model=list[OrderFavoriteResponse])
+async def list_favorites(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get user's saved order favorites."""
+    result = await db.execute(
+        select(OrderFavorite)
+        .where(OrderFavorite.user_id == user.id)
+        .order_by(OrderFavorite.times_used.desc(), OrderFavorite.created_at.desc())
+    )
+    favorites = result.scalars().all()
+
+    response = []
+    for fav in favorites:
+        service_result = await db.execute(select(Service).where(Service.id == fav.service_id))
+        service = service_result.scalar_one_or_none()
+        service_name = service.name if service else "[Deleted Service]"
+
+        response.append(OrderFavoriteResponse(
+            id=fav.id,
+            name=fav.name,
+            service_id=fav.service_id,
+            service_name=service_name,
+            character_name=fav.character_name,
+            character_realm=fav.character_realm,
+            character_class=fav.character_class,
+            faction=fav.faction,
+            region=fav.region,
+            selected_options=fav.selected_options,
+            times_used=fav.times_used,
+            last_used_at=fav.last_used_at,
+            created_at=fav.created_at
+        ))
+
+    return response
+
+
+@router.post("/customer/favorites", response_model=OrderFavoriteResponse)
+async def create_favorite(
+    data: OrderFavoriteCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Save an order configuration as a favorite."""
+    # Check limit (max 20 favorites)
+    count_result = await db.execute(
+        select(func.count()).where(OrderFavorite.user_id == user.id)
+    )
+    count = count_result.scalar()
+    if count >= 20:
+        raise HTTPException(status_code=400, detail="Maximum 20 favorites allowed")
+
+    # Verify service exists
+    service_result = await db.execute(select(Service).where(Service.id == data.service_id))
+    service = service_result.scalar_one_or_none()
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+
+    favorite = OrderFavorite(
+        user_id=user.id,
+        service_id=data.service_id,
+        name=data.name,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        character_class=data.character_class,
+        faction=data.faction.lower(),
+        region=data.region.lower(),
+        selected_options=data.selected_options
+    )
+    db.add(favorite)
+    await db.commit()
+    await db.refresh(favorite)
+
+    return OrderFavoriteResponse(
+        id=favorite.id,
+        name=favorite.name,
+        service_id=favorite.service_id,
+        service_name=service.name,
+        character_name=favorite.character_name,
+        character_realm=favorite.character_realm,
+        character_class=favorite.character_class,
+        faction=favorite.faction,
+        region=favorite.region,
+        selected_options=favorite.selected_options,
+        times_used=favorite.times_used,
+        last_used_at=favorite.last_used_at,
+        created_at=favorite.created_at
+    )
+
+
+@router.delete("/customer/favorites/{favorite_id}")
+async def delete_favorite(
+    favorite_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete a saved favorite."""
+    result = await db.execute(
+        select(OrderFavorite).where(
+            OrderFavorite.id == favorite_id,
+            OrderFavorite.user_id == user.id
+        )
+    )
+    favorite = result.scalar_one_or_none()
+
+    if not favorite:
+        raise HTTPException(status_code=404, detail="Favorite not found")
+
+    await db.delete(favorite)
+    await db.commit()
+
+    return {"success": True}
+
+
+@router.post("/customer/favorites/{favorite_id}/reorder")
+async def reorder_from_favorite(
+    favorite_id: UUID,
+    notes: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create a new order from a saved favorite."""
+    from app.models.order import Order, Faction, Region
+
+    result = await db.execute(
+        select(OrderFavorite).where(
+            OrderFavorite.id == favorite_id,
+            OrderFavorite.user_id == user.id
+        )
+    )
+    favorite = result.scalar_one_or_none()
+
+    if not favorite:
+        raise HTTPException(status_code=404, detail="Favorite not found")
+
+    # Get service to calculate price
+    service_result = await db.execute(select(Service).where(Service.id == favorite.service_id))
+    service = service_result.scalar_one_or_none()
+
+    if not service or not service.is_active:
+        raise HTTPException(status_code=400, detail="Service is no longer available")
+
+    # Calculate price
+    total_gold = service.get_price(favorite.region)
+
+    # Generate order number
+    count_result = await db.execute(select(func.count()).select_from(Order))
+    count = count_result.scalar() or 0
+    order_number = f"WOW-{count + 1:04d}"
+
+    # Create order
+    order = Order(
+        order_number=order_number,
+        customer_id=user.id,
+        service_id=favorite.service_id,
+        total_gold=total_gold,
+        character_name=favorite.character_name,
+        character_realm=favorite.character_realm,
+        character_class=favorite.character_class,
+        faction=Faction(favorite.faction),
+        region=Region(favorite.region),
+        selected_options=favorite.selected_options,
+        notes=notes
+    )
+    db.add(order)
+
+    # Update favorite usage stats
+    favorite.times_used += 1
+    favorite.last_used_at = datetime.utcnow()
+
+    await db.commit()
+    await db.refresh(order)
+
+    return {
+        "success": True,
+        "order_id": str(order.id),
+        "order_number": order.order_number,
+        "total_gold": order.total_gold
+    }
+
+
+# ==================== LIVE BOOSTER TRACKING ====================
+
+@router.get("/orders/{order_id}/tracking", response_model=LiveTrackingResponse)
+async def get_order_tracking(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get live tracking status for an order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Allow customer, booster, or admin
+    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Get service name
+    service_name = "[Deleted Service]"
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+        if service:
+            service_name = service.name
+
+    # Get step info
+    current_step = order.current_step.value if order.current_step else "waiting"
+    step_info = STEP_INFO.get(current_step, STEP_INFO["waiting"])
+
+    # Calculate estimated completion
+    estimated_completion = None
+    if order.started_at and order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+        if service and service.estimated_minutes:
+            estimated_completion = order.started_at + timedelta(minutes=service.estimated_minutes)
+
+    return LiveTrackingResponse(
+        order_id=order.id,
+        order_number=order.order_number,
+        current_step=current_step,
+        step_name=step_info["name"],
+        step_description=step_info["description"],
+        step_order=step_info["order"],
+        total_steps=TOTAL_STEPS,
+        step_updated_at=order.step_updated_at,
+        started_at=order.started_at,
+        estimated_completion=estimated_completion,
+        service_name=service_name
+    )
+
+
+@router.patch("/orders/{order_id}/tracking")
+async def update_order_tracking(
+    order_id: UUID,
+    data: LiveTrackingUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update the current step of an order (booster/admin only)."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Only booster or admin can update
+    if order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Only assigned booster or admin can update tracking")
+
+    # Update step
+    order.current_step = BoostStep(data.step)
+    order.step_updated_at = datetime.utcnow()
+
+    # If step is "in_progress" and started_at is not set, set it
+    if data.step == "in_progress" and not order.started_at:
+        order.started_at = datetime.utcnow()
+
+    await db.commit()
+
+    # Send webhook to notify customer of tracking update
+    try:
+        # Get customer info
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+
+        # Get service name
+        service_name = "Unknown"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+
+        step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
+
+        if customer and customer.discord_id:
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
+                    json={
+                        "customer_discord_id": customer.discord_id,
+                        "order_number": order.order_number,
+                        "service_name": service_name,
+                        "step_name": step_info["name"],
+                        "step_description": step_info["description"],
+                        "step_order": step_info["order"],
+                        "total_steps": TOTAL_STEPS,
+                        "booster_name": user.discord_username,
+                    },
+                    headers={"X-Bot-Key": BOT_API_KEY},
+                    timeout=10.0
+                )
+    except Exception as e:
+        print(f"Failed to send tracking webhook: {e}")
+
+    return {"success": True, "current_step": data.step}
+
+
+# ==================== ESTIMATED COMPLETION TIME ====================
+
+@router.get("/orders/{order_id}/eta", response_model=ETAResponse)
+async def get_order_eta(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get estimated completion time for an order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Allow customer, booster, or admin
+    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    estimated_minutes = None
+    estimated_completion = None
+    elapsed_minutes = None
+    remaining_minutes = None
+    progress_percent = None
+
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+        if service:
+            estimated_minutes = service.estimated_minutes
+
+    if order.started_at and estimated_minutes:
+        estimated_completion = order.started_at + timedelta(minutes=estimated_minutes)
+        elapsed = datetime.utcnow() - order.started_at
+        elapsed_minutes = int(elapsed.total_seconds() / 60)
+        remaining_minutes = max(0, estimated_minutes - elapsed_minutes)
+        progress_percent = min(100, int((elapsed_minutes / estimated_minutes) * 100))
+
+    return ETAResponse(
+        order_id=order.id,
+        started_at=order.started_at,
+        estimated_minutes=estimated_minutes,
+        estimated_completion=estimated_completion,
+        elapsed_minutes=elapsed_minutes,
+        remaining_minutes=remaining_minutes,
+        progress_percent=progress_percent
+    )
+
+
+# ==================== ORDER SCREENSHOTS ====================
+
+@router.get("/orders/{order_id}/screenshots", response_model=list[OrderScreenshotResponse])
+async def list_order_screenshots(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get screenshots for an order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Allow customer, booster, or admin
+    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    result = await db.execute(
+        select(OrderScreenshot)
+        .where(OrderScreenshot.order_id == order_id)
+        .order_by(OrderScreenshot.created_at.asc())
+    )
+    screenshots = result.scalars().all()
+
+    response = []
+    for ss in screenshots:
+        booster_result = await db.execute(select(User).where(User.id == ss.booster_id))
+        booster = booster_result.scalar_one()
+        response.append(OrderScreenshotResponse(
+            id=ss.id,
+            order_id=ss.order_id,
+            image_url=ss.image_url,
+            caption=ss.caption,
+            booster_name=booster.discord_username,
+            created_at=ss.created_at
+        ))
+
+    return response
+
+
+@router.post("/orders/{order_id}/screenshots", response_model=OrderScreenshotResponse)
+async def upload_order_screenshot(
+    order_id: UUID,
+    file: UploadFile = File(...),
+    caption: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Upload a screenshot for an order (booster/admin only)."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Only booster or admin can upload
+    if order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Only assigned booster or admin can upload screenshots")
+
+    # Validate file
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File must be an image")
+
+    # Check file size (max 5MB)
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+
+    # Check screenshot limit per order (max 20)
+    count_result = await db.execute(
+        select(func.count()).where(OrderScreenshot.order_id == order_id)
+    )
+    count = count_result.scalar()
+    if count >= 20:
+        raise HTTPException(status_code=400, detail="Maximum 20 screenshots per order")
+
+    # Save file
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    ext = file.filename.split(".")[-1] if file.filename and "." in file.filename else "png"
+    filename = f"{uuid_mod.uuid4()}.{ext}"
+    filepath = os.path.join(UPLOAD_DIR, filename)
+
+    async with aiofiles.open(filepath, "wb") as f:
+        await f.write(content)
+
+    image_url = f"/api/uploads/screenshots/{filename}"
+
+    screenshot = OrderScreenshot(
+        order_id=order_id,
+        booster_id=user.id,
+        image_url=image_url,
+        caption=caption
+    )
+    db.add(screenshot)
+    await db.commit()
+    await db.refresh(screenshot)
+
+    # Send webhook to notify customer of screenshot upload
+    try:
+        # Get customer info
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+
+        # Get service name
+        service_name = "Unknown"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+
+        # Get screenshot count
+        screenshot_count = count + 1
+
+        if customer and customer.discord_id:
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/screenshot-uploaded",
+                    json={
+                        "customer_discord_id": customer.discord_id,
+                        "order_number": order.order_number,
+                        "service_name": service_name,
+                        "booster_name": user.discord_username,
+                        "caption": caption,
+                        "screenshot_count": screenshot_count,
+                        "image_path": filepath,  # Full path for bot to read
+                        "image_filename": filename,
+                    },
+                    headers={"X-Bot-Key": BOT_API_KEY},
+                    timeout=10.0
+                )
+    except Exception as e:
+        print(f"Failed to send screenshot webhook: {e}")
+
+    return OrderScreenshotResponse(
+        id=screenshot.id,
+        order_id=screenshot.order_id,
+        image_url=screenshot.image_url,
+        caption=screenshot.caption,
+        booster_name=user.discord_username,
+        created_at=screenshot.created_at
+    )
+
+
+@router.delete("/orders/{order_id}/screenshots/{screenshot_id}")
+async def delete_order_screenshot(
+    order_id: UUID,
+    screenshot_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete a screenshot (uploader or admin only)."""
+    result = await db.execute(
+        select(OrderScreenshot).where(
+            OrderScreenshot.id == screenshot_id,
+            OrderScreenshot.order_id == order_id
+        )
+    )
+    screenshot = result.scalar_one_or_none()
+
+    if not screenshot:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+
+    # Only uploader or admin can delete
+    if screenshot.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
+
+    # Delete file
+    filepath = f"/app{screenshot.image_url}"
+    if os.path.exists(filepath):
+        os.remove(filepath)
+
+    await db.delete(screenshot)
+    await db.commit()
+
+    return {"success": True}

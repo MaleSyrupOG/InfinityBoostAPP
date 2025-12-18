@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: wow_pos_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+      POSTGRES_DB: wow_pos
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: wow_pos_backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-changeme}@db:5432/wow_pos
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+      DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
+      ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-0}
+      BOOSTER_ROLE_ID: ${BOOSTER_ROLE_ID:-0}
+      SECRET_KEY: ${SECRET_KEY}
+      BOT_API_KEY: ${BOT_API_KEY}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      BOT_WEBHOOK_URL: http://bot:8080
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - uploads_data:/app/uploads
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Discord Bot
+  bot:
+    build:
+      context: ./bot
+      dockerfile: Dockerfile
+    container_name: wow_pos_bot
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-changeme}@db:5432/wow_pos
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+      API_URL: http://backend:8000
+      BOT_API_KEY: ${BOT_API_KEY}
+      ORDER_CHANNEL_ID: ${ORDER_CHANNEL_ID:-0}
+      TICKET_CATEGORY_ID: ${TICKET_CATEGORY_ID:-0}
+      ADMIN_ROLE_ID: ${ADMIN_ROLE_ID:-0}
+      BOOSTER_ROLE_ID: ${BOOSTER_ROLE_ID:-0}
+      AUDIT_LOG_CHANNEL_ID: ${AUDIT_LOG_CHANNEL_ID:-0}
+      ORDER_STATUS_CHANNEL_ID: ${ORDER_STATUS_CHANNEL_ID:-0}
+      TRANSCRIPT_CHANNEL_ID: ${TRANSCRIPT_CHANNEL_ID:-0}
+      BOOSTER_APPLICATIONS_CHANNEL_ID: ${BOOSTER_APPLICATIONS_CHANNEL_ID:-0}
+      WFPAYMENT_CATEGORY_ID: ${WFPAYMENT_CATEGORY_ID:-0}
+      CREATE_ORDER_CHANNEL_ID: ${CREATE_ORDER_CHANNEL_ID:-0}
+      DISPUTE_CATEGORY_ID: ${DISPUTE_CATEGORY_ID:-0}
+      TICKET_INACTIVE_HOURS: ${TICKET_INACTIVE_HOURS:-48}
+      PAYMENT_DEADLINE_HOURS: ${PAYMENT_DEADLINE_HOURS:-24}
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    volumes:
+      - ./bot:/app
+      - uploads_data:/app/uploads
+    command: python main.py
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: wow_pos_frontend
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000}
+      VITE_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      VITE_DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm run dev -- --host
+
+volumes:
+  postgres_data:
+  uploads_data:

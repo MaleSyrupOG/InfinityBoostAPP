@@ -1,0 +1,114 @@
+import { Bundle } from '../services/api'
+import { Link } from 'react-router-dom'
+
+interface BundleCardProps {
+  bundle: Bundle
+  region?: string
+}
+
+function BundleCard({ bundle, region = 'eu' }: BundleCardProps) {
+  const formatGold = (amount: number) => {
+    return amount.toLocaleString()
+  }
+
+  const getOriginalPrice = () => {
+    // Calculate what the bundle would cost without discount
+    if (bundle.discount_type === 'percentage') {
+      return Math.round(bundle.price / (1 - bundle.discount_value / 100))
+    } else {
+      return bundle.price + bundle.discount_value
+    }
+  }
+
+  const originalPrice = getOriginalPrice()
+  const savings = originalPrice - bundle.price
+
+  return (
+    <div className="card p-4 hover:border-wow-gold/50 transition-colors group">
+      {/* Bundle Image */}
+      {bundle.image_url ? (
+        <div className="relative h-32 mb-4 rounded-lg overflow-hidden">
+          <img
+            src={bundle.image_url}
+            alt={bundle.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+          <div className="absolute bottom-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-1 rounded">
+            BUNDLE DEAL
+          </div>
+        </div>
+      ) : (
+        <div className="relative h-32 mb-4 rounded-lg overflow-hidden bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
+          <span className="text-4xl">📦</span>
+          <div className="absolute bottom-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-1 rounded">
+            BUNDLE DEAL
+          </div>
+        </div>
+      )}
+
+      {/* Bundle Info */}
+      <h3 className="font-bold text-lg mb-2 group-hover:text-wow-gold transition-colors">
+        {bundle.name}
+      </h3>
+      <p className="text-gray-400 text-sm mb-3 line-clamp-2">
+        {bundle.description}
+      </p>
+
+      {/* Included Services */}
+      <div className="mb-4">
+        <span className="text-xs text-gray-500 uppercase tracking-wide">Includes:</span>
+        <ul className="mt-1 space-y-1">
+          {bundle.items.slice(0, 3).map((item) => (
+            <li key={item.id} className="flex items-center gap-2 text-sm">
+              <span className="text-green-400">✓</span>
+              <span className="text-gray-300">
+                {item.quantity > 1 && <span className="text-wow-gold">{item.quantity}x </span>}
+                {item.service_name}
+              </span>
+            </li>
+          ))}
+          {bundle.items.length > 3 && (
+            <li className="text-xs text-gray-500">
+              +{bundle.items.length - 3} more services
+            </li>
+          )}
+        </ul>
+      </div>
+
+      {/* Pricing */}
+      <div className="border-t border-gray-700 pt-3">
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <span className="text-gray-500 line-through text-sm mr-2">
+              {formatGold(originalPrice)}g
+            </span>
+            <span className="text-wow-gold font-bold text-xl">
+              {formatGold(bundle.price)}g
+            </span>
+          </div>
+          <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
+            SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
+          </div>
+        </div>
+
+        {/* Limited availability */}
+        {bundle.max_purchases && (
+          <div className="text-xs text-gray-500 mb-2">
+            {bundle.max_purchases - bundle.times_purchased} of {bundle.max_purchases} remaining
+          </div>
+        )}
+
+        {/* CTA */}
+        <Link
+          to={`/bundle/${bundle.id}`}
+          className="block w-full btn-primary text-center py-2 mt-2"
+        >
+          View Bundle
+        </Link>
+      </div>
+    </div>
+  )
+}
+
+export default BundleCard

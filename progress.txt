@@ -1,0 +1,2083 @@
+WoW POS System - Development Progress
+======================================
+Last Updated: 2025-12-19
+
+=== COMPLETED FEATURES ===
+
+1. CORE SYSTEM
+   - Discord bot with slash commands
+   - FastAPI backend with PostgreSQL
+   - React frontend with Tailwind CSS
+   - Docker Compose deployment
+   - Discord OAuth authentication with role-based access
+
+2. ORDER SYSTEM
+   - Order creation via Discord (/order command)
+   - Order creation via "Create Order" button embed
+   - Quick order templates (/quickorder) for popular services
+   - Order status tracking (/mystatus, /myorders)
+   - Order lookup on website
+   - Order roll system for booster assignment
+   - Payment confirmation workflow
+   - Order cancellation with cleanup
+
+3. TICKET SYSTEM
+   - Ticket creation (/ticket command)
+   - Order tickets (auto-created when booster assigned)
+   - Ticket transcripts saved before deletion
+   - Auto-close inactive tickets (48h default)
+   - Canned/Quick responses for staff
+   - Add user to ticket functionality
+
+4. BOOSTER FEATURES
+   - Booster availability toggle
+   - Order roll system with random selection
+   - Booster earnings tracker (/booster earnings)
+   - Assigned orders view (/booster myorders)
+   - Order completion (/booster complete)
+
+5. ADMIN FEATURES
+   - Order management (/admin orders, assign, confirm, cancel)
+   - Statistics dashboard (/admin stats)
+   - Performance reports (/report)
+   - Audit log channel for admin actions
+
+6. CUSTOMER FEATURES
+   - Customer profile with loyalty tiers (/profile)
+   - Loyalty system (New -> Bronze -> Silver -> Gold -> Platinum -> Diamond)
+   - Order history and tracking
+   - DM notifications for order updates
+
+7. AUTOMATED TASKS
+   - Order status channel (live-updating dashboard)
+   - Payment deadline auto-cancel (24h default)
+   - Inactive ticket auto-close (48h default)
+   - Weekly performance reports (Sundays at 12:00 UTC)
+   - Cancellation cleanup (delete tickets, notify users)
+
+8. DISCORD ENHANCEMENTS
+   - Persistent "Create Order" button embed
+   - Quick order templates with buttons
+   - Canned responses in tickets
+   - Ticket transcripts
+   - Audit logging
+
+=== CONFIGURATION ===
+
+Required Environment Variables (.env):
+- DISCORD_CLIENT_ID
+- DISCORD_CLIENT_SECRET
+- DISCORD_BOT_TOKEN
+- DISCORD_GUILD_ID
+- ORDER_CHANNEL_ID
+- TICKET_CATEGORY_ID
+- ADMIN_ROLE_ID
+- BOOSTER_ROLE_ID
+- SECRET_KEY
+- BOT_API_KEY
+
+Optional Environment Variables:
+- CREATE_ORDER_CHANNEL_ID (for order button embed)
+- AUDIT_LOG_CHANNEL_ID (for admin action logging)
+- ORDER_STATUS_CHANNEL_ID (for live order dashboard)
+- TRANSCRIPT_CHANNEL_ID (for ticket transcripts)
+- TICKET_INACTIVE_HOURS (default: 48)
+- PAYMENT_DEADLINE_HOURS (default: 24)
+
+  To enable features, add these to your .env:
+  AUDIT_LOG_CHANNEL_ID=your_channel_id
+  ORDER_STATUS_CHANNEL_ID=your_channel_id
+  TRANSCRIPT_CHANNEL_ID=your_channel_id
+
+=== FILE STRUCTURE ===
+
+bot/
+├── main.py              - Bot entry point
+├── config.py            - Configuration
+├── cogs/
+│   ├── services.py      - Service browsing commands
+│   ├── orders.py        - Order creation and tracking
+│   ├── admin.py         - Admin commands
+│   ├── tickets.py       - Ticket system and booster commands
+│   └── utilities.py     - Automated tasks and utilities
+
+backend/
+├── app/
+│   ├── main.py          - FastAPI entry point
+│   ├── config.py        - Settings
+│   ├── database.py      - Database connection
+│   ├── models/          - SQLAlchemy models
+│   ├── schemas/         - Pydantic schemas
+│   ├── routers/         - API endpoints
+│   └── services/        - Business logic
+
+frontend/
+├── src/
+│   ├── App.tsx          - Main app component
+│   ├── pages/           - Page components
+│   ├── components/      - Reusable components
+│   ├── context/         - React context (Auth)
+│   ├── services/        - API client
+│   └── hooks/           - Custom hooks
+
+=== LOYALTY TIERS ===
+
+Tier         | Min Spent   | Discount
+-------------|-------------|----------
+New Customer | 0g          | 0%
+Bronze       | 100,000g    | 3%
+Silver       | 500,000g    | 5%
+Gold         | 1,000,000g  | 7%
+Platinum     | 5,000,000g  | 10%
+Diamond      | 10,000,000g | 15%
+
+=== COMMANDS REFERENCE ===
+
+Customer:
+- /services [category]    - Browse services
+- /order                  - Create order (modal)
+- /quickorder             - Quick order buttons
+- /mystatus [order]       - Check order status
+- /myorders               - View order history
+- /profile                - View loyalty status
+- /ticket [reason]        - Create support ticket
+
+Booster:
+- /booster available      - Toggle availability
+- /booster myorders       - View assigned orders
+- /booster complete       - Mark order complete
+- /booster earnings       - View earnings stats
+
+Admin:
+- /admin orders [status]  - View all orders
+- /admin assign           - Assign booster to order
+- /admin confirm          - Confirm payment
+- /admin cancel           - Cancel order
+- /admin stats            - View statistics
+- /report                 - Generate report
+
+=== CUSTOMER EXPERIENCE FEATURES (NEW) ===
+
+9. ORDER PROGRESS UPDATES (Discord)
+   - Boosters can post progress updates via /booster progress
+   - Progress percentage with visual bar
+   - Updates sent to ticket channel
+   - Customer DM notifications
+   - Backend API endpoint for progress tracking
+
+10. REAL-TIME WEBSOCKET NOTIFICATIONS (Website)
+    - Enhanced WebSocket hook with multiple event types
+    - Toast notification system
+    - Real-time updates for: new orders, progress, booster assigned, completed
+    - Auto-reconnect on disconnect
+
+11. REVIEWS SYSTEM (Both)
+    - Customer can submit reviews after order completion
+    - 1-5 star rating with optional comment
+    - Public/private review option
+    - Reviews displayed on website
+    - Updates booster's average rating
+
+12. REFERRAL SYSTEM (Discord)
+    - Each user gets a unique referral code
+    - /referral - View your code
+    - /apply-referral - Apply a friend's code
+    - 50,000g reward for both referrer and referred
+    - Backend tracking of referrals
+
+13. SAVED CHARACTERS (Website)
+    - Save up to 10 characters per user
+    - Set default character for quick ordering
+    - Manage characters from dashboard
+    - Character class and faction info
+
+14. WELCOME DM FLOW (Discord)
+    - Automatic DM when new member joins
+    - Getting started guide
+    - Service overview
+    - Referral and loyalty info
+
+15. ORDER TIMELINE (Website)
+    - Visual progress steps
+    - Progress updates from boosters
+    - Timestamps for each stage
+    - Integrated into order lookup
+
+16. BOOSTER PROFILES (Both)
+    - Profile cards with avatar, bio, specialties
+    - Availability status
+    - Completed orders count
+    - Average rating display
+    - API endpoints for listing boosters
+
+17. SCHEDULE BOOST (Discord)
+    - /schedule command for booking future boosts
+    - Select preferred date/time
+    - Service selection buttons
+    - Staff notification for scheduled orders
+
+=== SESSION 2025-12-12 ===
+
+18. DATABASE SCHEMA FIX
+    - Fixed missing 'scheduled_for' column error in orders table
+    - Reset database with correct schema
+
+19. SERVICE IMAGES FEATURE (Website)
+    - Added image upload endpoint to backend (POST /services/{id}/image)
+    - Added image delete endpoint (DELETE /services/{id}/image)
+    - Static files served from /uploads directory
+    - Frontend Services page displays images with gradient overlay
+    - Falls back to category icons when no image present
+
+20. ADMIN DASHBOARD - SERVICES MANAGEMENT
+    - New "Services" tab added to Admin Dashboard
+    - Full CRUD operations:
+      * Create new services (+ Add Service button)
+      * Edit existing services (name, description, prices, category)
+      * Delete services (with confirmation)
+      * Enable/Disable services (toggle visibility)
+    - Image upload directly on service cards
+    - Image delete functionality
+
+21. DISCORD BOT - SERVICES SYNC
+    - Bot now fetches services from API instead of hardcoded data
+    - /services command shows real database services
+    - Category dropdown fetches live data
+    - Prices synchronized between web and Discord
+
+22. GOLD SERVICES REMOVAL (Blizzard TOS Compliance)
+    - Removed GOLD category from backend ServiceCategory enum
+    - Removed Gold tab from frontend Services page
+    - Removed Gold option from Admin Dashboard category dropdown
+    - Removed Gold category from Discord bot
+    - Removed /goldrates command from Discord bot
+
+=== CURRENT SERVICE CATEGORIES ===
+
+- Mythic+ Dungeons (mythic_plus)
+- Raid Boosts (raid)
+- PvP Services (pvp)
+- Leveling (leveling)
+- Achievements (achievement)
+
+=== SERVICES IN DATABASE ===
+
+8 services created:
+- Mythic+ 10 Key (150K EU / 120K US)
+- Mythic+ 15 Key (300K EU / 250K US)
+- Mythic+ 20 Key (500K EU / 400K US)
+- Heroic Raid Full Clear (800K EU / 700K US)
+- Normal Raid Full Clear (200K EU / 180K US)
+- 2100 PvP Rating (1.2M EU / 1M US)
+- 1800 PvP Rating (500K EU / 400K US)
+- 1-70 Leveling (300K EU / 250K US)
+
+=== FILES MODIFIED (Session 2025-12-12) ===
+
+Backend:
+- backend/app/routers/services.py (added image upload/delete endpoints)
+- backend/app/main.py (added static files serving)
+- backend/app/models/service.py (removed GOLD enum)
+
+Frontend:
+- frontend/src/services/api.ts (added uploadImage, deleteImage, listAll methods)
+- frontend/src/pages/Services.tsx (added image display, removed gold category)
+- frontend/src/pages/AdminDashboard.tsx (added Services tab with full CRUD)
+
+Discord Bot:
+- bot/cogs/services.py (fetch from API, removed gold category and /goldrates)
+
+=== SESSION 2025-12-12 (Continued) ===
+
+23. NGROK PUBLIC ACCESS SETUP
+    - Exposed frontend (port 3000) to public web via ngrok
+    - Added ngrok host allowlist to vite.config.ts
+    - Configured Vite proxy to route /api to backend container
+
+24. DYNAMIC DISCORD OAUTH REDIRECT
+    - Fixed login redirect staying on ngrok domain instead of localhost
+    - Made redirect URI dynamic using window.location.origin
+    - Frontend passes redirect_uri to backend during OAuth exchange
+    - Backend auth endpoint accepts redirect_uri parameter
+    - Removed hardcoded VITE_DISCORD_REDIRECT_URI from docker-compose
+
+25. ORDER COMPLETION WEBHOOK
+    - Backend notifies Discord bot when order is completed from webapp
+    - Bot DMs customer with completion notification
+    - Ticket channel deleted after 60 seconds
+    - Webhook endpoint: POST /webhook/order-complete
+
+26. PAYMENT TICKET SYSTEM (WFPayment Category)
+    - New WFPayment category (ID: 1449068746579902747) for pending orders
+    - Payment tickets created automatically when order is created
+    - Shows payment instructions, order details, total gold
+    - Customer and admin role have access
+    - Ticket deleted when payment confirmed, order posted for booster roll
+    - Works for both Discord and webapp orders
+    - Webhook endpoint: POST /webhook/order-created
+
+27. COMPREHENSIVE TRANSACTION TRACKING SYSTEM
+    - Enhanced Transaction model with new fields:
+      * paid_by_discord_id, paid_by_character, paid_by_realm
+      * payment_method (trade, mail, auction, other)
+      * screenshot_url
+      * confirmed_by_discord_id
+    - Transactions router with full CRUD endpoints
+    - Stats endpoint with total payments, refunds, payouts, net gold
+    - Top receiving characters tracking
+    - Discord /admin confirm command records full transaction
+    - Discord /admin payments command views payment history
+
+28. ADMIN DASHBOARD - TRANSACTIONS TAB
+    - New "Transactions" tab on admin dashboard
+    - Stats cards: Payments Received, Refunds, Booster Payouts, Net Gold
+    - Top Receiving Characters section
+    - Full transaction history table with:
+      * Date, Order Number, Type, Gold Amount
+      * Received By (character@realm)
+      * Payment Method, Confirmed By
+
+29. DISCORD COMMANDS DOCUMENTATION
+    - Created DISCORD_COMMANDS.md in project root
+    - Comprehensive documentation of all slash commands
+    - Organized by category (Customer, Admin, Booster, etc.)
+    - Includes interactive features and automated systems
+
+=== CONFIGURATION UPDATES ===
+
+New Environment Variables:
+- WFPAYMENT_CATEGORY_ID (Discord category for payment tickets)
+
+Updated Files:
+- frontend/vite.config.ts (ngrok allowedHosts, /api proxy)
+- frontend/src/components/Layout.tsx (dynamic Discord redirect)
+- frontend/src/pages/AuthCallback.tsx (passes redirect_uri)
+- frontend/src/services/api.ts (API_URL defaults to /api, transaction APIs)
+- frontend/src/pages/AdminDashboard.tsx (completeOrderMutation, Transactions tab)
+- backend/app/routers/auth.py (accepts redirect_uri param)
+- backend/app/services/auth.py (uses redirect_uri)
+- backend/app/routers/orders.py (notifies bot on complete/create)
+- backend/app/routers/transactions.py (NEW - full CRUD, stats)
+- backend/app/routers/bot.py (transaction endpoints)
+- backend/app/models/transaction.py (enhanced with new fields)
+- bot/main.py (webhook endpoints for order-complete, order-created)
+- bot/cogs/orders.py (create_payment_ticket method)
+- bot/cogs/admin.py (enhanced /admin confirm, /admin payments)
+- bot/cogs/tickets.py (deletes payment ticket on confirmation)
+- bot/config.py (WFPAYMENT_CATEGORY_ID)
+
+=== DATABASE SCHEMA UPDATES ===
+
+Transactions table new columns:
+- paid_by_discord_id VARCHAR(50)
+- paid_by_character VARCHAR(100)
+- paid_by_realm VARCHAR(100)
+- payment_method ENUM (TRADE, MAIL, AUCTION, OTHER)
+- screenshot_url VARCHAR(500)
+- confirmed_by_discord_id VARCHAR(50)
+
+TransactionType enum values:
+- PAYMENT, REFUND, PAYOUT
+
+=== SESSION 2025-12-13 ===
+
+30. BRANDING UPDATE - "INFINITY BOOST"
+    - Renamed all "WoW Boost" references to "Infinity Boost"
+    - Updated: Layout.tsx, Home.tsx, index.html, config.py, main.py
+    - Updated Discord bot messages and help command
+
+31. NGROK STATIC DOMAIN CONFIGURATION
+    - Permanent domain: worthy-civet-scarcely.ngrok-free.app
+    - Added NGROK_DOMAIN env variable to .env
+    - Added CORS regex pattern for *.ngrok-free.app domains
+    - Created NGROK_SETUP.md guide for easy restarts
+
+32. ORDER MANAGEMENT IMPROVEMENTS
+    - Removed /booster complete command (boosters can't complete orders)
+    - Added /admin complete command (admin-only order completion)
+    - Order lookup now requires authentication
+    - Customers can only see their own orders (403 for others)
+
+33. DISCORD ORDER CREATION FIX
+    - Added service dropdown selection (fetches from API)
+    - Removed free-text service name field
+    - Backend rejects orders with unknown services
+    - Prevents accidental service creation spam
+
+34. BOOSTER EARNINGS DISPLAY
+    - Roll form now shows "💰 Your Earnings: X,XXXg (70%)"
+    - Winner notification includes expected earnings
+    - 70% cut calculated from gold_paid amount
+
+35. BOOSTER ASSIGNMENT TRACKING
+    - Backend auto-creates booster users when assigned via Discord
+    - Sets role to BOOSTER automatically
+    - Syncs discord_username and discord_avatar
+    - Boosters now properly tracked in webapp
+
+36. BOOSTER PAYS ADMIN TAB
+    - New tab in Admin Dashboard showing unpaid booster earnings
+    - Summary cards per booster (total earnings, paid, unpaid)
+    - Detailed table with order-by-order breakdown
+    - Shows order status, service, gold amounts
+
+37. PAY BOOSTER FUNCTIONALITY
+    - "Pay" button on each row in Booster Pays tab
+    - Modal to enter payout details (amount, character, realm)
+    - Records PAYOUT transaction type
+    - Updates paid/unpaid amounts in real-time
+    - /admin payout Discord command for same functionality
+
+38. BOOSTER PAYOUT NOTIFICATIONS
+    - Discord DM sent to booster when payout recorded
+    - Works from both webapp Pay button and Discord command
+    - Shows amount, character/realm, service name
+    - Webhook endpoint: POST /webhook/booster-payout
+
+39. TRANSACTION TYPE HANDLING FIX
+    - Fixed bot endpoint to respect transaction type field
+    - PAYMENT: adds to order.gold_paid
+    - REFUND: subtracts from order.gold_paid
+    - PAYOUT: tracked separately, doesn't affect order.gold_paid
+
+=== COMMANDS REFERENCE (Updated) ===
+
+Admin Commands (Updated):
+- /admin complete <order>  - Mark order complete (moved from booster)
+- /admin payout <order> <amount> <character> <realm> - Record booster payout
+
+Booster Commands (Updated):
+- /booster complete - REMOVED (now admin only)
+
+=== FILES MODIFIED (Session 2025-12-13) ===
+
+Backend:
+- backend/app/config.py (app_name, ngrok_domain)
+- backend/app/main.py (CORS regex for ngrok)
+- backend/app/routers/orders.py (auth required for lookup)
+- backend/app/routers/bot.py (service_id support, booster creation, transaction types)
+- backend/app/routers/admin.py (booster-earnings endpoint, payout webhook)
+- backend/app/routers/transactions.py (payout webhook notification)
+
+Frontend:
+- frontend/src/components/Layout.tsx (Infinity Boost branding)
+- frontend/src/pages/Home.tsx (branding)
+- frontend/src/pages/OrderLookup.tsx (auth required)
+- frontend/src/pages/AdminDashboard.tsx (Booster Pays tab, Pay modal)
+- frontend/src/services/api.ts (getBoosterEarnings)
+- frontend/index.html (title)
+
+Discord Bot:
+- bot/main.py (booster-payout webhook, branding)
+- bot/cogs/orders.py (service dropdown, fetch_services)
+- bot/cogs/admin.py (/admin complete, /admin payout)
+- bot/cogs/tickets.py (removed /booster complete, earnings display)
+
+Documentation:
+- NGROK_SETUP.md (NEW - setup guide)
+- .env (NGROK_DOMAIN added)
+
+=== SESSION 2025-12-13 (Continued) ===
+
+40. VARIABLE GOLD PRICING FOR ORDERS
+    - Admin can now override total_gold when confirming payments
+    - Supports day-to-day price negotiations
+    - Added total_gold field to BotTransactionCreate schema
+    - Added total_gold field to TransactionCreate schema
+    - Discord /admin confirm command now has optional total_gold parameter
+    - Frontend "Confirm Payment" modal shows current total/paid/remaining
+    - Frontend allows editing "Total Gold for Order" (negotiated price)
+    - Booster 70% cut calculated from actual gold_paid
+
+41. COMPREHENSIVE SECURITY AUDIT & FIXES
+    - Timing Attack Prevention: Changed to secrets.compare_digest() for API key verification
+    - Rate Limiting: Added RateLimitMiddleware (120 requests/min per IP)
+    - Security Headers: Added SecurityHeadersMiddleware with:
+      * X-Frame-Options: DENY (clickjacking protection)
+      * X-Content-Type-Options: nosniff (MIME sniffing protection)
+      * X-XSS-Protection: 1; mode=block
+      * Referrer-Policy: strict-origin-when-cross-origin
+      * Permissions-Policy (restricts browser features)
+      * Strict-Transport-Security (HSTS for HTTPS)
+    - CORS Restrictions: Ngrok wildcard only in debug mode
+    - File Upload Security: 5MB max size, extension validation
+    - JWT Token Expiration: Reduced from 7 days to 24 hours
+    - Input Validation: Added HTML escaping, WoW name validation, length limits
+    - HTTPS Enforcement: HTTPSRedirectMiddleware for production
+    - Audit Logging: AuditLogMiddleware logs all sensitive endpoint access
+    - Failed Login Tracking: LoginAttemptTracker with 5 attempts, 15-min lockout
+
+42. CREDENTIALS UPDATE
+    - BOT_API_KEY set to secure value
+    - Database password updated
+    - All docker-compose.yml references updated
+
+43. SERVICE DELETION IMPROVEMENTS
+    - Services can now be deleted if only completed/cancelled orders exist
+    - Only blocks deletion for active orders (pending, confirmed, in_progress)
+    - Deleting a service sets service_id to NULL on old orders
+    - Orders with deleted services show "[Deleted Service]" as service name
+    - Made service_id nullable in Order model with ON DELETE SET NULL
+    - Updated OrderResponse schema to allow service_id: UUID | None
+    - Fixed all routers to handle NULL service_id gracefully:
+      * bot.py (list_bot_orders, get_bot_order)
+      * customer.py (create_review, get_public_reviews)
+      * orders.py (complete_order)
+      * admin.py (already handled)
+      * transactions.py (already handled)
+
+=== FILES MODIFIED (Session 2025-12-13 Continued) ===
+
+Backend:
+- backend/app/main.py (security middlewares, audit logging, rate limiting)
+- backend/app/config.py (reduced JWT expiration)
+- backend/app/routers/bot.py (constant-time comparison, total_gold support, NULL service handling)
+- backend/app/routers/services.py (improved delete logic, file size limits)
+- backend/app/routers/auth.py (login attempt tracking)
+- backend/app/routers/customer.py (input validation, NULL service handling)
+- backend/app/routers/orders.py (NULL service handling)
+- backend/app/routers/transactions.py (total_gold support)
+- backend/app/schemas/order.py (input validation, service_id nullable)
+- backend/app/schemas/transaction.py (total_gold field)
+- backend/app/models/order.py (service_id nullable with ON DELETE SET NULL)
+
+Frontend:
+- frontend/src/services/api.ts (total_gold in CreateTransactionData)
+- frontend/src/pages/AdminDashboard.tsx (enhanced payment modal with total_gold)
+
+Discord Bot:
+- bot/cogs/admin.py (total_gold parameter in /admin confirm)
+
+Database:
+- ALTER TABLE orders ALTER COLUMN service_id DROP NOT NULL
+
+=== SECURITY FEATURES SUMMARY ===
+
+1. Authentication:
+   - Discord OAuth with JWT tokens
+   - 24-hour token expiration
+   - Failed login lockout (5 attempts, 15 min)
+
+2. API Security:
+   - Rate limiting (120 req/min/IP)
+   - Constant-time API key comparison
+   - Input validation and sanitization
+
+3. Headers:
+   - HSTS, X-Frame-Options, X-Content-Type-Options
+   - XSS protection, Referrer policy
+   - Permissions policy
+
+4. File Uploads:
+   - 5MB max size
+   - Extension validation
+   - Content-type verification
+
+5. Logging:
+   - Audit logs for sensitive endpoints
+   - Security warnings for lockouts
+
+=== SESSION 2025-12-14 ===
+
+44. SYSTEM VERIFICATION
+    - Verified all security fixes are in place and working
+    - Confirmed service deletion logic correctly handles:
+      * Only blocks deletion for active orders (pending, confirmed, in_progress)
+      * Allows deletion when only completed/cancelled orders exist
+      * Sets service_id to NULL on old orders via ON DELETE SET NULL
+    - Confirmed OrderResponse schema allows nullable service_id
+    - Confirmed all routers handle NULL service_id gracefully
+    - All previous session changes (40-43) verified intact
+
+45. MOBILE RESPONSIVE DESIGN IMPROVEMENTS
+    Comprehensive mobile-first responsive updates across all frontend pages:
+
+    Layout.tsx:
+    - Added hamburger menu button for mobile (md:hidden)
+    - Created collapsible mobile navigation menu
+    - Made header sticky with z-40
+    - Logo text scales: text-xl sm:text-2xl
+    - Mobile menu includes all navigation links and auth
+
+    Home.tsx:
+    - Hero section: py-12 sm:py-20, text sizes scale with breakpoints
+    - Buttons stack vertically on mobile (flex-col sm:flex-row)
+    - Stats: text-2xl sm:text-3xl md:text-4xl
+    - Features grid: grid-cols-2 lg:grid-cols-4
+    - How It Works: grid-cols-1 sm:grid-cols-3
+
+    AdminDashboard.tsx:
+    - Tabs: horizontally scrollable on mobile (overflow-x-auto)
+    - Stats cards: responsive padding p-4 sm:p-6
+    - All section headers: text-lg sm:text-xl
+    - Services grid: grid-cols-1 sm:grid-cols-2 lg:grid-cols-3
+    - Filters stack on mobile (flex-col sm:flex-row)
+
+    OrderLookup.tsx:
+    - Search form stacks on mobile (flex-col sm:flex-row)
+    - Progress bar circles: w-6 h-6 sm:w-8 sm:h-8
+    - Order info grid: grid-cols-1 md:grid-cols-2
+    - Status badge positioned better on mobile
+
+    Services.tsx:
+    - Category tabs: horizontally scrollable on mobile
+    - Services grid: grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4
+    - Service cards: smaller padding on mobile
+    - Disabled hover scale on mobile (sm:hover:scale-105)
+
+    Dashboard.tsx:
+    - Header stacks on mobile with full-width button
+    - Stats cards: responsive text sizes
+    - Profile section: grid-cols-1 md:grid-cols-2
+
+    OrderModal.tsx:
+    - Reduced padding on mobile (p-4 sm:p-6)
+    - Success state: smaller emoji and text on mobile
+    - Next steps list: text-sm sm:text-base
+
+=== FILES MODIFIED (Session 2025-12-14) ===
+
+Frontend:
+- frontend/src/components/Layout.tsx (mobile hamburger menu, sticky header)
+- frontend/src/pages/Home.tsx (responsive hero, stats, features, CTA)
+- frontend/src/pages/AdminDashboard.tsx (scrollable tabs, responsive cards/grids)
+- frontend/src/pages/OrderLookup.tsx (stacking search form, responsive progress)
+- frontend/src/pages/Services.tsx (scrollable categories, responsive grid)
+- frontend/src/pages/Dashboard.tsx (stacking header, responsive cards)
+- frontend/src/components/OrderModal.tsx (mobile padding, text sizes)
+
+=== SESSION 2025-12-14 (Continued) ===
+
+46. MIDNIGHT EXPANSION THEME
+    - Complete visual redesign with WoW: Midnight expansion theme
+    - New Tailwind color palette in tailwind.config.js:
+      * midnight-void: #1a0a2e
+      * midnight-purple: #6b21a8
+      * midnight-ethereal: #a855f7
+      * midnight-deep: #0f0a1a
+      * midnight-blue: #1e1b4b
+      * midnight-silver: #a5b4fc
+      * midnight-crimson: #be123c
+    - New CSS effects in index.css:
+      * .midnight-hero: Multi-layer radial gradients
+      * .void-particles: Animated floating particle effect
+      * .ethereal-glow: Hover glow effect for cards
+      * .midnight-divider: Purple gradient divider line
+      * Custom scrollbar styling
+    - Home.tsx redesign:
+      * Animated void particles and pulsing orbs
+      * "Ready for Midnight Expansion" badge
+      * References to "shadows of Quel'Thalas"
+      * Removed Gold Trading from features (TOS compliance)
+      * Features grid changed to 3 columns
+    - Layout.tsx themed header/footer:
+      * Split logo colors (gold + ethereal purple)
+      * Backdrop blur and purple borders
+      * Silver navigation text
+
+47. CUSTOM ORDER SYSTEM
+    - New "Custom Order" button added to Create Order embed
+    - CustomOrderModal with free-form description field:
+      * "What do you need?" - describe any service
+      * Character name, realm, region
+      * Additional info (faction, class, budget)
+    - Orders created with service_name prefixed "[CUSTOM]"
+    - Price set to 0 (TBD) until admin sets it
+    - Custom payment ticket shows "Price: To Be Discussed"
+    - /admin setprice command to set price after negotiation:
+      * Updates order total_gold
+      * Sends notification to payment ticket
+      * DMs customer with price confirmation
+    - Frontend displays custom orders with:
+      * "Price TBD" in purple instead of "0g"
+      * Custom message: "Awaiting Quote" instead of "Awaiting Payment"
+      * "Set Price" button for admins instead of "Confirm Pay"
+
+48. WEEKLY SUMMARY → ADMIN COMMAND
+    - Removed automatic weekly report posting (was every Sunday)
+    - Added /admin summary command (on-demand):
+      * Order counts by status (pending, confirmed, in_progress, completed, cancelled)
+      * Total gold earned and received
+      * Completion rate percentage
+      * Top 5 boosters leaderboard with order counts and gold earned
+
+49. BOOSTER COMMAND PERMISSIONS
+    - Added is_booster_or_admin() permission check to tickets.py
+    - All /booster commands now require Booster role OR Admin role:
+      * /booster available
+      * /booster myorders
+      * /booster progress
+      * /booster earnings
+    - Non-boosters get permission denied when trying to use these commands
+
+50. COMPREHENSIVE NOTIFICATION SYSTEM
+
+    Backend (backend/app/):
+    - models/notification.py: New Notification model with types:
+      * order_created, order_confirmed, order_in_progress
+      * order_completed, order_cancelled, price_set
+      * booster_assigned, progress_update, payment_received
+    - services/notification_service.py:
+      * Creates notifications in database
+      * Sends real-time updates via WebSocket
+      * Sends Discord DMs via bot webhook
+    - routers/notifications.py: New API endpoints:
+      * GET /notifications - List notifications (with unread_only filter)
+      * GET /notifications/unread-count - Get unread count
+      * POST /notifications/{id}/read - Mark as read
+      * POST /notifications/read-all - Mark all as read
+    - routers/bot.py: Triggers notifications on:
+      * Order status changes
+      * Price set for custom orders
+      * Booster assignment
+
+    Discord Bot (bot/main.py):
+    - New /webhook/notification handler:
+      * Color-coded embeds based on notification type
+      * Appropriate emojis for each status
+      * Order number and service info
+
+    Frontend (frontend/src/):
+    - services/api.ts: Added notificationsApi with all endpoints
+    - components/NotificationBell.tsx: New component:
+      * Bell icon with unread count badge
+      * Dropdown showing recent notifications
+      * Color-coded notifications with icons
+      * "Mark all read" button
+      * Links to view orders
+      * Auto-refresh every 30 seconds
+    - components/Layout.tsx: NotificationBell in header for logged-in users
+
+=== FILES MODIFIED (Session 2025-12-14 Continued) ===
+
+Backend:
+- backend/app/models/__init__.py (added Notification, NotificationType)
+- backend/app/models/notification.py (NEW - Notification model)
+- backend/app/models/user.py (added notifications relationship)
+- backend/app/services/notification_service.py (NEW - notification logic)
+- backend/app/routers/__init__.py (added notifications_router)
+- backend/app/routers/notifications.py (NEW - notification endpoints)
+- backend/app/routers/bot.py (notification triggers on status change)
+- backend/app/main.py (registered notifications router)
+
+Frontend:
+- frontend/src/services/api.ts (notificationsApi, Notification interface)
+- frontend/src/components/NotificationBell.tsx (NEW - notification UI)
+- frontend/src/components/Layout.tsx (NotificationBell in header, Midnight theme)
+- frontend/src/pages/Home.tsx (Midnight theme, removed Gold Trading)
+- frontend/src/pages/AdminDashboard.tsx (custom order price display)
+- frontend/src/pages/OrderLookup.tsx (custom order status messages)
+- frontend/src/pages/Dashboard.tsx (custom order price display)
+- frontend/src/index.css (Midnight CSS effects)
+- tailwind.config.js (Midnight color palette)
+
+Discord Bot:
+- bot/main.py (notification webhook handler)
+- bot/cogs/orders.py (Custom Order button, CustomOrderModal)
+- bot/cogs/admin.py (/admin setprice, /admin summary commands)
+- bot/cogs/tickets.py (is_booster_or_admin permission check)
+- bot/cogs/utilities.py (removed automatic weekly_report task)
+
+=== CURRENT APPLICATION STATUS ===
+
+All systems operational:
+- Frontend: React + Vite on port 5173 (Midnight themed)
+- Backend: FastAPI on port 8000
+- Database: PostgreSQL on port 5432
+- Discord Bot: Python discord.py with webhook server on port 8080
+- Proxy: Nginx routing /api to backend
+
+Security features active:
+- Rate limiting (120 req/min/IP)
+- Security headers (HSTS, X-Frame-Options, etc.)
+- Input validation and sanitization
+- Failed login lockout
+- Audit logging
+
+New features active:
+- Notification bell with real-time updates
+- Discord DM notifications on order status changes
+- Custom order support (90% of orders)
+- Midnight expansion visual theme
+
+51. ADMIN DASHBOARD BUG FIXES
+
+    Frontend JavaScript Error Fix:
+    - Fixed `formatGold` reference error in AdminDashboard.tsx
+    - `formatOrderPrice` (defined outside component) was calling `formatGold` (defined inside component)
+    - This caused a ReferenceError that crashed the page after initial render
+    - Moved `formatGold` to be defined at module level before `formatOrderPrice`
+
+    Auth Redirect Fix:
+    - Fixed 401 redirect going to non-existent `/login` route causing blank page
+    - Changed axios interceptor to redirect to `/` (home) instead of `/login`
+    - Users are now properly redirected to home page on auth errors
+
+    Booster Assignment Fix:
+    - Fixed `assign_booster` endpoint to allow admins as boosters
+    - Previously only users with role='booster' could be assigned
+    - Now users with role='booster' OR role='admin' can be assigned to orders
+    - Consistent with `list_boosters` which already included admins
+
+=== FILES MODIFIED (Session 2025-12-14 Bug Fixes) ===
+
+Frontend:
+- frontend/src/pages/AdminDashboard.tsx (moved formatGold outside component)
+- frontend/src/services/api.ts (changed 401 redirect from /login to /)
+
+Backend:
+- backend/app/routers/admin.py (assign_booster accepts admin role)
+
+=== SESSION 2025-12-15 ===
+
+52. BOOSTER APPLICATION SYSTEM
+
+    Complete workflow for prospective boosters to apply and get reviewed:
+
+    Backend Model (backend/app/models/booster_application.py):
+    - BoosterApplication model with fields:
+      * discord_id, discord_username, discord_message_id
+      * character_name, character_realm, region
+      * experience_description (text, min 20 chars)
+      * specialties (JSON array: mythic_plus, raid, pvp, leveling, achievement)
+      * hours_per_week (integer)
+      * raiderio_url, warcraftlogs_url (optional)
+      * payment_preference (trade, mail, auction)
+      * status (PENDING, REVIEWING, APPROVED, REJECTED)
+      * reviewed_by, reviewed_at, admin_notes
+    - BoosterApplicationStatus enum
+    - PaymentPreference enum
+
+    Backend Schema (backend/app/schemas/booster_application.py):
+    - BoosterApplicationCreate with full validation
+    - BoosterApplicationReview for admin review
+    - BoosterApplicationResponse for API responses
+    - BoosterApplicationStatusCheck for duplicate check
+    - BoosterApplicationMessageUpdate for Discord message ID sync
+
+    Backend Router (backend/app/routers/booster_applications.py):
+    - Public endpoints:
+      * POST /booster-applications - Submit application
+      * GET /booster-applications/check/{discord_id} - Check if already applied
+    - Admin endpoints:
+      * GET /admin/booster-applications - List all (with status filter)
+      * GET /admin/booster-applications/stats - Get counts by status
+      * GET /admin/booster-applications/{id} - Get details
+      * PATCH /admin/booster-applications/{id}/review - Approve/reject
+    - Bot endpoints:
+      * POST /bot/booster-applications - Submit from Discord
+      * PATCH /bot/booster-applications/{id}/review - Review from Discord
+      * PATCH /bot/booster-applications/{id}/message - Update message ID
+
+    Discord Bot (bot/cogs/applications.py):
+    - /apply-booster command with multi-step form:
+      * Specialty selection (multi-select dropdown)
+      * Region selection (EU, US, KR, TW)
+      * Payment preference selection
+      * Modal with character info, experience, profile links
+    - ApplicationReviewView with Approve/Reject buttons
+    - ReviewNotesModal for admin notes
+    - Checks for existing applications before allowing resubmission
+    - Posts embed to BOOSTER_APPLICATIONS_CHANNEL_ID
+    - /applications command for admins to view applications
+
+    Discord Bot Webhooks (bot/main.py):
+    - /webhook/new-application - Posts embed when webapp submission
+    - /webhook/application-result - Handles webapp approval/rejection:
+      * Deletes Discord embed message
+      * Assigns BOOSTER_ROLE_ID on approval
+      * Sends welcome DM with getting started guide
+      * Sends rejection DM with feedback
+
+    Frontend Admin Dashboard:
+    - "Applications" tab in AdminDashboard.tsx
+    - Stats cards: Pending, Reviewing, Approved, Rejected counts
+    - Filter by status dropdown
+    - Applications table with all details
+    - Review modal with Approve/Reject buttons
+    - Admin notes field
+
+    Frontend Join Team Page (frontend/src/pages/JoinTeam.tsx):
+    - Hero section with team benefits
+    - Application form with all fields
+    - Pre-fills Discord info for logged-in users
+    - Success state after submission
+    - Status check for existing applications
+
+53. DISCORD/WEBAPP SYNC FOR APPLICATIONS
+
+    Message ID Tracking:
+    - discord_message_id field added to BoosterApplication model
+    - Saved after posting embed to applications channel
+    - Used to delete embed when reviewed from either platform
+
+    Sync Flow:
+    - Discord submission: Bot posts embed, saves message ID via API
+    - Webapp submission: Backend triggers webhook, bot posts embed, saves message ID
+    - Discord review: Bot deletes message immediately
+    - Webapp review: Backend sends message ID in webhook, bot deletes message
+
+    Files modified for sync:
+    - backend/app/models/booster_application.py (discord_message_id field)
+    - backend/app/schemas/booster_application.py (BoosterApplicationMessageUpdate)
+    - backend/app/routers/booster_applications.py (message ID endpoint, webhook payload)
+    - bot/cogs/applications.py (update_message_id API method, save after posting)
+    - bot/main.py (delete message in handle_application_result webhook)
+
+=== FILES CREATED (Session 2025-12-15) ===
+
+- backend/app/models/booster_application.py
+- backend/app/schemas/booster_application.py
+- backend/app/routers/booster_applications.py
+- bot/cogs/applications.py
+- frontend/src/pages/JoinTeam.tsx
+
+=== FILES MODIFIED (Session 2025-12-15) ===
+
+Backend:
+- backend/app/models/__init__.py (export BoosterApplication)
+- backend/app/main.py (register booster_applications router)
+
+Frontend:
+- frontend/src/App.tsx (JoinTeam route)
+- frontend/src/components/Layout.tsx (Join Team nav link)
+- frontend/src/services/api.ts (boosterApplicationsApi, adminApi additions)
+- frontend/src/pages/AdminDashboard.tsx (Applications tab)
+
+Discord Bot:
+- bot/main.py (new-application webhook, application-result webhook)
+- bot/config.py (BOOSTER_APPLICATIONS_CHANNEL_ID)
+
+Configuration:
+- docker-compose.yml (BOOSTER_APPLICATIONS_CHANNEL_ID env var)
+- .env (BOOSTER_APPLICATIONS_CHANNEL_ID=1450076211266064454)
+
+Database:
+- ALTER TABLE booster_applications ADD COLUMN discord_message_id VARCHAR(50)
+
+=== ENVIRONMENT VARIABLES ADDED ===
+
+- BOOSTER_APPLICATIONS_CHANNEL_ID: Discord channel for application embeds
+
+=== COMMANDS REFERENCE (Updated) ===
+
+New Commands:
+- /apply-booster - Start booster application process (any user)
+- /applications [status] - View booster applications (admin only)
+
+=== SESSION 2025-12-17 ===
+
+54. FAVICON UPDATE
+    - Changed favicon from SVG to custom ICO file
+    - Created frontend/public folder for static assets
+    - Copied favico.ico from root to frontend/public/favicon.ico
+    - Updated frontend/index.html link tag:
+      * type="image/x-icon" href="/favicon.ico"
+    - Rebuilt Docker container to apply changes
+
+55. NOTIFICATION DELETE FUNCTIONALITY
+    - Users can now delete notifications from the notification panel
+
+    Backend (backend/app/routers/notifications.py):
+    - Added DELETE /notifications/{notification_id} endpoint
+    - Validates notification belongs to authenticated user
+    - Returns 404 if notification not found
+
+    Frontend (frontend/src/services/api.ts):
+    - Added delete(id: string) function to notificationsApi
+
+    Frontend (frontend/src/components/NotificationBell.tsx):
+    - Added deleteMutation using React Query
+    - Added X button on each notification (appears on hover)
+    - Button turns red on hover with smooth opacity transition
+    - Invalidates notifications and unread count queries after deletion
+
+=== FILES MODIFIED (Session 2025-12-17) ===
+
+Frontend:
+- frontend/index.html (favicon link updated to .ico)
+- frontend/public/favicon.ico (NEW - copied from root)
+- frontend/src/services/api.ts (notificationsApi.delete)
+- frontend/src/components/NotificationBell.tsx (delete button, mutation)
+
+Backend:
+- backend/app/routers/notifications.py (DELETE endpoint)
+
+56. CUSTOMER EXPERIENCE FEATURES (5 Features Implemented)
+
+    A. ORDER FAVORITES / REORDER
+       - Users can save order configurations as favorites
+       - One-click reorder from favorites
+       - Tracks usage count and last used date
+       - Max 20 favorites per user
+
+       Backend:
+       - New model: OrderFavorite (customer_experience.py)
+       - Endpoints: GET/POST/DELETE /customer/favorites
+       - Endpoint: POST /customer/favorites/{id}/reorder
+
+       Frontend:
+       - OrderFavorites.tsx - Lists favorites with reorder button
+       - SaveAsFavorite.tsx - Modal to save current order as favorite
+       - Added to Dashboard and OrderLookup pages
+
+    B. LIVE BOOSTER TRACKING
+       - Real-time step tracking for in-progress orders
+       - 6 steps: waiting, preparing, in_progress, final_stage, wrapping_up, completed
+       - Visual step indicator with icons
+       - Auto-refresh every 30 seconds
+
+       Backend:
+       - Added BoostStep enum to Order model
+       - Added current_step, step_updated_at, started_at columns
+       - Endpoints: GET/PATCH /orders/{id}/tracking
+
+       Frontend:
+       - LiveTracker.tsx - Visual step tracker component
+       - Added to OrderLookup page for in-progress orders
+
+    C. ESTIMATED COMPLETION TIME (ETA)
+       - Services can have estimated completion times
+       - Calculates ETA based on start time and service duration
+       - Shows progress percentage, elapsed and remaining time
+
+       Backend:
+       - Added estimated_minutes column to Service model
+       - Endpoint: GET /orders/{id}/eta
+
+       Frontend:
+       - ETA display integrated into LiveTracker component
+
+    D. ORDER SCREENSHOTS GALLERY
+       - Boosters can upload progress screenshots
+       - Customers can view in gallery timeline
+       - Lightbox for full-size viewing
+       - Max 20 screenshots per order, 5MB max per image
+
+       Backend:
+       - New model: OrderScreenshot (customer_experience.py)
+       - Endpoints: GET/POST/DELETE /orders/{id}/screenshots
+       - File upload with aiofiles
+
+       Frontend:
+       - ScreenshotGallery.tsx - Grid gallery with lightbox
+       - Added to OrderLookup page
+
+    E. CUSTOMER FEEDBACK SURVEYS
+       - Enhanced reviews with detailed ratings
+       - Overall rating (1-5 stars)
+       - Communication rating, Speed rating, Skill rating
+       - Would recommend (Yes/No)
+       - Public/Private toggle
+
+       Backend:
+       - Added to Review model: communication_rating, speed_rating, skill_rating, would_recommend
+       - Updated review endpoints
+
+       Frontend:
+       - FeedbackSurvey.tsx - Full survey form with star ratings
+       - Added to OrderLookup page for completed orders
+
+=== DATABASE CHANGES (Session 2025-12-17) ===
+
+New Tables:
+- order_favorites (user_id, service_id, name, character info, options, usage stats)
+- order_screenshots (order_id, booster_id, image_url, caption)
+
+New Columns:
+- orders.current_step (booststep enum)
+- orders.step_updated_at (timestamp)
+- orders.started_at (timestamp)
+- reviews.communication_rating (integer)
+- reviews.speed_rating (integer)
+- reviews.skill_rating (integer)
+- reviews.would_recommend (boolean)
+- services.estimated_minutes (integer)
+
+New Enum Type:
+- booststep (waiting, preparing, in_progress, final_stage, wrapping_up, completed)
+
+=== FILES MODIFIED/CREATED (Session 2025-12-17 - Customer Experience) ===
+
+Backend:
+- backend/app/models/customer_experience.py (NEW)
+- backend/app/models/order.py (BoostStep enum, new columns)
+- backend/app/models/service.py (estimated_minutes)
+- backend/app/models/customer.py (Review detailed ratings)
+- backend/app/models/__init__.py (exports)
+- backend/app/routers/customer_experience.py (NEW - all endpoints)
+- backend/app/routers/customer.py (enhanced review schema)
+- backend/app/main.py (router registration)
+- backend/requirements.txt (aiofiles)
+
+Frontend:
+- frontend/src/services/api.ts (new interfaces and API functions)
+- frontend/src/components/LiveTracker.tsx (NEW)
+- frontend/src/components/ScreenshotGallery.tsx (NEW)
+- frontend/src/components/FeedbackSurvey.tsx (NEW)
+- frontend/src/components/OrderFavorites.tsx (NEW)
+- frontend/src/components/SaveAsFavorite.tsx (NEW)
+- frontend/src/pages/OrderLookup.tsx (integrated all components)
+- frontend/src/pages/Dashboard.tsx (OrderFavorites section)
+
+57. ADMIN REVIEWS TAB + DISCORD INTEGRATIONS
+
+    A. ADMIN REVIEWS/FEEDBACK TAB
+       - New "Reviews" tab in Admin Dashboard
+       - Comprehensive stats display:
+         * Total reviews, average rating
+         * Average communication, speed, skill ratings
+         * Recommend rate percentage
+       - Rating distribution bar chart (5 to 1 stars)
+       - Full review list with:
+         * Customer avatar and name
+         * Order number and service name
+         * Star rating display
+         * Public/Private badge
+         * Detailed ratings (communication, speed, skill)
+         * Would recommend status
+         * Comment text
+         * Booster name with avatar
+         * Review date
+
+       Backend (backend/app/routers/admin.py):
+       - Added GET /admin/reviews endpoint
+       - Returns all reviews with customer/booster/order info
+       - Calculates stats: averages, distribution, recommend rate
+
+       Frontend (frontend/src/pages/AdminDashboard.tsx):
+       - Added "reviews" to activeTab type
+       - Added reviewsData query
+       - Added AdminReview, AdminReviewStats interfaces
+       - Full Reviews tab UI with stats and list
+
+    B. DISCORD BOT WEBHOOKS FOR NEW FEATURES
+       - New webhook handlers in bot/main.py:
+         * /webhook/new-review - Notifies booster when they receive a review
+         * /webhook/screenshot-uploaded - Notifies customer when booster uploads screenshot
+         * /webhook/tracking-update - Notifies customer when booster updates tracking step
+
+       Review Notification:
+       - Color-coded embed (gold for 4-5 stars, orange for 3, red for 1-2)
+       - Shows overall rating with stars
+       - Detailed ratings (communication, speed, skill)
+       - Would recommend status
+       - Customer comment
+       - Sent as DM to booster
+
+       Screenshot Notification:
+       - Blue embed notifying customer of new screenshot
+       - Shows service name and booster name
+       - Caption if provided
+       - Total screenshot count
+
+       Tracking Update Notification:
+       - Blue embed with progress update
+       - Visual progress bar (▓░)
+       - Current step name and description
+       - Progress fraction (e.g., 3/6)
+
+       Backend Webhook Calls:
+       - customer.py create_review() - Sends webhook to notify booster
+       - customer_experience.py update_order_tracking() - Sends webhook to notify customer
+       - customer_experience.py upload_order_screenshot() - Sends webhook to notify customer
+
+=== FILES MODIFIED (Session 2025-12-17 Continued) ===
+
+Backend:
+- backend/app/routers/admin.py (GET /admin/reviews endpoint)
+- backend/app/routers/customer.py (webhook call in create_review)
+- backend/app/routers/customer_experience.py (webhook calls in tracking/screenshot)
+
+Frontend:
+- frontend/src/services/api.ts (adminApi.getReviews, AdminReview, AdminReviewStats)
+- frontend/src/pages/AdminDashboard.tsx (Reviews tab)
+
+Discord Bot:
+- bot/main.py (handle_new_review, handle_screenshot_uploaded, handle_tracking_update)
+
+58. BOOSTER DASHBOARD + DISCORD TRACK COMMAND
+
+    A. BOOSTER DASHBOARD PAGE (frontend/src/pages/BoosterDashboard.tsx)
+       New dedicated page for boosters to manage their orders:
+
+       Features:
+       - Two tabs: "My Orders" (assigned to booster) and "Available" (ready to claim)
+       - Order list with service name, character, realm, gold amount, status
+       - Click to select and view full order details
+       - "Claim Order" button for available orders
+       - Shows booster cut (70%) calculation
+
+       TRACKING UPDATE UI:
+       - Visual step selector with 5 stages:
+         * Waiting to Start
+         * Preparing
+         * In Progress
+         * Final Stage
+         * Wrapping Up
+       - Current step highlighted with "CURRENT" badge
+       - Click any step to update tracking
+       - Customer automatically notified via Discord DM
+
+       SCREENSHOT UPLOAD UI:
+       - Upload button with file picker
+       - Optional caption prompt
+       - Grid display of uploaded screenshots
+       - Max 20 screenshots, 5MB limit
+       - Customer automatically notified via Discord DM
+
+    B. NAVIGATION & ROUTING
+       - Added /booster route in App.tsx
+       - "Booster" link in Layout.tsx navigation (for boosters + admins)
+       - Shows in both desktop and mobile menus
+
+    C. DISCORD /booster track COMMAND (bot/cogs/tickets.py)
+       New command for boosters to update tracking from Discord:
+
+       Usage: /booster track <order_number> <step>
+
+       - Dropdown selector with all 5 tracking steps
+       - Validates booster is assigned to order (admins can update any)
+       - Posts update to ticket channel
+       - Sends webhook notification to customer
+       - Ephemeral confirmation message
+
+    D. BOT API ENDPOINT (backend/app/routers/bot.py)
+       - Added PATCH /bot/orders/{order_number}/tracking endpoint
+       - Validates step value
+       - Updates order.current_step and step_updated_at
+       - Sends tracking webhook to Discord bot
+       - Returns success response with current step
+
+=== FILES MODIFIED (Session 2025-12-17 Continued) ===
+
+Frontend:
+- frontend/src/pages/BoosterDashboard.tsx (NEW - complete booster management page)
+- frontend/src/App.tsx (added BoosterDashboard import and route)
+- frontend/src/components/Layout.tsx (added Booster nav link for boosters/admins)
+
+Backend:
+- backend/app/routers/bot.py (added PATCH /bot/orders/{order_number}/tracking endpoint)
+
+Discord Bot:
+- bot/cogs/tickets.py (added /booster track command with step dropdown)
+
+59. SCREENSHOT FIXES + DISCORD IMAGE DM
+
+    A. SCREENSHOT LOADING FIX
+       - Changed screenshot URL from /uploads/ to /api/uploads/
+       - Vite proxy now correctly forwards requests to backend
+       - Added shared Docker volume (uploads_data) between backend and bot
+
+    B. DISCORD DM WITH ACTUAL SCREENSHOT
+       - Updated webhook payload to include image_path and image_filename
+       - Bot reads screenshot file from shared volume
+       - Attaches image as discord.File to customer DM
+       - Image displayed embedded in the message
+
+       Files Modified:
+       - backend/app/routers/customer_experience.py (URL fix, webhook payload)
+       - bot/main.py (handle_screenshot_uploaded with file attachment)
+       - docker-compose.yml (shared uploads_data volume)
+
+60. CUSTOMER FEEDBACK IMPROVEMENTS
+
+    A. HAS-REVIEW CHECK (Fixed Gap)
+       - Added GET /customer/orders/{order_id}/has-review endpoint
+       - OrderLookup now queries if customer already left review
+       - FeedbackSurvey hides if hasReview is true
+       - Added onReviewSubmitted callback to refresh status
+
+       Files Modified:
+       - backend/app/routers/customer.py (new endpoint)
+       - frontend/src/services/api.ts (checkHasReview method)
+       - frontend/src/pages/OrderLookup.tsx (hasReview query)
+       - frontend/src/components/FeedbackSurvey.tsx (onReviewSubmitted prop)
+
+    B. FEEDBACK PROMPT ON ORDER COMPLETION
+       - Created FeedbackView class with "Leave Feedback" button
+       - Button links to /lookup?order=WOW-XXXX
+       - Updated handle_order_complete webhook with feedback button
+       - Order completion now uses dedicated webhook with frontend_url
+       - OrderLookup auto-loads order from ?order= query parameter
+
+       Customer Flow:
+       1. Order marked completed
+       2. Customer receives Discord DM with feedback button
+       3. Clicking button opens web app with order pre-loaded
+       4. Feedback survey appears (if not already reviewed)
+       5. After submission, survey hides with thank you message
+
+       Files Modified:
+       - bot/main.py (FeedbackView, updated handle_order_complete)
+       - backend/app/services/notification_service.py (send_order_complete_notification)
+       - frontend/src/pages/OrderLookup.tsx (URL query parameter handling)
+
+=== FILES MODIFIED (Session 2025-12-17 Final) ===
+
+Backend:
+- backend/app/routers/customer.py (has-review endpoint)
+- backend/app/routers/customer_experience.py (screenshot URL fix)
+- backend/app/services/notification_service.py (order complete notification)
+
+Frontend:
+- frontend/src/services/api.ts (checkHasReview)
+- frontend/src/pages/OrderLookup.tsx (hasReview check, URL params)
+- frontend/src/components/FeedbackSurvey.tsx (onReviewSubmitted)
+
+Discord Bot:
+- bot/main.py (FeedbackView, screenshot attachment, order complete)
+
+Docker:
+- docker-compose.yml (shared uploads_data volume)
+
+=== SESSION 2025-12-18 ===
+
+61. GAMIFICATION SYSTEM (4 Features Implemented)
+
+    Complete gamification system to increase engagement and retention:
+
+    A. ACHIEVEMENT BADGES
+       Customer badges earned through activity:
+       - Order count: First Order, 5 Orders, 10 Orders, 25 Orders, 50 Orders
+       - Spending: Big Spender (500k), VIP (1M), Whale (5M)
+       - Special: Early Adopter (first 100), Loyal Customer (3+ months),
+         Reviewer, Referrer, Speed Demon (5 orders/week)
+       - Rarities: Common, Uncommon, Rare, Epic, Legendary
+       - Gold rewards on badge unlock
+
+       Backend:
+       - models/gamification.py - BadgeType enum, UserBadge model, BADGE_DEFINITIONS
+       - services/gamification_service.py - award_badge(), check_and_award_badges()
+
+       Frontend:
+       - BadgeDisplay.tsx - Grid of badge cards with rarity colors/effects
+       - Shows earned vs locked badges
+       - Displays gold rewards and earn dates
+
+    B. BOOSTER RANKS/TITLES
+       Performance-based rank system for boosters:
+       - Apprentice (0 orders) - Access to basic orders
+       - Journeyman (10+ orders, 4.0+ rating) - Priority queue
+       - Expert (25+ orders, 4.3+ rating) - Premium orders access
+       - Master (50+ orders, 4.5+ rating) - Higher cut percentage
+       - Legend (100+ orders, 4.7+ rating) - Featured booster status
+
+       Backend:
+       - BoosterRank enum, BoosterStats model, RANK_DEFINITIONS
+       - update_booster_stats() - Auto-updates on order completion
+       - calculate_booster_rank() - Determines rank from stats
+
+       Frontend:
+       - BoosterLeaderboard.tsx - Weekly/Monthly leaderboard
+       - Shows rank badges, order counts, gold earned, ratings
+
+    C. DAILY LOGIN REWARDS
+       7-day reward cycle with streak tracking:
+       - Day 1-3: Increasing gold discounts (500g, 750g, 1000g)
+       - Day 4: 500g store credit
+       - Day 5-6: Larger discounts (1500g, 2000g)
+       - Day 7: Free spin token!
+
+       Features:
+       - Streak tracking with longest streak record
+       - Visual weekly calendar showing claimed/upcoming
+       - Store credit balance system
+       - Spin tokens earned from streaks
+
+       Backend:
+       - DailyLoginReward, UserLoginStreak models, DAILY_REWARDS
+       - claim_daily_reward() - Claims with streak calculation
+       - get_daily_reward_status() - Returns full status
+
+       Frontend:
+       - DailyRewards.tsx - Weekly calendar with claim button
+       - Celebration animation on claim
+       - Stats: Gold credit, spin tokens, streak
+
+    D. SPIN THE WHEEL
+       Random prize wheel after order completion:
+
+       Prizes (weighted):
+       - Better Luck Next Time (25%) - No prize
+       - 500/1000/2500/5000 Gold (20%/15%/8%/3%)
+       - 5%/10%/15% Off Discounts (12%/7%/3%)
+       - Free Spin (5%)
+       - Badge Boost (2%)
+
+       Features:
+       - Animated spinning wheel with CSS
+       - One free spin per completed order
+       - Additional spins from daily rewards/spin tokens
+       - Prize history tracking
+
+       Backend:
+       - SpinPrize enum, SpinHistory, UserDiscounts models
+       - spin_wheel() - Weighted random selection
+       - can_spin_after_order() - One spin per order check
+
+       Frontend:
+       - SpinWheel.tsx - Animated SVG wheel
+       - Visual result with celebration
+       - Prize legend display
+
+    E. GAMIFICATION PAGE & INTEGRATION
+       New /rewards page with:
+       - Quick stats bar (badges, streak, credit, spins)
+       - Tab navigation: Overview, Badges, Daily, Wheel, Leaderboard
+       - Active discounts display
+       - Booster rank card (if booster)
+       - Daily claim prompt
+
+       Order completion integration:
+       - Auto-awards badges on order complete
+       - Updates booster stats/rank
+       - Grants free spin token
+
+=== DATABASE CHANGES (Session 2025-12-18) ===
+
+New Tables:
+- user_badges (user_id, badge_type, earned_at, trigger_order_id)
+- booster_stats (user_id, rank, total_orders, gold_earned, weekly/monthly stats)
+- daily_login_rewards (user_id, login_date, streak_day, reward_type/value)
+- user_login_streaks (user_id, current_streak, longest_streak, gold_credit, spin_tokens)
+- spin_history (user_id, prize, spin_type, order_id, spun_at, claimed)
+- user_discounts (user_id, discount_type, discount_value, source, expires_at, used)
+
+New Enums:
+- badgetype (13 badge types)
+- boosterrank (5 ranks)
+- spinprize (10 prize types)
+
+=== FILES CREATED (Session 2025-12-18) ===
+
+Backend:
+- backend/app/models/gamification.py (all gamification models)
+- backend/app/services/gamification_service.py (all business logic)
+- backend/app/routers/gamification.py (all API endpoints)
+
+Frontend:
+- frontend/src/components/BadgeDisplay.tsx (badge grid)
+- frontend/src/components/DailyRewards.tsx (daily login UI)
+- frontend/src/components/SpinWheel.tsx (animated wheel)
+- frontend/src/components/BoosterLeaderboard.tsx (leaderboard)
+- frontend/src/pages/Rewards.tsx (main rewards page)
+
+=== FILES MODIFIED (Session 2025-12-18) ===
+
+Backend:
+- backend/app/models/__init__.py (exports for gamification)
+- backend/app/main.py (registered gamification router)
+- backend/app/routers/orders.py (gamification hooks on complete)
+
+Frontend:
+- frontend/src/services/api.ts (gamificationApi, all types)
+- frontend/src/App.tsx (Rewards page route)
+- frontend/src/components/Layout.tsx (Rewards nav link)
+
+=== API ENDPOINTS ADDED ===
+
+Badges:
+- GET /gamification/badges - User's earned badges
+- GET /gamification/badges/all - All badges with status
+- GET /gamification/badges/definitions - Badge definitions
+- POST /gamification/badges/check - Check and award badges
+
+Booster Ranks:
+- GET /gamification/booster/stats - Booster stats
+- GET /gamification/booster/leaderboard - Leaderboard
+- GET /gamification/booster/ranks - Rank definitions
+
+Daily Rewards:
+- GET /gamification/daily - Daily reward status
+- POST /gamification/daily/claim - Claim daily reward
+
+Spin the Wheel:
+- POST /gamification/spin - Spin the wheel
+- GET /gamification/spin/history - Spin history
+- GET /gamification/spin/prizes - Prize definitions
+- GET /gamification/spin/available - Available spins
+
+Rewards:
+- GET /gamification/discounts - User's discounts
+- GET /gamification/credit - Gold credit balance
+- GET /gamification/summary - Full summary
+
+62. BUSINESS & MARKETING FEATURES (5 Features Implemented)
+
+    Complete business and marketing system for promotions and growth:
+
+    A. BUNDLE DEALS
+       Combine multiple services at discounted rates:
+       - Bundle model with service items and quantities
+       - Discount types: percentage or flat gold amount
+       - Per-region pricing (EU, US, KR, TW)
+       - Optional start/end dates for limited-time bundles
+       - Max purchases limit with counter
+       - Pre-configured service options
+
+       Backend:
+       - models/marketing.py - Bundle, BundleItem models
+       - services/marketing_service.py - get_active_bundles(), create_bundle()
+       - routers/marketing.py - GET/POST /marketing/bundles
+
+       Frontend:
+       - BundleCard.tsx - Display bundle with savings, items
+       - Bundles.tsx - Browse all available bundles
+       - Shows original vs discounted price
+
+    B. FLASH SALES
+       Time-limited discounts with countdown timer:
+       - Can apply to: all services, category, specific services
+       - Real-time countdown timer (hours:minutes:seconds)
+       - Homepage banner with shimmer animation
+       - Auto-hide when sale ends or max uses reached
+       - Priority system for multiple concurrent sales
+
+       Backend:
+       - FlashSale model with timing and targeting
+       - is_available(), time_remaining_seconds() methods
+       - GET /marketing/flash-sales (homepage_only filter)
+       - GET /marketing/flash-sales/for-service/{id}
+
+       Frontend:
+       - FlashSaleBanner.tsx - Animated homepage banner
+       - CountdownTimer component with live updates
+       - "Shop Now" CTA button
+
+    C. AFFILIATE PROGRAM
+       Extended referral system with tiered commissions:
+
+       Tiers (5 levels):
+       - Bronze (5%): Default starting tier
+       - Silver (7%): 10+ referrals, 500k gold
+       - Gold (10%): 25+ referrals, 2M gold
+       - Platinum (12%): 50+ referrals, 5M gold
+       - Diamond (15%): 100+ referrals, 15M gold
+
+       Features:
+       - Unique referral codes (auto-generated or custom vanity)
+       - Referral tracking with purchase conversion
+       - Earnings dashboard with history
+       - Progress indicators to next tier
+       - Automatic tier upgrades
+
+       Backend:
+       - Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout models
+       - AFFILIATE_TIERS definitions
+       - record_referral_purchase() - calculates commission
+       - _check_affiliate_tier_upgrade() - auto-promotes
+
+       Frontend:
+       - Affiliate.tsx - Full dashboard page
+       - Enrollment form for non-affiliates
+       - Referral link copy button
+       - Custom code setter
+       - Earnings table with status
+
+    D. GIFT CARDS / STORE CREDIT
+       Purchase gold credits to gift or use later:
+
+       Denominations:
+       - 10,000g (no bonus)
+       - 25,000g (+1,000g bonus)
+       - 50,000g (+3,000g bonus)
+       - 100,000g (+8,000g bonus)
+       - 250,000g (+25,000g bonus)
+       - 500,000g (+60,000g bonus)
+
+       Features:
+       - Unique redeemable codes (GIFT-XXXXXXXXXX)
+       - Optional recipient info and gift message
+       - 1-year expiration
+       - Balance check by code
+       - Redeems to store credit (gold_credit in UserLoginStreak)
+       - Transaction history
+
+       Backend:
+       - GiftCard, GiftCardTransaction models
+       - GIFT_CARD_DENOMINATIONS configuration
+       - purchase_gift_card(), redeem_gift_card()
+
+       Frontend:
+       - GiftCards.tsx - Buy, redeem, manage tabs
+       - Denomination selector with bonus display
+       - Balance checker
+
+    E. SEASONAL EVENTS
+       Special themed promotions for patches and holidays:
+
+       Event Features:
+       - Custom themes (winter, halloween, anniversary, patch, etc.)
+       - Theme-colored banners with countdown
+       - Global discounts during event
+       - Special services only available during event
+       - Event-specific rewards
+
+       Reward System:
+       - Trigger types: order_complete, spend_threshold, login
+       - Reward types: discount, gold_credit, badge, spin_token
+       - Per-user and global claim limits
+       - Auto-applies on qualifying actions
+
+       Backend:
+       - SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim models
+       - is_running(), time_remaining_seconds() methods
+       - check_event_rewards_for_order()
+
+       Frontend:
+       - SeasonalEventBanner.tsx - Themed homepage banner
+       - Dynamic gradients based on theme
+       - Countdown with days + time
+       - Rewards preview chips
+
+=== DATABASE CHANGES (Session 2025-12-18 Marketing) ===
+
+New Tables:
+- bundles (name, description, discount_type/value, region prices, timing)
+- bundle_items (bundle_id, service_id, quantity, preset_options)
+- flash_sales (name, discount, applies_to, timing, homepage display)
+- affiliates (user_id, referral_code, custom_code, tier, stats, balance)
+- affiliate_referrals (affiliate_id, referred_user_id, purchase stats)
+- affiliate_earnings (affiliate_id, order_id, commission details)
+- affiliate_payouts (affiliate_id, amount, method, status)
+- gift_cards (code, initial/current_balance, purchased/redeemed_by)
+- gift_card_transactions (gift_card_id, transaction_type, amount)
+- seasonal_events (name, theme, timing, global_discount)
+- event_special_services (event_id, service_id, special_discount)
+- event_rewards (event_id, trigger_type, reward_type, limits)
+- event_reward_claims (event_reward_id, user_id, claimed_at)
+
+New Enums:
+- affiliatetier (bronze, silver, gold, platinum, diamond)
+
+=== FILES CREATED (Session 2025-12-18 Marketing) ===
+
+Backend:
+- backend/app/models/marketing.py (all marketing models)
+- backend/app/services/marketing_service.py (all business logic)
+- backend/app/routers/marketing.py (all API endpoints)
+
+Frontend:
+- frontend/src/components/FlashSaleBanner.tsx (homepage flash sale)
+- frontend/src/components/SeasonalEventBanner.tsx (homepage event)
+- frontend/src/components/BundleCard.tsx (bundle display)
+- frontend/src/pages/Bundles.tsx (bundles page)
+- frontend/src/pages/Affiliate.tsx (affiliate dashboard)
+- frontend/src/pages/GiftCards.tsx (gift cards page)
+
+=== FILES MODIFIED (Session 2025-12-18 Marketing) ===
+
+Backend:
+- backend/app/models/__init__.py (marketing exports)
+- backend/app/main.py (registered marketing router)
+
+Frontend:
+- frontend/src/services/api.ts (marketingApi, all types)
+- frontend/src/App.tsx (new routes: bundles, affiliate, gift-cards)
+- frontend/src/components/Layout.tsx (new nav links)
+- frontend/src/pages/Home.tsx (flash sale and event banners)
+- frontend/src/index.css (shimmer animation)
+
+=== API ENDPOINTS ADDED (Marketing) ===
+
+Bundles:
+- GET /marketing/bundles - List active bundles
+- GET /marketing/bundles/{id} - Get bundle details
+- POST /marketing/bundles - Create bundle (admin)
+
+Flash Sales:
+- GET /marketing/flash-sales - List active sales
+- GET /marketing/flash-sales/for-service/{id} - Check service discount
+- POST /marketing/flash-sales - Create sale (admin)
+
+Affiliates:
+- GET /marketing/affiliate/tiers - Tier definitions
+- GET /marketing/affiliate/me - Dashboard data
+- POST /marketing/affiliate/enroll - Join program
+- POST /marketing/affiliate/custom-code - Set vanity code
+- POST /marketing/affiliate/track-referral - Track referral
+
+Gift Cards:
+- GET /marketing/gift-cards/denominations - Available values
+- GET /marketing/gift-cards/my - User's cards
+- POST /marketing/gift-cards/purchase - Buy card
+- POST /marketing/gift-cards/redeem - Redeem code
+- GET /marketing/gift-cards/{code}/balance - Check balance
+
+Seasonal Events:
+- GET /marketing/events - Active events
+- GET /marketing/events/{id} - Event details
+- POST /marketing/events - Create event (admin)
+- POST /marketing/events/{id}/rewards - Add reward (admin)
+- POST /marketing/events/rewards/{id}/claim - Claim reward
+
+=== SESSION 2025-12-18 (Continued) ===
+
+63. GIFT CARD ORDER INTEGRATION
+    - Gift cards can now be purchased as orders through the service system
+    - Added GIFT_CARD category to ServiceCategory enum
+    - When payment is confirmed for gift card orders:
+      * System auto-creates gift card with unique code
+      * Order is auto-completed
+      * Customer receives Discord DM with gift card code
+      * In-app notification with gift card details
+
+    Backend Changes:
+    - models/service.py - Added GIFT_CARD to ServiceCategory enum
+    - models/marketing.py - Added order_id, admin_created, admin_id, admin_reason to GiftCard
+    - models/notification.py - Added GIFT_CARD_DELIVERED NotificationType
+    - services/marketing_service.py - fulfill_gift_card_order() method
+    - services/notification_service.py - create_gift_card_notification() method
+    - routers/admin.py - Auto-fulfills gift card orders on payment confirmation
+    - routers/marketing.py - Admin endpoints for gift card management
+
+64. ADMIN GIFT CARD MANAGEMENT
+    - Admin can now view all gift cards with codes
+    - Admin can manually create gift cards for giveaways/compensation
+
+    Backend:
+    - GET /marketing/gift-cards/admin/all - List all cards with stats
+    - POST /marketing/gift-cards/admin/create - Create cards manually
+
+    Frontend:
+    - "Gift Cards" tab in Admin Dashboard
+    - Stats: Total cards, value issued, redeemed, active balance
+    - Table: Code, value, balance, status, purchaser, redeemer, source
+    - Filter by: all, active, redeemed, expired
+    - Create modal: value, quantity, recipient, message, reason
+
+65. NAVBAR COMPACTING
+    - Reorganized navigation for cleaner UX
+    - Moved personal items to profile dropdown
+    - Added Bundles as category tab in Services page
+
+    Desktop Navigation:
+    - Home, Services, Affiliate, Join Team
+    - Booster (staff only), Admin (admin only)
+    - Profile dropdown: My Orders, Order Lookup, Rewards, Gift Cards, Logout
+
+    Mobile Navigation:
+    - Same links with collapsible sections
+    - "My Account" section for personal items
+    - "Staff" section for booster/admin links
+
+    Services Page:
+    - Added "Bundles" as first category tab
+    - Shows Bundle Deals section before individual services
+    - Clean "All" view shows bundles then services
+
+66. ANALYTICS & REPORTING SYSTEM (Ideas #16-19)
+
+    Complete analytics dashboard for business insights:
+
+    Backend Service (backend/app/services/analytics_service.py):
+    - get_revenue_analytics() - Daily/weekly/monthly revenue trends
+    - get_service_popularity() - Top services, category breakdown, conversion rates
+    - get_peak_hours_analysis() - Hourly and daily order distribution, heatmap
+    - get_customer_retention() - Segments, cohorts, LTV, churn rate
+    - get_dashboard_summary() - Quick today/week/month stats
+
+    API Endpoints (backend/app/routers/analytics.py):
+    - GET /analytics/summary - Dashboard quick stats
+    - GET /analytics/revenue?days=30 - Revenue analytics
+    - GET /analytics/services?days=30 - Service popularity
+    - GET /analytics/peak-hours?days=30 - Peak hours analysis
+    - GET /analytics/retention?days=90 - Customer retention
+
+    Frontend Analytics Tab (AdminDashboard.tsx):
+    - Time period selector (7/30/90/180/365 days)
+    - Revenue Overview:
+      * Total revenue, orders, avg order value
+      * Period comparison (% change vs previous)
+      * Daily revenue bar chart with tooltips
+    - Service Popularity:
+      * Top 10 services ranking with revenue
+      * Category breakdown with progress bars
+    - Peak Hours Analysis:
+      * Busiest hour and day cards
+      * 24-hour distribution bar chart
+      * Day of week distribution chart
+    - Customer Retention:
+      * Total customers, return rate, avg LTV
+      * 30-day churn rate
+      * Customer segments (One-Time, Occasional, Regular, VIP)
+      * Monthly cohort retention table
+
+=== FILES MODIFIED (Session 2025-12-18 Continued) ===
+
+Backend:
+- backend/app/models/service.py (GIFT_CARD category)
+- backend/app/models/marketing.py (GiftCard order integration fields)
+- backend/app/models/notification.py (GIFT_CARD_DELIVERED type)
+- backend/app/services/marketing_service.py (fulfill_gift_card_order, admin methods)
+- backend/app/services/notification_service.py (gift card notification)
+- backend/app/services/analytics_service.py (NEW - all analytics methods)
+- backend/app/routers/admin.py (auto-fulfill gift cards)
+- backend/app/routers/marketing.py (admin gift card endpoints)
+- backend/app/routers/analytics.py (NEW - analytics endpoints)
+- backend/app/main.py (registered analytics router)
+
+Frontend:
+- frontend/src/services/api.ts (analyticsApi, AdminGiftCard types)
+- frontend/src/pages/AdminDashboard.tsx (Gift Cards tab, Analytics tab)
+- frontend/src/pages/Services.tsx (Bundles category tab)
+- frontend/src/components/Layout.tsx (compact navbar, profile dropdown)
+
+Database:
+- ALTER TABLE gift_cards ADD COLUMN order_id UUID REFERENCES orders(id) UNIQUE
+- ALTER TABLE gift_cards ADD COLUMN admin_created BOOLEAN DEFAULT FALSE
+- ALTER TABLE gift_cards ADD COLUMN admin_id UUID REFERENCES users(id)
+- ALTER TABLE gift_cards ADD COLUMN admin_reason VARCHAR(255)
+
+67. OPERATIONS & ADMIN SYSTEM (Ideas #20-24)
+
+    Complete operations management system for scheduling, disputes, capacity, and SLA:
+
+    A. BOOSTER SHIFT SCHEDULING
+       - BoosterShift model for time slot management
+       - ShiftTemplate model for recurring schedules
+       - Shift statuses: available, booked, completed, cancelled
+       - Specialty filtering for shifts
+       - Max orders per shift tracking
+       - Endpoints: GET/POST/PATCH/DELETE /operations/shifts
+       - Get available boosters at specific time
+
+    B. AUTO-ASSIGN ALGORITHM
+       - AutoAssignConfig model with weighted scoring
+       - Factors: specialty (30%), rating (25%), workload (20%), availability (15%), response time (10%)
+       - Configurable weights (must sum to 100)
+       - Min rating threshold, max concurrent orders
+       - Fallback to roll system if no match
+       - calculate_booster_score() method
+       - auto_assign_booster() method
+
+    C. DISPUTE RESOLUTION SYSTEM
+       - Dispute model with full workflow
+       - Categories: service_quality, communication, timing, payment, account_issue, behavior, other
+       - Statuses: open, under_review, awaiting_response, resolved, escalated, closed
+       - Resolution types: full_refund, partial_refund, redo_service, booster_warning, booster_suspended, no_action, customer_banned
+       - DisputeEvidence model for file uploads (10MB max)
+       - DisputeMessage model for communication
+       - Priority levels (1=low, 2=medium, 3=high)
+       - Admin assignment and tracking
+       - Evidence upload endpoint
+
+    D. CAPACITY/INVENTORY LIMITS
+       - ServiceCapacity model (daily, weekly, concurrent limits)
+       - BoosterCapacity model (concurrent, daily limits)
+       - Auto-reset counters (daily/weekly)
+       - check_service_capacity() with detailed availability
+       - increment_service_capacity() on order creation
+       - Specialty-specific limits for boosters
+
+    E. SLA MONITORING
+       - SLAConfig model (per-service, per-category, or global)
+       - Time limits: assignment (60min), start (120min), completion
+       - Warning/critical thresholds (75%/90% default)
+       - SLABreach model for tracking violations
+       - check_order_sla() returns status with breach details
+       - record_sla_breach() for logging
+       - Auto-reassign option on breach
+       - Admin notification options
+
+    Backend Files Created:
+    - backend/app/models/operations.py (all models)
+    - backend/app/services/operations_service.py (all business logic)
+    - backend/app/routers/operations.py (all endpoints)
+
+    API Endpoints:
+    - Shifts: GET/POST/PATCH/DELETE /operations/shifts
+    - Auto-Assign: GET/PATCH /operations/auto-assign/config
+    - Disputes: GET/POST /operations/disputes, status update, resolve
+    - Capacity: GET/PUT /operations/capacity/service/{id}, /booster/{id}
+    - SLA: GET/POST /operations/sla/config, check, breaches, stats
+
+    Frontend API Types Added:
+    - BoosterShift, Dispute, DisputeStats
+    - ServiceCapacity, BoosterCapacity
+    - SLAConfig, SLABreach, SLAStats
+    - AutoAssignConfig
+    - operationsApi with all endpoints
+
+=== DATABASE CHANGES (Session 2025-12-18 Operations) ===
+
+New Tables:
+- booster_shifts (booster_id, start/end_time, status, specialties, max_orders)
+- shift_templates (booster_id, days_of_week, start/end_hour, specialties)
+- auto_assign_config (weights, thresholds, fallback settings)
+- disputes (order_id, customer_id, category, subject, status, resolution)
+- dispute_evidence (dispute_id, file_url, file_type, description)
+- dispute_messages (dispute_id, author_id, message, is_internal)
+- service_capacities (service_id, daily/weekly/concurrent limits)
+- booster_capacities (booster_id, concurrent/daily limits)
+- sla_configs (service_id/category, time limits, thresholds)
+- sla_breaches (order_id, breach_type, status, timing)
+
+New Enums:
+- shiftstatus (available, booked, completed, cancelled)
+- disputestatus (open, under_review, awaiting_response, resolved, escalated, closed)
+- disputecategory (service_quality, communication, timing, payment, account_issue, behavior, other)
+- disputeresolution (full_refund, partial_refund, redo_service, booster_warning, etc.)
+- slabreachstatus (warning, breached, resolved)
+
+=== SESSION 2025-12-19 ===
+
+68. CLOUDFLARE TUNNEL MIGRATION
+    - Migrated from ngrok to Cloudflare Tunnel
+    - Domain: infinityboost.me (purchased)
+    - Created tunnel "infinityboost" (ID: fb9a4820-6506-41cf-b9a1-516d2994caa8)
+    - Configured routes:
+      * api.infinityboost.me → localhost:8000 (backend)
+      * infinityboost.me → localhost:3000 (frontend)
+    - Installed as Windows service (auto-starts on boot)
+    - Config file: ~/.cloudflared/config.yml
+
+    Files Modified:
+    - backend/.env (FRONTEND_URL, DISCORD_REDIRECT_URI)
+    - backend/app/main.py (CORS for infinityboost.me)
+    - frontend/.env (VITE_API_URL, VITE_WS_URL, VITE_DISCORD_REDIRECT_URI)
+    - frontend/vite.config.ts (allowedHosts for infinityboost.me)
+    - docker-compose.yml (production URLs)
+
+69. AUTHENTICATION FIX (403 → 401)
+    - Fixed HTTPBearer returning 403 instead of 401 for unauthenticated requests
+    - Changed to HTTPBearer(auto_error=False)
+    - Updated get_current_user to check for None credentials and raise 401
+    - Frontend properly handles 401 by redirecting to home
+
+    Files Modified:
+    - backend/app/services/auth.py
+
+70. CUSTOMER DISPUTES PAGE
+    - Created full customer-facing disputes page at /disputes
+    - Features:
+      * Create new disputes for any non-pending/cancelled order
+      * View dispute list with status badges and priority
+      * View dispute details in modal
+      * Stats cards (total, active, resolved, awaiting response)
+    - Added "Disputes" link to profile dropdown in Layout
+    - Added "Report Issue" button to Dashboard order rows
+
+    Files Created:
+    - frontend/src/pages/DisputesPage.tsx
+
+    Files Modified:
+    - frontend/src/App.tsx (added /disputes route)
+    - frontend/src/components/Layout.tsx (Disputes in profile dropdown)
+    - frontend/src/pages/Dashboard.tsx (Report Issue link)
+
+71. DISCORD DISPUTE TICKET INTEGRATION
+    - Dispute creation triggers Discord webhook
+    - Creates private ticket channel under DISPUTE_CATEGORY_ID
+    - Channel permissions: customer, booster (if assigned), admin role, bot
+    - Welcome embed with dispute details, order info, priority
+    - Pings all relevant parties
+
+    Files Modified:
+    - backend/app/models/operations.py (added discord_channel_id to Dispute)
+    - backend/app/routers/operations.py (webhook call on dispute creation)
+    - bot/main.py (handle_dispute_created webhook handler)
+    - bot/config.py (DISPUTE_CATEGORY_ID)
+
+    Database:
+    - ALTER TABLE disputes ADD COLUMN discord_channel_id VARCHAR(50)
+
+72. BOOSTER RECOMMENDATION SYSTEM
+    - Changed auto-assign algorithm to recommendation system
+    - Admins see ranked list of suitable boosters with scores
+    - Algorithm factors: Specialty (30%), Rating (25%), Workload (20%),
+      Availability (15%), Response Time (10%)
+    - "Assign" button on orders opens modal with recommendations
+    - Admin can select and assign preferred booster
+
+    Files Modified:
+    - backend/app/services/operations_service.py (get_booster_recommendations method)
+    - backend/app/routers/operations.py (booster-recommendations endpoint)
+    - frontend/src/services/api.ts (BoosterRecommendation types, API)
+    - frontend/src/pages/AdminDashboard.tsx (Assign modal with recommendations)
+
+73. HOME PAGE IMPROVEMENTS
+    - Replaced "Track Order" button with "Join Discord" button
+    - Discord button includes Discord icon SVG
+    - Links to: https://discord.gg/XEcZ4vSDnq
+    - Opens in new tab
+
+    Files Modified:
+    - frontend/src/pages/Home.tsx
+
+74. HEADER "UNDER DEVELOPMENT" BADGE
+    - Added yellow badge next to "Infinity Boost" logo
+    - Shows "🚧 Under Development" on desktop
+    - Shows "🚧 Dev" on mobile (compact)
+    - Styled with yellow/amber color scheme
+
+    Files Modified:
+    - frontend/src/components/Layout.tsx
+
+75. FOOTER UPDATE
+    - Updated copyright year from 2024 to 2025
+    - Changed text from "All gold trades are in-game only"
+      to "All services are paid with in-game currency only"
+
+    Files Modified:
+    - frontend/src/components/Layout.tsx
+
+76. DISPUTE RESOLUTION DISCORD INTEGRATION
+    - When dispute is resolved from admin dashboard:
+      * Posts resolution embed to ticket channel
+      * Shows resolution type, refund amount (if any), details
+      * Channel auto-deletes after 60 seconds
+      * DMs customer with resolution details
+      * DMs booster with penalty info (if warning/suspended)
+    - Resolution types properly handled:
+      * full_refund, partial_refund, redo_service - Customer notified
+      * booster_warning, booster_suspended - Booster notified of penalty
+      * no_action, customer_banned - Appropriate handling
+
+    Files Modified:
+    - backend/app/routers/operations.py (webhook call on resolve)
+    - bot/main.py (handle_dispute_resolved webhook handler)
+
+77. BUG FIXES
+    - Fixed disputes route returning 500 (was missing discord_channel_id column)
+    - Fixed ordersApi.getMyOrders() not existing (changed to ordersApi.list())
+    - Fixed ServiceCategory enum mismatch (Python lowercase vs DB uppercase)
+    - Added GIFT_CARD to PostgreSQL servicecategory enum
+    - Added GOLD to Python ServiceCategory enum for consistency
+    - Fixed resolve dispute 422 error (added minLength validation hint)
+
+    Files Modified:
+    - frontend/src/pages/DisputesPage.tsx (fixed API call and data access)
+    - backend/app/models/service.py (enum values uppercase, added GOLD)
+    - frontend/src/pages/AdminDashboard.tsx (resolution notes minLength hint)
+
+    Database:
+    - ALTER TABLE disputes ADD COLUMN IF NOT EXISTS discord_channel_id VARCHAR(50)
+    - ALTER TYPE servicecategory ADD VALUE IF NOT EXISTS 'GIFT_CARD'
+
+=== ENVIRONMENT VARIABLES ADDED ===
+
+- DISPUTE_CATEGORY_ID: Discord category for dispute ticket channels (default: 1451322787930312858)
+
+=== CONFIGURATION ===
+
+Cloudflare Tunnel:
+- Tunnel ID: fb9a4820-6506-41cf-b9a1-516d2994caa8
+- Config: C:\Users\krase\.cloudflared\config.yml
+- Service: cloudflared (Windows service, auto-start)
+
+Production URLs:
+- Frontend: https://infinityboost.me
+- API: https://api.infinityboost.me
+- Discord OAuth Redirect: https://infinityboost.me/auth/callback
+
+=== NEXT STEPS / TODO ===
+
+- Update Discord Developer Portal OAuth2 redirect URI to https://infinityboost.me/auth/callback
+- Add email notifications (optional)
+- Browser push notifications (optional)
+- Discord bot leaderboard embed (auto-updating)
+- Customer verification system
+- Voice channel auto-create for orders
+- Technical/QoL features (2FA, audit trail viewer, webhooks, PWA)

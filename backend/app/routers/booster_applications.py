@@ -1,0 +1,397 @@
+"""Booster application endpoints."""
+from fastapi import APIRouter, HTTPException, Depends, Header
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from uuid import UUID
+from datetime import datetime
+import os
+import secrets
+import httpx
+
+from app.database import get_db
+from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
+from app.models.user import User, UserRole
+from app.schemas.booster_application import (
+    BoosterApplicationCreate,
+    BoosterApplicationReview,
+    BoosterApplicationResponse,
+    BoosterApplicationStatusCheck,
+    BoosterApplicationMessageUpdate
+)
+from app.services.auth import get_admin_user
+
+
+router = APIRouter(tags=["Booster Applications"])
+
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+
+
+def verify_bot_key(x_bot_key: str = Header(...)):
+    """Verify bot API key."""
+    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid bot API key")
+    return True
+
+
+# =============================================================================
+# PUBLIC ENDPOINTS
+# =============================================================================
+
+@router.post("/booster-applications", response_model=BoosterApplicationResponse)
+async def submit_application(
+    data: BoosterApplicationCreate,
+    db: AsyncSession = Depends(get_db)
+):
+    """Submit a booster application (public endpoint)."""
+    # Check if already applied
+    existing = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.discord_id == data.discord_id)
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=400,
+            detail="You have already submitted an application. Please wait for review."
+        )
+
+    # Create application
+    application = BoosterApplication(
+        discord_id=data.discord_id,
+        discord_username=data.discord_username,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        region=data.region,
+        experience_description=data.experience_description,
+        specialties=data.specialties,
+        hours_per_week=data.hours_per_week,
+        raiderio_url=data.raiderio_url,
+        warcraftlogs_url=data.warcraftlogs_url,
+        payment_preference=data.payment_preference,
+        status=BoosterApplicationStatus.PENDING
+    )
+
+    db.add(application)
+    await db.commit()
+    await db.refresh(application)
+
+    # Notify bot to post in applications channel
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/new-application",
+                json={
+                    "application_id": str(application.id),
+                    "discord_id": application.discord_id,
+                    "discord_username": application.discord_username,
+                    "character_name": application.character_name,
+                    "character_realm": application.character_realm,
+                    "region": application.region,
+                    "specialties": application.specialties,
+                    "hours_per_week": application.hours_per_week,
+                    "raiderio_url": application.raiderio_url,
+                    "warcraftlogs_url": application.warcraftlogs_url,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        print(f"[Applications] Failed to notify bot: {e}")
+
+    return BoosterApplicationResponse.model_validate(application)
+
+
+@router.get("/booster-applications/check/{discord_id}", response_model=BoosterApplicationStatusCheck)
+async def check_application_status(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """Check if a user has already applied."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.discord_id == discord_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        return BoosterApplicationStatusCheck(has_applied=False)
+
+    return BoosterApplicationStatusCheck(
+        has_applied=True,
+        status=application.status,
+        applied_at=application.created_at
+    )
+
+
+# =============================================================================
+# ADMIN ENDPOINTS
+# =============================================================================
+
+@router.get("/admin/booster-applications", response_model=list[BoosterApplicationResponse])
+async def list_applications(
+    status: BoosterApplicationStatus | None = None,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all booster applications (admin only)."""
+    query = select(BoosterApplication).order_by(BoosterApplication.created_at.desc())
+
+    if status:
+        query = query.where(BoosterApplication.status == status)
+
+    result = await db.execute(query)
+    applications = result.scalars().all()
+
+    return [BoosterApplicationResponse.model_validate(app) for app in applications]
+
+
+@router.get("/admin/booster-applications/stats")
+async def get_application_stats(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get application statistics (admin only)."""
+    # Count by status
+    pending_result = await db.execute(
+        select(func.count()).select_from(BoosterApplication).where(
+            BoosterApplication.status == BoosterApplicationStatus.PENDING
+        )
+    )
+    pending = pending_result.scalar() or 0
+
+    reviewing_result = await db.execute(
+        select(func.count()).select_from(BoosterApplication).where(
+            BoosterApplication.status == BoosterApplicationStatus.REVIEWING
+        )
+    )
+    reviewing = reviewing_result.scalar() or 0
+
+    approved_result = await db.execute(
+        select(func.count()).select_from(BoosterApplication).where(
+            BoosterApplication.status == BoosterApplicationStatus.APPROVED
+        )
+    )
+    approved = approved_result.scalar() or 0
+
+    rejected_result = await db.execute(
+        select(func.count()).select_from(BoosterApplication).where(
+            BoosterApplication.status == BoosterApplicationStatus.REJECTED
+        )
+    )
+    rejected = rejected_result.scalar() or 0
+
+    return {
+        "pending": pending,
+        "reviewing": reviewing,
+        "approved": approved,
+        "rejected": rejected,
+        "total": pending + reviewing + approved + rejected
+    }
+
+
+@router.get("/admin/booster-applications/{app_id}", response_model=BoosterApplicationResponse)
+async def get_application(
+    app_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get a specific application (admin only)."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.id == app_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    return BoosterApplicationResponse.model_validate(application)
+
+
+@router.patch("/admin/booster-applications/{app_id}/review", response_model=BoosterApplicationResponse)
+async def review_application(
+    app_id: UUID,
+    data: BoosterApplicationReview,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Review (approve/reject) an application (admin only)."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.id == app_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
+        raise HTTPException(status_code=400, detail="Application has already been reviewed")
+
+    # Update application status
+    application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
+    application.reviewed_by = admin.id
+    application.reviewed_at = datetime.utcnow()
+    application.admin_notes = data.admin_notes
+
+    # If approved, create or update user as booster
+    if data.approved:
+        user_result = await db.execute(
+            select(User).where(User.discord_id == application.discord_id)
+        )
+        user = user_result.scalar_one_or_none()
+
+        if user:
+            user.role = UserRole.BOOSTER
+        else:
+            user = User(
+                discord_id=application.discord_id,
+                discord_username=application.discord_username,
+                role=UserRole.BOOSTER
+            )
+            db.add(user)
+
+    await db.commit()
+    await db.refresh(application)
+
+    # Notify bot to assign role, send DM, and delete Discord message
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/application-result",
+                json={
+                    "application_id": str(application.id),
+                    "discord_id": application.discord_id,
+                    "discord_username": application.discord_username,
+                    "approved": data.approved,
+                    "admin_notes": data.admin_notes,
+                    "discord_message_id": application.discord_message_id
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        print(f"[Applications] Failed to notify bot: {e}")
+
+    return BoosterApplicationResponse.model_validate(application)
+
+
+# =============================================================================
+# BOT ENDPOINTS
+# =============================================================================
+
+@router.post("/bot/booster-applications", response_model=BoosterApplicationResponse)
+async def submit_bot_application(
+    data: BoosterApplicationCreate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Submit a booster application from Discord bot."""
+    # Check if already applied
+    existing = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.discord_id == data.discord_id)
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(
+            status_code=400,
+            detail="You have already submitted an application. Please wait for review."
+        )
+
+    # Create application
+    application = BoosterApplication(
+        discord_id=data.discord_id,
+        discord_username=data.discord_username,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        region=data.region,
+        experience_description=data.experience_description,
+        specialties=data.specialties,
+        hours_per_week=data.hours_per_week,
+        raiderio_url=data.raiderio_url,
+        warcraftlogs_url=data.warcraftlogs_url,
+        payment_preference=data.payment_preference,
+        status=BoosterApplicationStatus.PENDING
+    )
+
+    db.add(application)
+    await db.commit()
+    await db.refresh(application)
+
+    return BoosterApplicationResponse.model_validate(application)
+
+
+@router.patch("/bot/booster-applications/{app_id}/review")
+async def review_bot_application(
+    app_id: UUID,
+    data: BoosterApplicationReview,
+    admin_discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Review an application from Discord bot."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.id == app_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    if application.status in [BoosterApplicationStatus.APPROVED, BoosterApplicationStatus.REJECTED]:
+        raise HTTPException(status_code=400, detail="Application has already been reviewed")
+
+    # Find admin user
+    admin_result = await db.execute(
+        select(User).where(User.discord_id == admin_discord_id)
+    )
+    admin = admin_result.scalar_one_or_none()
+
+    # Update application status
+    application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
+    application.reviewed_by = admin.id if admin else None
+    application.reviewed_at = datetime.utcnow()
+    application.admin_notes = data.admin_notes
+
+    # If approved, create or update user as booster
+    if data.approved:
+        user_result = await db.execute(
+            select(User).where(User.discord_id == application.discord_id)
+        )
+        user = user_result.scalar_one_or_none()
+
+        if user:
+            user.role = UserRole.BOOSTER
+        else:
+            user = User(
+                discord_id=application.discord_id,
+                discord_username=application.discord_username,
+                role=UserRole.BOOSTER
+            )
+            db.add(user)
+
+    await db.commit()
+    await db.refresh(application)
+
+    return {
+        "success": True,
+        "application_id": str(application.id),
+        "status": application.status.value
+    }
+
+
+@router.patch("/bot/booster-applications/{app_id}/message")
+async def update_application_message_id(
+    app_id: UUID,
+    data: BoosterApplicationMessageUpdate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Update the Discord message ID for an application."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.id == app_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    application.discord_message_id = data.discord_message_id
+    await db.commit()
+
+    return {"success": True, "message_id": data.discord_message_id}

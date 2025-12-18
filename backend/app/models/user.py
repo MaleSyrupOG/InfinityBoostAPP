@@ -1,0 +1,72 @@
+import uuid
+import enum
+import secrets
+from datetime import datetime
+from sqlalchemy import String, Enum, DateTime, Text, Integer
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import UUID
+from app.database import Base
+
+
+class UserRole(str, enum.Enum):
+    CUSTOMER = "customer"
+    BOOSTER = "booster"
+    ADMIN = "admin"
+
+
+def generate_referral_code() -> str:
+    """Generate a unique referral code."""
+    return secrets.token_urlsafe(6).upper()[:8]
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    discord_id: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    discord_username: Mapped[str] = mapped_column(String(100))
+    discord_avatar: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    battle_tag: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole), default=UserRole.CUSTOMER
+    )
+    is_available: Mapped[bool] = mapped_column(default=False)  # For boosters
+
+    # Referral system
+    referral_code: Mapped[str | None] = mapped_column(
+        String(20), unique=True, nullable=True, default=generate_referral_code
+    )
+    referred_by_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # Booster profile fields
+    booster_bio: Mapped[str | None] = mapped_column(Text, nullable=True)
+    booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Comma-separated
+    total_completed: Mapped[int] = mapped_column(Integer, default=0)
+    average_rating: Mapped[float | None] = mapped_column(nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    # Relationships
+    customer_orders: Mapped[list["Order"]] = relationship(
+        "Order", back_populates="customer", foreign_keys="Order.customer_id"
+    )
+    booster_orders: Mapped[list["Order"]] = relationship(
+        "Order", back_populates="booster", foreign_keys="Order.booster_id"
+    )
+    confirmed_transactions: Mapped[list["Transaction"]] = relationship(
+        "Transaction", back_populates="confirmed_by_user"
+    )
+    notifications: Mapped[list["Notification"]] = relationship(
+        "Notification", back_populates="user", cascade="all, delete-orphan"
+    )
+
+    def __repr__(self):
+        return f"<User {self.discord_username} ({self.role.value})>"

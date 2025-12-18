@@ -1,0 +1,135 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-wow-bg text-white;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.btn-primary {
+  @apply bg-wow-gold text-black font-bold py-2 px-4 rounded hover:bg-yellow-400 transition-colors;
+}
+
+.btn-secondary {
+  @apply bg-midnight-purple text-white font-bold py-2 px-4 rounded hover:bg-midnight-ethereal transition-colors;
+}
+
+.card {
+  @apply bg-wow-card rounded-lg p-6 shadow-lg border border-midnight-void/30;
+}
+
+.input {
+  @apply bg-midnight-deep border border-midnight-purple/30 rounded px-4 py-2 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-1 focus:ring-midnight-ethereal/50;
+}
+
+.select {
+  @apply bg-midnight-deep border border-midnight-purple/30 rounded px-4 py-2 w-full focus:outline-none focus:border-midnight-ethereal;
+}
+
+/* Midnight Hero Gradient */
+.midnight-hero {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(107, 33, 168, 0.3) 0%, transparent 50%),
+    radial-gradient(ellipse 60% 40% at 80% 50%, rgba(30, 27, 75, 0.4) 0%, transparent 50%),
+    radial-gradient(ellipse 60% 40% at 20% 80%, rgba(168, 85, 247, 0.15) 0%, transparent 50%),
+    linear-gradient(180deg, #0a0a14 0%, #12111f 100%);
+}
+
+/* Animated void particles effect */
+.void-particles {
+  background-image:
+    radial-gradient(2px 2px at 20px 30px, rgba(165, 180, 252, 0.4), transparent),
+    radial-gradient(2px 2px at 40px 70px, rgba(168, 85, 247, 0.3), transparent),
+    radial-gradient(1px 1px at 90px 40px, rgba(165, 180, 252, 0.5), transparent),
+    radial-gradient(2px 2px at 130px 80px, rgba(168, 85, 247, 0.4), transparent),
+    radial-gradient(1px 1px at 160px 20px, rgba(165, 180, 252, 0.3), transparent);
+  background-size: 200px 100px;
+  animation: float-particles 20s linear infinite;
+}
+
+@keyframes float-particles {
+  0% { background-position: 0 0; }
+  100% { background-position: 200px 100px; }
+}
+
+/* Ethereal glow effect for cards */
+.ethereal-glow {
+  position: relative;
+}
+
+.ethereal-glow::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.3), rgba(30, 27, 75, 0.3), rgba(107, 33, 168, 0.3));
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.ethereal-glow:hover::before {
+  opacity: 1;
+}
+
+/* Midnight section divider */
+.midnight-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.5), transparent);
+}
+
+/* Void pulse animation */
+@keyframes void-pulse {
+  0%, 100% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.05); }
+}
+
+.void-pulse {
+  animation: void-pulse 4s ease-in-out infinite;
+}
+
+/* Notification animation */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+/* Scrollbar styling for midnight theme */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0a0a14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e1a3a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6b21a8;
+}
+
+/* Shimmer animation for flash sales */
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.animate-shimmer {
+  animation: shimmer 2s ease-in-out infinite;
+}

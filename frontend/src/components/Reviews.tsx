@@ -1,0 +1,76 @@
+import { useQuery } from '@tanstack/react-query'
+import { customerApi, Review } from '../services/api'
+
+function StarRating({ rating }: { rating: number }) {
+  return (
+    <div className="flex space-x-1">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <span
+          key={star}
+          className={star <= rating ? 'text-wow-gold' : 'text-gray-600'}
+        >
+          ★
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function Reviews() {
+  const { data: reviews, isLoading } = useQuery({
+    queryKey: ['public-reviews'],
+    queryFn: async () => {
+      const res = await customerApi.getPublicReviews(10)
+      return res.data as Review[]
+    },
+  })
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+  }
+
+  if (isLoading) {
+    return (
+      <div className="text-center py-8 text-gray-400">Loading reviews...</div>
+    )
+  }
+
+  if (!reviews?.length) {
+    return (
+      <div className="text-center py-8 text-gray-400">
+        No reviews yet. Be the first to leave one!
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {reviews.map((review) => (
+        <div key={review.id} className="card">
+          <div className="flex items-start justify-between mb-3">
+            <div>
+              <div className="font-medium">{review.customer_name}</div>
+              <div className="text-sm text-gray-400">{review.service_name}</div>
+            </div>
+            <StarRating rating={review.rating} />
+          </div>
+          {review.comment && (
+            <p className="text-gray-300 mb-3">{review.comment}</p>
+          )}
+          <div className="flex items-center justify-between text-sm text-gray-500">
+            <span>{formatDate(review.created_at)}</span>
+            {review.booster_name && (
+              <span>Booster: {review.booster_name}</span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default Reviews

@@ -1,0 +1,833 @@
+"""Bot-specific API endpoints for Discord bot integration."""
+from fastapi import APIRouter, Depends, HTTPException, Header
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from pydantic import BaseModel
+from datetime import datetime
+import os
+import secrets
+
+from app.database import get_db
+from app.models.order import Order, OrderStatus, Faction, Region, BoostStep
+from app.models.user import User, UserRole
+from app.models.service import Service, ServiceCategory
+from app.models.customer import OrderProgress
+from app.models.transaction import Transaction, TransactionType, PaymentMethod
+from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned
+import httpx
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+
+
+router = APIRouter(prefix="/bot", tags=["Bot Integration"])
+
+# Simple API key auth for bot
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+
+def verify_bot_key(x_bot_key: str = Header(...)):
+    # Use constant-time comparison to prevent timing attacks
+    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid bot API key")
+    return True
+
+
+class BotOrderCreate(BaseModel):
+    discord_id: str
+    discord_username: str
+    discord_avatar: str | None = None
+    service_id: str | None = None  # Use existing service ID
+    service_name: str  # Fallback for display
+    character_name: str
+    character_realm: str
+    region: str
+    faction: str = "horde"
+    notes: str | None = None
+    total_gold: int
+
+
+class BotOrderResponse(BaseModel):
+    id: str
+    order_number: str
+    status: str
+    total_gold: int
+    gold_paid: int = 0
+    customer_discord_id: str
+    booster_discord_id: str | None = None
+    discord_channel_id: str | None = None
+    service_name: str
+    character_name: str
+    character_realm: str
+    region: str
+    notes: str | None = None
+    created_at: datetime
+
+
+class BotOrderUpdate(BaseModel):
+    status: str | None = None
+    booster_discord_id: str | None = None
+    booster_discord_username: str | None = None
+    booster_discord_avatar: str | None = None
+    gold_paid: int | None = None
+    total_gold: int | None = None  # Allow updating total gold (price negotiation)
+    discord_channel_id: str | None = None
+    notes: str | None = None
+
+
+@router.post("/orders", response_model=BotOrderResponse)
+async def create_bot_order(
+    data: BotOrderCreate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Create an order from the Discord bot."""
+    # Get or create user
+    result = await db.execute(
+        select(User).where(User.discord_id == data.discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        user = User(
+            discord_id=data.discord_id,
+            discord_username=data.discord_username,
+            discord_avatar=data.discord_avatar,
+            role=UserRole.CUSTOMER
+        )
+        db.add(user)
+        await db.flush()
+
+    # Check if this is a custom order (no service required)
+    is_custom_order = data.service_name and data.service_name.startswith("[CUSTOM]")
+
+    # Find service by ID or name (unless custom order)
+    service = None
+
+    if not is_custom_order:
+        if data.service_id:
+            # Use provided service ID
+            from uuid import UUID
+            try:
+                result = await db.execute(
+                    select(Service).where(Service.id == UUID(data.service_id))
+                )
+                service = result.scalar_one_or_none()
+            except ValueError:
+                pass  # Invalid UUID
+
+        if not service:
+            # Fallback: try to find by name
+            result = await db.execute(
+                select(Service).where(Service.name == data.service_name)
+            )
+            service = result.scalar_one_or_none()
+
+        if not service:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Service not found. Please select a valid service from the list."
+            )
+
+    # Generate order number
+    count_result = await db.execute(select(func.count()).select_from(Order))
+    count = count_result.scalar() or 0
+    order_number = f"WOW-{count + 1:04d}"
+
+    # Map region and faction
+    region_map = {"eu": Region.EU, "us": Region.US, "kr": Region.KR, "tw": Region.TW}
+    faction_map = {"horde": Faction.HORDE, "alliance": Faction.ALLIANCE}
+
+    region = region_map.get(data.region.lower(), Region.EU)
+    faction = faction_map.get(data.faction.lower(), Faction.HORDE)
+
+    # For custom orders, include the service description in notes
+    notes = data.notes
+    if is_custom_order:
+        custom_desc = data.service_name.replace("[CUSTOM] ", "")
+        if notes:
+            notes = f"Custom Request: {custom_desc}\n\n{notes}"
+        else:
+            notes = f"Custom Request: {custom_desc}"
+
+    # Create order
+    order = Order(
+        order_number=order_number,
+        customer_id=user.id,
+        service_id=service.id if service else None,
+        total_gold=data.total_gold,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        region=region,
+        faction=faction,
+        notes=notes,
+        status=OrderStatus.PENDING
+    )
+
+    db.add(order)
+    await db.commit()
+    await db.refresh(order)
+
+    return BotOrderResponse(
+        id=str(order.id),
+        order_number=order.order_number,
+        status=order.status.value,
+        total_gold=order.total_gold,
+        customer_discord_id=data.discord_id,
+        service_name=data.service_name,
+        character_name=order.character_name,
+        character_realm=order.character_realm,
+        region=order.region.value,
+        created_at=order.created_at
+    )
+
+
+@router.get("/orders/{order_number}", response_model=BotOrderResponse)
+async def get_bot_order(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get order by order number."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get customer discord_id
+    customer_result = await db.execute(
+        select(User).where(User.id == order.customer_id)
+    )
+    customer = customer_result.scalar_one()
+
+    # Get service name (might be NULL if deleted)
+    service = None
+    if order.service_id:
+        service_result = await db.execute(
+            select(Service).where(Service.id == order.service_id)
+        )
+        service = service_result.scalar_one_or_none()
+
+    # Get booster discord_id if assigned
+    booster_discord_id = None
+    if order.booster_id:
+        booster_result = await db.execute(
+            select(User).where(User.id == order.booster_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            booster_discord_id = booster.discord_id
+
+    # Determine service name - check if it's a custom order
+    if service:
+        service_name = service.name
+    elif order.notes and order.notes.startswith("Custom Request:"):
+        # Extract custom order description
+        custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
+        service_name = f"[Custom] {custom_desc[:50]}"
+    else:
+        service_name = "[Deleted Service]"
+
+    return BotOrderResponse(
+        id=str(order.id),
+        order_number=order.order_number,
+        status=order.status.value,
+        total_gold=order.total_gold,
+        gold_paid=order.gold_paid,
+        customer_discord_id=customer.discord_id,
+        booster_discord_id=booster_discord_id,
+        discord_channel_id=order.discord_channel_id,
+        service_name=service_name,
+        character_name=order.character_name,
+        character_realm=order.character_realm,
+        region=order.region.value,
+        notes=order.notes,
+        created_at=order.created_at
+    )
+
+
+@router.get("/orders")
+async def list_bot_orders(
+    status: str | None = None,
+    customer_discord_id: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """List orders for bot."""
+    query = select(Order)
+
+    if status:
+        status_map = {
+            "pending": OrderStatus.PENDING,
+            "confirmed": OrderStatus.CONFIRMED,
+            "in_progress": OrderStatus.IN_PROGRESS,
+            "completed": OrderStatus.COMPLETED,
+            "cancelled": OrderStatus.CANCELLED
+        }
+        if status.lower() in status_map:
+            query = query.where(Order.status == status_map[status.lower()])
+
+    if customer_discord_id:
+        user_result = await db.execute(
+            select(User).where(User.discord_id == customer_discord_id)
+        )
+        user = user_result.scalar_one_or_none()
+        if user:
+            query = query.where(Order.customer_id == user.id)
+
+    query = query.order_by(Order.created_at.desc()).limit(limit)
+    result = await db.execute(query)
+    orders = result.scalars().all()
+
+    response = []
+    for order in orders:
+        customer_result = await db.execute(
+            select(User).where(User.id == order.customer_id)
+        )
+        customer = customer_result.scalar_one()
+
+        # Service might be NULL if it was deleted
+        service = None
+        if order.service_id:
+            service_result = await db.execute(
+                select(Service).where(Service.id == order.service_id)
+            )
+            service = service_result.scalar_one_or_none()
+
+        # Get booster discord_id if assigned
+        booster_discord_id = None
+        if order.booster_id:
+            booster_result = await db.execute(
+                select(User).where(User.id == order.booster_id)
+            )
+            booster = booster_result.scalar_one_or_none()
+            if booster:
+                booster_discord_id = booster.discord_id
+
+        # Determine service name - check if it's a custom order
+        if service:
+            service_name = service.name
+        elif order.notes and order.notes.startswith("Custom Request:"):
+            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
+            service_name = f"[Custom] {custom_desc[:50]}"
+        else:
+            service_name = "[Deleted Service]"
+
+        response.append({
+            "id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "total_gold": order.total_gold,
+            "gold_paid": order.gold_paid,
+            "customer_discord_id": customer.discord_id,
+            "customer_name": customer.discord_username,
+            "booster_discord_id": booster_discord_id,
+            "discord_channel_id": order.discord_channel_id,
+            "service_name": service_name,
+            "character_name": order.character_name,
+            "character_realm": order.character_realm,
+            "region": order.region.value,
+            "booster_id": str(order.booster_id) if order.booster_id else None,
+            "notes": order.notes,
+            "created_at": order.created_at.isoformat()
+        })
+
+    return {"orders": response}
+
+
+@router.patch("/orders/{order_number}")
+async def update_bot_order(
+    order_number: str,
+    data: BotOrderUpdate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Update order from bot."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Track old status for notification
+    old_status = order.status
+    old_total_gold = order.total_gold
+    old_booster_id = order.booster_id
+
+    if data.status:
+        status_map = {
+            "pending": OrderStatus.PENDING,
+            "confirmed": OrderStatus.CONFIRMED,
+            "in_progress": OrderStatus.IN_PROGRESS,
+            "completed": OrderStatus.COMPLETED,
+            "cancelled": OrderStatus.CANCELLED
+        }
+        if data.status.lower() in status_map:
+            order.status = status_map[data.status.lower()]
+            if order.status == OrderStatus.COMPLETED:
+                order.completed_at = datetime.utcnow()
+
+    booster_name = None
+    if data.booster_discord_id:
+        booster_result = await db.execute(
+            select(User).where(User.discord_id == data.booster_discord_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+
+        if not booster:
+            # Create booster user if they don't exist
+            booster = User(
+                discord_id=data.booster_discord_id,
+                discord_username=data.booster_discord_username or f"Booster-{data.booster_discord_id[:8]}",
+                discord_avatar=data.booster_discord_avatar,
+                role=UserRole.BOOSTER
+            )
+            db.add(booster)
+            await db.flush()
+        else:
+            # Update existing user info
+            if data.booster_discord_username:
+                booster.discord_username = data.booster_discord_username
+            if data.booster_discord_avatar:
+                booster.discord_avatar = data.booster_discord_avatar
+
+        # Ensure user has booster role
+        if booster.role != UserRole.BOOSTER and booster.role != UserRole.ADMIN:
+            booster.role = UserRole.BOOSTER
+
+        order.booster_id = booster.id
+        booster_name = booster.discord_username
+
+    if data.gold_paid is not None:
+        order.gold_paid = data.gold_paid
+
+    if data.total_gold is not None:
+        order.total_gold = data.total_gold
+
+    if data.discord_channel_id is not None:
+        order.discord_channel_id = data.discord_channel_id
+
+    if data.notes is not None:
+        order.notes = data.notes
+
+    await db.commit()
+    await db.refresh(order)
+
+    # Send notifications for status changes
+    if old_status != order.status:
+        await notify_order_status_change(db, order, old_status, order.status)
+
+    # Send notification for price being set (custom orders)
+    if data.total_gold is not None and old_total_gold == 0 and data.total_gold > 0:
+        await notify_price_set(db, order, data.total_gold)
+
+    # Send notification for booster assignment
+    if old_booster_id is None and order.booster_id is not None and booster_name:
+        await notify_booster_assigned(db, order, booster_name)
+
+    await db.commit()
+
+    return {"success": True, "order_number": order.order_number, "status": order.status.value}
+
+
+@router.post("/users/get-or-create")
+async def get_or_create_user(
+    discord_id: str,
+    discord_username: str,
+    discord_avatar: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get or create a user by Discord ID."""
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        user = User(
+            discord_id=discord_id,
+            discord_username=discord_username,
+            discord_avatar=discord_avatar,
+            role=UserRole.CUSTOMER
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+    return {
+        "id": str(user.id),
+        "discord_id": user.discord_id,
+        "discord_username": user.discord_username,
+        "role": user.role.value
+    }
+
+
+class BotProgressCreate(BaseModel):
+    booster_discord_id: str
+    message: str
+    progress_percent: int | None = None
+
+
+@router.post("/orders/{order_number}/progress")
+async def create_order_progress(
+    order_number: str,
+    data: BotProgressCreate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Create a progress update for an order."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get booster
+    booster_result = await db.execute(
+        select(User).where(User.discord_id == data.booster_discord_id)
+    )
+    booster = booster_result.scalar_one_or_none()
+
+    if not booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+
+    # Verify booster is assigned
+    if order.booster_id != booster.id:
+        raise HTTPException(status_code=403, detail="Not assigned to this order")
+
+    # Create progress update
+    progress = OrderProgress(
+        order_id=order.id,
+        booster_id=booster.id,
+        message=data.message,
+        progress_percent=data.progress_percent
+    )
+    db.add(progress)
+    await db.commit()
+
+    return {"success": True, "message": "Progress update created"}
+
+
+@router.get("/orders/{order_number}/progress")
+async def get_order_progress_updates(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get progress updates for an order."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get progress updates
+    progress_result = await db.execute(
+        select(OrderProgress)
+        .where(OrderProgress.order_id == order.id)
+        .order_by(OrderProgress.created_at.asc())
+    )
+    updates = progress_result.scalars().all()
+
+    response = []
+    for update in updates:
+        booster_result = await db.execute(select(User).where(User.id == update.booster_id))
+        booster = booster_result.scalar_one()
+        response.append({
+            "id": str(update.id),
+            "message": update.message,
+            "progress_percent": update.progress_percent,
+            "booster_name": booster.discord_username,
+            "created_at": update.created_at.isoformat()
+        })
+
+    return {"updates": response}
+
+
+@router.get("/users/{discord_id}/referral")
+async def get_user_referral_code(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get user's referral code."""
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    return {
+        "referral_code": user.referral_code,
+        "discord_username": user.discord_username
+    }
+
+
+class BotTransactionCreate(BaseModel):
+    order_number: str
+    gold_amount: int
+    type: str = "payment"  # payment, payout, refund
+    paid_by_discord_id: str | None = None
+    paid_by_character: str | None = None
+    paid_by_realm: str | None = None
+    character_received: str
+    realm_received: str
+    payment_method: str = "trade"
+    confirmed_by_discord_id: str
+    notes: str | None = None
+    screenshot_url: str | None = None
+    total_gold: int | None = None  # Allow updating the order's total gold (for price negotiation)
+
+
+@router.post("/transactions")
+async def create_bot_transaction(
+    data: BotTransactionCreate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Record a transaction from the Discord bot (payment, payout, or refund)."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == data.order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get confirming user (admin)
+    admin_result = await db.execute(
+        select(User).where(User.discord_id == data.confirmed_by_discord_id)
+    )
+    admin = admin_result.scalar_one_or_none()
+
+    # Map payment method
+    method_map = {
+        "trade": PaymentMethod.TRADE,
+        "mail": PaymentMethod.MAIL,
+        "auction": PaymentMethod.AUCTION,
+        "other": PaymentMethod.OTHER
+    }
+    payment_method = method_map.get(data.payment_method.lower(), PaymentMethod.TRADE)
+
+    # Map transaction type
+    type_map = {
+        "payment": TransactionType.PAYMENT,
+        "payout": TransactionType.PAYOUT,
+        "refund": TransactionType.REFUND
+    }
+    transaction_type = type_map.get(data.type.lower(), TransactionType.PAYMENT)
+
+    # Create transaction
+    transaction = Transaction(
+        order_id=order.id,
+        type=transaction_type,
+        gold_amount=data.gold_amount,
+        paid_by_discord_id=data.paid_by_discord_id,
+        paid_by_character=data.paid_by_character,
+        paid_by_realm=data.paid_by_realm,
+        character_received=data.character_received,
+        realm_received=data.realm_received,
+        payment_method=payment_method,
+        screenshot_url=data.screenshot_url,
+        confirmed_by=admin.id if admin else None,
+        confirmed_by_discord_id=data.confirmed_by_discord_id,
+        confirmed_at=datetime.utcnow(),
+        notes=data.notes
+    )
+
+    db.add(transaction)
+
+    # Track old status for notification
+    old_status = order.status
+
+    # Update total_gold if provided (price negotiation)
+    if data.total_gold is not None:
+        order.total_gold = data.total_gold
+
+    # Only update order gold_paid for payment transactions
+    if transaction_type == TransactionType.PAYMENT:
+        order.gold_paid = (order.gold_paid or 0) + data.gold_amount
+        # If fully paid, confirm the order
+        if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
+            order.status = OrderStatus.CONFIRMED
+    elif transaction_type == TransactionType.REFUND:
+        order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+    # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
+
+    await db.commit()
+    await db.refresh(transaction)
+
+    # Send notification if status changed (payment confirmed)
+    if old_status != order.status:
+        await notify_order_status_change(db, order, old_status, order.status)
+        await db.commit()
+
+    return {
+        "success": True,
+        "transaction_id": str(transaction.id),
+        "transaction_type": transaction_type.value,
+        "order_number": order.order_number,
+        "order_status": order.status.value,
+        "gold_paid": order.gold_paid,
+        "total_gold": order.total_gold,
+        "fully_paid": order.gold_paid >= order.total_gold
+    }
+
+
+@router.get("/transactions/{order_number}")
+async def get_bot_order_transactions(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get all transactions for an order."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get transactions
+    trans_result = await db.execute(
+        select(Transaction)
+        .where(Transaction.order_id == order.id)
+        .order_by(Transaction.created_at.desc())
+    )
+    transactions = trans_result.scalars().all()
+
+    return {
+        "order_number": order.order_number,
+        "total_gold": order.total_gold,
+        "gold_paid": order.gold_paid,
+        "transactions": [
+            {
+                "id": str(t.id),
+                "type": t.type.value,
+                "gold_amount": t.gold_amount,
+                "paid_by_discord_id": t.paid_by_discord_id,
+                "paid_by_character": t.paid_by_character,
+                "character_received": t.character_received,
+                "realm_received": t.realm_received,
+                "payment_method": t.payment_method.value if t.payment_method else None,
+                "confirmed_by_discord_id": t.confirmed_by_discord_id,
+                "confirmed_at": t.confirmed_at.isoformat() if t.confirmed_at else None,
+                "notes": t.notes,
+                "created_at": t.created_at.isoformat()
+            }
+            for t in transactions
+        ]
+    }
+
+
+class BotTrackingUpdate(BaseModel):
+    step: str
+
+
+STEP_INFO = {
+    "waiting": {"name": "Waiting to Start", "description": "Order received, preparing to begin", "order": 1},
+    "preparing": {"name": "Preparing", "description": "Getting character/account ready", "order": 2},
+    "in_progress": {"name": "In Progress", "description": "Actively working on the boost", "order": 3},
+    "final_stage": {"name": "Final Stage", "description": "Almost done, finishing up objectives", "order": 4},
+    "wrapping_up": {"name": "Wrapping Up", "description": "Final checks and cleanup", "order": 5},
+    "completed": {"name": "Completed", "description": "Boost finished successfully", "order": 6},
+}
+
+
+@router.patch("/orders/{order_number}/tracking")
+async def update_bot_order_tracking(
+    order_number: str,
+    data: BotTrackingUpdate,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Update tracking step for an order from Discord bot."""
+    # Validate step
+    valid_steps = ["waiting", "preparing", "in_progress", "final_stage", "wrapping_up", "completed"]
+    if data.step not in valid_steps:
+        raise HTTPException(status_code=400, detail=f"Invalid step. Must be one of: {', '.join(valid_steps)}")
+
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Order is not in progress")
+
+    # Update step
+    order.current_step = BoostStep(data.step)
+    order.step_updated_at = datetime.utcnow()
+
+    # If step is "in_progress" and started_at is not set, set it
+    if data.step == "in_progress" and not order.started_at:
+        order.started_at = datetime.utcnow()
+
+    await db.commit()
+
+    # Send webhook to notify customer of tracking update
+    try:
+        # Get customer info
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+
+        # Get booster info
+        booster_name = "Unknown"
+        if order.booster_id:
+            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
+            booster = booster_result.scalar_one_or_none()
+            if booster:
+                booster_name = booster.discord_username
+
+        # Get service name
+        service_name = "Unknown"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+
+        step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
+
+        if customer and customer.discord_id:
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
+                    json={
+                        "customer_discord_id": customer.discord_id,
+                        "order_number": order.order_number,
+                        "service_name": service_name,
+                        "step_name": step_info["name"],
+                        "step_description": step_info["description"],
+                        "step_order": step_info["order"],
+                        "total_steps": 6,
+                        "booster_name": booster_name,
+                    },
+                    headers={"X-Bot-Key": BOT_API_KEY},
+                    timeout=10.0
+                )
+    except Exception as e:
+        print(f"Failed to send tracking webhook: {e}")
+
+    return {"success": True, "current_step": data.step}

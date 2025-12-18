@@ -1,0 +1,312 @@
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import RedirectResponse
+from contextlib import asynccontextmanager
+from pathlib import Path
+from collections import defaultdict
+import time
+import logging
+from datetime import datetime
+
+from app.config import get_settings
+
+# Ensure directories exist
+UPLOAD_DIR = Path("/app/uploads")
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+LOGS_DIR = Path("/app/logs")
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Configure logging for audit trail
+logging.basicConfig(level=logging.INFO)
+audit_logger = logging.getLogger("audit")
+audit_logger.setLevel(logging.INFO)
+
+# Create file handler for audit logs
+audit_handler = logging.FileHandler(LOGS_DIR / "audit.log")
+audit_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+audit_logger.addHandler(audit_handler)
+from app.database import init_db
+from app.routers import auth_router, services_router, orders_router, admin_router, bot_router, transactions_router, notifications_router
+from app.routers.customer import router as customer_router
+from app.routers.booster_applications import router as booster_applications_router
+from app.routers.customer_experience import router as customer_experience_router
+from app.routers.gamification import router as gamification_router
+from app.routers.marketing import router as marketing_router
+from app.routers.analytics import router as analytics_router
+from app.routers.operations import router as operations_router
+from app.websocket import manager
+from app.services.auth import decode_token
+
+settings = get_settings()
+
+
+# Rate limiting middleware
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, requests_per_minute: int = 60):
+        super().__init__(app)
+        self.requests_per_minute = requests_per_minute
+        self.requests = defaultdict(list)
+
+    async def dispatch(self, request: Request, call_next):
+        # Get client IP
+        client_ip = request.client.host if request.client else "unknown"
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            client_ip = forwarded.split(",")[0].strip()
+
+        now = time.time()
+        minute_ago = now - 60
+
+        # Clean old requests
+        self.requests[client_ip] = [
+            req_time for req_time in self.requests[client_ip]
+            if req_time > minute_ago
+        ]
+
+        # Check rate limit
+        if len(self.requests[client_ip]) >= self.requests_per_minute:
+            return Response(
+                content='{"detail": "Rate limit exceeded. Please try again later."}',
+                status_code=429,
+                media_type="application/json"
+            )
+
+        self.requests[client_ip].append(now)
+        return await call_next(request)
+
+
+# Security headers middleware
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        # Prevent clickjacking
+        response.headers["X-Frame-Options"] = "DENY"
+        # Prevent MIME type sniffing
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        # XSS protection
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        # Referrer policy
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        # Permissions policy
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        # HSTS header for HTTPS enforcement (browsers will remember to use HTTPS)
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
+
+# HTTPS enforcement middleware (for production behind reverse proxy)
+class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        # Check X-Forwarded-Proto header (set by reverse proxy like nginx)
+        forwarded_proto = request.headers.get("X-Forwarded-Proto", "http")
+
+        # Only enforce in production (when not debug mode and not localhost)
+        settings = get_settings()
+        if not settings.debug and forwarded_proto == "http":
+            host = request.headers.get("Host", "")
+            # Don't redirect localhost or internal docker traffic
+            if not host.startswith("localhost") and not host.startswith("127.") and not host.startswith("backend"):
+                url = request.url.replace(scheme="https")
+                return RedirectResponse(url=str(url), status_code=301)
+
+        return await call_next(request)
+
+
+# Request logging/auditing middleware
+class AuditLogMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        # Get client info
+        client_ip = request.client.host if request.client else "unknown"
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            client_ip = forwarded.split(",")[0].strip()
+
+        # Get user from Authorization header (if present)
+        user_id = "anonymous"
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            try:
+                from app.services.auth import decode_token
+                token = auth_header.replace("Bearer ", "")
+                payload = decode_token(token)
+                user_id = payload.get("sub", "unknown")
+            except Exception:
+                user_id = "invalid_token"
+
+        # Log request
+        start_time = time.time()
+
+        response = await call_next(request)
+
+        # Calculate duration
+        duration = time.time() - start_time
+
+        # Log sensitive endpoints
+        sensitive_paths = ["/auth/", "/admin/", "/bot/", "/transactions"]
+        path = request.url.path
+
+        if any(sensitive in path for sensitive in sensitive_paths):
+            audit_logger.info(
+                f"[AUDIT] {request.method} {path} | "
+                f"User: {user_id} | IP: {client_ip} | "
+                f"Status: {response.status_code} | Duration: {duration:.3f}s"
+            )
+
+        return response
+
+
+# Failed login attempt tracking
+class LoginAttemptTracker:
+    def __init__(self, max_attempts: int = 5, lockout_minutes: int = 15):
+        self.max_attempts = max_attempts
+        self.lockout_minutes = lockout_minutes
+        self.attempts = defaultdict(list)  # IP -> list of timestamps
+        self.lockouts = {}  # IP -> lockout expiry timestamp
+
+    def is_locked_out(self, ip: str) -> bool:
+        if ip in self.lockouts:
+            if time.time() < self.lockouts[ip]:
+                return True
+            else:
+                del self.lockouts[ip]
+        return False
+
+    def record_attempt(self, ip: str, success: bool):
+        now = time.time()
+
+        if success:
+            # Clear attempts on successful login
+            self.attempts[ip] = []
+            if ip in self.lockouts:
+                del self.lockouts[ip]
+            return
+
+        # Record failed attempt
+        self.attempts[ip].append(now)
+
+        # Clean old attempts (older than lockout period)
+        cutoff = now - (self.lockout_minutes * 60)
+        self.attempts[ip] = [t for t in self.attempts[ip] if t > cutoff]
+
+        # Check if should be locked out
+        if len(self.attempts[ip]) >= self.max_attempts:
+            self.lockouts[ip] = now + (self.lockout_minutes * 60)
+            audit_logger.warning(f"[SECURITY] IP {ip} locked out after {self.max_attempts} failed login attempts")
+
+    def get_remaining_attempts(self, ip: str) -> int:
+        now = time.time()
+        cutoff = now - (self.lockout_minutes * 60)
+        recent_attempts = [t for t in self.attempts.get(ip, []) if t > cutoff]
+        return max(0, self.max_attempts - len(recent_attempts))
+
+
+# Global login tracker instance
+login_tracker = LoginAttemptTracker(max_attempts=5, lockout_minutes=15)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    await init_db()
+    yield
+    # Shutdown
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+# Build allowed origins list
+allowed_origins = [
+    settings.frontend_url,
+    "http://localhost:3000",
+    "http://localhost:5173",
+    # Production domains
+    "https://infinityboost.me",
+    "https://www.infinityboost.me",
+]
+
+# Add ngrok domain if configured (legacy support)
+if settings.ngrok_domain:
+    allowed_origins.append(f"https://{settings.ngrok_domain}")
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Bot-Key"],
+)
+
+# Add security headers middleware
+app.add_middleware(SecurityHeadersMiddleware)
+
+# Add HTTPS redirect middleware (for production)
+app.add_middleware(HTTPSRedirectMiddleware)
+
+# Add audit logging middleware
+app.add_middleware(AuditLogMiddleware)
+
+# Add rate limiting middleware (120 requests per minute per IP)
+app.add_middleware(RateLimitMiddleware, requests_per_minute=120)
+
+# Include routers
+app.include_router(auth_router)
+app.include_router(services_router)
+app.include_router(orders_router)
+app.include_router(admin_router)
+app.include_router(bot_router)
+app.include_router(customer_router)
+app.include_router(transactions_router)
+app.include_router(notifications_router)
+app.include_router(booster_applications_router)
+app.include_router(customer_experience_router)
+app.include_router(gamification_router)
+app.include_router(marketing_router)
+app.include_router(analytics_router)
+app.include_router(operations_router)
+
+# Serve uploaded files
+app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+
+
+@app.get("/")
+async def root():
+    return {"message": "Infinity Boost API", "version": "1.0.0"}
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy"}
+
+
+@app.websocket("/ws/orders")
+async def websocket_orders(websocket: WebSocket, token: str | None = None):
+    """WebSocket endpoint for real-time order updates."""
+    user_id = None
+
+    if token:
+        try:
+            payload = decode_token(token)
+            user_id = payload.get("sub")
+        except Exception:
+            pass
+
+    await manager.connect(websocket, user_id)
+    try:
+        while True:
+            # Keep connection alive, handle incoming messages if needed
+            data = await websocket.receive_text()
+            # Could handle ping/pong or other messages here
+    except WebSocketDisconnect:
+        manager.disconnect(websocket, user_id)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

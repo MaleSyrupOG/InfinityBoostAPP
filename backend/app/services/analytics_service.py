@@ -1,0 +1,430 @@
+"""Analytics service for revenue, service popularity, peak hours, and customer retention."""
+from datetime import datetime, timedelta
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, distinct, case
+from sqlalchemy.orm import selectinload
+from collections import defaultdict
+
+from app.models.order import Order, OrderStatus
+from app.models.service import Service
+from app.models.user import User
+
+
+class AnalyticsService:
+    """Service for generating analytics and reports."""
+
+    async def get_revenue_analytics(
+        self, db: AsyncSession, days: int = 30
+    ) -> dict:
+        """Get revenue analytics for the specified number of days."""
+        start_date = datetime.utcnow() - timedelta(days=days)
+
+        # Get completed orders in date range
+        result = await db.execute(
+            select(Order)
+            .where(
+                and_(
+                    Order.status == OrderStatus.COMPLETED,
+                    Order.completed_at >= start_date
+                )
+            )
+            .order_by(Order.completed_at)
+        )
+        orders = result.scalars().all()
+
+        # Daily revenue
+        daily_revenue = defaultdict(int)
+        for order in orders:
+            if order.completed_at:
+                day_key = order.completed_at.strftime('%Y-%m-%d')
+                daily_revenue[day_key] += order.gold_paid
+
+        # Weekly revenue (last 12 weeks)
+        weekly_revenue = defaultdict(int)
+        for order in orders:
+            if order.completed_at:
+                week_key = order.completed_at.strftime('%Y-W%W')
+                weekly_revenue[week_key] += order.gold_paid
+
+        # Monthly revenue
+        monthly_revenue = defaultdict(int)
+        for order in orders:
+            if order.completed_at:
+                month_key = order.completed_at.strftime('%Y-%m')
+                monthly_revenue[month_key] += order.gold_paid
+
+        # Calculate totals and averages
+        total_revenue = sum(daily_revenue.values())
+        total_orders = len(orders)
+        avg_order_value = total_revenue / total_orders if total_orders > 0 else 0
+
+        # Compare to previous period
+        prev_start = start_date - timedelta(days=days)
+        prev_result = await db.execute(
+            select(func.sum(Order.gold_paid))
+            .where(
+                and_(
+                    Order.status == OrderStatus.COMPLETED,
+                    Order.completed_at >= prev_start,
+                    Order.completed_at < start_date
+                )
+            )
+        )
+        prev_revenue = prev_result.scalar() or 0
+        revenue_change = ((total_revenue - prev_revenue) / prev_revenue * 100) if prev_revenue > 0 else 0
+
+        # Fill in missing days
+        daily_data = []
+        current = start_date
+        while current <= datetime.utcnow():
+            day_key = current.strftime('%Y-%m-%d')
+            daily_data.append({
+                'date': day_key,
+                'revenue': daily_revenue.get(day_key, 0)
+            })
+            current += timedelta(days=1)
+
+        return {
+            'period_days': days,
+            'total_revenue': total_revenue,
+            'total_orders': total_orders,
+            'average_order_value': round(avg_order_value),
+            'revenue_change_percent': round(revenue_change, 1),
+            'daily': daily_data[-days:],  # Last N days
+            'weekly': [{'week': k, 'revenue': v} for k, v in sorted(weekly_revenue.items())[-12:]],
+            'monthly': [{'month': k, 'revenue': v} for k, v in sorted(monthly_revenue.items())[-12:]],
+        }
+
+    async def get_service_popularity(
+        self, db: AsyncSession, days: int = 30
+    ) -> dict:
+        """Get service popularity analytics."""
+        start_date = datetime.utcnow() - timedelta(days=days)
+
+        # Get orders with services
+        result = await db.execute(
+            select(Order)
+            .options(selectinload(Order.service))
+            .where(
+                and_(
+                    Order.created_at >= start_date,
+                    Order.service_id.isnot(None)
+                )
+            )
+        )
+        orders = result.scalars().all()
+
+        # Count by service
+        service_stats = defaultdict(lambda: {
+            'orders': 0,
+            'completed': 0,
+            'cancelled': 0,
+            'revenue': 0,
+            'name': '',
+            'category': ''
+        })
+
+        for order in orders:
+            if order.service:
+                sid = str(order.service_id)
+                service_stats[sid]['name'] = order.service.name
+                service_stats[sid]['category'] = order.service.category.value if order.service.category else 'unknown'
+                service_stats[sid]['orders'] += 1
+                if order.status == OrderStatus.COMPLETED:
+                    service_stats[sid]['completed'] += 1
+                    service_stats[sid]['revenue'] += order.gold_paid
+                elif order.status == OrderStatus.CANCELLED:
+                    service_stats[sid]['cancelled'] += 1
+
+        # Calculate conversion rates
+        services_list = []
+        for sid, stats in service_stats.items():
+            conversion_rate = (stats['completed'] / stats['orders'] * 100) if stats['orders'] > 0 else 0
+            services_list.append({
+                'service_id': sid,
+                'name': stats['name'],
+                'category': stats['category'],
+                'total_orders': stats['orders'],
+                'completed_orders': stats['completed'],
+                'cancelled_orders': stats['cancelled'],
+                'conversion_rate': round(conversion_rate, 1),
+                'total_revenue': stats['revenue']
+            })
+
+        # Sort by orders (most popular first)
+        services_list.sort(key=lambda x: x['total_orders'], reverse=True)
+
+        # Category breakdown
+        category_stats = defaultdict(lambda: {'orders': 0, 'revenue': 0})
+        for s in services_list:
+            category_stats[s['category']]['orders'] += s['total_orders']
+            category_stats[s['category']]['revenue'] += s['total_revenue']
+
+        return {
+            'period_days': days,
+            'total_services_ordered': len(services_list),
+            'services': services_list[:20],  # Top 20
+            'by_category': [
+                {'category': k, 'orders': v['orders'], 'revenue': v['revenue']}
+                for k, v in sorted(category_stats.items(), key=lambda x: x[1]['orders'], reverse=True)
+            ]
+        }
+
+    async def get_peak_hours_analysis(
+        self, db: AsyncSession, days: int = 30
+    ) -> dict:
+        """Analyze order patterns by hour and day of week."""
+        start_date = datetime.utcnow() - timedelta(days=days)
+
+        result = await db.execute(
+            select(Order)
+            .where(Order.created_at >= start_date)
+        )
+        orders = result.scalars().all()
+
+        # By hour (0-23)
+        hourly_orders = defaultdict(int)
+        hourly_revenue = defaultdict(int)
+
+        # By day of week (0=Monday, 6=Sunday)
+        daily_orders = defaultdict(int)
+        daily_revenue = defaultdict(int)
+
+        # Heatmap data (hour x day)
+        heatmap = defaultdict(lambda: defaultdict(int))
+
+        for order in orders:
+            hour = order.created_at.hour
+            day = order.created_at.weekday()
+
+            hourly_orders[hour] += 1
+            daily_orders[day] += 1
+            heatmap[day][hour] += 1
+
+            if order.status == OrderStatus.COMPLETED:
+                hourly_revenue[hour] += order.gold_paid
+                daily_revenue[day] += order.gold_paid
+
+        # Format hourly data
+        hourly_data = []
+        for h in range(24):
+            hourly_data.append({
+                'hour': h,
+                'hour_label': f'{h:02d}:00',
+                'orders': hourly_orders[h],
+                'revenue': hourly_revenue[h]
+            })
+
+        # Format daily data
+        day_names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+        daily_data = []
+        for d in range(7):
+            daily_data.append({
+                'day': d,
+                'day_name': day_names[d],
+                'orders': daily_orders[d],
+                'revenue': daily_revenue[d]
+            })
+
+        # Format heatmap
+        heatmap_data = []
+        for d in range(7):
+            for h in range(24):
+                heatmap_data.append({
+                    'day': d,
+                    'day_name': day_names[d],
+                    'hour': h,
+                    'orders': heatmap[d][h]
+                })
+
+        # Find peak times
+        peak_hour = max(hourly_data, key=lambda x: x['orders'])
+        peak_day = max(daily_data, key=lambda x: x['orders'])
+
+        return {
+            'period_days': days,
+            'total_orders': len(orders),
+            'by_hour': hourly_data,
+            'by_day': daily_data,
+            'heatmap': heatmap_data,
+            'peak_hour': peak_hour['hour_label'],
+            'peak_day': peak_day['day_name'],
+            'insights': {
+                'busiest_hour': f"{peak_hour['hour_label']} with {peak_hour['orders']} orders",
+                'busiest_day': f"{peak_day['day_name']} with {peak_day['orders']} orders",
+            }
+        }
+
+    async def get_customer_retention(
+        self, db: AsyncSession, days: int = 90
+    ) -> dict:
+        """Get customer retention and lifetime value metrics."""
+        start_date = datetime.utcnow() - timedelta(days=days)
+
+        # Get all customers with their orders
+        result = await db.execute(
+            select(Order)
+            .where(Order.created_at >= start_date)
+            .order_by(Order.customer_id, Order.created_at)
+        )
+        orders = result.scalars().all()
+
+        # Group by customer
+        customer_orders = defaultdict(list)
+        for order in orders:
+            customer_orders[str(order.customer_id)].append(order)
+
+        # Calculate metrics
+        total_customers = len(customer_orders)
+        new_customers = 0  # First order in period
+        returning_customers = 0  # Multiple orders
+        one_time_customers = 0
+
+        customer_ltv = []  # Lifetime value per customer
+        order_frequency = []  # Orders per customer
+
+        for cid, cust_orders in customer_orders.items():
+            order_count = len(cust_orders)
+            total_spent = sum(o.gold_paid for o in cust_orders if o.status == OrderStatus.COMPLETED)
+
+            order_frequency.append(order_count)
+            customer_ltv.append(total_spent)
+
+            if order_count == 1:
+                one_time_customers += 1
+            else:
+                returning_customers += 1
+
+        # Calculate averages
+        avg_ltv = sum(customer_ltv) / len(customer_ltv) if customer_ltv else 0
+        avg_orders_per_customer = sum(order_frequency) / len(order_frequency) if order_frequency else 0
+
+        # Retention cohort analysis (simplified - by month)
+        cohorts = defaultdict(lambda: {'new': 0, 'returned': set()})
+
+        # Get first order date for each customer
+        first_order_result = await db.execute(
+            select(Order.customer_id, func.min(Order.created_at).label('first_order'))
+            .group_by(Order.customer_id)
+        )
+        first_orders = {str(row[0]): row[1] for row in first_order_result.all()}
+
+        for cid, cust_orders in customer_orders.items():
+            first_order_date = first_orders.get(cid)
+            if first_order_date:
+                cohort_month = first_order_date.strftime('%Y-%m')
+                cohorts[cohort_month]['new'] += 1
+
+                # Check if they ordered again in subsequent months
+                for order in cust_orders:
+                    order_month = order.created_at.strftime('%Y-%m')
+                    if order_month != cohort_month:
+                        cohorts[cohort_month]['returned'].add(cid)
+
+        # Format cohort data
+        cohort_data = []
+        for month, data in sorted(cohorts.items()):
+            retention_rate = (len(data['returned']) / data['new'] * 100) if data['new'] > 0 else 0
+            cohort_data.append({
+                'cohort': month,
+                'new_customers': data['new'],
+                'returned': len(data['returned']),
+                'retention_rate': round(retention_rate, 1)
+            })
+
+        # Customer segments by order count
+        segments = {
+            'one_time': one_time_customers,
+            'occasional': len([f for f in order_frequency if 2 <= f <= 3]),
+            'regular': len([f for f in order_frequency if 4 <= f <= 10]),
+            'vip': len([f for f in order_frequency if f > 10])
+        }
+
+        # Churn estimate (customers who haven't ordered in 30 days)
+        thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+        active_result = await db.execute(
+            select(func.count(distinct(Order.customer_id)))
+            .where(Order.created_at >= thirty_days_ago)
+        )
+        active_customers = active_result.scalar() or 0
+
+        churn_rate = ((total_customers - active_customers) / total_customers * 100) if total_customers > 0 else 0
+
+        return {
+            'period_days': days,
+            'total_customers': total_customers,
+            'returning_customers': returning_customers,
+            'one_time_customers': one_time_customers,
+            'return_rate': round(returning_customers / total_customers * 100, 1) if total_customers > 0 else 0,
+            'average_lifetime_value': round(avg_ltv),
+            'average_orders_per_customer': round(avg_orders_per_customer, 1),
+            'churn_rate_30d': round(churn_rate, 1),
+            'active_customers_30d': active_customers,
+            'segments': segments,
+            'cohorts': cohort_data[-6:],  # Last 6 months
+        }
+
+    async def get_dashboard_summary(
+        self, db: AsyncSession
+    ) -> dict:
+        """Get a quick summary for the analytics dashboard."""
+        now = datetime.utcnow()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = today_start - timedelta(days=today_start.weekday())
+        month_start = today_start.replace(day=1)
+
+        # Today's stats
+        today_result = await db.execute(
+            select(
+                func.count(Order.id).label('orders'),
+                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
+            )
+            .where(Order.created_at >= today_start)
+        )
+        today = today_result.one()
+
+        # This week
+        week_result = await db.execute(
+            select(
+                func.count(Order.id).label('orders'),
+                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
+            )
+            .where(Order.created_at >= week_start)
+        )
+        week = week_result.one()
+
+        # This month
+        month_result = await db.execute(
+            select(
+                func.count(Order.id).label('orders'),
+                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label('revenue')
+            )
+            .where(Order.created_at >= month_start)
+        )
+        month = month_result.one()
+
+        # Active orders
+        active_result = await db.execute(
+            select(func.count(Order.id))
+            .where(Order.status.in_([OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]))
+        )
+        active_orders = active_result.scalar() or 0
+
+        return {
+            'today': {
+                'orders': today.orders or 0,
+                'revenue': today.revenue or 0
+            },
+            'this_week': {
+                'orders': week.orders or 0,
+                'revenue': week.revenue or 0
+            },
+            'this_month': {
+                'orders': month.orders or 0,
+                'revenue': month.revenue or 0
+            },
+            'active_orders': active_orders
+        }
+
+
+analytics_service = AnalyticsService()

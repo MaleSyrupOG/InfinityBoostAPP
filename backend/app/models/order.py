@@ -1,0 +1,136 @@
+import uuid
+import enum
+from datetime import datetime
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import UUID, JSONB
+from app.database import Base
+
+
+class OrderStatus(str, enum.Enum):
+    PENDING = "pending"          # Waiting for payment
+    CONFIRMED = "confirmed"      # Payment received, waiting for booster
+    IN_PROGRESS = "in_progress"  # Booster working on it
+    COMPLETED = "completed"      # Service delivered
+    CANCELLED = "cancelled"      # Order cancelled
+
+
+class Faction(str, enum.Enum):
+    ALLIANCE = "alliance"
+    HORDE = "horde"
+
+
+class Region(str, enum.Enum):
+    EU = "eu"
+    US = "us"
+    KR = "kr"
+    TW = "tw"
+
+
+class BoostStep(str, enum.Enum):
+    """Standard boost steps for live tracking."""
+    WAITING = "waiting"
+    PREPARING = "preparing"
+    IN_PROGRESS = "in_progress"
+    FINAL_STAGE = "final_stage"
+    WRAPPING_UP = "wrapping_up"
+    COMPLETED = "completed"
+
+
+class Order(Base):
+    __tablename__ = "orders"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    order_number: Mapped[str] = mapped_column(
+        String(20), unique=True, index=True
+    )  # e.g., WOW-0001
+
+    # Relations
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    booster_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    service_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # Order details
+    status: Mapped[OrderStatus] = mapped_column(
+        Enum(OrderStatus), default=OrderStatus.PENDING
+    )
+    total_gold: Mapped[int] = mapped_column(BigInteger)
+    gold_paid: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    # Selected options stored as JSON
+    # e.g., {"key_level": "15", "timed": true, "armor_stack": 2}
+    selected_options: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+    # Character info
+    character_name: Mapped[str] = mapped_column(String(50))
+    character_realm: Mapped[str] = mapped_column(String(100))
+    character_class: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    faction: Mapped[Faction] = mapped_column(Enum(Faction))
+    region: Mapped[Region] = mapped_column(Enum(Region))
+
+    # Additional info
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Scheduled boost
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Live tracking
+    current_step: Mapped[BoostStep | None] = mapped_column(
+        Enum(BoostStep), nullable=True, default=None
+    )
+    step_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Relationships
+    customer: Mapped["User"] = relationship(
+        "User", back_populates="customer_orders", foreign_keys=[customer_id]
+    )
+    booster: Mapped["User | None"] = relationship(
+        "User", back_populates="booster_orders", foreign_keys=[booster_id]
+    )
+    service: Mapped["Service | None"] = relationship("Service", back_populates="orders")
+    transactions: Mapped[list["Transaction"]] = relationship(
+        "Transaction", back_populates="order", cascade="all, delete-orphan"
+    )
+    review: Mapped["Review | None"] = relationship(
+        "Review", back_populates="order", uselist=False
+    )
+    progress_updates: Mapped[list["OrderProgress"]] = relationship(
+        "OrderProgress", back_populates="order", cascade="all, delete-orphan"
+    )
+    screenshots: Mapped[list["OrderScreenshot"]] = relationship(
+        "OrderScreenshot", back_populates="order", cascade="all, delete-orphan"
+    )
+
+    @property
+    def is_paid(self) -> bool:
+        return self.gold_paid >= self.total_gold
+
+    def __repr__(self):
+        return f"<Order {self.order_number} ({self.status.value})>"
+
+
+# Import at bottom to avoid circular imports
+from app.models.user import User
+from app.models.service import Service
+from app.models.transaction import Transaction
+from app.models.customer import Review, OrderProgress
+from app.models.customer_experience import OrderScreenshot

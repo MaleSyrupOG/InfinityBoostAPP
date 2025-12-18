@@ -1,0 +1,657 @@
+"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress."""
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from pydantic import BaseModel, field_validator
+from uuid import UUID
+from datetime import datetime
+import re
+import html
+import httpx
+import os
+
+from app.database import get_db
+from app.models.user import User
+from app.models.order import Order, OrderStatus
+from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
+from app.services.auth import get_current_user
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+router = APIRouter(prefix="/customer", tags=["Customer"])
+
+
+def sanitize_string(value: str, max_length: int = 500) -> str:
+    """Sanitize string input to prevent XSS and limit length."""
+    if not value:
+        return value
+    sanitized = html.escape(value.strip())
+    return sanitized[:max_length]
+
+
+def validate_wow_name(value: str) -> str:
+    """Validate WoW character/realm names."""
+    if not value:
+        return value
+    sanitized = value.strip()
+    if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
+        raise ValueError("Name contains invalid characters")
+    if len(sanitized) > 50:
+        raise ValueError("Name is too long (max 50 characters)")
+    return sanitized
+
+
+# ==================== SCHEMAS ====================
+
+class ReviewCreate(BaseModel):
+    order_id: UUID
+    rating: int  # 1-5 overall
+    comment: str | None = None
+    is_public: bool = True
+    # Detailed feedback (optional survey fields)
+    communication_rating: int | None = None  # 1-5
+    speed_rating: int | None = None  # 1-5
+    skill_rating: int | None = None  # 1-5
+    would_recommend: bool | None = None
+
+    @field_validator('rating', 'communication_rating', 'speed_rating', 'skill_rating')
+    @classmethod
+    def validate_rating(cls, v):
+        if v is None:
+            return v
+        if not 1 <= v <= 5:
+            raise ValueError("Rating must be between 1 and 5")
+        return v
+
+    @field_validator('comment')
+    @classmethod
+    def validate_comment(cls, v):
+        if v is None:
+            return v
+        return sanitize_string(v, max_length=1000)
+
+
+class ReviewResponse(BaseModel):
+    id: UUID
+    order_id: UUID
+    rating: int
+    comment: str | None
+    is_public: bool
+    customer_name: str
+    booster_name: str | None
+    service_name: str
+    created_at: datetime
+    # Detailed feedback fields
+    communication_rating: int | None = None
+    speed_rating: int | None = None
+    skill_rating: int | None = None
+    would_recommend: bool | None = None
+
+    class Config:
+        from_attributes = True
+
+
+class SavedCharacterCreate(BaseModel):
+    name: str
+    realm: str
+    region: str
+    faction: str
+    character_class: str | None = None
+    is_default: bool = False
+
+    @field_validator('name', 'realm')
+    @classmethod
+    def validate_names(cls, v):
+        return validate_wow_name(v)
+
+    @field_validator('region')
+    @classmethod
+    def validate_region(cls, v):
+        valid_regions = ['eu', 'us', 'kr', 'tw']
+        if v.lower() not in valid_regions:
+            raise ValueError(f"Invalid region. Must be one of: {', '.join(valid_regions)}")
+        return v.lower()
+
+    @field_validator('faction')
+    @classmethod
+    def validate_faction(cls, v):
+        valid_factions = ['horde', 'alliance']
+        if v.lower() not in valid_factions:
+            raise ValueError(f"Invalid faction. Must be one of: {', '.join(valid_factions)}")
+        return v.lower()
+
+    @field_validator('character_class')
+    @classmethod
+    def validate_class(cls, v):
+        if v is None:
+            return v
+        return validate_wow_name(v)
+
+
+class SavedCharacterResponse(BaseModel):
+    id: UUID
+    name: str
+    realm: str
+    region: str
+    faction: str
+    character_class: str | None
+    is_default: bool
+
+    class Config:
+        from_attributes = True
+
+
+class ReferralResponse(BaseModel):
+    referral_code: str
+    total_referrals: int
+    total_reward: int
+    referrals: list[dict]
+
+
+class OrderProgressCreate(BaseModel):
+    order_id: UUID
+    message: str
+    progress_percent: int | None = None
+
+
+class OrderProgressResponse(BaseModel):
+    id: UUID
+    message: str
+    progress_percent: int | None
+    booster_name: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class BoosterProfileResponse(BaseModel):
+    id: UUID
+    discord_username: str
+    discord_avatar: str | None
+    booster_bio: str | None
+    booster_specialties: list[str]
+    total_completed: int
+    average_rating: float | None
+    is_available: bool
+
+    class Config:
+        from_attributes = True
+
+
+# ==================== REVIEWS ====================
+
+@router.post("/reviews", response_model=ReviewResponse)
+async def create_review(
+    data: ReviewCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Submit a review for a completed order."""
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.id == data.order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Not your order")
+
+    if order.status != OrderStatus.COMPLETED:
+        raise HTTPException(status_code=400, detail="Can only review completed orders")
+
+    # Check if already reviewed
+    existing = await db.execute(
+        select(Review).where(Review.order_id == data.order_id)
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="Order already reviewed")
+
+    # Validate rating
+    if not 1 <= data.rating <= 5:
+        raise HTTPException(status_code=400, detail="Rating must be 1-5")
+
+    # Create review with detailed feedback
+    review = Review(
+        order_id=data.order_id,
+        customer_id=user.id,
+        booster_id=order.booster_id,
+        rating=data.rating,
+        comment=data.comment,
+        is_public=data.is_public,
+        communication_rating=data.communication_rating,
+        speed_rating=data.speed_rating,
+        skill_rating=data.skill_rating,
+        would_recommend=data.would_recommend
+    )
+    db.add(review)
+
+    # Update booster's average rating
+    if order.booster_id:
+        booster_result = await db.execute(
+            select(User).where(User.id == order.booster_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            # Calculate new average
+            avg_result = await db.execute(
+                select(func.avg(Review.rating)).where(Review.booster_id == booster.id)
+            )
+            avg_rating = avg_result.scalar()
+            booster.average_rating = float(avg_rating) if avg_rating else data.rating
+
+    await db.commit()
+    await db.refresh(review)
+
+    # Get names for response
+    customer_result = await db.execute(select(User).where(User.id == review.customer_id))
+    customer = customer_result.scalar_one()
+
+    booster_name = None
+    if review.booster_id:
+        booster_result = await db.execute(select(User).where(User.id == review.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            booster_name = booster.discord_username
+
+    # Get service name (might be NULL if deleted)
+    from app.models.service import Service
+    service = None
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+
+    # Send webhook to notify booster of new review
+    if order.booster_id:
+        try:
+            booster_result2 = await db.execute(select(User).where(User.id == order.booster_id))
+            booster2 = booster_result2.scalar_one_or_none()
+            if booster2 and booster2.discord_id:
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/new-review",
+                        json={
+                            "booster_discord_id": booster2.discord_id,
+                            "order_number": order.order_number,
+                            "service_name": service.name if service else "Unknown",
+                            "rating": review.rating,
+                            "communication_rating": review.communication_rating,
+                            "speed_rating": review.speed_rating,
+                            "skill_rating": review.skill_rating,
+                            "would_recommend": review.would_recommend,
+                            "comment": review.comment,
+                            "customer_name": customer.discord_username,
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0
+                    )
+        except Exception as e:
+            print(f"Failed to send review webhook: {e}")
+
+    return ReviewResponse(
+        id=review.id,
+        order_id=review.order_id,
+        rating=review.rating,
+        comment=review.comment,
+        is_public=review.is_public,
+        customer_name=customer.discord_username,
+        booster_name=booster_name,
+        service_name=service.name if service else "[Deleted Service]",
+        created_at=review.created_at,
+        communication_rating=review.communication_rating,
+        speed_rating=review.speed_rating,
+        skill_rating=review.skill_rating,
+        would_recommend=review.would_recommend
+    )
+
+
+@router.get("/orders/{order_id}/has-review")
+async def check_order_has_review(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Check if an order already has a review."""
+    # Verify user owns the order
+    order_result = await db.execute(select(Order).where(Order.id == order_id))
+    order = order_result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Check for existing review
+    result = await db.execute(
+        select(Review).where(Review.order_id == order_id)
+    )
+    review = result.scalar_one_or_none()
+
+    return {"has_review": review is not None}
+
+
+@router.get("/reviews", response_model=list[ReviewResponse])
+async def get_public_reviews(
+    limit: int = 20,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get public reviews."""
+    result = await db.execute(
+        select(Review)
+        .where(Review.is_public == True)
+        .order_by(Review.created_at.desc())
+        .limit(limit)
+    )
+    reviews = result.scalars().all()
+
+    response = []
+    for review in reviews:
+        customer_result = await db.execute(select(User).where(User.id == review.customer_id))
+        customer = customer_result.scalar_one()
+
+        booster_name = None
+        if review.booster_id:
+            booster_result = await db.execute(select(User).where(User.id == review.booster_id))
+            booster = booster_result.scalar_one_or_none()
+            if booster:
+                booster_name = booster.discord_username
+
+        order_result = await db.execute(select(Order).where(Order.id == review.order_id))
+        order = order_result.scalar_one()
+
+        from app.models.service import Service
+        service = None
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+
+        response.append(ReviewResponse(
+            id=review.id,
+            order_id=review.order_id,
+            rating=review.rating,
+            comment=review.comment,
+            is_public=review.is_public,
+            customer_name=customer.discord_username,
+            booster_name=booster_name,
+            service_name=service.name if service else "[Deleted Service]",
+            created_at=review.created_at,
+            communication_rating=review.communication_rating,
+            speed_rating=review.speed_rating,
+            skill_rating=review.skill_rating,
+            would_recommend=review.would_recommend
+        ))
+
+    return response
+
+
+# ==================== SAVED CHARACTERS ====================
+
+@router.get("/characters", response_model=list[SavedCharacterResponse])
+async def get_saved_characters(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get user's saved characters."""
+    result = await db.execute(
+        select(SavedCharacter)
+        .where(SavedCharacter.user_id == user.id)
+        .order_by(SavedCharacter.is_default.desc(), SavedCharacter.created_at.desc())
+    )
+    characters = result.scalars().all()
+    return [SavedCharacterResponse.model_validate(c) for c in characters]
+
+
+@router.post("/characters", response_model=SavedCharacterResponse)
+async def create_saved_character(
+    data: SavedCharacterCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Save a character for quick ordering."""
+    # Check limit (max 10 characters)
+    count_result = await db.execute(
+        select(func.count()).where(SavedCharacter.user_id == user.id)
+    )
+    count = count_result.scalar()
+    if count >= 10:
+        raise HTTPException(status_code=400, detail="Maximum 10 saved characters")
+
+    # If setting as default, unset others
+    if data.is_default:
+        await db.execute(
+            SavedCharacter.__table__.update()
+            .where(SavedCharacter.user_id == user.id)
+            .values(is_default=False)
+        )
+
+    character = SavedCharacter(
+        user_id=user.id,
+        name=data.name,
+        realm=data.realm,
+        region=data.region.lower(),
+        faction=data.faction.lower(),
+        character_class=data.character_class,
+        is_default=data.is_default
+    )
+    db.add(character)
+    await db.commit()
+    await db.refresh(character)
+
+    return SavedCharacterResponse.model_validate(character)
+
+
+@router.delete("/characters/{character_id}")
+async def delete_saved_character(
+    character_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete a saved character."""
+    result = await db.execute(
+        select(SavedCharacter).where(
+            SavedCharacter.id == character_id,
+            SavedCharacter.user_id == user.id
+        )
+    )
+    character = result.scalar_one_or_none()
+
+    if not character:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    await db.delete(character)
+    await db.commit()
+
+    return {"success": True}
+
+
+# ==================== REFERRALS ====================
+
+@router.get("/referral", response_model=ReferralResponse)
+async def get_referral_info(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get user's referral code and stats."""
+    # Get referrals made by this user
+    result = await db.execute(
+        select(Referral).where(Referral.referrer_id == user.id)
+    )
+    referrals = result.scalars().all()
+
+    referral_list = []
+    total_reward = 0
+    for ref in referrals:
+        referred_result = await db.execute(
+            select(User).where(User.id == ref.referred_id)
+        )
+        referred = referred_result.scalar_one()
+        referral_list.append({
+            "username": referred.discord_username,
+            "joined_at": ref.created_at.isoformat(),
+            "reward": ref.reward_amount
+        })
+        total_reward += ref.reward_amount
+
+    return ReferralResponse(
+        referral_code=user.referral_code or "",
+        total_referrals=len(referrals),
+        total_reward=total_reward,
+        referrals=referral_list
+    )
+
+
+@router.post("/referral/apply")
+async def apply_referral_code(
+    code: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Apply a referral code (for new users only)."""
+    # Check if user already has a referrer
+    if user.referred_by_code:
+        raise HTTPException(status_code=400, detail="Already used a referral code")
+
+    # Check if user has orders (not a new user)
+    order_count = await db.execute(
+        select(func.count()).where(Order.customer_id == user.id)
+    )
+    if order_count.scalar() > 0:
+        raise HTTPException(status_code=400, detail="Referral codes only for new customers")
+
+    # Find referrer
+    referrer_result = await db.execute(
+        select(User).where(User.referral_code == code.upper())
+    )
+    referrer = referrer_result.scalar_one_or_none()
+
+    if not referrer:
+        raise HTTPException(status_code=404, detail="Invalid referral code")
+
+    if referrer.id == user.id:
+        raise HTTPException(status_code=400, detail="Cannot refer yourself")
+
+    # Create referral record
+    referral = Referral(
+        referrer_id=referrer.id,
+        referred_id=user.id,
+        referral_code=code.upper(),
+        reward_amount=50000  # 50k gold reward
+    )
+    db.add(referral)
+
+    # Update user
+    user.referred_by_code = code.upper()
+
+    await db.commit()
+
+    return {"success": True, "message": "Referral code applied! Both you and the referrer will receive rewards."}
+
+
+# ==================== ORDER PROGRESS ====================
+
+@router.get("/orders/{order_id}/progress", response_model=list[OrderProgressResponse])
+async def get_order_progress(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get progress updates for an order."""
+    # Get order and verify access
+    order_result = await db.execute(select(Order).where(Order.id == order_id))
+    order = order_result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Allow customer, assigned booster, or admin
+    from app.models.user import UserRole
+    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    result = await db.execute(
+        select(OrderProgress)
+        .where(OrderProgress.order_id == order_id)
+        .order_by(OrderProgress.created_at.asc())
+    )
+    updates = result.scalars().all()
+
+    response = []
+    for update in updates:
+        booster_result = await db.execute(select(User).where(User.id == update.booster_id))
+        booster = booster_result.scalar_one()
+        response.append(OrderProgressResponse(
+            id=update.id,
+            message=update.message,
+            progress_percent=update.progress_percent,
+            booster_name=booster.discord_username,
+            created_at=update.created_at
+        ))
+
+    return response
+
+
+# ==================== BOOSTER PROFILES ====================
+
+@router.get("/boosters", response_model=list[BoosterProfileResponse])
+async def get_boosters(
+    available_only: bool = False,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get list of booster profiles."""
+    from app.models.user import UserRole
+
+    query = select(User).where(User.role == UserRole.BOOSTER)
+    if available_only:
+        query = query.where(User.is_available == True)
+
+    query = query.order_by(User.average_rating.desc().nullslast(), User.total_completed.desc())
+
+    result = await db.execute(query)
+    boosters = result.scalars().all()
+
+    return [
+        BoosterProfileResponse(
+            id=b.id,
+            discord_username=b.discord_username,
+            discord_avatar=b.discord_avatar,
+            booster_bio=b.booster_bio,
+            booster_specialties=b.booster_specialties.split(",") if b.booster_specialties else [],
+            total_completed=b.total_completed,
+            average_rating=b.average_rating,
+            is_available=b.is_available
+        )
+        for b in boosters
+    ]
+
+
+@router.get("/boosters/{booster_id}", response_model=BoosterProfileResponse)
+async def get_booster_profile(
+    booster_id: UUID,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get a specific booster's profile."""
+    from app.models.user import UserRole
+
+    result = await db.execute(
+        select(User).where(User.id == booster_id, User.role == UserRole.BOOSTER)
+    )
+    booster = result.scalar_one_or_none()
+
+    if not booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+
+    return BoosterProfileResponse(
+        id=booster.id,
+        discord_username=booster.discord_username,
+        discord_avatar=booster.discord_avatar,
+        booster_bio=booster.booster_bio,
+        booster_specialties=booster.booster_specialties.split(",") if booster.booster_specialties else [],
+        total_completed=booster.total_completed,
+        average_rating=booster.average_rating,
+        is_available=booster.is_available
+    )

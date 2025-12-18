@@ -1,0 +1,131 @@
+WoW POS System - Feature Ideas
+================================
+
+=== CUSTOMER EXPERIENCE ===
+
+1. [DONE] Order Favorites/Reorder - Save frequent orders and reorder with one click
+2. [DONE] Live Booster Tracking - Show which step the booster is currently on (like food delivery apps)
+3. [DONE] Estimated Completion Time - AI/average-based ETA for each service type
+4. [DONE] Order Screenshots Gallery - Boosters upload progress screenshots, customers view in timeline
+5. [DONE] Customer Feedback Surveys - Post-completion survey with specific questions (communication, speed, etc.)
+   - Also added: Feedback prompt with Discord button on order completion
+   - Also added: hasReview check to prevent duplicate reviews
+
+=== BUSINESS & MARKETING ===
+
+6. [DONE] Bundle Deals - Combine multiple services at discounted rates (e.g., "M+ Weekly Pack")
+7. [DONE] Flash Sales System - Time-limited discounts with countdown timer on homepage
+8. [DONE] Affiliate Program - Extended referral system with tiered commissions for content creators
+9. [DONE] Gift Cards/Store Credit - Purchase gold credits to gift or use later
+10. [DONE] Seasonal Events - Special themed services/discounts for WoW patches or holidays
+
+=== DISCORD ENHANCEMENTS ===
+
+11. Booster Leaderboard Embed - Auto-updating embed showing top boosters of the week/month
+12. Customer Verification System - Verify character ownership via in-game screenshot or API
+13. Voice Channel Auto-Create - Create temporary voice channel for customer-booster communication
+14. Order Status Bot Commands in DM - Customers can check status by DMing the bot
+15. Discord Role Rewards - Auto-assign special roles based on loyalty tier or order count
+
+=== ANALYTICS & REPORTING ===
+
+16. [DONE] Revenue Dashboard - Graphs showing daily/weekly/monthly revenue trends
+17. [DONE] Service Popularity Analytics - Which services sell most, conversion rates
+18. [DONE] Peak Hours Analysis - Identify busiest ordering times to optimize booster availability
+19. [DONE] Customer Retention Metrics - Track repeat customers, churn rate, lifetime value
+
+=== OPERATIONS & ADMIN ===
+
+20. [DONE] Booster Shift Scheduling - Calendar system for boosters to sign up for time slots
+21. [DONE] Auto-Assign Algorithm - Smart booster assignment based on specialty, rating, and workload
+22. [DONE] Dispute Resolution System - Formal process for handling customer complaints with evidence
+23. [DONE] Inventory/Capacity Limits - Set max concurrent orders per service or per booster
+24. [DONE] SLA Monitoring - Track and alert when orders exceed expected completion times
+
+=== TECHNICAL/QUALITY OF LIFE ===
+
+25. Two-Factor Authentication - Extra security for admin accounts
+26. Activity Log/Audit Trail - Detailed log of all actions viewable in admin panel
+27. Bulk Order Import - CSV upload for processing multiple orders at once
+28. API Webhooks for Integrations - Allow external tools to subscribe to order events
+29. Mobile App (PWA) - Progressive Web App for mobile-friendly experience with install prompt
+
+=== GAMIFICATION ===
+
+30. [DONE] Achievement Badges - Customers earn badges (First Order, 10 Orders, Big Spender, etc.)
+31. [DONE] Booster Ranks/Titles - Boosters unlock titles based on performance (Apprentice -> Master -> Legend)
+32. [DONE] Daily Login Rewards - Small gold discounts for checking in daily
+33. [DONE] Spin the Wheel - Random discount wheel after completing an order
+
+=== ADDITIONALLY IMPLEMENTED (Not in original list) ===
+
+[DONE] Booster Dashboard Page - Dedicated /booster page with:
+       - My Orders / Available Orders tabs
+       - Order claiming functionality
+       - Tracking step update UI
+       - Screenshot upload UI
+
+[DONE] Admin Reviews Tab - View all customer feedback with:
+       - Stats overview (avg ratings, recommend rate)
+       - Rating distribution chart
+       - Full review list with detailed ratings
+
+[DONE] Discord Bot Integrations:
+       - /booster track command - Update tracking from Discord
+       - Review notification webhook - DM booster when they receive a review
+       - Screenshot notification webhook - DM customer with actual image attached
+       - Tracking update webhook - DM customer with progress bar
+
+[DONE] Delete Notifications - Users can delete read notifications from bell panel
+
+[DONE] Gamification Page (/rewards) - Complete rewards center with:
+       - Quick stats bar (badges, streak, gold credit, spin tokens)
+       - Tab navigation for all features
+       - Active discounts display
+       - Daily reward claim prompt
+       - Booster leaderboard (public)
+
+[DONE] Analytics Dashboard (Admin) - Full analytics tab with:
+       - Revenue overview (total, orders, avg value, period comparison)
+       - Daily revenue bar chart
+       - Top services ranking with revenue
+       - Category revenue breakdown with progress bars
+       - Peak hours analysis (hourly and daily distribution charts)
+       - Customer retention metrics (return rate, LTV, churn, segments)
+       - Monthly cohort retention analysis
+
+[DONE] Customer Disputes Page - Full disputes management for customers:
+       - Create disputes for any eligible order
+       - View dispute list with status/priority badges
+       - View dispute details in modal
+       - Stats cards (total, active, resolved, awaiting)
+       - "Report Issue" button on order rows
+
+[DONE] Discord Dispute Tickets - Full integration:
+       - Auto-creates private ticket channel on dispute creation
+       - Permissions for customer, booster, admin
+       - Welcome embed with dispute details
+       - Resolution notification (channel message + DMs)
+       - Auto-delete channel 60 seconds after resolution
+       - Customer DM with resolution details
+       - Booster DM with penalty info (if applicable)
+
+[DONE] Booster Recommendation System - Changed from auto-assign:
+       - Admins see ranked list of suitable boosters
+       - Weighted scoring algorithm (specialty, rating, workload, availability, response time)
+       - "Assign" modal with recommendations on each order
+
+[DONE] Cloudflare Tunnel Migration:
+       - Migrated from ngrok to infinityboost.me domain
+       - Configured as Windows service (auto-starts on boot)
+       - Routes: infinityboost.me (frontend), api.infinityboost.me (backend)
+
+[DONE] Home Page Improvements:
+       - "Join Discord" button replacing "Track Order"
+       - Discord icon in button
+       - "Under Development" badge next to logo
+
+[DONE] Various UX Improvements:
+       - Footer updated to 2025, "in-game currency" wording
+       - Mobile-responsive "Dev" badge
+       - Auth 403→401 fix for proper redirects

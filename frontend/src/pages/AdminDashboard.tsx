@@ -1,0 +1,2863 @@
+import { useState, useRef } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../context/AuthContext'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse } from '../services/api'
+import { Navigate } from 'react-router-dom'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+const categoryOptions = [
+  { value: 'mythic_plus', label: 'Mythic+' },
+  { value: 'raid', label: 'Raids' },
+  { value: 'pvp', label: 'PvP' },
+  { value: 'leveling', label: 'Leveling' },
+  { value: 'achievement', label: 'Achievements' },
+  { value: 'gift_card', label: 'Gift Cards' },
+]
+
+const statusConfig = {
+  pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
+  confirmed: { label: 'Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
+  in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
+  completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
+  cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
+}
+
+// Check if order is a custom order (price TBD)
+const isCustomOrder = (order: Order) => order.total_gold === 0
+
+const formatGold = (amount: number) => amount.toLocaleString()
+
+const formatOrderPrice = (order: Order) => {
+  if (isCustomOrder(order)) {
+    return 'Price TBD'
+  }
+  return `${formatGold(order.total_gold)}g`
+}
+
+interface Transaction {
+  id: string
+  order_id: string
+  type: string
+  gold_amount: number
+  paid_by_discord_id: string | null
+  paid_by_character: string | null
+  paid_by_realm: string | null
+  character_received: string
+  realm_received: string
+  payment_method: string | null
+  confirmed_by_discord_id: string | null
+  confirmed_at: string | null
+  notes: string | null
+  created_at: string
+  order_number: string | null
+  service_name: string | null
+}
+
+function AdminDashboard() {
+  const { user, isAuthenticated } = useAuth()
+  const queryClient = useQueryClient()
+  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'services' | 'transactions' | 'booster-pays' | 'applications' | 'reviews' | 'gift-cards' | 'analytics' | 'operations' | 'stats'>('orders')
+  const [analyticsDays, setAnalyticsDays] = useState(30)
+  const [slaDays, setSLADays] = useState(30)
+  const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
+  const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null)
+  const [isCreatingSLA, setIsCreatingSLA] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<string>('')
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [editingService, setEditingService] = useState<Service | null>(null)
+  const [isCreatingService, setIsCreatingService] = useState(false)
+  const [payoutOrder, setPayoutOrder] = useState<any>(null)
+  const [applicationStatusFilter, setApplicationStatusFilter] = useState<string>('')
+  const [reviewingApplication, setReviewingApplication] = useState<BoosterApplication | null>(null)
+  const [assigningOrder, setAssigningOrder] = useState<Order | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const { data: statsData } = useQuery({
+    queryKey: ['admin-stats'],
+    queryFn: () => adminApi.getStats(),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
+  const { data: ordersData, isLoading: ordersLoading } = useQuery({
+    queryKey: ['admin-orders', statusFilter],
+    queryFn: () => ordersApi.list({ status: statusFilter || undefined, page_size: 100 }),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
+  const { data: usersData } = useQuery({
+    queryKey: ['admin-users'],
+    queryFn: () => adminApi.listUsers(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'users',
+  })
+
+  const { data: boostersData } = useQuery({
+    queryKey: ['admin-boosters'],
+    queryFn: () => adminApi.listBoosters(),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
+  const { data: servicesData, isLoading: servicesLoading } = useQuery({
+    queryKey: ['admin-services'],
+    queryFn: () => servicesApi.listAll(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'services',
+  })
+
+  const { data: transactionsData, isLoading: transactionsLoading } = useQuery({
+    queryKey: ['admin-transactions'],
+    queryFn: () => adminApi.listTransactions({ page_size: 100 }),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'transactions',
+  })
+
+  const { data: transactionStatsData } = useQuery({
+    queryKey: ['admin-transaction-stats'],
+    queryFn: () => adminApi.getTransactionStats(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'transactions',
+  })
+
+  const { data: boosterEarningsData, isLoading: earningsLoading } = useQuery({
+    queryKey: ['admin-booster-earnings'],
+    queryFn: () => adminApi.getBoosterEarnings(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'booster-pays',
+  })
+
+  const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
+    queryKey: ['admin-applications', applicationStatusFilter],
+    queryFn: () => boosterApplicationsApi.list(applicationStatusFilter || undefined),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'applications',
+  })
+
+  const { data: applicationStatsData } = useQuery({
+    queryKey: ['admin-application-stats'],
+    queryFn: () => boosterApplicationsApi.getStats(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'applications',
+  })
+
+  const { data: reviewsData, isLoading: reviewsLoading } = useQuery({
+    queryKey: ['admin-reviews'],
+    queryFn: () => adminApi.getReviews(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'reviews',
+  })
+
+  const [giftCardFilter, setGiftCardFilter] = useState<string>('')
+  const [isCreatingGiftCard, setIsCreatingGiftCard] = useState(false)
+
+  const { data: giftCardsData, isLoading: giftCardsLoading } = useQuery({
+    queryKey: ['admin-gift-cards', giftCardFilter],
+    queryFn: () => marketingApi.adminGetAllGiftCards(giftCardFilter || undefined),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'gift-cards',
+  })
+
+  // Analytics queries
+  const { data: revenueData, isLoading: revenueLoading } = useQuery({
+    queryKey: ['analytics-revenue', analyticsDays],
+    queryFn: () => analyticsApi.getRevenue(analyticsDays),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'analytics',
+  })
+
+  const { data: servicePopularityData, isLoading: popularityLoading } = useQuery({
+    queryKey: ['analytics-services', analyticsDays],
+    queryFn: () => analyticsApi.getServicePopularity(analyticsDays),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'analytics',
+  })
+
+  const { data: peakHoursData, isLoading: peakHoursLoading } = useQuery({
+    queryKey: ['analytics-peak-hours', analyticsDays],
+    queryFn: () => analyticsApi.getPeakHours(analyticsDays),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'analytics',
+  })
+
+  const { data: retentionData, isLoading: retentionLoading } = useQuery({
+    queryKey: ['analytics-retention', analyticsDays],
+    queryFn: () => analyticsApi.getCustomerRetention(analyticsDays > 90 ? analyticsDays : 90),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'analytics',
+  })
+
+  // Operations queries
+  const { data: slaStatsData, isLoading: slaStatsLoading } = useQuery({
+    queryKey: ['sla-stats', slaDays],
+    queryFn: () => operationsApi.getSLAStats(slaDays),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: slaConfigsData, isLoading: slaConfigsLoading } = useQuery({
+    queryKey: ['sla-configs'],
+    queryFn: () => operationsApi.getSLAConfigs(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: slaBreachesData, isLoading: slaBreachesLoading } = useQuery({
+    queryKey: ['sla-breaches'],
+    queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: disputesData, isLoading: disputesLoading } = useQuery({
+    queryKey: ['disputes', disputeStatusFilter],
+    queryFn: () => operationsApi.getDisputes({ status: disputeStatusFilter || undefined, limit: 50 }),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: disputeStatsData } = useQuery({
+    queryKey: ['dispute-stats'],
+    queryFn: () => operationsApi.getDisputeStats(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: shiftsData, isLoading: shiftsLoading } = useQuery({
+    queryKey: ['shifts'],
+    queryFn: () => operationsApi.getShifts(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  const { data: autoAssignData } = useQuery({
+    queryKey: ['auto-assign-config'],
+    queryFn: () => operationsApi.getAutoAssignConfig(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
+  })
+
+  // Booster recommendations query (when assigning an order)
+  const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
+    queryKey: ['booster-recommendations', assigningOrder?.id],
+    queryFn: () => operationsApi.getBoosterRecommendations(assigningOrder!.id),
+    enabled: !!assigningOrder,
+  })
+
+  const createSLAConfigMutation = useMutation({
+    mutationFn: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number }) =>
+      operationsApi.createSLAConfig(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
+      setIsCreatingSLA(false)
+    },
+  })
+
+  const updateAutoAssignMutation = useMutation({
+    mutationFn: (data: Partial<{ is_enabled: boolean; weight_specialty: number; weight_rating: number; weight_workload: number; weight_availability: number; weight_response_time: number; min_rating: number; max_concurrent_orders: number }>) =>
+      operationsApi.updateAutoAssignConfig(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['auto-assign-config'] })
+    },
+  })
+
+  const updateDisputeStatusMutation = useMutation({
+    mutationFn: ({ disputeId, data }: { disputeId: string; data: { status: string; assigned_to?: string } }) =>
+      operationsApi.updateDisputeStatus(disputeId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['disputes'] })
+      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
+    },
+  })
+
+  const resolveDisputeMutation = useMutation({
+    mutationFn: ({ disputeId, data }: { disputeId: string; data: { resolution_type: string; resolution_notes: string; refund_amount?: number } }) =>
+      operationsApi.resolveDispute(disputeId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['disputes'] })
+      queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
+      setSelectedDispute(null)
+    },
+  })
+
+  const assignBoosterMutation = useMutation({
+    mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
+      adminApi.assignBooster(orderId, boosterId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+      setAssigningOrder(null)
+    },
+  })
+
+  const createGiftCardMutation = useMutation({
+    mutationFn: (data: { value: number; quantity?: number; recipient_name?: string; gift_message?: string; reason?: string }) =>
+      marketingApi.adminCreateGiftCards(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-gift-cards'] })
+      setIsCreatingGiftCard(false)
+    },
+  })
+
+  const createServiceMutation = useMutation({
+    mutationFn: (data: CreateServiceData) => servicesApi.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+      setIsCreatingService(false)
+    },
+  })
+
+  const updateServiceMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<CreateServiceData> }) =>
+      servicesApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+      setEditingService(null)
+    },
+  })
+
+  const deleteServiceMutation = useMutation({
+    mutationFn: (id: string) => servicesApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    },
+    onError: (error: unknown) => {
+      const axiosError = error as { response?: { data?: { detail?: string } } }
+      const detail = axiosError.response?.data?.detail || 'Failed to delete service'
+      alert(detail)
+    },
+  })
+
+  const uploadImageMutation = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) =>
+      servicesApi.uploadImage(id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    },
+  })
+
+  const deleteImageMutation = useMutation({
+    mutationFn: (id: string) => servicesApi.deleteImage(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    },
+  })
+
+  const updateOrderMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { status?: string } }) =>
+      ordersApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+    },
+  })
+
+  const completeOrderMutation = useMutation({
+    mutationFn: (id: string) => ordersApi.complete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+    },
+  })
+
+  const recordPaymentMutation = useMutation({
+    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number }) =>
+      adminApi.recordTransaction({
+        ...data,
+        type: 'payment',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+      setSelectedOrder(null)
+    },
+  })
+
+  const recordPayoutMutation = useMutation({
+    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; notes?: string }) =>
+      adminApi.recordTransaction({
+        ...data,
+        type: 'payout',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-transaction-stats'] })
+      setPayoutOrder(null)
+    },
+  })
+
+  const reviewApplicationMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { approved: boolean; admin_notes?: string } }) =>
+      boosterApplicationsApi.review(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-application-stats'] })
+      setReviewingApplication(null)
+    },
+  })
+
+  if (!isAuthenticated) {
+    return <Navigate to="/" replace />
+  }
+
+  if (user?.role !== 'admin') {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4 text-center">
+          <h1 className="text-3xl font-bold text-red-400">Access Denied</h1>
+          <p className="text-gray-400 mt-4">You don't have permission to view this page.</p>
+        </div>
+      </div>
+    )
+  }
+
+  const orders: Order[] = ordersData?.data?.orders || []
+  const users: User[] = usersData?.data || []
+  const boosters: User[] = boostersData?.data || []
+  const services: Service[] = servicesData?.data || []
+  const stats = statsData?.data || {
+    total_orders: 0,
+    orders_by_status: {},
+    total_gold_earned: 0,
+    orders_today: 0,
+  }
+
+  const handleImageUpload = (serviceId: string, file: File) => {
+    uploadImageMutation.mutate({ id: serviceId, file })
+  }
+
+  // Create a map to look up booster info by ID
+  const boosterMap = new Map(boosters.map(b => [b.id, b]))
+
+  const formatDate = (dateString: string) =>
+    new Date(dateString).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+
+  return (
+    <div className="py-6 sm:py-12">
+      <div className="container mx-auto px-4">
+        <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">Admin Dashboard</h1>
+
+        {/* Stats Overview */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
+          <div className="card p-4 sm:p-6">
+            <div className="text-xl sm:text-3xl font-bold text-wow-gold">{stats.total_orders}</div>
+            <div className="text-gray-400 text-xs sm:text-sm">Total Orders</div>
+          </div>
+          <div className="card p-4 sm:p-6">
+            <div className="text-xl sm:text-3xl font-bold text-blue-400">{stats.orders_today}</div>
+            <div className="text-gray-400 text-xs sm:text-sm">Today</div>
+          </div>
+          <div className="card p-4 sm:p-6">
+            <div className="text-xl sm:text-3xl font-bold text-yellow-400">
+              {stats.orders_by_status?.pending || 0}
+            </div>
+            <div className="text-gray-400 text-xs sm:text-sm">Pending</div>
+          </div>
+          <div className="card p-4 sm:p-6">
+            <div className="text-lg sm:text-3xl font-bold text-wow-gold">
+              {formatGold(stats.total_gold_earned)}g
+            </div>
+            <div className="text-gray-400 text-xs sm:text-sm">Gold Earned</div>
+          </div>
+        </div>
+
+        {/* Tabs - scrollable on mobile */}
+        <div className="overflow-x-auto mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="flex space-x-2 sm:space-x-4 min-w-max">
+            {(['orders', 'services', 'transactions', 'booster-pays', 'applications', 'reviews', 'gift-cards', 'analytics', 'operations', 'users', 'stats'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`px-3 sm:px-4 py-2 rounded whitespace-nowrap text-sm sm:text-base ${
+                  activeTab === tab ? 'bg-wow-gold text-black' : 'bg-wow-card hover:bg-wow-accent'
+                }`}
+              >
+                {tab === 'booster-pays' ? 'Booster Pays' : tab === 'gift-cards' ? 'Gift Cards' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Orders Tab */}
+        {activeTab === 'orders' && (
+          <div className="card p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg sm:text-xl font-bold">Orders</h2>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="select w-full sm:w-40"
+              >
+                <option value="">All Status</option>
+                <option value="pending">Pending</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            {ordersLoading ? (
+              <div className="text-center py-8 text-gray-400">Loading...</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b border-gray-700">
+                      <th className="pb-3 pr-4">Order</th>
+                      <th className="pb-3 pr-4">Customer</th>
+                      <th className="pb-3 pr-4">Character</th>
+                      <th className="pb-3 pr-4">Status</th>
+                      <th className="pb-3 pr-4">Booster</th>
+                      <th className="pb-3 pr-4">Total/Paid</th>
+                      <th className="pb-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map((order) => (
+                      <tr key={order.id} className="border-b border-gray-800">
+                        <td className="py-4 pr-4 font-mono">{order.order_number}</td>
+                        <td className="py-4 pr-4">{order.customer_id.slice(0, 8)}...</td>
+                        <td className="py-4 pr-4">
+                          {order.character_name}-{order.character_realm}
+                        </td>
+                        <td className="py-4 pr-4">
+                          <span className={`px-2 py-1 rounded text-sm ${statusConfig[order.status].bg} ${statusConfig[order.status].color}`}>
+                            {statusConfig[order.status].label}
+                          </span>
+                        </td>
+                        <td className="py-4 pr-4">
+                          {order.booster_id ? (
+                            <div className="flex items-center space-x-2">
+                              {boosterMap.get(order.booster_id)?.discord_avatar && (
+                                <img
+                                  src={boosterMap.get(order.booster_id)?.discord_avatar || ''}
+                                  alt=""
+                                  className="w-6 h-6 rounded-full"
+                                />
+                              )}
+                              <span className="text-blue-400">
+                                {boosterMap.get(order.booster_id)?.discord_username || 'Unknown'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-gray-500">Unassigned</span>
+                          )}
+                        </td>
+                        <td className="py-4 pr-4">
+                          <div className={isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}>
+                            {formatOrderPrice(order)}
+                          </div>
+                          <div className="text-xs text-gray-400">
+                            Paid: {formatGold(order.gold_paid)}g
+                          </div>
+                        </td>
+                        <td className="py-4">
+                          <div className="flex space-x-2">
+                            {order.status === 'pending' && isCustomOrder(order) && (
+                              <button
+                                onClick={() => setSelectedOrder(order)}
+                                className="text-xs bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded"
+                              >
+                                Set Price
+                              </button>
+                            )}
+                            {order.status === 'pending' && !isCustomOrder(order) && (
+                              <button
+                                onClick={() => setSelectedOrder(order)}
+                                className="text-xs bg-green-600 hover:bg-green-700 px-2 py-1 rounded"
+                              >
+                                Confirm Pay
+                              </button>
+                            )}
+                            {!order.booster_id && order.status !== 'cancelled' && order.status !== 'completed' && (
+                              <button
+                                onClick={() => setAssigningOrder(order)}
+                                className="text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
+                              >
+                                Assign
+                              </button>
+                            )}
+                            {order.status === 'in_progress' && (
+                              <button
+                                onClick={() => completeOrderMutation.mutate(order.id)}
+                                className="text-xs bg-wow-gold text-black px-2 py-1 rounded"
+                              >
+                                Complete
+                              </button>
+                            )}
+                            {order.status !== 'cancelled' && order.status !== 'completed' && (
+                              <button
+                                onClick={() =>
+                                  updateOrderMutation.mutate({
+                                    id: order.id,
+                                    data: { status: 'cancelled' },
+                                  })
+                                }
+                                className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Services Tab */}
+        {activeTab === 'services' && (
+          <div className="card p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <h2 className="text-lg sm:text-xl font-bold">Services</h2>
+              <button
+                onClick={() => setIsCreatingService(true)}
+                className="btn-primary w-full sm:w-auto"
+              >
+                + Add Service
+              </button>
+            </div>
+
+            {servicesLoading ? (
+              <div className="text-center py-8 text-gray-400">Loading...</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {services.map((service) => (
+                  <div
+                    key={service.id}
+                    className="bg-wow-accent rounded-lg p-4 relative"
+                  >
+                    {/* Service Image */}
+                    <div className="relative mb-3">
+                      {service.image_url ? (
+                        <div className="relative">
+                          <img
+                            src={`${API_URL}${service.image_url}`}
+                            alt={service.name}
+                            className="w-full h-32 object-cover rounded"
+                          />
+                          <button
+                            onClick={() => deleteImageMutation.mutate(service.id)}
+                            className="absolute top-1 right-1 bg-red-600 hover:bg-red-700 text-white p-1 rounded text-xs"
+                          >
+                            X
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="flex items-center justify-center w-full h-32 border-2 border-dashed border-gray-600 rounded cursor-pointer hover:border-wow-gold transition-colors">
+                          <div className="text-center text-gray-400">
+                            <div className="text-2xl mb-1">+</div>
+                            <div className="text-xs">Upload Image</div>
+                          </div>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              if (file) handleImageUpload(service.id, file)
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {/* Service Info */}
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <h3 className="font-bold">{service.name}</h3>
+                        <p className="text-sm text-gray-400">
+                          {categoryOptions.find(c => c.value === service.category)?.label}
+                        </p>
+                        <p className="text-wow-gold text-sm mt-1">
+                          EU: {service.price_eu.toLocaleString()}g
+                        </p>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <span className={`text-xs px-2 py-1 rounded ${service.is_active ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                          {service.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => setEditingService(service)}
+                        className="flex-1 text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => updateServiceMutation.mutate({
+                          id: service.id,
+                          data: { is_active: !service.is_active }
+                        })}
+                        className="flex-1 text-xs bg-yellow-600 hover:bg-yellow-700 px-2 py-1 rounded"
+                      >
+                        {service.is_active ? 'Disable' : 'Enable'}
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (confirm('Delete this service?')) {
+                            deleteServiceMutation.mutate(service.id)
+                          }
+                        }}
+                        className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Transactions Tab */}
+        {activeTab === 'transactions' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Transaction Stats */}
+            {transactionStatsData?.data && (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-green-400">
+                    {(transactionStatsData.data.total_payments_received || 0).toLocaleString()}g
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Payments Received</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-red-400">
+                    {(transactionStatsData.data.total_refunds || 0).toLocaleString()}g
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Refunds</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-blue-400">
+                    {(transactionStatsData.data.total_payouts || 0).toLocaleString()}g
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Booster Payouts</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-wow-gold">
+                    {(transactionStatsData.data.net_gold || 0).toLocaleString()}g
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Net Gold</div>
+                </div>
+              </div>
+            )}
+
+            {/* Top Receiving Characters */}
+            {transactionStatsData?.data?.top_receiving_characters?.length > 0 && (
+              <div className="card p-4 sm:p-6">
+                <h3 className="text-base sm:text-lg font-bold mb-3">Top Receiving Characters</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {transactionStatsData.data.top_receiving_characters.map((char: { character: string; realm: string; total_gold: number; transaction_count: number }, i: number) => (
+                    <div key={i} className="bg-wow-accent rounded p-3">
+                      <div className="font-bold">{char.character}-{char.realm}</div>
+                      <div className="text-wow-gold">{char.total_gold.toLocaleString()}g</div>
+                      <div className="text-xs text-gray-400">{char.transaction_count} transactions</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Transactions List */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
+              {transactionsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Date</th>
+                        <th className="pb-3 pr-4">Order</th>
+                        <th className="pb-3 pr-4">Type</th>
+                        <th className="pb-3 pr-4">Amount</th>
+                        <th className="pb-3 pr-4">Received By</th>
+                        <th className="pb-3 pr-4">Method</th>
+                        <th className="pb-3">Confirmed By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(transactionsData?.data?.transactions || []).map((t: Transaction) => (
+                        <tr key={t.id} className="border-b border-gray-800">
+                          <td className="py-3 pr-4 text-sm text-gray-400">
+                            {formatDate(t.created_at)}
+                          </td>
+                          <td className="py-3 pr-4 font-mono text-sm">
+                            {t.order_number || '-'}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              t.type === 'payment' ? 'bg-green-500/20 text-green-400' :
+                              t.type === 'refund' ? 'bg-red-500/20 text-red-400' :
+                              'bg-blue-500/20 text-blue-400'
+                            }`}>
+                              {t.type}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-wow-gold font-bold">
+                            {t.gold_amount.toLocaleString()}g
+                          </td>
+                          <td className="py-3 pr-4 text-sm">
+                            {t.character_received}-{t.realm_received}
+                          </td>
+                          <td className="py-3 pr-4 text-sm text-gray-400">
+                            {t.payment_method || '-'}
+                          </td>
+                          <td className="py-3 text-sm text-gray-400">
+                            {t.confirmed_by_discord_id ? `<@${t.confirmed_by_discord_id}>` : '-'}
+                          </td>
+                        </tr>
+                      ))}
+                      {(!transactionsData?.data?.transactions || transactionsData.data.transactions.length === 0) && (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-gray-400">
+                            No transactions recorded yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Booster Pays Tab */}
+        {activeTab === 'booster-pays' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Booster Totals Summary */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Payment Summary</h2>
+              {earningsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {boosterEarningsData?.data?.booster_totals?.map((booster: any) => (
+                    <div key={booster.booster_id} className="bg-wow-accent rounded-lg p-4">
+                      <div className="flex items-center space-x-3 mb-3">
+                        {booster.booster_avatar && (
+                          <img
+                            src={booster.booster_avatar}
+                            alt={booster.booster_name}
+                            className="w-10 h-10 rounded-full"
+                          />
+                        )}
+                        <div>
+                          <div className="font-bold">{booster.booster_name}</div>
+                          <div className="text-sm text-gray-400">{booster.order_count} orders</div>
+                        </div>
+                      </div>
+                      <div className="space-y-1 text-sm">
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Total Earnings:</span>
+                          <span className="text-wow-gold">{booster.total_earnings?.toLocaleString()}g</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-400">Paid Out:</span>
+                          <span className="text-green-400">{booster.total_paid?.toLocaleString()}g</span>
+                        </div>
+                        <div className="flex justify-between font-bold">
+                          <span className="text-gray-400">Unpaid:</span>
+                          <span className={booster.total_unpaid > 0 ? 'text-red-400' : 'text-green-400'}>
+                            {booster.total_unpaid?.toLocaleString()}g
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {boosterEarningsData?.data?.booster_totals?.length === 0 && (
+                    <div className="col-span-full text-center py-4 text-gray-400">
+                      No booster earnings yet
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Order Details */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Order Earnings Detail</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b border-gray-700">
+                      <th className="pb-3 pr-4">Order</th>
+                      <th className="pb-3 pr-4">Service</th>
+                      <th className="pb-3 pr-4">Booster</th>
+                      <th className="pb-3 pr-4">Status</th>
+                      <th className="pb-3 pr-4 text-right">Gold Paid</th>
+                      <th className="pb-3 pr-4 text-right">Booster Cut (70%)</th>
+                      <th className="pb-3 pr-4 text-right">Paid Out</th>
+                      <th className="pb-3 pr-4 text-right">Unpaid</th>
+                      <th className="pb-3">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {boosterEarningsData?.data?.orders?.map((earning: any) => (
+                      <tr key={earning.order_id} className="border-b border-gray-800">
+                        <td className="py-3 pr-4 font-mono text-sm">{earning.order_number}</td>
+                        <td className="py-3 pr-4">{earning.service_name}</td>
+                        <td className="py-3 pr-4">
+                          <div className="flex items-center space-x-2">
+                            {earning.booster_avatar && (
+                              <img
+                                src={earning.booster_avatar}
+                                alt={earning.booster_name}
+                                className="w-6 h-6 rounded-full"
+                              />
+                            )}
+                            <span>{earning.booster_name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span className={`px-2 py-1 rounded text-xs ${
+                            earning.status === 'completed' ? 'bg-wow-gold/20 text-wow-gold' :
+                            earning.status === 'in_progress' ? 'bg-blue-400/20 text-blue-400' :
+                            'bg-gray-600/20 text-gray-400'
+                          }`}>
+                            {earning.status.replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 text-right">{earning.gold_paid?.toLocaleString()}g</td>
+                        <td className="py-3 pr-4 text-right text-wow-gold">{earning.booster_earnings?.toLocaleString()}g</td>
+                        <td className="py-3 pr-4 text-right text-green-400">{earning.paid_out?.toLocaleString()}g</td>
+                        <td className={`py-3 pr-4 text-right font-bold ${earning.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
+                          {earning.unpaid?.toLocaleString()}g
+                        </td>
+                        <td className="py-3">
+                          {earning.unpaid > 0 && (
+                            <button
+                              onClick={() => setPayoutOrder(earning)}
+                              className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1 rounded"
+                            >
+                              Pay
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {boosterEarningsData?.data?.orders?.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="py-8 text-center text-gray-400">
+                          No booster earnings yet
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Applications Tab */}
+        {activeTab === 'applications' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Application Stats */}
+            {applicationStatsData?.data && (
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-yellow-400">
+                    {applicationStatsData.data.pending || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Pending</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-blue-400">
+                    {applicationStatsData.data.reviewing || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Reviewing</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-green-400">
+                    {applicationStatsData.data.approved || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Approved</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-red-400">
+                    {applicationStatsData.data.rejected || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Rejected</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-wow-gold">
+                    {applicationStatsData.data.total || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Total</div>
+                </div>
+              </div>
+            )}
+
+            {/* Applications List */}
+            <div className="card p-4 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <h2 className="text-lg sm:text-xl font-bold">Booster Applications</h2>
+                <select
+                  value={applicationStatusFilter}
+                  onChange={(e) => setApplicationStatusFilter(e.target.value)}
+                  className="select w-full sm:w-40"
+                >
+                  <option value="">All Status</option>
+                  <option value="pending">Pending</option>
+                  <option value="reviewing">Reviewing</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+
+              {applicationsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Discord</th>
+                        <th className="pb-3 pr-4">Character</th>
+                        <th className="pb-3 pr-4">Specialties</th>
+                        <th className="pb-3 pr-4">Hours/Week</th>
+                        <th className="pb-3 pr-4">Status</th>
+                        <th className="pb-3 pr-4">Date</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(applicationsData?.data || []).map((app: BoosterApplication) => (
+                        <tr key={app.id} className="border-b border-gray-800">
+                          <td className="py-4 pr-4">
+                            <div className="font-medium">{app.discord_username}</div>
+                            <div className="text-xs text-gray-500">{app.discord_id}</div>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <div>{app.character_name}-{app.character_realm}</div>
+                            <div className="text-xs text-gray-500">{app.region}</div>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <div className="flex flex-wrap gap-1">
+                              {app.specialties.slice(0, 2).map((s) => (
+                                <span key={s} className="text-xs bg-wow-accent px-2 py-1 rounded">
+                                  {s.replace('_', ' ')}
+                                </span>
+                              ))}
+                              {app.specialties.length > 2 && (
+                                <span className="text-xs text-gray-400">+{app.specialties.length - 2}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-4 pr-4">{app.hours_per_week}h</td>
+                          <td className="py-4 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              app.status === 'pending' ? 'bg-yellow-400/20 text-yellow-400' :
+                              app.status === 'reviewing' ? 'bg-blue-400/20 text-blue-400' :
+                              app.status === 'approved' ? 'bg-green-400/20 text-green-400' :
+                              'bg-red-400/20 text-red-400'
+                            }`}>
+                              {app.status}
+                            </span>
+                          </td>
+                          <td className="py-4 pr-4 text-sm text-gray-400">
+                            {formatDate(app.created_at)}
+                          </td>
+                          <td className="py-4">
+                            <button
+                              onClick={() => setReviewingApplication(app)}
+                              className="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded"
+                            >
+                              Review
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {(!applicationsData?.data || applicationsData.data.length === 0) && (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-gray-400">
+                            No applications found
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Reviews Tab */}
+        {activeTab === 'reviews' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Review Stats */}
+            {reviewsData?.data?.stats && (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-wow-gold">
+                    {reviewsData.data.stats.total_reviews}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Total Reviews</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-yellow-400">
+                    {reviewsData.data.stats.average_rating.toFixed(1)}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Avg Rating</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-blue-400">
+                    {reviewsData.data.stats.average_communication.toFixed(1)}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Communication</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-green-400">
+                    {reviewsData.data.stats.average_speed.toFixed(1)}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Speed</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-purple-400">
+                    {reviewsData.data.stats.average_skill.toFixed(1)}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Skill</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-green-400">
+                    {reviewsData.data.stats.recommend_rate.toFixed(0)}%
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Would Recommend</div>
+                </div>
+              </div>
+            )}
+
+            {/* Rating Distribution */}
+            {reviewsData?.data?.stats?.rating_distribution && (
+              <div className="card p-4 sm:p-6">
+                <h3 className="text-base sm:text-lg font-bold mb-4">Rating Distribution</h3>
+                <div className="space-y-2">
+                  {[5, 4, 3, 2, 1].map((rating) => {
+                    const count = reviewsData.data.stats.rating_distribution[rating] || 0
+                    const total = reviewsData.data.stats.total_reviews || 1
+                    const percentage = (count / total) * 100
+                    return (
+                      <div key={rating} className="flex items-center gap-3">
+                        <div className="w-8 text-sm text-gray-400">{rating}</div>
+                        <div className="flex-1 bg-gray-700 rounded-full h-4">
+                          <div
+                            className="bg-wow-gold h-4 rounded-full transition-all"
+                            style={{ width: `${percentage}%` }}
+                          />
+                        </div>
+                        <div className="w-12 text-sm text-gray-400 text-right">{count}</div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Reviews List */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Customer Feedback</h2>
+              {reviewsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : (
+                <div className="space-y-4">
+                  {(reviewsData?.data?.reviews || []).map((review: AdminReview) => (
+                    <div key={review.id} className="bg-wow-accent rounded-lg p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-3">
+                          {review.customer_avatar && (
+                            <img
+                              src={review.customer_avatar}
+                              alt={review.customer_name}
+                              className="w-10 h-10 rounded-full"
+                            />
+                          )}
+                          <div>
+                            <div className="font-medium">{review.customer_name}</div>
+                            <div className="text-xs text-gray-400">
+                              Order: {review.order_number || 'N/A'} | {review.service_name}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="flex">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <span key={star} className="text-lg">
+                                {star <= review.rating ? '⭐' : '☆'}
+                              </span>
+                            ))}
+                          </div>
+                          <span className={`text-xs px-2 py-1 rounded ${
+                            review.is_public ? 'bg-green-500/20 text-green-400' : 'bg-gray-600/20 text-gray-400'
+                          }`}>
+                            {review.is_public ? 'Public' : 'Private'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Detailed Ratings */}
+                      {(review.communication_rating || review.speed_rating || review.skill_rating) && (
+                        <div className="flex flex-wrap gap-4 mb-3 text-sm">
+                          {review.communication_rating && (
+                            <div className="text-gray-400">
+                              Communication: <span className="text-blue-400">{review.communication_rating}/5</span>
+                            </div>
+                          )}
+                          {review.speed_rating && (
+                            <div className="text-gray-400">
+                              Speed: <span className="text-green-400">{review.speed_rating}/5</span>
+                            </div>
+                          )}
+                          {review.skill_rating && (
+                            <div className="text-gray-400">
+                              Skill: <span className="text-purple-400">{review.skill_rating}/5</span>
+                            </div>
+                          )}
+                          {review.would_recommend !== null && (
+                            <div className="text-gray-400">
+                              Would Recommend: <span className={review.would_recommend ? 'text-green-400' : 'text-red-400'}>
+                                {review.would_recommend ? 'Yes' : 'No'}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Comment */}
+                      {review.comment && (
+                        <p className="text-gray-300 text-sm bg-midnight-void/50 rounded p-3 mb-3">
+                          "{review.comment}"
+                        </p>
+                      )}
+
+                      {/* Booster & Date */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+                        <div className="flex items-center gap-2">
+                          {review.booster_name && (
+                            <>
+                              <span>Booster:</span>
+                              {review.booster_avatar && (
+                                <img
+                                  src={review.booster_avatar}
+                                  alt={review.booster_name}
+                                  className="w-5 h-5 rounded-full"
+                                />
+                              )}
+                              <span className="text-blue-400">{review.booster_name}</span>
+                            </>
+                          )}
+                        </div>
+                        <div>
+                          {new Date(review.created_at).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {(!reviewsData?.data?.reviews || reviewsData.data.reviews.length === 0) && (
+                    <div className="text-center py-8 text-gray-400">
+                      No reviews yet
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Users Tab */}
+        {activeTab === 'users' && (
+          <div className="card p-4 sm:p-6">
+            <h2 className="text-lg sm:text-xl font-bold mb-4">Users</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="text-left text-gray-400 border-b border-gray-700">
+                    <th className="pb-3 pr-4">User</th>
+                    <th className="pb-3 pr-4">Discord ID</th>
+                    <th className="pb-3 pr-4">Role</th>
+                    <th className="pb-3 pr-4">Joined</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id} className="border-b border-gray-800">
+                      <td className="py-4 pr-4">
+                        <div className="flex items-center space-x-2">
+                          {u.discord_avatar && (
+                            <img src={u.discord_avatar} alt="" className="w-8 h-8 rounded-full" />
+                          )}
+                          <span>{u.discord_username}</span>
+                        </div>
+                      </td>
+                      <td className="py-4 pr-4 font-mono text-sm">{u.discord_id}</td>
+                      <td className="py-4 pr-4">
+                        <span className={`px-2 py-1 rounded text-sm ${
+                          u.role === 'admin' ? 'bg-red-500/20 text-red-400' :
+                          u.role === 'booster' ? 'bg-blue-500/20 text-blue-400' :
+                          'bg-gray-500/20 text-gray-400'
+                        }`}>
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="py-4 pr-4 text-gray-400">{formatDate(u.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Gift Cards Tab */}
+        {activeTab === 'gift-cards' && (
+          <div className="card p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+              <h2 className="text-lg sm:text-xl font-bold">Gift Cards</h2>
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={giftCardFilter}
+                  onChange={(e) => setGiftCardFilter(e.target.value)}
+                  className="select text-sm"
+                >
+                  <option value="">All</option>
+                  <option value="active">Active</option>
+                  <option value="redeemed">Redeemed</option>
+                  <option value="expired">Expired</option>
+                </select>
+                <button
+                  onClick={() => setIsCreatingGiftCard(true)}
+                  className="btn-primary text-sm"
+                >
+                  + Create Gift Card
+                </button>
+              </div>
+            </div>
+
+            {/* Stats */}
+            {giftCardsData?.data?.stats && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-wow-gold">{giftCardsData.data.stats.total_cards}</div>
+                  <div className="text-xs text-gray-400">Total Cards</div>
+                </div>
+                <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-wow-gold">{giftCardsData.data.stats.total_value_issued.toLocaleString()}g</div>
+                  <div className="text-xs text-gray-400">Total Issued</div>
+                </div>
+                <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-green-400">{giftCardsData.data.stats.total_redeemed}</div>
+                  <div className="text-xs text-gray-400">Redeemed</div>
+                </div>
+                <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                  <div className="text-2xl font-bold text-blue-400">{giftCardsData.data.stats.total_active_balance.toLocaleString()}g</div>
+                  <div className="text-xs text-gray-400">Active Balance</div>
+                </div>
+              </div>
+            )}
+
+            {giftCardsLoading ? (
+              <p>Loading gift cards...</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b border-gray-700">
+                      <th className="pb-3 pr-4">Code</th>
+                      <th className="pb-3 pr-4">Value</th>
+                      <th className="pb-3 pr-4">Balance</th>
+                      <th className="pb-3 pr-4">Status</th>
+                      <th className="pb-3 pr-4">Purchased By</th>
+                      <th className="pb-3 pr-4">Redeemed By</th>
+                      <th className="pb-3 pr-4">Created</th>
+                      <th className="pb-3">Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(giftCardsData?.data?.gift_cards || []).map((card: AdminGiftCard) => (
+                      <tr key={card.id} className="border-b border-gray-700/50 hover:bg-wow-card/50">
+                        <td className="py-3 pr-4">
+                          <code className="bg-midnight-deep px-2 py-1 rounded text-wow-gold font-mono text-xs">
+                            {card.code}
+                          </code>
+                        </td>
+                        <td className="py-3 pr-4 text-wow-gold">{card.initial_value.toLocaleString()}g</td>
+                        <td className="py-3 pr-4">
+                          <span className={card.current_balance > 0 ? 'text-green-400' : 'text-gray-500'}>
+                            {card.current_balance.toLocaleString()}g
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4">
+                          {card.redeemed_by ? (
+                            <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-green-400">Redeemed</span>
+                          ) : card.is_active ? (
+                            <span className="text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-400">Active</span>
+                          ) : (
+                            <span className="text-xs px-2 py-1 rounded bg-red-500/20 text-red-400">Inactive</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-gray-400">{card.purchased_by || '-'}</td>
+                        <td className="py-3 pr-4 text-gray-400">{card.redeemed_by || '-'}</td>
+                        <td className="py-3 pr-4 text-gray-400 text-xs">
+                          {new Date(card.created_at).toLocaleDateString()}
+                        </td>
+                        <td className="py-3 text-xs">
+                          {card.admin_created ? (
+                            <span className="text-purple-400" title={card.admin_reason || ''}>Admin</span>
+                          ) : card.order_id ? (
+                            <span className="text-blue-400">Order</span>
+                          ) : (
+                            <span className="text-gray-500">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {(giftCardsData?.data?.gift_cards || []).length === 0 && (
+                  <p className="text-center text-gray-400 py-8">No gift cards found</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Analytics Tab */}
+        {activeTab === 'analytics' && (
+          <div className="space-y-6">
+            {/* Time Period Selector */}
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-bold">Analytics & Reports</h2>
+              <select
+                value={analyticsDays}
+                onChange={(e) => setAnalyticsDays(parseInt(e.target.value))}
+                className="select"
+              >
+                <option value={7}>Last 7 days</option>
+                <option value={30}>Last 30 days</option>
+                <option value={90}>Last 90 days</option>
+                <option value={180}>Last 6 months</option>
+                <option value={365}>Last year</option>
+              </select>
+            </div>
+
+            {/* Revenue Overview */}
+            {revenueData?.data && (
+              <div className="card p-6">
+                <h3 className="text-lg font-bold mb-4">Revenue Overview</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-wow-gold">
+                      {revenueData.data.total_revenue.toLocaleString()}g
+                    </div>
+                    <div className="text-xs text-gray-400">Total Revenue</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-blue-400">
+                      {revenueData.data.total_orders}
+                    </div>
+                    <div className="text-xs text-gray-400">Orders</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-purple-400">
+                      {revenueData.data.average_order_value.toLocaleString()}g
+                    </div>
+                    <div className="text-xs text-gray-400">Avg Order Value</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className={`text-2xl font-bold ${revenueData.data.revenue_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                      {revenueData.data.revenue_change_percent >= 0 ? '+' : ''}{revenueData.data.revenue_change_percent}%
+                    </div>
+                    <div className="text-xs text-gray-400">vs Previous Period</div>
+                  </div>
+                </div>
+
+                {/* Daily Revenue Chart (simple bar chart) */}
+                <div className="mt-4">
+                  <h4 className="text-sm text-gray-400 mb-2">Daily Revenue</h4>
+                  <div className="flex items-end h-40 gap-1 overflow-x-auto">
+                    {revenueData.data.daily.slice(-30).map((day, i) => {
+                      const maxRevenue = Math.max(...revenueData.data.daily.map(d => d.revenue))
+                      const height = maxRevenue > 0 ? (day.revenue / maxRevenue) * 100 : 0
+                      return (
+                        <div
+                          key={day.date}
+                          className="flex-1 min-w-[8px] group relative"
+                        >
+                          <div
+                            className="bg-wow-gold/80 hover:bg-wow-gold rounded-t transition-all"
+                            style={{ height: `${height}%`, minHeight: day.revenue > 0 ? '4px' : '0' }}
+                          />
+                          <div className="opacity-0 group-hover:opacity-100 absolute bottom-full left-1/2 -translate-x-1/2 mb-1 bg-black/90 text-xs px-2 py-1 rounded whitespace-nowrap z-10">
+                            {day.date}: {day.revenue.toLocaleString()}g
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+            {revenueLoading && (
+              <div className="card p-6 text-center text-gray-400">Loading revenue data...</div>
+            )}
+
+            {/* Service Popularity */}
+            {servicePopularityData?.data && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Top Services */}
+                <div className="card p-6">
+                  <h3 className="text-lg font-bold mb-4">Top Services</h3>
+                  <div className="space-y-3">
+                    {servicePopularityData.data.services.slice(0, 10).map((service, i) => (
+                      <div key={service.service_id} className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <span className={`text-lg font-bold ${i < 3 ? 'text-wow-gold' : 'text-gray-500'}`}>
+                            #{i + 1}
+                          </span>
+                          <div>
+                            <div className="font-medium">{service.name}</div>
+                            <div className="text-xs text-gray-500">{service.category}</div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-sm text-wow-gold">{service.total_revenue.toLocaleString()}g</div>
+                          <div className="text-xs text-gray-400">{service.total_orders} orders</div>
+                        </div>
+                      </div>
+                    ))}
+                    {servicePopularityData.data.services.length === 0 && (
+                      <p className="text-gray-400 text-center py-4">No service data</p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Category Breakdown */}
+                <div className="card p-6">
+                  <h3 className="text-lg font-bold mb-4">Revenue by Category</h3>
+                  <div className="space-y-3">
+                    {servicePopularityData.data.by_category.map((cat) => {
+                      const totalRevenue = servicePopularityData.data.by_category.reduce((sum, c) => sum + c.revenue, 0)
+                      const percentage = totalRevenue > 0 ? (cat.revenue / totalRevenue) * 100 : 0
+                      return (
+                        <div key={cat.category}>
+                          <div className="flex justify-between text-sm mb-1">
+                            <span className="capitalize">{cat.category.replace('_', ' ')}</span>
+                            <span className="text-wow-gold">{cat.revenue.toLocaleString()}g ({cat.orders} orders)</span>
+                          </div>
+                          <div className="w-full bg-gray-700 rounded-full h-2">
+                            <div
+                              className="bg-wow-gold h-2 rounded-full transition-all"
+                              style={{ width: `${percentage}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                    {servicePopularityData.data.by_category.length === 0 && (
+                      <p className="text-gray-400 text-center py-4">No category data</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            {popularityLoading && (
+              <div className="card p-6 text-center text-gray-400">Loading service data...</div>
+            )}
+
+            {/* Peak Hours Analysis */}
+            {peakHoursData?.data && (
+              <div className="card p-6">
+                <h3 className="text-lg font-bold mb-4">Peak Hours Analysis</h3>
+                <div className="grid grid-cols-2 gap-4 mb-6">
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl">⏰</div>
+                    <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_hour}</div>
+                    <div className="text-xs text-gray-400">Busiest Hour</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl">📅</div>
+                    <div className="text-xl font-bold text-wow-gold">{peakHoursData.data.peak_day}</div>
+                    <div className="text-xs text-gray-400">Busiest Day</div>
+                  </div>
+                </div>
+
+                {/* Hourly Distribution */}
+                <h4 className="text-sm text-gray-400 mb-2">Orders by Hour</h4>
+                <div className="flex items-end h-32 gap-1 mb-6">
+                  {peakHoursData.data.by_hour.map((hour) => {
+                    const maxOrders = Math.max(...peakHoursData.data.by_hour.map(h => h.orders))
+                    const height = maxOrders > 0 ? (hour.orders / maxOrders) * 100 : 0
+                    return (
+                      <div
+                        key={hour.hour}
+                        className="flex-1 group relative"
+                        title={`${hour.hour_label}: ${hour.orders} orders`}
+                      >
+                        <div
+                          className="bg-blue-500/80 hover:bg-blue-500 rounded-t transition-all"
+                          style={{ height: `${height}%`, minHeight: hour.orders > 0 ? '4px' : '0' }}
+                        />
+                        <div className="text-[10px] text-gray-500 text-center mt-1">
+                          {hour.hour % 4 === 0 ? hour.hour_label.slice(0, 2) : ''}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Day of Week Distribution */}
+                <h4 className="text-sm text-gray-400 mb-2">Orders by Day</h4>
+                <div className="flex items-end h-24 gap-2">
+                  {peakHoursData.data.by_day.map((day) => {
+                    const maxOrders = Math.max(...peakHoursData.data.by_day.map(d => d.orders))
+                    const height = maxOrders > 0 ? (day.orders / maxOrders) * 100 : 0
+                    return (
+                      <div key={day.day} className="flex-1 text-center">
+                        <div
+                          className="bg-purple-500/80 hover:bg-purple-500 rounded-t transition-all mx-auto"
+                          style={{ height: `${height}%`, minHeight: day.orders > 0 ? '4px' : '0', width: '80%' }}
+                        />
+                        <div className="text-xs text-gray-400 mt-1">{day.day_name.slice(0, 3)}</div>
+                        <div className="text-xs text-gray-500">{day.orders}</div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            {peakHoursLoading && (
+              <div className="card p-6 text-center text-gray-400">Loading peak hours data...</div>
+            )}
+
+            {/* Customer Retention */}
+            {retentionData?.data && (
+              <div className="card p-6">
+                <h3 className="text-lg font-bold mb-4">Customer Retention</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-blue-400">
+                      {retentionData.data.total_customers}
+                    </div>
+                    <div className="text-xs text-gray-400">Total Customers</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-green-400">
+                      {retentionData.data.return_rate}%
+                    </div>
+                    <div className="text-xs text-gray-400">Return Rate</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-wow-gold">
+                      {retentionData.data.average_lifetime_value.toLocaleString()}g
+                    </div>
+                    <div className="text-xs text-gray-400">Avg Lifetime Value</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className={`text-2xl font-bold ${retentionData.data.churn_rate_30d > 50 ? 'text-red-400' : 'text-green-400'}`}>
+                      {retentionData.data.churn_rate_30d}%
+                    </div>
+                    <div className="text-xs text-gray-400">30-Day Churn</div>
+                  </div>
+                </div>
+
+                {/* Customer Segments */}
+                <h4 className="text-sm text-gray-400 mb-3">Customer Segments</h4>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                  <div className="bg-gray-700/50 rounded-lg p-3 text-center">
+                    <div className="text-xl font-bold">{retentionData.data.segments.one_time}</div>
+                    <div className="text-xs text-gray-400">One-Time</div>
+                    <div className="text-[10px] text-gray-500">1 order</div>
+                  </div>
+                  <div className="bg-blue-500/20 rounded-lg p-3 text-center">
+                    <div className="text-xl font-bold text-blue-400">{retentionData.data.segments.occasional}</div>
+                    <div className="text-xs text-gray-400">Occasional</div>
+                    <div className="text-[10px] text-gray-500">2-3 orders</div>
+                  </div>
+                  <div className="bg-purple-500/20 rounded-lg p-3 text-center">
+                    <div className="text-xl font-bold text-purple-400">{retentionData.data.segments.regular}</div>
+                    <div className="text-xs text-gray-400">Regular</div>
+                    <div className="text-[10px] text-gray-500">4-10 orders</div>
+                  </div>
+                  <div className="bg-wow-gold/20 rounded-lg p-3 text-center">
+                    <div className="text-xl font-bold text-wow-gold">{retentionData.data.segments.vip}</div>
+                    <div className="text-xs text-gray-400">VIP</div>
+                    <div className="text-[10px] text-gray-500">10+ orders</div>
+                  </div>
+                </div>
+
+                {/* Cohort Analysis */}
+                {retentionData.data.cohorts.length > 0 && (
+                  <>
+                    <h4 className="text-sm text-gray-400 mb-3">Monthly Cohort Retention</h4>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-left text-gray-400 border-b border-gray-700">
+                            <th className="pb-2 pr-4">Cohort</th>
+                            <th className="pb-2 pr-4">New Customers</th>
+                            <th className="pb-2 pr-4">Returned</th>
+                            <th className="pb-2">Retention Rate</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {retentionData.data.cohorts.map((cohort) => (
+                            <tr key={cohort.cohort} className="border-b border-gray-700/50">
+                              <td className="py-2 pr-4 font-medium">{cohort.cohort}</td>
+                              <td className="py-2 pr-4">{cohort.new_customers}</td>
+                              <td className="py-2 pr-4">{cohort.returned}</td>
+                              <td className="py-2">
+                                <span className={`px-2 py-1 rounded text-xs ${
+                                  cohort.retention_rate >= 30 ? 'bg-green-500/20 text-green-400' :
+                                  cohort.retention_rate >= 15 ? 'bg-yellow-500/20 text-yellow-400' :
+                                  'bg-red-500/20 text-red-400'
+                                }`}>
+                                  {cohort.retention_rate}%
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {retentionLoading && (
+              <div className="card p-6 text-center text-gray-400">Loading retention data...</div>
+            )}
+          </div>
+        )}
+
+        {/* Operations Tab */}
+        {activeTab === 'operations' && (
+          <div className="space-y-6">
+            {/* SLA Overview */}
+            <div className="card p-6">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-lg font-bold">SLA Monitoring</h3>
+                <div className="flex items-center gap-4">
+                  <select
+                    value={slaDays}
+                    onChange={(e) => setSLADays(parseInt(e.target.value))}
+                    className="select text-sm"
+                  >
+                    <option value={7}>Last 7 days</option>
+                    <option value={30}>Last 30 days</option>
+                    <option value={90}>Last 90 days</option>
+                  </select>
+                  <button
+                    onClick={() => setIsCreatingSLA(true)}
+                    className="btn-primary text-sm"
+                  >
+                    + Add SLA Rule
+                  </button>
+                </div>
+              </div>
+
+              {/* SLA Stats */}
+              {slaStatsData?.data && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-blue-400">{slaStatsData.data.total_orders}</div>
+                    <div className="text-xs text-gray-400">Total Orders</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-red-400">{slaStatsData.data.total_breaches}</div>
+                    <div className="text-xs text-gray-400">SLA Breaches</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className={`text-2xl font-bold ${slaStatsData.data.breach_rate > 10 ? 'text-red-400' : slaStatsData.data.breach_rate > 5 ? 'text-yellow-400' : 'text-green-400'}`}>
+                      {slaStatsData.data.breach_rate}%
+                    </div>
+                    <div className="text-xs text-gray-400">Breach Rate</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-lg font-bold text-purple-400">
+                      A:{slaStatsData.data.by_type?.assignment || 0} S:{slaStatsData.data.by_type?.start || 0} C:{slaStatsData.data.by_type?.completion || 0}
+                    </div>
+                    <div className="text-xs text-gray-400">By Type (Assign/Start/Complete)</div>
+                  </div>
+                </div>
+              )}
+              {slaStatsLoading && <div className="text-center text-gray-400 py-4">Loading SLA stats...</div>}
+
+              {/* SLA Configs */}
+              <h4 className="text-sm font-bold text-gray-400 mb-3">Active SLA Rules</h4>
+              {slaConfigsData?.data?.configs && slaConfigsData.data.configs.length > 0 ? (
+                <div className="space-y-2 mb-6">
+                  {slaConfigsData.data.configs.map((config: SLAConfig) => (
+                    <div key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between">
+                      <div>
+                        <span className="font-medium">
+                          {config.is_global ? 'Global Default' : config.category ? `Category: ${config.category}` : `Service: ${config.service_id?.slice(0, 8)}...`}
+                        </span>
+                        <div className="text-xs text-gray-400 mt-1">
+                          Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'N/A'}min
+                        </div>
+                      </div>
+                      <div className="text-xs text-gray-500">
+                        Warn: {config.warning_threshold}% | Critical: {config.critical_threshold}%
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-gray-500 text-sm mb-6">No SLA rules configured. Add one to start monitoring.</p>
+              )}
+
+              {/* Recent Breaches */}
+              <h4 className="text-sm font-bold text-gray-400 mb-3">Recent SLA Breaches</h4>
+              {slaBreachesData?.data?.breaches && slaBreachesData.data.breaches.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-2 pr-4">Order</th>
+                        <th className="pb-2 pr-4">Type</th>
+                        <th className="pb-2 pr-4">Status</th>
+                        <th className="pb-2 pr-4">Expected By</th>
+                        <th className="pb-2">Over By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slaBreachesData.data.breaches.slice(0, 10).map((breach: SLABreach) => (
+                        <tr key={breach.id} className="border-b border-gray-700/50">
+                          <td className="py-2 pr-4 font-medium">{breach.order_number || breach.order_id.slice(0, 8)}</td>
+                          <td className="py-2 pr-4 capitalize">{breach.breach_type}</td>
+                          <td className="py-2 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              breach.status === 'breached' ? 'bg-red-500/20 text-red-400' :
+                              breach.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
+                              'bg-green-500/20 text-green-400'
+                            }`}>
+                              {breach.status}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-4 text-gray-400">{new Date(breach.expected_by).toLocaleString()}</td>
+                          <td className="py-2 text-red-400">{breach.time_over_minutes ? `+${breach.time_over_minutes}min` : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-gray-500 text-sm">No SLA breaches recorded.</p>
+              )}
+            </div>
+
+            {/* Booster Recommendation Algorithm */}
+            <div className="card p-6">
+              <h3 className="text-lg font-bold mb-2">Booster Recommendation Algorithm</h3>
+              <p className="text-sm text-gray-400 mb-4">
+                When assigning orders, boosters are ranked using these weighted factors. Click "Assign" on any order to see recommendations.
+              </p>
+              {autoAssignData?.data && (
+                <div>
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
+                    <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                      <div className="text-xl font-bold text-blue-400">{autoAssignData.data.weights.specialty}%</div>
+                      <div className="text-xs text-gray-400">Specialty</div>
+                    </div>
+                    <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                      <div className="text-xl font-bold text-yellow-400">{autoAssignData.data.weights.rating}%</div>
+                      <div className="text-xs text-gray-400">Rating</div>
+                    </div>
+                    <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                      <div className="text-xl font-bold text-green-400">{autoAssignData.data.weights.workload}%</div>
+                      <div className="text-xs text-gray-400">Workload</div>
+                    </div>
+                    <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                      <div className="text-xl font-bold text-purple-400">{autoAssignData.data.weights.availability}%</div>
+                      <div className="text-xs text-gray-400">Availability</div>
+                    </div>
+                    <div className="bg-midnight-deep rounded-lg p-3 text-center">
+                      <div className="text-xl font-bold text-orange-400">{autoAssignData.data.weights.response_time}%</div>
+                      <div className="text-xs text-gray-400">Response</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4 text-sm text-gray-400">
+                    <span>Min Rating: {autoAssignData.data.min_rating}</span>
+                    <span>Max Orders: {autoAssignData.data.max_concurrent_orders}</span>
+                    <span>Fallback to Roll: {autoAssignData.data.fallback_to_roll ? 'Yes' : 'No'}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Disputes Section */}
+            <div className="card p-6">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-lg font-bold">Disputes</h3>
+                <select
+                  value={disputeStatusFilter}
+                  onChange={(e) => setDisputeStatusFilter(e.target.value)}
+                  className="select text-sm"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="open">Open</option>
+                  <option value="under_review">Under Review</option>
+                  <option value="awaiting_response">Awaiting Response</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="escalated">Escalated</option>
+                </select>
+              </div>
+
+              {/* Dispute Stats */}
+              {disputeStatsData?.data && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-blue-400">{disputeStatsData.data.total}</div>
+                    <div className="text-xs text-gray-400">Total Disputes</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-yellow-400">{disputeStatsData.data.open}</div>
+                    <div className="text-xs text-gray-400">Open</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-green-400">{disputeStatsData.data.resolved}</div>
+                    <div className="text-xs text-gray-400">Resolved</div>
+                  </div>
+                  <div className="bg-midnight-deep rounded-lg p-4 text-center">
+                    <div className="text-2xl font-bold text-wow-gold">{disputeStatsData.data.resolution_rate}%</div>
+                    <div className="text-xs text-gray-400">Resolution Rate</div>
+                  </div>
+                </div>
+              )}
+
+              {/* Disputes Table */}
+              {disputesData?.data?.disputes && disputesData.data.disputes.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-2 pr-4">Order</th>
+                        <th className="pb-2 pr-4">Customer</th>
+                        <th className="pb-2 pr-4">Category</th>
+                        <th className="pb-2 pr-4">Subject</th>
+                        <th className="pb-2 pr-4">Priority</th>
+                        <th className="pb-2 pr-4">Status</th>
+                        <th className="pb-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {disputesData.data.disputes.map((dispute: Dispute) => (
+                        <tr key={dispute.id} className="border-b border-gray-700/50">
+                          <td className="py-2 pr-4 font-medium">{dispute.order_number || '-'}</td>
+                          <td className="py-2 pr-4">{dispute.customer_name || 'Unknown'}</td>
+                          <td className="py-2 pr-4 capitalize">{dispute.category.replace('_', ' ')}</td>
+                          <td className="py-2 pr-4 max-w-[200px] truncate">{dispute.subject}</td>
+                          <td className="py-2 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
+                              dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
+                              'bg-gray-500/20 text-gray-400'
+                            }`}>
+                              {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              dispute.status === 'resolved' ? 'bg-green-500/20 text-green-400' :
+                              dispute.status === 'open' ? 'bg-yellow-500/20 text-yellow-400' :
+                              dispute.status === 'escalated' ? 'bg-red-500/20 text-red-400' :
+                              'bg-blue-500/20 text-blue-400'
+                            }`}>
+                              {dispute.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="py-2">
+                            <button
+                              onClick={() => setSelectedDispute(dispute)}
+                              className="text-wow-gold hover:underline text-sm"
+                            >
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-gray-500 text-sm">No disputes found.</p>
+              )}
+              {disputesLoading && <div className="text-center text-gray-400 py-4">Loading disputes...</div>}
+            </div>
+
+            {/* Booster Shifts */}
+            <div className="card p-6">
+              <h3 className="text-lg font-bold mb-4">Booster Shifts</h3>
+              {shiftsData?.data?.shifts && shiftsData.data.shifts.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-2 pr-4">Booster</th>
+                        <th className="pb-2 pr-4">Start</th>
+                        <th className="pb-2 pr-4">End</th>
+                        <th className="pb-2 pr-4">Specialties</th>
+                        <th className="pb-2 pr-4">Orders</th>
+                        <th className="pb-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shiftsData.data.shifts.map((shift: BoosterShift) => (
+                        <tr key={shift.id} className="border-b border-gray-700/50">
+                          <td className="py-2 pr-4 font-medium">{shift.booster_name || 'Unknown'}</td>
+                          <td className="py-2 pr-4">{new Date(shift.start_time).toLocaleString()}</td>
+                          <td className="py-2 pr-4">{new Date(shift.end_time).toLocaleString()}</td>
+                          <td className="py-2 pr-4">
+                            {shift.specialties.length > 0 ? shift.specialties.join(', ') : 'Any'}
+                          </td>
+                          <td className="py-2 pr-4">{shift.orders_taken}/{shift.max_orders}</td>
+                          <td className="py-2">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              shift.status === 'available' ? 'bg-green-500/20 text-green-400' :
+                              shift.status === 'booked' ? 'bg-blue-500/20 text-blue-400' :
+                              shift.status === 'completed' ? 'bg-gray-500/20 text-gray-400' :
+                              'bg-red-500/20 text-red-400'
+                            }`}>
+                              {shift.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-gray-500 text-sm">No shifts scheduled. Boosters can create shifts from their dashboard.</p>
+              )}
+              {shiftsLoading && <div className="text-center text-gray-400 py-4">Loading shifts...</div>}
+            </div>
+          </div>
+        )}
+
+        {/* Create SLA Config Modal */}
+        {isCreatingSLA && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <div className="card p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Create SLA Rule</h2>
+              <form onSubmit={(e) => {
+                e.preventDefault()
+                const formData = new FormData(e.currentTarget)
+                createSLAConfigMutation.mutate({
+                  category: formData.get('category') as string || undefined,
+                  max_assignment_time: parseInt(formData.get('max_assignment_time') as string) || 60,
+                  max_start_time: parseInt(formData.get('max_start_time') as string) || 120,
+                  max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
+                })
+              }}>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Category (leave empty for global)</label>
+                    <select name="category" className="select w-full">
+                      <option value="">Global (All Services)</option>
+                      {categoryOptions.map(cat => (
+                        <option key={cat.value} value={cat.value}>{cat.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
+                    <input type="number" name="max_assignment_time" defaultValue={60} min={5} className="input w-full" />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
+                    <input type="number" name="max_start_time" defaultValue={120} min={5} className="input w-full" />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
+                    <input type="number" name="max_completion_time" placeholder="Leave empty for no limit" min={30} className="input w-full" />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-3 mt-6">
+                  <button type="button" onClick={() => setIsCreatingSLA(false)} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary" disabled={createSLAConfigMutation.isPending}>
+                    {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Rule'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Dispute Detail Modal */}
+        {selectedDispute && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h2 className="text-xl font-bold">{selectedDispute.subject}</h2>
+                  <p className="text-sm text-gray-400">Order: {selectedDispute.order_number || selectedDispute.order_id}</p>
+                </div>
+                <button onClick={() => setSelectedDispute(null)} className="text-gray-400 hover:text-white">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 mb-4 text-sm">
+                <div>
+                  <span className="text-gray-400">Customer:</span>
+                  <span className="ml-2">{selectedDispute.customer_name || 'Unknown'}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400">Booster:</span>
+                  <span className="ml-2">{selectedDispute.booster_name || 'N/A'}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400">Category:</span>
+                  <span className="ml-2 capitalize">{selectedDispute.category.replace('_', ' ')}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400">Priority:</span>
+                  <span className={`ml-2 ${selectedDispute.priority === 3 ? 'text-red-400' : selectedDispute.priority === 2 ? 'text-yellow-400' : 'text-gray-400'}`}>
+                    {selectedDispute.priority === 3 ? 'High' : selectedDispute.priority === 2 ? 'Medium' : 'Low'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-400">Status:</span>
+                  <span className="ml-2 capitalize">{selectedDispute.status.replace('_', ' ')}</span>
+                </div>
+                <div>
+                  <span className="text-gray-400">Created:</span>
+                  <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString()}</span>
+                </div>
+              </div>
+
+              {selectedDispute.status !== 'resolved' && (
+                <div className="border-t border-gray-700 pt-4 mt-4">
+                  <h4 className="font-bold mb-3">Quick Actions</h4>
+                  <div className="flex flex-wrap gap-2 mb-4">
+                    <button
+                      onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'under_review' } })}
+                      className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded text-sm hover:bg-blue-500/30"
+                    >
+                      Mark Under Review
+                    </button>
+                    <button
+                      onClick={() => updateDisputeStatusMutation.mutate({ disputeId: selectedDispute.id, data: { status: 'escalated' } })}
+                      className="px-3 py-1 bg-red-500/20 text-red-400 rounded text-sm hover:bg-red-500/30"
+                    >
+                      Escalate
+                    </button>
+                  </div>
+
+                  <h4 className="font-bold mb-3">Resolve Dispute</h4>
+                  <form onSubmit={(e) => {
+                    e.preventDefault()
+                    const formData = new FormData(e.currentTarget)
+                    resolveDisputeMutation.mutate({
+                      disputeId: selectedDispute.id,
+                      data: {
+                        resolution_type: formData.get('resolution_type') as string,
+                        resolution_notes: formData.get('resolution_notes') as string,
+                        refund_amount: formData.get('refund_amount') ? parseInt(formData.get('refund_amount') as string) : undefined,
+                      }
+                    })
+                  }}>
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-sm text-gray-400 mb-1">Resolution Type</label>
+                        <select name="resolution_type" required className="select w-full">
+                          <option value="">Select resolution...</option>
+                          <option value="full_refund">Full Refund</option>
+                          <option value="partial_refund">Partial Refund</option>
+                          <option value="redo_service">Redo Service</option>
+                          <option value="booster_warning">Booster Warning</option>
+                          <option value="booster_suspended">Booster Suspended</option>
+                          <option value="no_action">No Action Needed</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-sm text-gray-400 mb-1">Refund Amount (if applicable)</label>
+                        <input type="number" name="refund_amount" placeholder="Gold amount" min={0} className="input w-full" />
+                      </div>
+                      <div>
+                        <label className="block text-sm text-gray-400 mb-1">Resolution Notes (min 10 characters)</label>
+                        <textarea name="resolution_notes" required minLength={10} rows={3} className="input w-full" placeholder="Describe the resolution in detail..." />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-3 mt-4">
+                      <button type="button" onClick={() => setSelectedDispute(null)} className="btn-secondary">
+                        Close
+                      </button>
+                      <button type="submit" className="btn-primary" disabled={resolveDisputeMutation.isPending}>
+                        {resolveDisputeMutation.isPending ? 'Resolving...' : 'Resolve Dispute'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
+
+              {selectedDispute.status === 'resolved' && selectedDispute.resolution_type && (
+                <div className="border-t border-gray-700 pt-4 mt-4">
+                  <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
+                  <p className="text-sm"><span className="text-gray-400">Type:</span> {selectedDispute.resolution_type.replace('_', ' ')}</p>
+                  {selectedDispute.resolved_at && (
+                    <p className="text-sm"><span className="text-gray-400">Resolved:</span> {new Date(selectedDispute.resolved_at).toLocaleString()}</p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Assign Booster Modal */}
+        {assigningOrder && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h2 className="text-xl font-bold">Assign Booster</h2>
+                  <p className="text-sm text-gray-400">
+                    Order: {assigningOrder.order_number} • {assigningOrder.character_name}-{assigningOrder.character_realm}
+                  </p>
+                </div>
+                <button onClick={() => setAssigningOrder(null)} className="text-gray-400 hover:text-white">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Recommendations Info */}
+              {recommendationsData?.data && (
+                <div className="bg-midnight-deep rounded-lg p-3 mb-4 text-sm">
+                  <p className="text-gray-400">
+                    Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
+                    {recommendationsData.data.service_category && (
+                      <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
+                    )}
+                  </p>
+                  <p className="text-gray-400">
+                    Available boosters: <span className="text-green-400">{recommendationsData.data.total_available}</span>
+                  </p>
+                </div>
+              )}
+
+              {/* Recommendations List */}
+              {recommendationsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading recommendations...</div>
+              ) : recommendationsData?.data?.recommendations.length === 0 ? (
+                <div className="text-center py-8 text-gray-400">No boosters available</div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="text-sm text-gray-400 mb-3">
+                    Boosters ranked by score (specialty, rating, workload, availability, response time)
+                  </div>
+                  {recommendationsData?.data?.recommendations.map((rec, index) => (
+                    <div
+                      key={rec.booster_id}
+                      className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
+                        rec.flags.top_choice
+                          ? 'bg-green-500/10 border border-green-500/30'
+                          : rec.is_eligible
+                          ? 'bg-wow-accent hover:bg-wow-accent/80'
+                          : 'bg-gray-800/50 opacity-60'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-3">
+                        <div className="text-lg font-bold text-gray-500 w-6">#{index + 1}</div>
+                        {rec.booster_avatar ? (
+                          <img src={rec.booster_avatar} alt="" className="w-10 h-10 rounded-full" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center">
+                            <span className="text-gray-400">{rec.booster_name?.[0]?.toUpperCase()}</span>
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold">{rec.booster_name}</span>
+                            {rec.flags.top_choice && (
+                              <span className="text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded">Top Choice</span>
+                            )}
+                            {rec.flags.recommended && !rec.flags.top_choice && (
+                              <span className="text-xs px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded">Recommended</span>
+                            )}
+                            {rec.has_specialty && (
+                              <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded">Specialty</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 text-xs text-gray-400 mt-1">
+                            <span>Score: <span className="text-white">{rec.score}</span></span>
+                            <span>Rating: <span className="text-yellow-400">{rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span></span>
+                            <span>Orders: <span className={rec.flags.capacity_warning ? 'text-orange-400' : 'text-white'}>{rec.current_orders}/{rec.max_concurrent}</span></span>
+                            {rec.is_on_shift && <span className="text-green-400">On Shift</span>}
+                          </div>
+                          {!rec.is_eligible && (
+                            <div className="text-xs text-red-400 mt-1">
+                              {rec.at_capacity && 'At capacity'}
+                              {rec.below_min_rating && 'Below minimum rating'}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => assignBoosterMutation.mutate({ orderId: assigningOrder.id, boosterId: rec.booster_id })}
+                        disabled={!rec.is_eligible || assignBoosterMutation.isPending}
+                        className={`px-4 py-2 rounded text-sm font-semibold transition-colors ${
+                          rec.is_eligible
+                            ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                            : 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {assignBoosterMutation.isPending ? 'Assigning...' : 'Assign'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex justify-end mt-6">
+                <button onClick={() => setAssigningOrder(null)} className="btn-secondary">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Create Gift Card Modal */}
+        {isCreatingGiftCard && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <div className="card p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Create Gift Card</h2>
+              <form onSubmit={(e) => {
+                e.preventDefault()
+                const formData = new FormData(e.currentTarget)
+                createGiftCardMutation.mutate({
+                  value: parseInt(formData.get('value') as string),
+                  quantity: parseInt(formData.get('quantity') as string) || 1,
+                  recipient_name: formData.get('recipient_name') as string || undefined,
+                  gift_message: formData.get('gift_message') as string || undefined,
+                  reason: formData.get('reason') as string || undefined,
+                })
+              }}>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm mb-1">Value (Gold) *</label>
+                    <input type="number" name="value" className="input" required min="1" placeholder="e.g., 50000" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Quantity</label>
+                    <input type="number" name="quantity" className="input" defaultValue={1} min={1} max={100} />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Recipient Name</label>
+                    <input type="text" name="recipient_name" className="input" placeholder="Optional" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Gift Message</label>
+                    <textarea name="gift_message" className="input" rows={2} placeholder="Optional message" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Admin Reason</label>
+                    <input type="text" name="reason" className="input" placeholder="e.g., Giveaway, Compensation" />
+                  </div>
+                </div>
+                <div className="flex gap-3 mt-6">
+                  <button type="submit" className="btn-primary flex-1" disabled={createGiftCardMutation.isPending}>
+                    {createGiftCardMutation.isPending ? 'Creating...' : 'Create'}
+                  </button>
+                  <button type="button" onClick={() => setIsCreatingGiftCard(false)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Stats Tab */}
+        {activeTab === 'stats' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Orders by Status</h2>
+              {Object.entries(stats.orders_by_status || {}).map(([status, count]) => (
+                <div key={status} className="flex items-center justify-between py-2 border-b border-gray-700 last:border-0">
+                  <span className={statusConfig[status as keyof typeof statusConfig]?.color}>
+                    {statusConfig[status as keyof typeof statusConfig]?.label || status}
+                  </span>
+                  <span className="font-bold">{count as number}</span>
+                </div>
+              ))}
+            </div>
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Revenue</h2>
+              <div className="text-2xl sm:text-4xl font-bold text-wow-gold mb-2">
+                {formatGold(stats.total_gold_earned)}g
+              </div>
+              <p className="text-sm sm:text-base text-gray-400">Total gold from completed orders</p>
+            </div>
+          </div>
+        )}
+
+        {/* Payment Modal */}
+        {selectedOrder && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Confirm Payment</h2>
+              <p className="text-gray-400 mb-4">
+                Order: <span className="text-white">{selectedOrder.order_number}</span>
+              </p>
+              <p className="text-gray-400 mb-4">
+                Current Total: <span className="text-wow-gold">{formatGold(selectedOrder.total_gold)}g</span> |
+                Paid: <span className="text-green-400">{formatGold(selectedOrder.gold_paid)}g</span> |
+                Remaining: <span className="text-yellow-400">{formatGold(selectedOrder.total_gold - selectedOrder.gold_paid)}g</span>
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  const totalGoldValue = formData.get('total_gold') as string
+                  const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
+                    order_id: selectedOrder.id,
+                    gold_amount: parseInt(formData.get('amount') as string),
+                    character_received: formData.get('character') as string,
+                    realm_received: formData.get('realm') as string,
+                  }
+                  // Only include total_gold if it differs from current value
+                  if (totalGoldValue && parseInt(totalGoldValue) !== selectedOrder.total_gold) {
+                    data.total_gold = parseInt(totalGoldValue)
+                  }
+                  recordPaymentMutation.mutate(data)
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Total Gold for Order (negotiated price)</label>
+                  <input
+                    type="number"
+                    name="total_gold"
+                    defaultValue={selectedOrder.total_gold}
+                    className="input"
+                    placeholder="Leave as-is or enter new total"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Change this if the final price differs from the original (affects booster 70% cut)</p>
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Gold Amount Received Now</label>
+                  <input
+                    type="number"
+                    name="amount"
+                    defaultValue={selectedOrder.total_gold - selectedOrder.gold_paid}
+                    className="input"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Character Received</label>
+                  <input type="text" name="character" className="input" required placeholder="CharacterName" />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Realm</label>
+                  <input type="text" name="realm" className="input" required placeholder="Realm" />
+                </div>
+                <div className="flex space-x-3">
+                  <button type="button" onClick={() => setSelectedOrder(null)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary flex-1">
+                    Confirm
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Create Service Modal */}
+        {isCreatingService && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Create New Service</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  createServiceMutation.mutate({
+                    name: formData.get('name') as string,
+                    category: formData.get('category') as string,
+                    description: formData.get('description') as string,
+                    price_eu: parseInt(formData.get('price_eu') as string) || 0,
+                    price_us: parseInt(formData.get('price_us') as string) || 0,
+                    price_kr: parseInt(formData.get('price_kr') as string) || 0,
+                    price_tw: parseInt(formData.get('price_tw') as string) || 0,
+                    is_active: (formData.get('is_active') as string) === 'true',
+                    sort_order: parseInt(formData.get('sort_order') as string) || 0,
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Name</label>
+                  <input type="text" name="name" className="input" required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Category</label>
+                  <select name="category" className="select" required>
+                    {categoryOptions.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Description</label>
+                  <textarea name="description" className="input" rows={3} required />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Price EU (gold)</label>
+                    <input type="number" name="price_eu" className="input" defaultValue="0" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price US (gold)</label>
+                    <input type="number" name="price_us" className="input" defaultValue="0" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price KR (gold)</label>
+                    <input type="number" name="price_kr" className="input" defaultValue="0" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price TW (gold)</label>
+                    <input type="number" name="price_tw" className="input" defaultValue="0" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Status</label>
+                    <select name="is_active" className="select">
+                      <option value="true">Active</option>
+                      <option value="false">Inactive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Sort Order</label>
+                    <input type="number" name="sort_order" className="input" defaultValue="0" />
+                  </div>
+                </div>
+                <div className="flex space-x-3 pt-2">
+                  <button type="button" onClick={() => setIsCreatingService(false)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary flex-1">
+                    Create
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Service Modal */}
+        {editingService && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Edit Service</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  updateServiceMutation.mutate({
+                    id: editingService.id,
+                    data: {
+                      name: formData.get('name') as string,
+                      category: formData.get('category') as string,
+                      description: formData.get('description') as string,
+                      price_eu: parseInt(formData.get('price_eu') as string) || 0,
+                      price_us: parseInt(formData.get('price_us') as string) || 0,
+                      price_kr: parseInt(formData.get('price_kr') as string) || 0,
+                      price_tw: parseInt(formData.get('price_tw') as string) || 0,
+                      is_active: (formData.get('is_active') as string) === 'true',
+                      sort_order: parseInt(formData.get('sort_order') as string) || 0,
+                    }
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Name</label>
+                  <input type="text" name="name" className="input" defaultValue={editingService.name} required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Category</label>
+                  <select name="category" className="select" defaultValue={editingService.category} required>
+                    {categoryOptions.map(opt => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Description</label>
+                  <textarea name="description" className="input" rows={3} defaultValue={editingService.description} required />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Price EU (gold)</label>
+                    <input type="number" name="price_eu" className="input" defaultValue={editingService.price_eu} />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price US (gold)</label>
+                    <input type="number" name="price_us" className="input" defaultValue={editingService.price_us} />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price KR (gold)</label>
+                    <input type="number" name="price_kr" className="input" defaultValue={editingService.price_kr} />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price TW (gold)</label>
+                    <input type="number" name="price_tw" className="input" defaultValue={editingService.price_tw} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Status</label>
+                    <select name="is_active" className="select" defaultValue={editingService.is_active ? 'true' : 'false'}>
+                      <option value="true">Active</option>
+                      <option value="false">Inactive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Sort Order</label>
+                    <input type="number" name="sort_order" className="input" defaultValue={editingService.sort_order} />
+                  </div>
+                </div>
+                <div className="flex space-x-3 pt-2">
+                  <button type="button" onClick={() => setEditingService(null)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary flex-1">
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Booster Payout Modal */}
+        {payoutOrder && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Pay Booster</h2>
+              <div className="mb-4 space-y-2">
+                <p className="text-gray-400">
+                  Order: <span className="text-white font-mono">{payoutOrder.order_number}</span>
+                </p>
+                <p className="text-gray-400">
+                  Booster: <span className="text-blue-400">{payoutOrder.booster_name}</span>
+                </p>
+                <p className="text-gray-400">
+                  Total Earnings: <span className="text-wow-gold">{payoutOrder.booster_earnings?.toLocaleString()}g</span>
+                </p>
+                <p className="text-gray-400">
+                  Already Paid: <span className="text-green-400">{payoutOrder.paid_out?.toLocaleString()}g</span>
+                </p>
+                <p className="text-gray-400">
+                  Unpaid: <span className="text-red-400 font-bold">{payoutOrder.unpaid?.toLocaleString()}g</span>
+                </p>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  recordPayoutMutation.mutate({
+                    order_id: payoutOrder.order_id,
+                    gold_amount: parseInt(formData.get('amount') as string),
+                    character_received: formData.get('character') as string,
+                    realm_received: formData.get('realm') as string,
+                    notes: `Payout to ${payoutOrder.booster_name} for order ${payoutOrder.order_number}`,
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Gold Amount to Pay</label>
+                  <input
+                    type="number"
+                    name="amount"
+                    defaultValue={payoutOrder.unpaid}
+                    className="input"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Booster's Character (receiving gold)</label>
+                  <input type="text" name="character" className="input" required placeholder="CharacterName" />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Realm</label>
+                  <input type="text" name="realm" className="input" required placeholder="Realm" />
+                </div>
+                <div className="flex space-x-3">
+                  <button type="button" onClick={() => setPayoutOrder(null)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary flex-1"
+                    disabled={recordPayoutMutation.isPending}
+                  >
+                    {recordPayoutMutation.isPending ? 'Processing...' : 'Confirm Payout'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Application Review Modal */}
+        {reviewingApplication && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Review Application</h2>
+
+              {/* Application Details */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div className="space-y-3">
+                  <div>
+                    <span className="text-gray-400 text-sm">Discord</span>
+                    <p className="font-medium">{reviewingApplication.discord_username}</p>
+                    <p className="text-xs text-gray-500">{reviewingApplication.discord_id}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Character</span>
+                    <p className="font-medium">{reviewingApplication.character_name}-{reviewingApplication.character_realm}</p>
+                    <p className="text-xs text-gray-500">{reviewingApplication.region}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Hours/Week</span>
+                    <p className="font-medium">{reviewingApplication.hours_per_week}h</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Payment Preference</span>
+                    <p className="font-medium capitalize">{reviewingApplication.payment_preference}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <span className="text-gray-400 text-sm">Specialties</span>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {reviewingApplication.specialties.map((s) => (
+                        <span key={s} className="text-xs bg-wow-accent px-2 py-1 rounded capitalize">
+                          {s.replace('_', ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {reviewingApplication.raiderio_url && (
+                    <div>
+                      <span className="text-gray-400 text-sm">Raider.io</span>
+                      <p><a href={reviewingApplication.raiderio_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline break-all">{reviewingApplication.raiderio_url}</a></p>
+                    </div>
+                  )}
+                  {reviewingApplication.warcraftlogs_url && (
+                    <div>
+                      <span className="text-gray-400 text-sm">Warcraftlogs</span>
+                      <p><a href={reviewingApplication.warcraftlogs_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline break-all">{reviewingApplication.warcraftlogs_url}</a></p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-gray-400 text-sm">Applied</span>
+                    <p className="font-medium">{formatDate(reviewingApplication.created_at)}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Status</span>
+                    <p className={`font-medium capitalize ${
+                      reviewingApplication.status === 'pending' ? 'text-yellow-400' :
+                      reviewingApplication.status === 'reviewing' ? 'text-blue-400' :
+                      reviewingApplication.status === 'approved' ? 'text-green-400' :
+                      'text-red-400'
+                    }`}>{reviewingApplication.status}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Experience Description */}
+              <div className="mb-6">
+                <span className="text-gray-400 text-sm">Experience</span>
+                <p className="mt-1 text-gray-300 bg-wow-dark p-3 rounded whitespace-pre-wrap">
+                  {reviewingApplication.experience_description}
+                </p>
+              </div>
+
+              {/* Admin Notes Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action')
+                  reviewApplicationMutation.mutate({
+                    id: reviewingApplication.id,
+                    data: {
+                      approved: action === 'approve',
+                      admin_notes: formData.get('admin_notes') as string || undefined,
+                    },
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Admin Notes (optional)</label>
+                  <textarea
+                    name="admin_notes"
+                    className="input w-full"
+                    rows={3}
+                    placeholder="Notes about this application..."
+                    defaultValue={reviewingApplication.admin_notes || ''}
+                  />
+                </div>
+
+                <div className="flex space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setReviewingApplication(null)}
+                    className="btn-secondary flex-1"
+                  >
+                    Cancel
+                  </button>
+                  {reviewingApplication.status !== 'rejected' && (
+                    <button
+                      type="submit"
+                      data-action="reject"
+                      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded flex-1"
+                      disabled={reviewApplicationMutation.isPending}
+                    >
+                      Reject
+                    </button>
+                  )}
+                  {reviewingApplication.status !== 'approved' && (
+                    <button
+                      type="submit"
+                      data-action="approve"
+                      className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded flex-1"
+                      disabled={reviewApplicationMutation.isPending}
+                    >
+                      Approve
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default AdminDashboard
