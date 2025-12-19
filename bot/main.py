@@ -925,6 +925,113 @@ async def handle_dispute_created(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_user_ban(request):
+    """Handle user ban webhook from backend - bans user from Discord server."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        discord_username = data.get("discord_username")
+        ban = data.get("ban", True)  # True to ban, False to unban
+        reason = data.get("reason", "Banned via web admin panel")
+
+        print(f"[Webhook] {'Ban' if ban else 'Unban'} user: {discord_username} ({discord_id})")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        if ban:
+            # Ban the user from the Discord server
+            try:
+                # Try to get member first
+                member = guild.get_member(int(discord_id))
+                if member:
+                    await member.ban(reason=reason, delete_message_days=0)
+                    print(f"[Webhook] Banned member {discord_username} from server")
+                else:
+                    # User not in server, ban by ID anyway (prevents rejoin)
+                    user = await bot.fetch_user(int(discord_id))
+                    await guild.ban(user, reason=reason, delete_message_days=0)
+                    print(f"[Webhook] Banned user {discord_username} from server (was not a member)")
+            except discord.NotFound:
+                print(f"[Webhook] User {discord_id} not found")
+                return web.json_response({"success": True, "message": "User not found in Discord"})
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot ban {discord_username} - insufficient permissions")
+                return web.json_response({"error": "Insufficient permissions to ban"}, status=403)
+        else:
+            # Unban the user
+            try:
+                user = await bot.fetch_user(int(discord_id))
+                await guild.unban(user, reason="Unbanned via web admin panel")
+                print(f"[Webhook] Unbanned user {discord_username}")
+            except discord.NotFound:
+                print(f"[Webhook] User {discord_id} was not banned")
+                return web.json_response({"success": True, "message": "User was not banned"})
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot unban {discord_username} - insufficient permissions")
+                return web.json_response({"error": "Insufficient permissions to unban"}, status=403)
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] User ban error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_user_kick(request):
+    """Handle user kick webhook from backend - kicks user from Discord server."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        discord_username = data.get("discord_username")
+        reason = data.get("reason", "Removed via web admin panel")
+
+        print(f"[Webhook] Kick user: {discord_username} ({discord_id})")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        try:
+            member = guild.get_member(int(discord_id))
+            if not member:
+                member = await guild.fetch_member(int(discord_id))
+
+            if member:
+                await member.kick(reason=reason)
+                print(f"[Webhook] Kicked member {discord_username} from server")
+            else:
+                print(f"[Webhook] User {discord_id} is not a member of the server")
+                return web.json_response({"success": True, "message": "User not in server"})
+        except discord.NotFound:
+            print(f"[Webhook] User {discord_id} not found in server")
+            return web.json_response({"success": True, "message": "User not in server"})
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot kick {discord_username} - insufficient permissions")
+            return web.json_response({"error": "Insufficient permissions to kick"}, status=403)
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] User kick error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def handle_dispute_resolved(request):
     """Handle dispute resolution webhook - notifies users and deletes ticket channel."""
     try:
@@ -1077,6 +1184,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/tracking-update", handle_tracking_update)
     app.router.add_post("/webhook/dispute-created", handle_dispute_created)
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
+    app.router.add_post("/webhook/user-ban", handle_user_ban)
+    app.router.add_post("/webhook/user-kick", handle_user_kick)
 
     runner = web.AppRunner(app)
     await runner.setup()

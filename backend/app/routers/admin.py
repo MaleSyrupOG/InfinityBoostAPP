@@ -409,7 +409,7 @@ async def ban_user(
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Ban or unban a user."""
+    """Ban or unban a user. Also bans/unbans from Discord server."""
     if str(user_id) == str(admin.id):
         raise HTTPException(status_code=400, detail="Cannot ban yourself")
 
@@ -427,8 +427,26 @@ async def ban_user(
 
     await db.commit()
 
+    # Send webhook to Discord bot to ban/unban from server
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/user-ban",
+                json={
+                    "discord_id": user.discord_id,
+                    "discord_username": user.discord_username,
+                    "ban": ban,
+                    "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel"
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        # Don't fail the operation if webhook fails
+        print(f"Failed to send ban webhook to Discord: {e}")
+
     action = "banned" if ban else "unbanned"
-    return {"message": f"User {user.discord_username} has been {action}"}
+    return {"message": f"User {user.discord_username} has been {action} (webapp + Discord)"}
 
 
 @router.delete("/users/{user_id}")
@@ -437,7 +455,7 @@ async def delete_user(
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Delete a user (admin only). Cannot delete admins or users with orders."""
+    """Delete a user (admin only). Cannot delete admins or users with orders. Also kicks from Discord."""
     if str(user_id) == str(admin.id):
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
 
@@ -462,7 +480,28 @@ async def delete_user(
             detail="Cannot delete user with order history. Ban them instead."
         )
 
+    # Save user info before deletion for webhook
+    discord_id = user.discord_id
+    discord_username = user.discord_username
+
     await db.delete(user)
     await db.commit()
 
-    return {"message": f"User {user.discord_username} has been deleted"}
+    # Send webhook to Discord bot to kick from server
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/user-kick",
+                json={
+                    "discord_id": discord_id,
+                    "discord_username": discord_username,
+                    "reason": "User deleted via web admin panel"
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+    except Exception as e:
+        # Don't fail the operation if webhook fails
+        print(f"Failed to send kick webhook to Discord: {e}")
+
+    return {"message": f"User {discord_username} has been deleted and kicked from Discord"}
