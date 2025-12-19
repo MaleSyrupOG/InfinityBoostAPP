@@ -76,8 +76,12 @@ export const ordersApi = {
 export const adminApi = {
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
-  updateUser: (id: string, data: { role?: string; is_available?: boolean }) =>
+  updateUser: (id: string, data: { role?: string; is_available?: boolean; is_banned?: boolean; ban_reason?: string }) =>
     api.patch(`/admin/users/${id}`, data),
+  banUser: (id: string, ban: boolean, reason?: string) =>
+    api.post(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
+  deleteUser: (id: string) =>
+    api.delete(`/admin/users/${id}`),
   listBoosters: (availableOnly?: boolean) =>
     api.get('/admin/boosters', { params: { available_only: availableOnly } }),
   assignBooster: (orderId: string, boosterId: string) =>
@@ -174,6 +178,12 @@ export interface User {
   email: string | null
   role: 'customer' | 'booster' | 'admin'
   is_available: boolean
+  is_banned: boolean
+  ban_reason: string | null
+  is_guild_member: boolean
+  referral_code: string | null
+  total_completed: number
+  average_rating: number | null
   created_at: string
   updated_at: string
 }

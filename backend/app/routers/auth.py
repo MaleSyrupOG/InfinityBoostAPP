@@ -55,6 +55,7 @@ async def discord_callback(
     # Get guild member info to check roles
     member_data = await get_discord_guild_member(discord_user["id"])
     user_role = determine_user_role(member_data)
+    is_guild_member = member_data is not None
 
     # Find or create user
     result = await db.execute(
@@ -73,17 +74,27 @@ async def discord_callback(
             discord_username=discord_user["username"],
             discord_avatar=avatar_url,
             email=discord_user.get("email"),
-            role=user_role
+            role=user_role,
+            is_guild_member=is_guild_member
         )
         db.add(user)
         await db.flush()
     else:
+        # Check if user is banned
+        if user.is_banned:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Your account has been banned.{' Reason: ' + user.ban_reason if user.ban_reason else ''}"
+            )
+
         # Update existing user info
         user.discord_username = discord_user["username"]
         if discord_user.get("avatar"):
             user.discord_avatar = f"https://cdn.discordapp.com/avatars/{discord_user['id']}/{discord_user['avatar']}.png"
         # Always update role based on current Discord roles
         user.role = user_role
+        # Update guild membership status
+        user.is_guild_member = is_guild_member
 
     await db.commit()
     await db.refresh(user)

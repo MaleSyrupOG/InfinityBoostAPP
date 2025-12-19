@@ -28,6 +28,9 @@ function AuthCallback() {
       return
     }
 
+    // Get the return URL from state parameter (defaults to dashboard)
+    const returnUrl = searchParams.get('state') || '/dashboard'
+
     // Exchange code for token
     const redirectUri = `${window.location.origin}/auth/callback`
     authApi
@@ -35,7 +38,8 @@ function AuthCallback() {
       .then((response) => {
         const { access_token, user } = response.data
         login(access_token, user)
-        navigate('/dashboard')
+        // Redirect to the original page or dashboard
+        navigate(returnUrl)
       })
       .catch((err) => {
         console.error('Auth error:', err)

@@ -399,3 +399,70 @@ async def list_all_reviews(
             "rating_distribution": rating_distribution,
         }
     }
+
+
+@router.post("/users/{user_id}/ban")
+async def ban_user(
+    user_id: UUID,
+    ban: bool = True,
+    reason: str | None = None,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Ban or unban a user."""
+    if str(user_id) == str(admin.id):
+        raise HTTPException(status_code=400, detail="Cannot ban yourself")
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=400, detail="Cannot ban an admin")
+
+    user.is_banned = ban
+    user.ban_reason = reason if ban else None
+
+    await db.commit()
+
+    action = "banned" if ban else "unbanned"
+    return {"message": f"User {user.discord_username} has been {action}"}
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(
+    user_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete a user (admin only). Cannot delete admins or users with orders."""
+    if str(user_id) == str(admin.id):
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=400, detail="Cannot delete an admin")
+
+    # Check if user has orders
+    order_count = await db.execute(
+        select(Order).where(
+            or_(Order.customer_id == user_id, Order.booster_id == user_id)
+        ).limit(1)
+    )
+    if order_count.scalar_one_or_none():
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete user with order history. Ban them instead."
+        )
+
+    await db.delete(user)
+    await db.commit()
+
+    return {"message": f"User {user.discord_username} has been deleted"}

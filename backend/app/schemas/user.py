@@ -20,6 +20,8 @@ class UserUpdate(BaseModel):
     email: str | None = None
     role: UserRole | None = None
     is_available: bool | None = None
+    is_banned: bool | None = None
+    ban_reason: str | None = None
 
 
 class UserResponse(UserBase):
@@ -28,6 +30,12 @@ class UserResponse(UserBase):
     discord_avatar: str | None
     role: UserRole
     is_available: bool
+    is_banned: bool = False
+    ban_reason: str | None = None
+    is_guild_member: bool = False
+    referral_code: str | None = None
+    total_completed: int = 0
+    average_rating: float | None = None
     created_at: datetime
     updated_at: datetime
 

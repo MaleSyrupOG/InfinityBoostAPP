@@ -34,6 +34,9 @@ class User(Base):
         Enum(UserRole), default=UserRole.CUSTOMER
     )
     is_available: Mapped[bool] = mapped_column(default=False)  # For boosters
+    is_banned: Mapped[bool] = mapped_column(default=False)
+    ban_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
 
     # Referral system
     referral_code: Mapped[str | None] = mapped_column(
