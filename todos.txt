@@ -68,10 +68,11 @@ Last Updated: 2025-12-19
     - Delivery logs and retry mechanism
     - Test webhook functionality
 
-[ ] Mobile PWA support
+[x] Mobile PWA support
     - Progressive Web App for mobile experience
-    - Install prompt
-    - Offline support
+    - Install prompt with iOS/Android detection
+    - Offline support with service worker
+    - SVG icons for all platforms
 
 [x] Bulk order import
     - CSV upload for processing multiple orders
@@ -143,3 +144,4 @@ Last Updated: 2025-12-19
 [x] Discord guild membership requirement
 [x] Join Team page redesign (3-step flow, auto-fill Discord)
 [x] Discord ban/kick integration
+[x] Mobile PWA support (install prompt, offline, icons)
