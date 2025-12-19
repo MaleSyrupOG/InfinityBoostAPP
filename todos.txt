@@ -1,5 +1,116 @@
-Now I have a clear picture. Let me implement the gift card integration:
+Infinity Boost - TODO List
+===========================
+Last Updated: 2025-12-19
 
-  1. Add admin endpoint to create gift cards
-  2. Add a GIFT_CARD category to the service types
-  3. Hook into order confirmation to auto-generate gift cards
+=== PRODUCTION SECURITY (Priority) ===
+
+[x] Change all passwords/keys to new secure values
+    - Generated with: openssl rand -hex 32
+    - Updated: SECRET_KEY, BOT_API_KEY, DB_PASSWORD
+
+[x] Update Discord Developer Portal
+    - Added https://infinityboost.me/auth/callback as OAuth2 redirect URI
+
+[x] Database security - SSL enabled
+    - PostgreSQL SSL enabled with TLSv1.3
+    - Self-signed certificate (10-year validity)
+    - All connections now use encrypted SSL
+
+[ ] Database backups (optional)
+    - Set up regular automated backups
+    - Consider pg_dump cron job or cloud backup
+
+=== OPTIONAL ENHANCEMENTS ===
+
+[ ] Two-Factor Authentication (2FA)
+    - Add 2FA for admin accounts
+    - TOTP-based (Google Authenticator compatible)
+
+[ ] Monitoring & Alerting
+    - Set up uptime monitoring
+    - Error tracking (e.g., Sentry)
+    - Performance metrics
+
+[ ] Email notifications
+    - Order confirmations
+    - Dispute updates
+    - Password reset (if added)
+
+[ ] Browser push notifications
+    - Real-time order updates
+    - New order alerts for boosters
+
+=== DISCORD FEATURES ===
+
+[ ] Booster leaderboard embed
+    - Auto-updating weekly/monthly leaderboard
+    - Posted to a dedicated channel
+
+[ ] Customer verification system
+    - Verify character ownership
+    - Screenshot or API-based verification
+
+[ ] Voice channel auto-create
+    - Create temporary voice channel for customer-booster communication
+    - Auto-delete when order completes
+
+=== TECHNICAL / QOL ===
+
+[x] Audit trail viewer in admin dashboard
+    - View all admin actions with filtering
+    - Filter by action type, resource type
+    - Pagination and detailed view
+
+[x] API webhooks for integrations
+    - Create/edit/delete webhooks
+    - Subscribe to order, payment, dispute events
+    - HMAC signature verification support
+    - Delivery logs and retry mechanism
+    - Test webhook functionality
+
+[ ] Mobile PWA support
+    - Progressive Web App for mobile experience
+    - Install prompt
+    - Offline support
+
+[x] Bulk order import
+    - CSV upload for processing multiple orders
+    - Template download
+    - Validation and error reporting
+
+=== PERFORMANCE OPTIMIZATIONS ===
+
+[x] Database performance
+    - Added indexes to Order model (customer_id, booster_id, service_id, status, created_at)
+    - Connection pooling (pool_size=20, max_overflow=10, pool_recycle=3600)
+    - Fixed N+1 queries in admin.py with selectinload eager loading
+
+[x] Frontend performance
+    - React.lazy() for route-based code splitting (App.tsx)
+    - Vite manual chunks for vendor/feature bundles
+    - Terser minification with console.log removal
+    - AdminDashboard lazy data loading (only fetch on tab switch)
+
+[x] Docker resource limits
+    - db: 1 CPU, 512MB RAM
+    - backend: 2 CPUs, 1GB RAM
+    - bot: 1 CPU, 512MB RAM
+    - frontend: 1 CPU, 512MB RAM
+
+=== COMPLETED ===
+
+[x] Cloudflare Tunnel migration (infinityboost.me)
+[x] Customer disputes page with Discord integration
+[x] Booster recommendation system
+[x] Home page improvements (Join Discord button)
+[x] Under Development badge
+[x] Security audit & fixes
+[x] Gamification system (badges, daily rewards, spin wheel)
+[x] Marketing features (bundles, flash sales, affiliates, gift cards)
+[x] Analytics dashboard
+[x] Operations system (scheduling, disputes, capacity, SLA)
+[x] Production security (SSL, secure keys)
+[x] Audit trail viewer in admin dashboard
+[x] API webhooks for integrations
+[x] Bulk order import (CSV)
+[x] Performance optimizations (database, frontend, Docker)

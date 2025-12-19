@@ -47,20 +47,20 @@ class Order(Base):
         String(20), unique=True, index=True
     )  # e.g., WOW-0001
 
-    # Relations
+    # Relations (with indexes for faster queries)
     customer_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id")
+        UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
     booster_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
     )
     service_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True
+        UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
-    # Order details
+    # Order details (status indexed for filtering)
     status: Mapped[OrderStatus] = mapped_column(
-        Enum(OrderStatus), default=OrderStatus.PENDING
+        Enum(OrderStatus), default=OrderStatus.PENDING, index=True
     )
     total_gold: Mapped[int] = mapped_column(BigInteger)
     gold_paid: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -89,9 +89,9 @@ class Order(Base):
     )
     step_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
-    # Timestamps
+    # Timestamps (created_at indexed for sorting)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow
+        DateTime, default=datetime.utcnow, index=True
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

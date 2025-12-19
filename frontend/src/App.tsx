@@ -1,19 +1,31 @@
 import { Routes, Route } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
-import Home from './pages/Home'
-import Services from './pages/Services'
-import OrderLookup from './pages/OrderLookup'
-import Dashboard from './pages/Dashboard'
-import AdminDashboard from './pages/AdminDashboard'
-import BoosterDashboard from './pages/BoosterDashboard'
-import JoinTeam from './pages/JoinTeam'
-import Rewards from './pages/Rewards'
-import Bundles from './pages/Bundles'
-import Affiliate from './pages/Affiliate'
-import GiftCards from './pages/GiftCards'
-import DisputesPage from './pages/DisputesPage'
-import AuthCallback from './pages/AuthCallback'
 import { useAuth } from './context/AuthContext'
+
+// Lazy load pages for better initial load performance
+const Home = lazy(() => import('./pages/Home'))
+const Services = lazy(() => import('./pages/Services'))
+const OrderLookup = lazy(() => import('./pages/OrderLookup'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const BoosterDashboard = lazy(() => import('./pages/BoosterDashboard'))
+const JoinTeam = lazy(() => import('./pages/JoinTeam'))
+const Rewards = lazy(() => import('./pages/Rewards'))
+const Bundles = lazy(() => import('./pages/Bundles'))
+const Affiliate = lazy(() => import('./pages/Affiliate'))
+const GiftCards = lazy(() => import('./pages/GiftCards'))
+const DisputesPage = lazy(() => import('./pages/DisputesPage'))
+const AuthCallback = lazy(() => import('./pages/AuthCallback'))
+
+// Loading spinner for lazy-loaded components
+function PageLoader() {
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center">
+      <div className="text-wow-gold text-xl animate-pulse">Loading...</div>
+    </div>
+  )
+}
 
 function App() {
   const { isLoading } = useAuth()
@@ -27,23 +39,25 @@ function App() {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={<Layout />}>
-        <Route index element={<Home />} />
-        <Route path="services" element={<Services />} />
-        <Route path="lookup" element={<OrderLookup />} />
-        <Route path="join-team" element={<JoinTeam />} />
-        <Route path="rewards" element={<Rewards />} />
-        <Route path="bundles" element={<Bundles />} />
-        <Route path="affiliate" element={<Affiliate />} />
-        <Route path="gift-cards" element={<GiftCards />} />
-        <Route path="disputes" element={<DisputesPage />} />
-        <Route path="dashboard" element={<Dashboard />} />
-        <Route path="booster" element={<BoosterDashboard />} />
-        <Route path="admin" element={<AdminDashboard />} />
-        <Route path="auth/callback" element={<AuthCallback />} />
-      </Route>
-    </Routes>
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/" element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="services" element={<Services />} />
+          <Route path="lookup" element={<OrderLookup />} />
+          <Route path="join-team" element={<JoinTeam />} />
+          <Route path="rewards" element={<Rewards />} />
+          <Route path="bundles" element={<Bundles />} />
+          <Route path="affiliate" element={<Affiliate />} />
+          <Route path="gift-cards" element={<GiftCards />} />
+          <Route path="disputes" element={<DisputesPage />} />
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="booster" element={<BoosterDashboard />} />
+          <Route path="admin" element={<AdminDashboard />} />
+          <Route path="auth/callback" element={<AuthCallback />} />
+        </Route>
+      </Routes>
+    </Suspense>
   )
 }
 

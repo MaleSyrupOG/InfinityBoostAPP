@@ -1,0 +1,193 @@
+"""Audit logging service for tracking admin actions."""
+
+from datetime import datetime
+from typing import Optional, Any
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from app.models.audit import AuditLog, AuditAction
+from app.models.user import User
+
+
+async def log_audit_event(
+    db: AsyncSession,
+    action: AuditAction,
+    user: Optional[User] = None,
+    user_id: Optional[str] = None,
+    user_name: Optional[str] = None,
+    user_role: Optional[str] = None,
+    resource_type: Optional[str] = None,
+    resource_id: Optional[str] = None,
+    resource_name: Optional[str] = None,
+    details: Optional[dict] = None,
+    ip_address: Optional[str] = None,
+    user_agent: Optional[str] = None
+) -> AuditLog:
+    """
+    Create an audit log entry.
+
+    Args:
+        db: Database session
+        action: The action being logged
+        user: User object (optional, will extract info from it)
+        user_id: User ID (used if user object not provided)
+        user_name: User name (used if user object not provided)
+        user_role: User role (used if user object not provided)
+        resource_type: Type of resource affected (e.g., "order", "user")
+        resource_id: ID of the affected resource
+        resource_name: Human-readable name/identifier
+        details: Additional JSON details
+        ip_address: Client IP address
+        user_agent: Client user agent string
+
+    Returns:
+        Created AuditLog entry
+    """
+    # Extract user info from user object if provided
+    if user:
+        user_id = str(user.id)
+        user_name = user.discord_username
+        user_role = user.role.value if user.role else None
+
+    audit_entry = AuditLog(
+        user_id=user_id,
+        user_name=user_name,
+        user_role=user_role,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        resource_name=resource_name,
+        details=details or {},
+        ip_address=ip_address,
+        user_agent=user_agent
+    )
+
+    db.add(audit_entry)
+    await db.commit()
+    await db.refresh(audit_entry)
+
+    return audit_entry
+
+
+async def get_audit_logs(
+    db: AsyncSession,
+    action: Optional[AuditAction] = None,
+    user_id: Optional[str] = None,
+    resource_type: Optional[str] = None,
+    resource_id: Optional[str] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+    limit: int = 100,
+    offset: int = 0
+) -> tuple[list[AuditLog], int]:
+    """
+    Retrieve audit logs with filtering.
+
+    Returns:
+        Tuple of (logs, total_count)
+    """
+    from sqlalchemy import func
+
+    query = select(AuditLog)
+    count_query = select(func.count(AuditLog.id))
+
+    # Apply filters
+    if action:
+        query = query.where(AuditLog.action == action)
+        count_query = count_query.where(AuditLog.action == action)
+
+    if user_id:
+        query = query.where(AuditLog.user_id == user_id)
+        count_query = count_query.where(AuditLog.user_id == user_id)
+
+    if resource_type:
+        query = query.where(AuditLog.resource_type == resource_type)
+        count_query = count_query.where(AuditLog.resource_type == resource_type)
+
+    if resource_id:
+        query = query.where(AuditLog.resource_id == resource_id)
+        count_query = count_query.where(AuditLog.resource_id == resource_id)
+
+    if start_date:
+        query = query.where(AuditLog.created_at >= start_date)
+        count_query = count_query.where(AuditLog.created_at >= start_date)
+
+    if end_date:
+        query = query.where(AuditLog.created_at <= end_date)
+        count_query = count_query.where(AuditLog.created_at <= end_date)
+
+    # Get total count
+    total_result = await db.execute(count_query)
+    total = total_result.scalar()
+
+    # Get paginated results
+    query = query.order_by(AuditLog.created_at.desc()).offset(offset).limit(limit)
+    result = await db.execute(query)
+    logs = result.scalars().all()
+
+    return list(logs), total
+
+
+# Helper functions to log specific events
+async def log_order_event(
+    db: AsyncSession,
+    action: AuditAction,
+    order,
+    user: Optional[User] = None,
+    details: Optional[dict] = None,
+    ip_address: Optional[str] = None
+):
+    """Log an order-related event."""
+    return await log_audit_event(
+        db=db,
+        action=action,
+        user=user,
+        resource_type="order",
+        resource_id=str(order.id),
+        resource_name=order.order_number,
+        details=details,
+        ip_address=ip_address
+    )
+
+
+async def log_user_event(
+    db: AsyncSession,
+    action: AuditAction,
+    target_user: User,
+    admin_user: Optional[User] = None,
+    details: Optional[dict] = None,
+    ip_address: Optional[str] = None
+):
+    """Log a user-related event."""
+    return await log_audit_event(
+        db=db,
+        action=action,
+        user=admin_user,
+        resource_type="user",
+        resource_id=str(target_user.id),
+        resource_name=target_user.discord_username,
+        details=details,
+        ip_address=ip_address
+    )
+
+
+async def log_transaction_event(
+    db: AsyncSession,
+    action: AuditAction,
+    transaction,
+    order,
+    user: Optional[User] = None,
+    details: Optional[dict] = None,
+    ip_address: Optional[str] = None
+):
+    """Log a transaction-related event."""
+    return await log_audit_event(
+        db=db,
+        action=action,
+        user=user,
+        resource_type="transaction",
+        resource_id=str(transaction.id),
+        resource_name=f"{order.order_number} - {transaction.gold_amount}g",
+        details=details,
+        ip_address=ip_address
+    )

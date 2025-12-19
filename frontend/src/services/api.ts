@@ -92,6 +92,41 @@ export const adminApi = {
     api.get('/admin/booster-earnings'),
   getReviews: () =>
     api.get('/admin/reviews'),
+
+  // Audit Logs
+  getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>
+    api.get('/admin/audit-logs', { params }),
+  getAuditActions: () =>
+    api.get('/admin/audit-logs/actions'),
+  getResourceTypes: () =>
+    api.get('/admin/audit-logs/resource-types'),
+
+  // Webhooks
+  getWebhooks: (activeOnly?: boolean) =>
+    api.get('/admin/webhooks', { params: { active_only: activeOnly } }),
+  createWebhook: (data: { name: string; url: string; events: string[]; secret?: string; description?: string }) =>
+    api.post('/admin/webhooks', data),
+  updateWebhook: (id: string, data: { name?: string; url?: string; events?: string[]; secret?: string; description?: string; is_active?: boolean }) =>
+    api.patch(`/admin/webhooks/${id}`, data),
+  deleteWebhook: (id: string) =>
+    api.delete(`/admin/webhooks/${id}`),
+  getWebhookEventTypes: () =>
+    api.get('/admin/webhooks/event-types'),
+  getWebhookDeliveries: (webhookId: string, params?: { status?: string; limit?: number; offset?: number }) =>
+    api.get(`/admin/webhooks/${webhookId}/deliveries`, { params }),
+  testWebhook: (webhookId: string) =>
+    api.post(`/admin/webhooks/${webhookId}/test`),
+
+  // Bulk Import
+  bulkImportOrders: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/admin/bulk-import/orders', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  getBulkImportTemplate: () =>
+    api.get('/admin/bulk-import/template'),
 }
 
 // Customer

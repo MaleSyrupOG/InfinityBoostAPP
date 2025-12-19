@@ -26,6 +26,10 @@ from app.models.operations import (
     SLAConfig, SLABreachStatus, SLABreach,
     DISPUTE_PRIORITY_LABELS, SLA_BREACH_TYPES
 )
+from app.models.audit import (
+    AuditAction, AuditLog,
+    WebhookEventType, Webhook, WebhookDeliveryStatus, WebhookDelivery
+)
 
 __all__ = [
     "User", "UserRole",
@@ -53,4 +57,7 @@ __all__ = [
     "ServiceCapacity", "BoosterCapacity",
     "SLAConfig", "SLABreachStatus", "SLABreach",
     "DISPUTE_PRIORITY_LABELS", "SLA_BREACH_TYPES",
+    # Audit & Webhooks
+    "AuditAction", "AuditLog",
+    "WebhookEventType", "Webhook", "WebhookDeliveryStatus", "WebhookDelivery",
 ]

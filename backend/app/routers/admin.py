@@ -250,8 +250,11 @@ async def get_booster_earnings(
     db: AsyncSession = Depends(get_db)
 ):
     """Get booster earnings for in_progress and completed orders."""
-    # Get all orders with boosters assigned (in_progress or completed)
-    query = select(Order).where(
+    # Get all orders with boosters assigned - EAGER LOAD booster and service to avoid N+1
+    query = select(Order).options(
+        selectinload(Order.booster),
+        selectinload(Order.service)
+    ).where(
         Order.booster_id.isnot(None),
         Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED])
     ).order_by(Order.created_at.desc())
@@ -259,7 +262,7 @@ async def get_booster_earnings(
     result = await db.execute(query)
     orders = result.scalars().all()
 
-    # Get all payouts for these orders
+    # Get all payouts for these orders in one query
     payout_query = select(Transaction).where(
         Transaction.type == TransactionType.PAYOUT
     )
@@ -273,25 +276,16 @@ async def get_booster_earnings(
             payout_map[payout.order_id] = 0
         payout_map[payout.order_id] += payout.gold_amount
 
-    # Build response with booster earnings
+    # Build response with booster earnings (no additional queries needed!)
     earnings = []
     booster_totals = {}  # Track totals by booster
 
     for order in orders:
-        # Get booster info
-        booster_result = await db.execute(
-            select(User).where(User.id == order.booster_id)
-        )
-        booster = booster_result.scalar_one_or_none()
+        booster = order.booster  # Already loaded via selectinload
         if not booster:
             continue
 
-        # Get service name
-        from app.models.service import Service
-        service_result = await db.execute(
-            select(Service).where(Service.id == order.service_id)
-        )
-        service = service_result.scalar_one_or_none()
+        service = order.service  # Already loaded via selectinload
 
         # Calculate earnings (70% of gold_paid)
         booster_earnings = int(order.gold_paid * 0.7)
@@ -342,41 +336,22 @@ async def list_all_reviews(
     db: AsyncSession = Depends(get_db)
 ):
     """List all customer reviews with detailed ratings (admin only)."""
-    query = select(Review).order_by(Review.created_at.desc())
+    # EAGER LOAD all relationships to avoid N+1 queries
+    query = select(Review).options(
+        selectinload(Review.customer),
+        selectinload(Review.booster),
+        selectinload(Review.order).selectinload(Order.service)
+    ).order_by(Review.created_at.desc())
     result = await db.execute(query)
     reviews = result.scalars().all()
 
     review_list = []
     for review in reviews:
-        # Get customer info
-        customer_result = await db.execute(
-            select(User).where(User.id == review.customer_id)
-        )
-        customer = customer_result.scalar_one_or_none()
-
-        # Get booster info
-        booster = None
-        if review.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == review.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-
-        # Get order info
-        order_result = await db.execute(
-            select(Order).where(Order.id == review.order_id)
-        )
-        order = order_result.scalar_one_or_none()
-
-        # Get service name
-        service_name = "Unknown"
-        if order:
-            service_result = await db.execute(
-                select(Service).where(Service.id == order.service_id)
-            )
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        # All data already loaded via selectinload - no extra queries!
+        customer = review.customer
+        booster = review.booster
+        order = review.order
+        service = order.service if order else None
 
         review_list.append({
             "id": str(review.id),
@@ -388,7 +363,7 @@ async def list_all_reviews(
             "booster_id": str(review.booster_id) if review.booster_id else None,
             "booster_name": booster.discord_username if booster else None,
             "booster_avatar": booster.discord_avatar if booster else None,
-            "service_name": service_name,
+            "service_name": service.name if service else "Unknown",
             "rating": review.rating,
             "communication_rating": review.communication_rating,
             "speed_rating": review.speed_rating,

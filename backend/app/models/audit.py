@@ -1,0 +1,178 @@
+"""Audit trail and webhooks models for admin functionality."""
+
+import enum
+from datetime import datetime
+from sqlalchemy import Column, String, DateTime, Text, ForeignKey, Boolean, Integer, Enum, JSON
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+import uuid
+
+from app.database import Base
+
+
+class AuditAction(str, enum.Enum):
+    """Types of auditable actions."""
+    # User actions
+    USER_LOGIN = "user_login"
+    USER_LOGOUT = "user_logout"
+    USER_ROLE_CHANGE = "user_role_change"
+
+    # Order actions
+    ORDER_CREATED = "order_created"
+    ORDER_CONFIRMED = "order_confirmed"
+    ORDER_ASSIGNED = "order_assigned"
+    ORDER_STARTED = "order_started"
+    ORDER_COMPLETED = "order_completed"
+    ORDER_CANCELLED = "order_cancelled"
+    ORDER_PRICE_SET = "order_price_set"
+
+    # Transaction actions
+    PAYMENT_RECEIVED = "payment_received"
+    REFUND_ISSUED = "refund_issued"
+    PAYOUT_MADE = "payout_made"
+
+    # Service actions
+    SERVICE_CREATED = "service_created"
+    SERVICE_UPDATED = "service_updated"
+    SERVICE_DELETED = "service_deleted"
+
+    # Booster actions
+    BOOSTER_APPROVED = "booster_approved"
+    BOOSTER_REJECTED = "booster_rejected"
+    BOOSTER_SUSPENDED = "booster_suspended"
+
+    # Dispute actions
+    DISPUTE_CREATED = "dispute_created"
+    DISPUTE_RESOLVED = "dispute_resolved"
+
+    # Marketing actions
+    GIFT_CARD_CREATED = "gift_card_created"
+    FLASH_SALE_CREATED = "flash_sale_created"
+    BUNDLE_CREATED = "bundle_created"
+
+    # Admin actions
+    ADMIN_SETTING_CHANGED = "admin_setting_changed"
+    BULK_IMPORT = "bulk_import"
+    WEBHOOK_CREATED = "webhook_created"
+    WEBHOOK_DELETED = "webhook_deleted"
+
+
+class AuditLog(Base):
+    """Audit log entry for tracking admin actions."""
+    __tablename__ = "audit_logs"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # Who performed the action
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    user_name = Column(String(100))  # Cached for display
+    user_role = Column(String(50))
+
+    # Action details
+    action = Column(Enum(AuditAction), nullable=False)
+    resource_type = Column(String(50))  # e.g., "order", "user", "service"
+    resource_id = Column(String(100))   # ID of affected resource
+    resource_name = Column(String(200)) # e.g., order number, username
+
+    # Additional context
+    details = Column(JSON, default=dict)  # Flexible JSON for action-specific data
+    ip_address = Column(String(45))
+    user_agent = Column(String(500))
+
+    # Timestamps
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # Relationships
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class WebhookEventType(str, enum.Enum):
+    """Types of events that can trigger webhooks."""
+    ORDER_CREATED = "order.created"
+    ORDER_CONFIRMED = "order.confirmed"
+    ORDER_ASSIGNED = "order.assigned"
+    ORDER_IN_PROGRESS = "order.in_progress"
+    ORDER_COMPLETED = "order.completed"
+    ORDER_CANCELLED = "order.cancelled"
+
+    PAYMENT_RECEIVED = "payment.received"
+    REFUND_ISSUED = "payment.refund"
+
+    DISPUTE_CREATED = "dispute.created"
+    DISPUTE_RESOLVED = "dispute.resolved"
+
+    BOOSTER_APPROVED = "booster.approved"
+
+    CUSTOMER_REGISTERED = "customer.registered"
+
+
+class Webhook(Base):
+    """Webhook configuration for external integrations."""
+    __tablename__ = "webhooks"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    # Webhook configuration
+    name = Column(String(100), nullable=False)
+    url = Column(String(500), nullable=False)
+    secret = Column(String(100))  # For HMAC signature verification
+
+    # Event subscriptions (stored as JSON array)
+    events = Column(JSON, default=list)  # List of WebhookEventType values
+
+    # Status
+    is_active = Column(Boolean, default=True)
+
+    # Metadata
+    description = Column(Text)
+    created_by = Column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Delivery tracking
+    last_triggered_at = Column(DateTime)
+    last_success_at = Column(DateTime)
+    last_failure_at = Column(DateTime)
+    failure_count = Column(Integer, default=0)
+
+    # Relationships
+    creator = relationship("User", foreign_keys=[created_by])
+    delivery_logs = relationship("WebhookDelivery", back_populates="webhook", cascade="all, delete-orphan")
+
+
+class WebhookDeliveryStatus(str, enum.Enum):
+    """Status of webhook delivery attempt."""
+    PENDING = "pending"
+    SUCCESS = "success"
+    FAILED = "failed"
+    RETRYING = "retrying"
+
+
+class WebhookDelivery(Base):
+    """Log of webhook delivery attempts."""
+    __tablename__ = "webhook_deliveries"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    webhook_id = Column(UUID(as_uuid=True), ForeignKey("webhooks.id", ondelete="CASCADE"), nullable=False)
+
+    # Event info
+    event_type = Column(String(50), nullable=False)
+    payload = Column(JSON, nullable=False)
+
+    # Delivery status
+    status = Column(Enum(WebhookDeliveryStatus), default=WebhookDeliveryStatus.PENDING)
+    response_status = Column(Integer)  # HTTP status code
+    response_body = Column(Text)
+    error_message = Column(Text)
+
+    # Retry tracking
+    attempt_count = Column(Integer, default=0)
+    next_retry_at = Column(DateTime)
+
+    # Timestamps
+    created_at = Column(DateTime, default=datetime.utcnow)
+    delivered_at = Column(DateTime)
+
+    # Relationships
+    webhook = relationship("Webhook", back_populates="delivery_logs")

@@ -7,7 +7,12 @@ settings = get_settings()
 engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
-    future=True
+    future=True,
+    # Connection pooling for better performance
+    pool_size=20,           # Keep 20 connections in pool
+    max_overflow=10,        # Allow 10 more connections on demand
+    pool_recycle=3600,      # Recycle connections every hour
+    pool_pre_ping=True,     # Verify connections before use
 )
 
 async_session = async_sessionmaker(
