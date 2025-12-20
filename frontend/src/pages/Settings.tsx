@@ -1,0 +1,156 @@
+import { useState } from 'react'
+import { useAuth } from '../context/AuthContext'
+import { authApi } from '../services/api'
+
+export default function Settings() {
+  const { user, refreshUser } = useAuth()
+  const [email, setEmail] = useState(user?.email || '')
+  const [battleTag, setBattleTag] = useState(user?.battle_tag || '')
+  const [emailOrderUpdates, setEmailOrderUpdates] = useState(user?.email_order_updates ?? true)
+  const [emailMarketing, setEmailMarketing] = useState(user?.email_marketing ?? false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const handleSave = async () => {
+    setIsSaving(true)
+    setSaveMessage(null)
+
+    try {
+      await authApi.updateMe({
+        email: email || undefined,
+        battle_tag: battleTag || undefined,
+        email_order_updates: emailOrderUpdates,
+        email_marketing: emailMarketing
+      })
+      await refreshUser()
+      setSaveMessage({ type: 'success', text: 'Settings saved successfully!' })
+    } catch (error) {
+      console.error('Failed to save settings:', error)
+      setSaveMessage({ type: 'error', text: 'Failed to save settings. Please try again.' })
+    }
+
+    setIsSaving(false)
+    setTimeout(() => setSaveMessage(null), 3000)
+  }
+
+  if (!user) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <p className="text-gray-400">Please log in to access settings.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <h1 className="text-2xl font-bold text-wow-gold mb-8">Settings</h1>
+
+      {/* Profile Section */}
+      <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
+        <h2 className="text-lg font-semibold text-white mb-4">Profile</h2>
+
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Discord Username</label>
+            <input
+              type="text"
+              value={user.discord_username}
+              disabled
+              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-gray-500 cursor-not-allowed"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Email Address</label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="your@email.com"
+              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-white focus:border-wow-gold focus:outline-none"
+            />
+            <p className="text-xs text-gray-500 mt-1">Used for order notifications and updates</p>
+          </div>
+
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Battle Tag</label>
+            <input
+              type="text"
+              value={battleTag}
+              onChange={(e) => setBattleTag(e.target.value)}
+              placeholder="YourTag#1234"
+              className="w-full bg-wow-darker border border-midnight-purple/30 rounded px-3 py-2 text-white focus:border-wow-gold focus:outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Email Notifications Section */}
+      <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
+        <h2 className="text-lg font-semibold text-white mb-4">Email Notifications</h2>
+        <p className="text-sm text-gray-400 mb-4">
+          Choose which emails you'd like to receive. You'll always get important account-related emails.
+        </p>
+
+        <div className="space-y-4">
+          <label className="flex items-center justify-between p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors">
+            <div>
+              <p className="text-white font-medium">Order Updates</p>
+              <p className="text-sm text-gray-400">Get notified when your order status changes</p>
+            </div>
+            <div className="relative">
+              <input
+                type="checkbox"
+                checked={emailOrderUpdates}
+                onChange={(e) => setEmailOrderUpdates(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-wow-gold"></div>
+            </div>
+          </label>
+
+          <label className="flex items-center justify-between p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors">
+            <div>
+              <p className="text-white font-medium">Marketing & Promotions</p>
+              <p className="text-sm text-gray-400">Receive news about sales, events, and special offers</p>
+            </div>
+            <div className="relative">
+              <input
+                type="checkbox"
+                checked={emailMarketing}
+                onChange={(e) => setEmailMarketing(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-wow-gold"></div>
+            </div>
+          </label>
+        </div>
+
+        {!email && (
+          <div className="mt-4 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+            <p className="text-sm text-yellow-400">
+              Add an email address above to receive email notifications.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Save Button */}
+      <div className="flex items-center gap-4">
+        <button
+          onClick={handleSave}
+          disabled={isSaving}
+          className="btn-primary px-6 py-2 disabled:opacity-50"
+        >
+          {isSaving ? 'Saving...' : 'Save Changes'}
+        </button>
+
+        {saveMessage && (
+          <p className={`text-sm ${saveMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
+            {saveMessage.text}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}

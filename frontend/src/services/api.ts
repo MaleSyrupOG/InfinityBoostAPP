@@ -184,6 +184,8 @@ export interface User {
   referral_code: string | null
   total_completed: number
   average_rating: number | null
+  email_order_updates: boolean
+  email_marketing: boolean
   created_at: string
   updated_at: string
 }

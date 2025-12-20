@@ -161,6 +161,13 @@ function Layout() {
                         >
                           <span className="mr-2">🎫</span> Disputes
                         </Link>
+                        <Link
+                          to="/settings"
+                          onClick={() => setIsProfileOpen(false)}
+                          className="flex items-center px-4 py-2 text-sm text-midnight-silver/80 hover:bg-midnight-purple/20 hover:text-wow-gold"
+                        >
+                          <span className="mr-2">⚙️</span> Settings
+                        </Link>
                         <div className="border-t border-midnight-purple/30 my-2" />
                         <button
                           onClick={handleLogout}
@@ -239,6 +246,9 @@ function Layout() {
                   </Link>
                   <Link to="/disputes" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                     🎫 Disputes
+                  </Link>
+                  <Link to="/settings" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                    ⚙️ Settings
                   </Link>
                 </>
               )}

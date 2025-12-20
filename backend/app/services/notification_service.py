@@ -135,6 +135,20 @@ async def notify_order_status_change(
     except Exception as e:
         print(f"[Notification] Failed to send push notification: {e}")
 
+    # Send email notification
+    if customer.email and customer.email_order_updates:
+        try:
+            from app.services.email_service import send_order_status_update
+            send_order_status_update(
+                to_email=customer.email,
+                customer_name=customer.discord_username,
+                order_number=order.order_number,
+                service_name=service_name or "Boost Service",
+                new_status=new_status.value
+            )
+        except Exception as e:
+            print(f"[Notification] Failed to send email notification: {e}")
+
     # Send Discord DM via bot webhook
     if customer.discord_id:
         # For completed orders, use the order-complete webhook with feedback button
@@ -211,6 +225,20 @@ async def notify_price_set(
     except Exception as e:
         print(f"[Notification] Failed to send push notification: {e}")
 
+    # Send email notification
+    if customer.email and customer.email_order_updates:
+        try:
+            from app.services.email_service import send_price_set_notification
+            send_price_set_notification(
+                to_email=customer.email,
+                customer_name=customer.discord_username,
+                order_number=order.order_number,
+                service_name="Boost Service",
+                total_gold=new_price
+            )
+        except Exception as e:
+            print(f"[Notification] Failed to send email notification: {e}")
+
     # Send Discord DM
     if customer.discord_id:
         await send_discord_notification(
@@ -276,6 +304,20 @@ async def notify_booster_assigned(
         )
     except Exception as e:
         print(f"[Notification] Failed to send push notification: {e}")
+
+    # Send email notification
+    if customer.email and customer.email_order_updates:
+        try:
+            from app.services.email_service import send_booster_assigned
+            send_booster_assigned(
+                to_email=customer.email,
+                customer_name=customer.discord_username,
+                order_number=order.order_number,
+                service_name="Boost Service",
+                booster_name=booster_name
+            )
+        except Exception as e:
+            print(f"[Notification] Failed to send email notification: {e}")
 
     # Send Discord DM
     if customer.discord_id:

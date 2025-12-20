@@ -16,6 +16,7 @@ const Bundles = lazy(() => import('./pages/Bundles'))
 const Affiliate = lazy(() => import('./pages/Affiliate'))
 const GiftCards = lazy(() => import('./pages/GiftCards'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
+const Settings = lazy(() => import('./pages/Settings'))
 const AuthCallback = lazy(() => import('./pages/AuthCallback'))
 
 // Loading spinner for lazy-loaded components
@@ -51,6 +52,7 @@ function App() {
           <Route path="affiliate" element={<Affiliate />} />
           <Route path="gift-cards" element={<GiftCards />} />
           <Route path="disputes" element={<DisputesPage />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="booster" element={<BoosterDashboard />} />
           <Route path="admin" element={<AdminDashboard />} />

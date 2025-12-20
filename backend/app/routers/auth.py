@@ -124,11 +124,15 @@ async def update_me(
     db: AsyncSession = Depends(get_db)
 ):
     """Update current user's profile."""
-    # Users can only update their own battle_tag and email
+    # Users can update their own profile fields
     if updates.battle_tag is not None:
         user.battle_tag = updates.battle_tag
     if updates.email is not None:
         user.email = updates.email
+    if updates.email_order_updates is not None:
+        user.email_order_updates = updates.email_order_updates
+    if updates.email_marketing is not None:
+        user.email_marketing = updates.email_marketing
 
     await db.commit()
     await db.refresh(user)

@@ -2,7 +2,7 @@ import uuid
 import enum
 import secrets
 from datetime import datetime
-from sqlalchemy import String, Enum, DateTime, Text, Integer
+from sqlalchemy import String, Enum, DateTime, Text, Integer, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
@@ -37,6 +37,10 @@ class User(Base):
     is_banned: Mapped[bool] = mapped_column(default=False)
     ban_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
+
+    # Email preferences
+    email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)
+    email_marketing: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Referral system
     referral_code: Mapped[str | None] = mapped_column(

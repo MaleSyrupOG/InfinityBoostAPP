@@ -22,6 +22,8 @@ class UserUpdate(BaseModel):
     is_available: bool | None = None
     is_banned: bool | None = None
     ban_reason: str | None = None
+    email_order_updates: bool | None = None
+    email_marketing: bool | None = None
 
 
 class UserResponse(UserBase):
@@ -36,6 +38,8 @@ class UserResponse(UserBase):
     referral_code: str | None = None
     total_completed: int = 0
     average_rating: float | None = None
+    email_order_updates: bool = True
+    email_marketing: bool = False
     created_at: datetime
     updated_at: datetime
 
