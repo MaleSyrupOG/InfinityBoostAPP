@@ -59,6 +59,46 @@ class Notification(Base):
         return f"<Notification {self.type.value} for user {self.user_id}>"
 
 
+class PushSubscription(Base):
+    """Stores web push notification subscriptions for users."""
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+
+    # Who owns this subscription
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+
+    # Push subscription details (from browser)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh_key: Mapped[str] = mapped_column(String(200))  # Public key
+    auth_key: Mapped[str] = mapped_column(String(50))  # Auth secret
+
+    # Device/browser info (optional)
+    user_agent: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    device_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # Subscription preferences
+    notify_orders: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_messages: Mapped[bool] = mapped_column(Boolean, default=True)
+    notify_promotions: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Relationships
+    user: Mapped["User"] = relationship("User", back_populates="push_subscriptions")
+
+    def __repr__(self):
+        return f"<PushSubscription {self.id} for user {self.user_id}>"
+
+
 # Import at bottom to avoid circular imports
 from app.models.user import User
 from app.models.order import Order

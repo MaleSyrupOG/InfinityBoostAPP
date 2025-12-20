@@ -1,0 +1,223 @@
+"""
+Web Push Notification Service
+
+Handles sending push notifications to subscribed users via Web Push API.
+"""
+
+import os
+import json
+from datetime import datetime
+from uuid import UUID
+from pywebpush import webpush, WebPushException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.models.notification import PushSubscription
+
+# VAPID configuration
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
+VAPID_CLAIMS_EMAIL = os.getenv("VAPID_CLAIMS_EMAIL", "admin@infinityboost.me")
+
+
+async def send_push_notification(
+    db: AsyncSession,
+    user_id: UUID,
+    title: str,
+    body: str,
+    url: str | None = None,
+    icon: str | None = None,
+    badge: str | None = None,
+    tag: str | None = None,
+    data: dict | None = None
+) -> dict:
+    """
+    Send a push notification to all subscribed devices for a user.
+
+    Args:
+        db: Database session
+        user_id: Target user's ID
+        title: Notification title
+        body: Notification body text
+        url: URL to open when notification is clicked
+        icon: Icon URL
+        badge: Badge icon URL
+        tag: Notification tag (for grouping/replacing)
+        data: Additional data payload
+
+    Returns:
+        dict with sent, failed counts and any errors
+    """
+    if not VAPID_PRIVATE_KEY or not VAPID_PUBLIC_KEY:
+        print("[Push] VAPID keys not configured")
+        return {"sent": 0, "failed": 0, "error": "VAPID keys not configured"}
+
+    # Get all push subscriptions for this user
+    result = await db.execute(
+        select(PushSubscription).where(PushSubscription.user_id == user_id)
+    )
+    subscriptions = result.scalars().all()
+
+    if not subscriptions:
+        return {"sent": 0, "failed": 0, "message": "No subscriptions found"}
+
+    # Build notification payload
+    payload = {
+        "title": title,
+        "body": body,
+        "icon": icon or "/icons/icon-192x192.png",
+        "badge": badge or "/icons/icon-72x72.png",
+        "url": url or "/",
+        "timestamp": datetime.utcnow().isoformat(),
+    }
+    if tag:
+        payload["tag"] = tag
+    if data:
+        payload["data"] = data
+
+    sent_count = 0
+    failed_count = 0
+    errors = []
+    subscriptions_to_delete = []
+
+    for subscription in subscriptions:
+        subscription_info = {
+            "endpoint": subscription.endpoint,
+            "keys": {
+                "p256dh": subscription.p256dh_key,
+                "auth": subscription.auth_key
+            }
+        }
+
+        try:
+            webpush(
+                subscription_info=subscription_info,
+                data=json.dumps(payload),
+                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": f"mailto:{VAPID_CLAIMS_EMAIL}"}
+            )
+            sent_count += 1
+
+            # Update last used timestamp
+            subscription.last_used_at = datetime.utcnow()
+
+        except WebPushException as e:
+            failed_count += 1
+            error_msg = str(e)
+            errors.append(error_msg)
+
+            # If subscription is expired/invalid (410 Gone, 404 Not Found), mark for deletion
+            if e.response and e.response.status_code in [404, 410]:
+                subscriptions_to_delete.append(subscription)
+                print(f"[Push] Subscription expired/invalid, will delete: {subscription.id}")
+            else:
+                print(f"[Push] Failed to send notification: {error_msg}")
+
+    # Delete expired subscriptions
+    for sub in subscriptions_to_delete:
+        await db.delete(sub)
+
+    await db.commit()
+
+    return {
+        "sent": sent_count,
+        "failed": failed_count,
+        "deleted_expired": len(subscriptions_to_delete),
+        "errors": errors if errors else None
+    }
+
+
+async def send_push_to_role(
+    db: AsyncSession,
+    role: str,
+    title: str,
+    body: str,
+    url: str | None = None,
+    **kwargs
+) -> dict:
+    """
+    Send a push notification to all users with a specific role.
+    Useful for notifying all boosters about new orders.
+    """
+    from app.models.user import User, UserRole
+
+    # Get all users with the specified role who have push subscriptions
+    result = await db.execute(
+        select(User.id).where(
+            User.role == UserRole(role),
+            User.is_banned == False
+        )
+    )
+    user_ids = [row[0] for row in result.fetchall()]
+
+    total_sent = 0
+    total_failed = 0
+
+    for user_id in user_ids:
+        result = await send_push_notification(
+            db=db,
+            user_id=user_id,
+            title=title,
+            body=body,
+            url=url,
+            **kwargs
+        )
+        total_sent += result.get("sent", 0)
+        total_failed += result.get("failed", 0)
+
+    return {
+        "users_targeted": len(user_ids),
+        "sent": total_sent,
+        "failed": total_failed
+    }
+
+
+async def notify_new_order(db: AsyncSession, order_number: str, service_name: str, gold_amount: int):
+    """Notify all boosters about a new order available."""
+    return await send_push_to_role(
+        db=db,
+        role="booster",
+        title="New Order Available!",
+        body=f"{service_name} - {gold_amount:,}g",
+        url=f"/orders",
+        tag=f"new-order-{order_number}",
+        data={"type": "new_order", "order_number": order_number}
+    )
+
+
+async def notify_order_assigned(db: AsyncSession, booster_id: UUID, order_number: str, service_name: str):
+    """Notify a booster that they've been assigned to an order."""
+    return await send_push_notification(
+        db=db,
+        user_id=booster_id,
+        title="Order Assigned!",
+        body=f"You've been assigned to {service_name} ({order_number})",
+        url=f"/orders",
+        tag=f"assigned-{order_number}",
+        data={"type": "order_assigned", "order_number": order_number}
+    )
+
+
+async def notify_order_update(
+    db: AsyncSession,
+    user_id: UUID,
+    order_number: str,
+    status: str,
+    service_name: str
+):
+    """Notify a customer about an order status update."""
+    status_messages = {
+        "confirmed": "Your order has been confirmed!",
+        "in_progress": "Your boost has started!",
+        "completed": "Your order is complete!",
+        "cancelled": "Your order has been cancelled."
+    }
+
+    return await send_push_notification(
+        db=db,
+        user_id=user_id,
+        title=f"Order {status.replace('_', ' ').title()}",
+        body=status_messages.get(status, f"Order {order_number} updated"),
+        url=f"/orders",
+        tag=f"order-{order_number}",
+        data={"type": "order_update", "order_number": order_number, "status": status}
+    )

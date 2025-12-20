@@ -52,6 +52,9 @@ services:
       BOT_API_KEY: ${BOT_API_KEY}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       BOT_WEBHOOK_URL: http://bot:8080
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+      VAPID_CLAIMS_EMAIL: ${VAPID_CLAIMS_EMAIL:-admin@infinityboost.me}
     ports:
       - "8000:8000"
     depends_on:
@@ -125,6 +128,7 @@ services:
       VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000}
       VITE_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
       VITE_DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
+      VITE_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
     ports:
       - "3000:3000"
     depends_on:

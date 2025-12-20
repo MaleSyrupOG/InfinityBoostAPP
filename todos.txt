@@ -36,9 +36,12 @@ Last Updated: 2025-12-19
     - Dispute updates
     - Password reset (if added)
 
-[ ] Browser push notifications
-    - Real-time order updates
-    - New order alerts for boosters
+[x] Browser push notifications
+    - VAPID keys for Web Push API
+    - Push subscription management (subscribe/unsubscribe)
+    - Service worker push event handling
+    - Notification prompt UI for users
+    - Integrated with order events (status updates, booster assigned, price set)
 
 === DISCORD FEATURES ===
 
@@ -145,3 +148,4 @@ Last Updated: 2025-12-19
 [x] Join Team page redesign (3-step flow, auto-fill Discord)
 [x] Discord ban/kick integration
 [x] Mobile PWA support (install prompt, offline, icons)
+[x] Browser push notifications (VAPID, service worker, order events)

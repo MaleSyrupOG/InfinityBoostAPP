@@ -120,6 +120,21 @@ async def notify_order_status_change(
         str(customer.id)
     )
 
+    # Send push notification
+    try:
+        from app.services.push_service import send_push_notification
+        await send_push_notification(
+            db=db,
+            user_id=customer.id,
+            title=title,
+            body=message,
+            url=f"/orders",
+            tag=f"order-{order.order_number}",
+            data={"type": "order_update", "order_number": order.order_number, "status": new_status.value}
+        )
+    except Exception as e:
+        print(f"[Notification] Failed to send push notification: {e}")
+
     # Send Discord DM via bot webhook
     if customer.discord_id:
         # For completed orders, use the order-complete webhook with feedback button
@@ -181,6 +196,21 @@ async def notify_price_set(
         str(customer.id)
     )
 
+    # Send push notification
+    try:
+        from app.services.push_service import send_push_notification
+        await send_push_notification(
+            db=db,
+            user_id=customer.id,
+            title=title,
+            body=message,
+            url=f"/orders",
+            tag=f"price-set-{order.order_number}",
+            data={"type": "price_set", "order_number": order.order_number}
+        )
+    except Exception as e:
+        print(f"[Notification] Failed to send push notification: {e}")
+
     # Send Discord DM
     if customer.discord_id:
         await send_discord_notification(
@@ -231,6 +261,21 @@ async def notify_booster_assigned(
         },
         str(customer.id)
     )
+
+    # Send push notification
+    try:
+        from app.services.push_service import send_push_notification
+        await send_push_notification(
+            db=db,
+            user_id=customer.id,
+            title=title,
+            body=message,
+            url=f"/orders",
+            tag=f"booster-assigned-{order.order_number}",
+            data={"type": "booster_assigned", "order_number": order.order_number}
+        )
+    except Exception as e:
+        print(f"[Notification] Failed to send push notification: {e}")
 
     # Send Discord DM
     if customer.discord_id:

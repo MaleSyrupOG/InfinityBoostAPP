@@ -3,6 +3,7 @@ import { Link, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import NotificationBell from './NotificationBell'
 import { InstallPrompt } from './InstallPrompt'
+import { NotificationPrompt } from './NotificationPrompt'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -351,6 +352,9 @@ function Layout() {
 
       {/* PWA Install Prompt */}
       <InstallPrompt />
+
+      {/* Push Notification Prompt */}
+      <NotificationPrompt />
     </div>
   )
 }

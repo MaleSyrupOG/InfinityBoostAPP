@@ -131,19 +131,38 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Handle push notifications (future feature)
+// Handle push notifications
 self.addEventListener('push', (event) => {
-  if (!event.data) return;
+  console.log('[SW] Push notification received');
 
-  const data = event.data.json();
+  if (!event.data) {
+    console.log('[SW] Push event has no data');
+    return;
+  }
+
+  let data;
+  try {
+    data = event.data.json();
+  } catch (e) {
+    console.error('[SW] Failed to parse push data:', e);
+    data = { title: 'Infinity Boost', body: event.data.text() };
+  }
+
   const options = {
-    body: data.body,
-    icon: '/icons/icon-192x192.png',
-    badge: '/icons/icon-72x72.png',
+    body: data.body || '',
+    icon: data.icon || '/icons/icon.svg',
+    badge: data.badge || '/icons/icon.svg',
     vibrate: [100, 50, 100],
+    tag: data.tag || 'infinity-boost-notification',
+    renotify: true,
+    requireInteraction: data.requireInteraction || false,
+    timestamp: data.timestamp ? new Date(data.timestamp).getTime() : Date.now(),
     data: {
-      url: data.url || '/'
-    }
+      url: data.url || '/',
+      type: data.data?.type || 'general',
+      ...data.data
+    },
+    actions: data.actions || []
   };
 
   event.waitUntil(
@@ -153,21 +172,31 @@ self.addEventListener('push', (event) => {
 
 // Handle notification clicks
 self.addEventListener('notificationclick', (event) => {
+  console.log('[SW] Notification clicked:', event.action);
   event.notification.close();
 
-  const url = event.notification.data?.url || '/';
+  const urlToOpen = event.notification.data?.url || '/';
+
   event.waitUntil(
-    clients.matchAll({ type: 'window' }).then((windowClients) => {
-      // Focus existing window if available
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      // Try to focus an existing window with the app
       for (const client of windowClients) {
-        if (client.url === url && 'focus' in client) {
+        const clientUrl = new URL(client.url);
+        if (clientUrl.origin === self.location.origin && 'focus' in client) {
+          // Navigate existing window to the target URL
+          client.navigate(urlToOpen);
           return client.focus();
         }
       }
-      // Open new window
+      // No existing window - open new one
       if (clients.openWindow) {
-        return clients.openWindow(url);
+        return clients.openWindow(urlToOpen);
       }
     })
   );
+});
+
+// Handle notification close
+self.addEventListener('notificationclose', (event) => {
+  console.log('[SW] Notification closed:', event.notification.tag);
 });

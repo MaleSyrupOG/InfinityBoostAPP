@@ -2,7 +2,7 @@ from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory, ServiceOption
 from app.models.order import Order, OrderStatus, Faction, Region, BoostStep
 from app.models.transaction import Transaction, TransactionType
-from app.models.notification import Notification, NotificationType
+from app.models.notification import Notification, NotificationType, PushSubscription
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus, PaymentPreference
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.models.gamification import (
@@ -36,7 +36,7 @@ __all__ = [
     "Service", "ServiceCategory", "ServiceOption",
     "Order", "OrderStatus", "Faction", "Region", "BoostStep",
     "Transaction", "TransactionType",
-    "Notification", "NotificationType",
+    "Notification", "NotificationType", "PushSubscription",
     "BoosterApplication", "BoosterApplicationStatus", "PaymentPreference",
     "OrderFavorite", "OrderScreenshot",
     # Gamification
