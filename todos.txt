@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-19
+Last Updated: 2025-12-20
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -36,13 +36,6 @@ Last Updated: 2025-12-19
     - Dispute updates
     - Password reset (if added)
 
-[x] Browser push notifications
-    - VAPID keys for Web Push API
-    - Push subscription management (subscribe/unsubscribe)
-    - Service worker push event handling
-    - Notification prompt UI for users
-    - Integrated with order events (status updates, booster assigned, price set)
-
 === DISCORD FEATURES ===
 
 [ ] Booster leaderboard embed
@@ -76,6 +69,7 @@ Last Updated: 2025-12-19
     - Install prompt with iOS/Android detection
     - Offline support with service worker
     - SVG icons for all platforms
+    - Minimalist toast-style install prompt
 
 [x] Bulk order import
     - CSV upload for processing multiple orders
@@ -149,3 +143,5 @@ Last Updated: 2025-12-19
 [x] Discord ban/kick integration
 [x] Mobile PWA support (install prompt, offline, icons)
 [x] Browser push notifications (VAPID, service worker, order events)
+    - Clean toast-style notification prompt
+    - Integrated with order status, booster assigned, price set events
