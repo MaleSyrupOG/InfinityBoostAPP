@@ -1,7 +1,10 @@
 """Booster payment endpoints with secure code verification."""
+import os
+import json
+import httpx
 from uuid import UUID
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
@@ -11,6 +14,11 @@ from app.database import get_db
 from app.services.auth import get_current_user, get_admin_user
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
+from app.models.order import Order
+from app.models.transaction import Transaction, TransactionType, PaymentMethod
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
 
 router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
 
@@ -366,9 +374,35 @@ async def get_my_payments(
     )
 
 
+async def notify_bot_payment_confirmed(
+    booster_discord_id: str,
+    amount: int,
+    order_numbers: list[str],
+    payment_code: str
+):
+    """Notify bot that a booster confirmed payment receipt."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/payment-confirmed",
+                json={
+                    "booster_discord_id": booster_discord_id,
+                    "amount": amount,
+                    "order_numbers": order_numbers,
+                    "payment_code": payment_code
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+            print(f"[BoosterPayments] Notified bot of payment confirmation: {payment_code}")
+    except Exception as e:
+        print(f"[BoosterPayments] Failed to notify bot: {e}")
+
+
 @router.post("/confirm", response_model=dict)
 async def confirm_payment(
     data: ConfirmPaymentRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -382,7 +416,7 @@ async def confirm_payment(
     # Find payment by code
     result = await db.execute(
         select(BoosterPayment)
-        .options(selectinload(BoosterPayment.admin))
+        .options(selectinload(BoosterPayment.admin), selectinload(BoosterPayment.booster))
         .where(BoosterPayment.payment_code == code)
     )
     payment = result.scalar_one_or_none()
@@ -408,12 +442,57 @@ async def confirm_payment(
 
     # Confirm the payment
     payment.confirm()
+
+    # Parse order_ids and create PAYOUT transactions for each order
+    order_numbers = []
+    if payment.order_ids:
+        try:
+            order_id_list = json.loads(payment.order_ids)
+            if order_id_list:
+                # Calculate amount per order (split evenly)
+                amount_per_order = payment.amount // len(order_id_list)
+
+                for order_id in order_id_list:
+                    # Get the order
+                    order_result = await db.execute(
+                        select(Order).where(Order.id == UUID(order_id))
+                    )
+                    order = order_result.scalar_one_or_none()
+
+                    if order:
+                        order_numbers.append(order.order_number)
+
+                        # Create PAYOUT transaction
+                        transaction = Transaction(
+                            order_id=order.id,
+                            gold_amount=amount_per_order,
+                            type=TransactionType.PAYOUT,
+                            payment_method=PaymentMethod.TRADE,
+                            character_received="Booster Payout",
+                            realm_received="N/A",
+                            notes=f"Booster payment confirmed with code {payment.payment_code}"
+                        )
+                        db.add(transaction)
+        except (json.JSONDecodeError, ValueError) as e:
+            print(f"[BoosterPayments] Error parsing order_ids: {e}")
+
     await db.commit()
+
+    # Notify bot about payment confirmation
+    if user.discord_id:
+        background_tasks.add_task(
+            notify_bot_payment_confirmed,
+            user.discord_id,
+            payment.amount,
+            order_numbers,
+            payment.payment_code
+        )
 
     return {
         "message": "Payment confirmed successfully",
         "amount": payment.amount,
-        "confirmed_at": payment.confirmed_at.isoformat()
+        "confirmed_at": payment.confirmed_at.isoformat(),
+        "orders_updated": len(order_numbers)
     }
 
 
@@ -466,12 +545,43 @@ async def bot_confirm_payment(
 
     # Confirm
     payment.confirm()
+
+    # Parse order_ids and create PAYOUT transactions for each order
+    order_numbers = []
+    if payment.order_ids:
+        try:
+            order_id_list = json.loads(payment.order_ids)
+            if order_id_list:
+                amount_per_order = payment.amount // len(order_id_list)
+
+                for order_id in order_id_list:
+                    order_result = await db.execute(
+                        select(Order).where(Order.id == UUID(order_id))
+                    )
+                    order = order_result.scalar_one_or_none()
+
+                    if order:
+                        order_numbers.append(order.order_number)
+                        transaction = Transaction(
+                            order_id=order.id,
+                            gold_amount=amount_per_order,
+                            type=TransactionType.PAYOUT,
+                            payment_method=PaymentMethod.TRADE,
+                            character_received="Booster Payout",
+                            realm_received="N/A",
+                            notes=f"Booster payment confirmed with code {payment.payment_code}"
+                        )
+                        db.add(transaction)
+        except (json.JSONDecodeError, ValueError) as e:
+            print(f"[BoosterPayments] Error parsing order_ids: {e}")
+
     await db.commit()
 
     return {
         "success": True,
         "message": "Payment confirmed!",
-        "amount": payment.amount
+        "amount": payment.amount,
+        "orders_updated": len(order_numbers)
     }
 
 

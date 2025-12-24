@@ -12,21 +12,12 @@ const BOOST_STEPS = [
   { value: 'completed', label: 'Completed', icon: '🏆', description: 'Boost finished successfully' },
 ]
 
-interface OrderRoll {
-  id: string
-  booster_id: string
-  booster_username: string
-  roll_value: number
-  rolled_at: string
-}
-
 export default function BoosterDashboard() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<'my-orders' | 'rolling' | 'earnings'>('rolling')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null)
-  const [rollResult, setRollResult] = useState<{ orderId: string; value: number } | null>(null)
   const [paymentCode, setPaymentCode] = useState('')
   const [confirmingPayment, setConfirmingPayment] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -53,13 +44,6 @@ export default function BoosterDashboard() {
   })
 
 
-  // Fetch rolls for selected order
-  const { data: orderRollsData, refetch: refetchRolls } = useQuery({
-    queryKey: ['order-rolls', selectedOrder?.id],
-    queryFn: () => ordersApi.getRolls(selectedOrder!.id),
-    enabled: !!selectedOrder && selectedOrder.status === 'rolling',
-    refetchInterval: 3000, // Refresh every 3 seconds during roll
-  })
 
   // Fetch tracking for selected order
   const { data: trackingData } = useQuery({
@@ -113,17 +97,6 @@ export default function BoosterDashboard() {
     },
   })
 
-  // Roll on order mutation
-  const rollMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.roll(orderId),
-    onSuccess: (response, orderId) => {
-      setRollResult({ orderId, value: response.data.roll_value })
-      refetchRolls()
-      queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
-      // Clear roll result after 5 seconds
-      setTimeout(() => setRollResult(null), 5000)
-    },
-  })
 
 
   if (!isAuthenticated || (user?.role !== 'booster' && user?.role !== 'admin')) {
@@ -143,7 +116,6 @@ export default function BoosterDashboard() {
   const myOrdersCompleted: Order[] = myOrdersCompletedData?.data?.orders || []
   const myOrders: Order[] = [...myOrdersInProgress, ...myOrdersCompleted]
   const rollingOrders: Order[] = rollingOrdersData?.data || []
-  const orderRolls: OrderRoll[] = orderRollsData?.data || []
   const tracking: LiveTracking | undefined = trackingData?.data
   const screenshots = screenshotsData?.data || []
 
@@ -176,16 +148,6 @@ export default function BoosterDashboard() {
   const handleFileUpload = async (orderId: string, file: File) => {
     const caption = prompt('Add a caption (optional):')
     uploadScreenshotMutation.mutate({ orderId, file, caption: caption || undefined })
-  }
-
-  const hasUserRolled = (orderId: string) => {
-    if (selectedOrder?.id !== orderId) return false
-    return orderRolls.some(r => r.booster_id === user?.id)
-  }
-
-  const getUserRoll = (orderId: string) => {
-    if (selectedOrder?.id !== orderId) return null
-    return orderRolls.find(r => r.booster_id === user?.id)
   }
 
   // Countdown timer component
@@ -628,77 +590,20 @@ export default function BoosterDashboard() {
                   )}
                 </div>
 
-                {/* Roll Section for Rolling Orders */}
+                {/* Roll Info for Rolling Orders */}
                 {selectedOrder.status === 'rolling' && (
                   <div className="mt-6 p-4 bg-purple-500/10 border border-purple-500/30 rounded-lg">
                     <h3 className="text-lg font-bold text-purple-400 mb-4 flex items-center gap-2">
-                      <span>🎲</span> Roll for this Order
+                      <span>🎲</span> Order Open for Roll
                     </h3>
-
-                    {rollResult?.orderId === selectedOrder.id && (
-                      <div className="mb-4 p-4 bg-wow-gold/20 border border-wow-gold rounded-lg text-center animate-bounce">
-                        <div className="text-4xl mb-2">🎲</div>
-                        <div className="text-2xl font-bold text-wow-gold">You rolled {rollResult.value}!</div>
-                      </div>
-                    )}
-
-                    {hasUserRolled(selectedOrder.id) ? (
-                      <div className="text-center p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
-                        <div className="text-green-400 font-bold mb-1">You've already rolled!</div>
-                        <div className="text-2xl font-bold text-wow-gold">
-                          Your roll: {getUserRoll(selectedOrder.id)?.roll_value}
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => rollMutation.mutate(selectedOrder.id)}
-                        disabled={rollMutation.isPending}
-                        className="btn-primary w-full text-lg py-3 flex items-center justify-center gap-2"
-                      >
-                        {rollMutation.isPending ? (
-                          'Rolling...'
-                        ) : (
-                          <>
-                            <span className="text-2xl">🎲</span> ROLL NOW
-                          </>
-                        )}
-                      </button>
-                    )}
-
-                    {/* Roll Leaderboard */}
-                    {orderRolls.length > 0 && (
-                      <div className="mt-4">
-                        <h4 className="text-sm font-bold text-gray-400 mb-2">Current Rolls ({orderRolls.length})</h4>
-                        <div className="space-y-2 max-h-48 overflow-y-auto">
-                          {orderRolls.map((roll, index) => (
-                            <div
-                              key={roll.id}
-                              className={`flex items-center justify-between p-2 rounded ${
-                                index === 0
-                                  ? 'bg-wow-gold/20 border border-wow-gold'
-                                  : roll.booster_id === user?.id
-                                  ? 'bg-purple-500/20 border border-purple-500'
-                                  : 'bg-midnight-void/50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-gray-400">#{index + 1}</span>
-                                <span className={roll.booster_id === user?.id ? 'text-purple-400 font-bold' : ''}>
-                                  {roll.booster_username || 'Unknown'}
-                                  {roll.booster_id === user?.id && ' (You)'}
-                                </span>
-                              </div>
-                              <span className={`font-bold text-xl ${index === 0 ? 'text-wow-gold' : ''}`}>
-                                {roll.roll_value}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="text-xs text-gray-500 mt-2 text-center">
-                          Highest roll wins when time expires
-                        </p>
-                      </div>
-                    )}
+                    <div className="text-center">
+                      <p className="text-gray-300 mb-2">
+                        This order is currently open for rolling.
+                      </p>
+                      <p className="text-sm text-gray-400">
+                        Head to Discord to roll for this order!
+                      </p>
+                    </div>
                   </div>
                 )}
 

@@ -143,7 +143,7 @@ function AdminDashboard() {
   })
 
   const initiatePaymentMutation = useMutation({
-    mutationFn: (data: { booster_id: string; amount: number; notes?: string }) =>
+    mutationFn: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
       boosterPaymentsApi.initiate(data),
     onSuccess: (response) => {
       setGeneratedPaymentCode(response.data.payment_code)
@@ -3193,6 +3193,7 @@ function AdminDashboard() {
                       booster_id: initiatingPayment.booster_id,
                       amount: parseInt(formData.get('amount') as string),
                       notes: formData.get('notes') as string || undefined,
+                      order_ids: initiatingPayment.unpaid_order_ids || [],
                     })
                   }}
                 >

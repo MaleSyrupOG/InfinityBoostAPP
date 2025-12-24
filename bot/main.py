@@ -1170,6 +1170,163 @@ async def handle_dispute_resolved(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_payment_confirmed(request):
+    """Handle payment confirmation webhook from backend - notifies booster of confirmed payment."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        booster_discord_id = data.get("booster_discord_id")
+        amount = data.get("amount", 0)
+        order_numbers = data.get("order_numbers", [])
+        payment_code = data.get("payment_code")
+
+        print(f"[Webhook] Payment confirmed: {payment_code} - {amount}g for booster {booster_discord_id}")
+
+        if not booster_discord_id:
+            return web.json_response({"error": "No booster_discord_id provided"}, status=400)
+
+        # Send DM to booster
+        try:
+            booster = await bot.fetch_user(int(booster_discord_id))
+            if booster:
+                embed = discord.Embed(
+                    title="✅ Payment Confirmed!",
+                    description=f"Your payment has been verified and recorded.",
+                    color=discord.Color.green()
+                )
+                embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                embed.add_field(name="Code", value=payment_code, inline=True)
+                if order_numbers:
+                    embed.add_field(
+                        name="Orders",
+                        value=", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders",
+                        inline=False
+                    )
+                embed.set_footer(text="Thank you for boosting with Infinity Boost!")
+                await booster.send(embed=embed)
+                print(f"[Webhook] Sent payment confirmation DM to booster {booster_discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to DM booster: {e}")
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Payment confirmed error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_roll_winner(request):
+    """Handle roll winner webhook from backend - creates ticket and notifies winner."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        winner_discord_id = data.get("winner_discord_id")
+        roll_value = data.get("roll_value", 0)
+
+        print(f"[Webhook] Roll winner: {order_number} - Winner: {winner_discord_id} with roll {roll_value}")
+
+        if not order_number or not winner_discord_id:
+            return web.json_response({"error": "Missing order_number or winner_discord_id"}, status=400)
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Get the booster cog for ticket creation
+        booster_cog = bot.get_cog("BoosterCog")
+        if not booster_cog:
+            print("[Webhook] BoosterCog not found")
+            return web.json_response({"error": "BoosterCog not found"}, status=500)
+
+        # Get order details from API
+        order = await booster_cog.api.get_order(order_number)
+        if not order:
+            print(f"[Webhook] Order not found: {order_number}")
+            return web.json_response({"error": "Order not found"}, status=404)
+
+        # Get the winner member
+        try:
+            winner = guild.get_member(int(winner_discord_id))
+            if not winner:
+                winner = await guild.fetch_member(int(winner_discord_id))
+        except Exception as e:
+            print(f"[Webhook] Could not find winner member {winner_discord_id}: {e}")
+            winner = None
+
+        ticket_channel = None
+        if winner:
+            # Create ticket channel
+            customer_discord_id = order.get("customer_discord_id")
+            if customer_discord_id:
+                ticket_channel = await booster_cog.create_order_ticket(
+                    guild,
+                    order,
+                    winner,
+                    int(customer_discord_id)
+                )
+
+                # Update order with ticket channel ID
+                if ticket_channel:
+                    await booster_cog.api.update_order(order_number, {
+                        "discord_channel_id": str(ticket_channel.id)
+                    })
+                    print(f"[Webhook] Created ticket channel {ticket_channel.id} for {order_number}")
+
+            # Calculate booster earnings (70% of gold)
+            gold_paid = order.get("gold_paid", order.get("total_gold", 0))
+            booster_earnings = int(gold_paid * 0.7)
+
+            # Send DM to winner
+            try:
+                winner_embed = discord.Embed(
+                    title="🎉 You won the roll!",
+                    description=f"You have been assigned to order **{order_number}**",
+                    color=discord.Color.green()
+                )
+                winner_embed.add_field(name="Service", value=order.get("service_name", "Unknown"), inline=True)
+                winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+                winner_embed.add_field(name="🎲 Your Roll", value=str(roll_value), inline=True)
+                winner_embed.add_field(
+                    name="Character",
+                    value=f"{order.get('character_name', 'Unknown')}-{order.get('character_realm', 'Unknown')} ({order.get('region', 'EU').upper()})",
+                    inline=False
+                )
+                if ticket_channel:
+                    winner_embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
+                winner_embed.set_footer(text="Good luck with the boost!")
+                await winner.send(embed=winner_embed)
+                print(f"[Webhook] Sent roll winner DM to {winner_discord_id}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM winner {winner_discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to DM winner: {e}")
+
+        return web.json_response({
+            "success": True,
+            "ticket_channel_id": str(ticket_channel.id) if ticket_channel else None
+        })
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Roll winner error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def start_webhook_server():
     """Start the webhook server."""
     app = web.Application()
@@ -1186,6 +1343,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
     app.router.add_post("/webhook/user-ban", handle_user_ban)
     app.router.add_post("/webhook/user-kick", handle_user_kick)
+    app.router.add_post("/webhook/roll-winner", handle_roll_winner)
+    app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
 
     runner = web.AppRunner(app)
     await runner.setup()

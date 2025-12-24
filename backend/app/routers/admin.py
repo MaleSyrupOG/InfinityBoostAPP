@@ -301,12 +301,16 @@ async def get_booster_earnings(
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
-                "order_count": 0
+                "order_count": 0,
+                "unpaid_order_ids": []  # Track order IDs with unpaid amounts
             }
         booster_totals[str(booster.id)]["total_earnings"] += booster_earnings
         booster_totals[str(booster.id)]["total_paid"] += paid_out
         booster_totals[str(booster.id)]["total_unpaid"] += unpaid
         booster_totals[str(booster.id)]["order_count"] += 1
+        # Track orders with unpaid balances
+        if unpaid > 0:
+            booster_totals[str(booster.id)]["unpaid_order_ids"].append(str(order.id))
 
         earnings.append({
             "order_id": str(order.id),

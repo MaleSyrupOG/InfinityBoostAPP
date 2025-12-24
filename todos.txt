@@ -200,3 +200,14 @@ Last Updated: 2025-12-24
 [x] Admin can delete booster applications
     - Delete button in Applications tab for cleanup
     - Confirmation dialog before deletion
+[x] Discord-only rolling system
+    - Removed roll button from web Booster Dashboard
+    - Rolling tab shows orders open for roll (view only)
+    - Directs boosters to Discord for rolling
+    - Roll winner webhook triggers Discord ticket creation
+[x] Fixed booster payment confirmation flow
+    - Payment confirmation now creates PAYOUT transactions
+    - Links payments to specific orders via order_ids
+    - Backend tracks unpaid_order_ids per booster
+    - Discord bot receives payment confirmation webhook
+    - Unpaid balance updates correctly after confirmation
