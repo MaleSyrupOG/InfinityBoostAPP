@@ -3,17 +3,21 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
+from pydantic import BaseModel
 from uuid import UUID
+from typing import Any
 import os
 import uuid as uuid_lib
+import json
 from pathlib import Path
+from datetime import datetime
 
 from app.database import get_db
 
 # Ensure uploads directory exists
 UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-from app.models.service import Service, ServiceOption, ServiceCategory
+from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
 from app.schemas.service import (
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse
@@ -304,3 +308,344 @@ async def delete_service_image(
         await db.commit()
 
     return {"message": "Image deleted"}
+
+
+# ==================== Export/Import Endpoints ====================
+
+class ServiceExportData(BaseModel):
+    """Schema for a single service in export format."""
+    name: str
+    category: str
+    description: str
+    price_eu: int
+    price_us: int
+    price_kr: int
+    price_tw: int
+    is_active: bool
+    image_url: str | None
+    sort_order: int
+    estimated_minutes: int | None
+    options: list[dict[str, Any]]
+
+
+class ServiceImportRequest(BaseModel):
+    """Schema for importing services."""
+    services: list[dict[str, Any]]
+    update_existing: bool = False  # If true, updates services with matching names
+
+
+class ServiceImportResult(BaseModel):
+    """Result of service import operation."""
+    total: int
+    created: int
+    updated: int
+    skipped: int
+    errors: list[dict[str, Any]]
+
+
+@router.get("/export/json")
+async def export_services(
+    category: ServiceCategory | None = None,
+    include_inactive: bool = True,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Export all services as JSON (admin only).
+
+    Returns a JSON file with all services and their options.
+    Can be filtered by category.
+    """
+    query = select(Service).options(selectinload(Service.options))
+
+    if category:
+        query = query.where(Service.category == category)
+    if not include_inactive:
+        query = query.where(Service.is_active == True)
+
+    query = query.order_by(Service.category, Service.sort_order, Service.name)
+    result = await db.execute(query)
+    services = result.scalars().all()
+
+    export_data = {
+        "export_date": datetime.utcnow().isoformat(),
+        "total_services": len(services),
+        "services": []
+    }
+
+    for service in services:
+        service_data = {
+            "name": service.name,
+            "category": service.category.value,
+            "description": service.description,
+            "price_eu": service.price_eu,
+            "price_us": service.price_us,
+            "price_kr": service.price_kr,
+            "price_tw": service.price_tw,
+            "is_active": service.is_active,
+            "image_url": service.image_url,
+            "sort_order": service.sort_order,
+            "estimated_minutes": service.estimated_minutes,
+            "options": []
+        }
+
+        for option in sorted(service.options, key=lambda o: o.sort_order):
+            option_data = {
+                "name": option.name,
+                "option_type": option.option_type.value,
+                "choices": option.choices,
+                "min_value": option.min_value,
+                "max_value": option.max_value,
+                "price_per_unit": option.price_per_unit,
+                "boolean_price": option.boolean_price,
+                "is_required": option.is_required,
+                "sort_order": option.sort_order
+            }
+            service_data["options"].append(option_data)
+
+        export_data["services"].append(service_data)
+
+    return JSONResponse(
+        content=export_data,
+        headers={
+            "Content-Disposition": f"attachment; filename=services_export_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json"
+        }
+    )
+
+
+@router.post("/import/json", response_model=ServiceImportResult)
+async def import_services(
+    file: UploadFile = File(...),
+    update_existing: bool = Query(False, description="Update existing services with matching names"),
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Import services from a JSON file (admin only).
+
+    Expected JSON format:
+    {
+        "services": [
+            {
+                "name": "Service Name",
+                "category": "MYTHIC_PLUS",
+                "description": "Description",
+                "price_eu": 100000,
+                "price_us": 100000,
+                "price_kr": 100000,
+                "price_tw": 100000,
+                "is_active": true,
+                "sort_order": 0,
+                "estimated_minutes": 60,
+                "options": [
+                    {
+                        "name": "Option Name",
+                        "option_type": "select",
+                        "choices": [...],
+                        "is_required": true
+                    }
+                ]
+            }
+        ]
+    }
+    """
+    # Read and parse JSON file
+    try:
+        content = await file.read()
+        data = json.loads(content.decode('utf-8'))
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error reading file: {str(e)}")
+
+    # Validate structure
+    if "services" not in data:
+        raise HTTPException(status_code=400, detail="JSON must contain a 'services' array")
+
+    services_data = data["services"]
+    if not isinstance(services_data, list):
+        raise HTTPException(status_code=400, detail="'services' must be an array")
+
+    results = {
+        "total": len(services_data),
+        "created": 0,
+        "updated": 0,
+        "skipped": 0,
+        "errors": []
+    }
+
+    # Get existing services by name for duplicate checking (with options for update mode)
+    existing_result = await db.execute(
+        select(Service).options(selectinload(Service.options))
+    )
+    existing_services = {s.name.lower(): s for s in existing_result.scalars().all()}
+
+    for idx, service_data in enumerate(services_data):
+        try:
+            # Validate required fields
+            required_fields = ["name", "category", "description"]
+            for field in required_fields:
+                if field not in service_data:
+                    raise ValueError(f"Missing required field: {field}")
+
+            # Validate category
+            try:
+                category = ServiceCategory(service_data["category"])
+            except ValueError:
+                valid_categories = [c.value for c in ServiceCategory]
+                raise ValueError(f"Invalid category '{service_data['category']}'. Must be one of: {valid_categories}")
+
+            service_name_lower = service_data["name"].lower()
+
+            # Check if service exists
+            if service_name_lower in existing_services:
+                if update_existing:
+                    # Update existing service
+                    existing = existing_services[service_name_lower]
+                    existing.category = category
+                    existing.description = service_data.get("description", existing.description)
+                    existing.price_eu = service_data.get("price_eu", existing.price_eu)
+                    existing.price_us = service_data.get("price_us", existing.price_us)
+                    existing.price_kr = service_data.get("price_kr", existing.price_kr)
+                    existing.price_tw = service_data.get("price_tw", existing.price_tw)
+                    existing.is_active = service_data.get("is_active", existing.is_active)
+                    existing.sort_order = service_data.get("sort_order", existing.sort_order)
+                    existing.estimated_minutes = service_data.get("estimated_minutes", existing.estimated_minutes)
+
+                    # Update options if provided
+                    if "options" in service_data:
+                        # Delete existing options
+                        for opt in list(existing.options):
+                            await db.delete(opt)
+
+                        # Add new options
+                        for opt_data in service_data["options"]:
+                            option = ServiceOption(
+                                service_id=existing.id,
+                                name=opt_data["name"],
+                                option_type=OptionType(opt_data.get("option_type", "select")),
+                                choices=opt_data.get("choices"),
+                                min_value=opt_data.get("min_value"),
+                                max_value=opt_data.get("max_value"),
+                                price_per_unit=opt_data.get("price_per_unit"),
+                                boolean_price=opt_data.get("boolean_price"),
+                                is_required=opt_data.get("is_required", False),
+                                sort_order=opt_data.get("sort_order", 0)
+                            )
+                            db.add(option)
+
+                    results["updated"] += 1
+                else:
+                    results["skipped"] += 1
+                    results["errors"].append({
+                        "index": idx,
+                        "name": service_data["name"],
+                        "error": "Service already exists (use update_existing=true to update)"
+                    })
+            else:
+                # Create new service
+                service = Service(
+                    name=service_data["name"],
+                    category=category,
+                    description=service_data.get("description", ""),
+                    price_eu=service_data.get("price_eu", 0),
+                    price_us=service_data.get("price_us", 0),
+                    price_kr=service_data.get("price_kr", 0),
+                    price_tw=service_data.get("price_tw", 0),
+                    is_active=service_data.get("is_active", True),
+                    sort_order=service_data.get("sort_order", 0),
+                    estimated_minutes=service_data.get("estimated_minutes")
+                )
+                db.add(service)
+                await db.flush()
+
+                # Add options
+                if "options" in service_data:
+                    for opt_data in service_data["options"]:
+                        try:
+                            option_type = OptionType(opt_data.get("option_type", "select"))
+                        except ValueError:
+                            option_type = OptionType.SELECT
+
+                        option = ServiceOption(
+                            service_id=service.id,
+                            name=opt_data["name"],
+                            option_type=option_type,
+                            choices=opt_data.get("choices"),
+                            min_value=opt_data.get("min_value"),
+                            max_value=opt_data.get("max_value"),
+                            price_per_unit=opt_data.get("price_per_unit"),
+                            boolean_price=opt_data.get("boolean_price"),
+                            is_required=opt_data.get("is_required", False),
+                            sort_order=opt_data.get("sort_order", 0)
+                        )
+                        db.add(option)
+
+                # Track the new service for duplicate detection
+                existing_services[service_name_lower] = service
+                results["created"] += 1
+
+        except Exception as e:
+            results["errors"].append({
+                "index": idx,
+                "name": service_data.get("name", "Unknown"),
+                "error": str(e)
+            })
+
+    # Commit all changes
+    if results["created"] > 0 or results["updated"] > 0:
+        await db.commit()
+
+    return ServiceImportResult(**results)
+
+
+@router.get("/import/template")
+async def get_import_template(
+    admin: User = Depends(get_admin_user)
+):
+    """Get JSON template for service import."""
+    template = {
+        "services": [
+            {
+                "name": "Example Service",
+                "category": "MYTHIC_PLUS",
+                "description": "Service description here",
+                "price_eu": 100000,
+                "price_us": 100000,
+                "price_kr": 100000,
+                "price_tw": 100000,
+                "is_active": True,
+                "sort_order": 0,
+                "estimated_minutes": 60,
+                "options": [
+                    {
+                        "name": "Key Level",
+                        "option_type": "select",
+                        "choices": [
+                            {"value": "10", "label": "+10", "price_modifier": 1.0},
+                            {"value": "11", "label": "+11", "price_modifier": 1.2},
+                            {"value": "12", "label": "+12", "price_modifier": 1.5}
+                        ],
+                        "is_required": True,
+                        "sort_order": 0
+                    },
+                    {
+                        "name": "Armor Stack",
+                        "option_type": "boolean",
+                        "boolean_price": 50000,
+                        "is_required": False,
+                        "sort_order": 1
+                    }
+                ]
+            }
+        ],
+        "_documentation": {
+            "categories": ["MYTHIC_PLUS", "RAID", "PVP", "LEVELING", "ACHIEVEMENT", "GIFT_CARD"],
+            "option_types": ["select", "number", "boolean"],
+            "prices": "All prices are in gold (integer values)",
+            "select_options": "For 'select' type, provide a 'choices' array with value, label, and price_modifier",
+            "number_options": "For 'number' type, provide min_value, max_value, and price_per_unit",
+            "boolean_options": "For 'boolean' type, provide boolean_price (additional gold if true)"
+        }
+    }
+    return template

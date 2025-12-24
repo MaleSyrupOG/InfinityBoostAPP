@@ -63,6 +63,21 @@ class APIClient:
                 print(f"API Connection Error: {e}")
                 return False
 
+    async def toggle_booster_availability(self, discord_id: str) -> dict | None:
+        """Toggle booster availability status."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/boosters/{discord_id}/toggle-availability",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
 
 def is_booster_or_admin():
     """Check if user is a booster or admin."""
@@ -667,55 +682,142 @@ class BoosterCog(commands.Cog):
 
     @tasks.loop(seconds=15)
     async def check_orders_task(self):
-        """Background task to check for confirmed orders and post them for roll."""
+        """Background task to check for confirmed orders and post them for roll or start pre-assigned orders."""
         try:
-            # Get all confirmed orders without a booster
+            # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
             print(f"[OrderCheck] Found {len(orders)} confirmed orders")
 
             for order in orders:
-                # Skip if already has a booster or already posted
-                if order.get("booster_id"):
-                    print(f"[OrderCheck] Skipping {order['order_number']} - already has booster")
+                guild = self.bot.get_guild(Config.GUILD_ID)
+                if not guild:
+                    print(f"[OrderCheck] Guild not found! GUILD_ID: {Config.GUILD_ID}")
                     continue
+
+                # Check if booster is pre-assigned
+                if order.get("booster_id"):
+                    # Skip if already processed
+                    if order["order_number"] in self.posted_orders:
+                        continue
+
+                    print(f"[OrderCheck] Order {order['order_number']} has pre-assigned booster - starting order...")
+
+                    # Delete payment ticket if exists
+                    if order.get("discord_channel_id"):
+                        try:
+                            payment_channel = guild.get_channel(int(order["discord_channel_id"]))
+                            if payment_channel and Config.WFPAYMENT_CATEGORY_ID and payment_channel.category_id == Config.WFPAYMENT_CATEGORY_ID:
+                                confirm_embed = discord.Embed(
+                                    title="✅ Payment Confirmed!",
+                                    description=f"Payment for order **{order['order_number']}** has been confirmed!\n\nYour booster has been notified and will start shortly.",
+                                    color=discord.Color.green()
+                                )
+                                await payment_channel.send(embed=confirm_embed)
+                                await asyncio.sleep(5)
+                                await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
+                                await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                        except Exception as e:
+                            print(f"[OrderCheck] Error deleting payment ticket: {e}")
+
+                    # Get booster member
+                    booster = None
+                    if order.get("booster_discord_id"):
+                        try:
+                            booster = guild.get_member(int(order["booster_discord_id"]))
+                            if not booster:
+                                booster = await guild.fetch_member(int(order["booster_discord_id"]))
+                        except Exception:
+                            pass
+
+                    if booster:
+                        # Create ticket for pre-assigned booster
+                        ticket_channel = await self.create_order_ticket(
+                            guild, order, booster, int(order["customer_discord_id"])
+                        )
+
+                        # Update order to in_progress and set ticket channel
+                        update_data = {"status": "in_progress"}
+                        if ticket_channel:
+                            update_data["discord_channel_id"] = str(ticket_channel.id)
+                        await self.api.update_order(order["order_number"], update_data)
+
+                        # Notify booster via DM
+                        try:
+                            gold_paid = order.get("gold_paid", order.get("total_gold", 0))
+                            booster_earnings = int(gold_paid * 0.7)
+
+                            booster_embed = discord.Embed(
+                                title="🎯 Order Ready to Start!",
+                                description=f"Order **{order['order_number']}** payment is confirmed and ready!",
+                                color=discord.Color.green()
+                            )
+                            booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
+                            booster_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+                            booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+                            if ticket_channel:
+                                booster_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
+                            await booster.send(embed=booster_embed)
+                        except discord.Forbidden:
+                            pass
+
+                        # Notify customer
+                        try:
+                            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
+                            if customer:
+                                customer_embed = discord.Embed(
+                                    title="🚀 Your Boost is Starting!",
+                                    description=f"Your order **{order['order_number']}** is now in progress!",
+                                    color=discord.Color.green()
+                                )
+                                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
+                                customer_embed.add_field(name="Booster", value=booster.display_name, inline=True)
+                                if ticket_channel:
+                                    customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
+                                await customer.send(embed=customer_embed)
+                        except Exception:
+                            pass
+
+                        print(f"[OrderCheck] Started pre-assigned order {order['order_number']} with booster {booster.display_name}")
+                    else:
+                        print(f"[OrderCheck] Could not find booster for pre-assigned order {order['order_number']}")
+
+                    self.posted_orders.add(order["order_number"])
+                    continue
+
+                # No booster assigned - post for roll
                 if order["order_number"] in self.posted_orders:
                     print(f"[OrderCheck] Skipping {order['order_number']} - already posted")
                     continue
 
                 print(f"[OrderCheck] Posting order {order['order_number']} for roll...")
-                # Post for roll
-                guild = self.bot.get_guild(Config.GUILD_ID)
-                if guild:
-                    print(f"[OrderCheck] Guild found: {guild.name}, Channel ID: {Config.ORDER_CHANNEL_ID}")
+                print(f"[OrderCheck] Guild found: {guild.name}, Channel ID: {Config.ORDER_CHANNEL_ID}")
 
-                    # Delete payment ticket if exists (payment is now confirmed)
-                    if order.get("discord_channel_id"):
-                        try:
-                            payment_channel = guild.get_channel(int(order["discord_channel_id"]))
-                            if payment_channel:
-                                # Check if it's a payment ticket (in WFPayment category)
-                                if Config.WFPAYMENT_CATEGORY_ID and payment_channel.category_id == Config.WFPAYMENT_CATEGORY_ID:
-                                    # Send confirmation message before deleting
-                                    confirm_embed = discord.Embed(
-                                        title="✅ Payment Confirmed!",
-                                        description=f"Payment for order **{order['order_number']}** has been confirmed!\n\nYour order is now being posted for boosters. A new ticket will be created when a booster is assigned.",
-                                        color=discord.Color.green()
-                                    )
-                                    await payment_channel.send(embed=confirm_embed)
-                                    await asyncio.sleep(5)
-                                    await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
-                                    print(f"[OrderCheck] Deleted payment ticket for {order['order_number']}")
+                # Delete payment ticket if exists (payment is now confirmed)
+                if order.get("discord_channel_id"):
+                    try:
+                        payment_channel = guild.get_channel(int(order["discord_channel_id"]))
+                        if payment_channel:
+                            # Check if it's a payment ticket (in WFPayment category)
+                            if Config.WFPAYMENT_CATEGORY_ID and payment_channel.category_id == Config.WFPAYMENT_CATEGORY_ID:
+                                # Send confirmation message before deleting
+                                confirm_embed = discord.Embed(
+                                    title="✅ Payment Confirmed!",
+                                    description=f"Payment for order **{order['order_number']}** has been confirmed!\n\nYour order is now being posted for boosters. A new ticket will be created when a booster is assigned.",
+                                    color=discord.Color.green()
+                                )
+                                await payment_channel.send(embed=confirm_embed)
+                                await asyncio.sleep(5)
+                                await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
+                                print(f"[OrderCheck] Deleted payment ticket for {order['order_number']}")
 
-                                    # Clear the channel ID so the new ticket can be set
-                                    await self.api.update_order(order["order_number"], {"discord_channel_id": None})
-                        except Exception as e:
-                            print(f"[OrderCheck] Error deleting payment ticket: {e}")
+                                # Clear the channel ID so the new ticket can be set
+                                await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                    except Exception as e:
+                        print(f"[OrderCheck] Error deleting payment ticket: {e}")
 
-                    await self.post_order_for_roll(guild, order)
-                    self.posted_orders.add(order["order_number"])
-                    print(f"[OrderCheck] Successfully posted order {order['order_number']} for roll")
-                else:
-                    print(f"[OrderCheck] Guild not found! GUILD_ID: {Config.GUILD_ID}")
+                await self.post_order_for_roll(guild, order)
+                self.posted_orders.add(order["order_number"])
+                print(f"[OrderCheck] Successfully posted order {order['order_number']} for roll")
         except Exception as e:
             import traceback
             print(f"[OrderCheck] Error: {e}")
@@ -953,12 +1055,56 @@ class BoosterCog(commands.Cog):
     @booster_group.command(name="available", description="Toggle your availability status")
     @is_booster_or_admin()
     async def toggle_available(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="Availability Updated",
-            description="Your availability status has been toggled.",
-            color=discord.Color.green()
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        """Toggle booster availability for orders."""
+        await interaction.response.defer(ephemeral=True)
+
+        result = await self.api.toggle_booster_availability(str(interaction.user.id))
+
+        if not result:
+            await interaction.followup.send(
+                "❌ Could not toggle availability. Make sure you have the booster role in the system.",
+                ephemeral=True
+            )
+            return
+
+        is_available = result["is_available"]
+
+        if is_available:
+            embed = discord.Embed(
+                title="🟢 You are now AVAILABLE",
+                description=(
+                    "**Your status:** Available for orders\n\n"
+                    "✓ You will appear in the admin's assign booster list\n"
+                    "✓ You will receive order recommendations\n"
+                    "✓ You can roll for orders in the orders channel"
+                ),
+                color=discord.Color.green()
+            )
+            embed.add_field(
+                name="💡 What's Next?",
+                value="Watch the orders channel and click **Roll** to claim orders!",
+                inline=False
+            )
+        else:
+            embed = discord.Embed(
+                title="🔴 You are now UNAVAILABLE",
+                description=(
+                    "**Your status:** Unavailable for orders\n\n"
+                    "✗ You will NOT appear in the admin's assign booster list\n"
+                    "✗ You will NOT receive order recommendations\n"
+                    "✗ You can still roll for orders manually"
+                ),
+                color=discord.Color.red()
+            )
+            embed.add_field(
+                name="💡 To Go Available Again",
+                value="Use `/booster available` again to toggle back on.",
+                inline=False
+            )
+
+        embed.set_footer(text=f"Status changed for {interaction.user.display_name}")
+
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @booster_group.command(name="myorders", description="View your assigned orders")
     @is_booster_or_admin()

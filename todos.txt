@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-20
+Last Updated: 2025-12-24
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -77,6 +77,12 @@ Last Updated: 2025-12-20
     - Template download
     - Validation and error reporting
 
+[x] Service import/export (JSON)
+    - Export all services as JSON with options
+    - Import services from JSON file
+    - Option to update existing or add new only
+    - Template download with documentation
+
 === PERFORMANCE OPTIMIZATIONS ===
 
 [x] Database performance
@@ -147,3 +153,24 @@ Last Updated: 2025-12-20
     - Clean toast-style notification prompt
     - Integrated with order status, booster assigned, price set events
 [x] Email notifications (SMTP, HTML templates, user preferences)
+[x] Booster availability system
+    - /booster available command to toggle availability
+    - Backend API endpoints for booster status/orders
+    - Admin dashboard shows available boosters in assign dropdown
+    - Fixed "Unknown" booster display in orders table
+[x] Service import/export (JSON)
+    - Export all services with options as JSON
+    - Import services with create/update modes
+    - Template download with documentation
+[x] Game selection on Services page
+    - Select game before viewing services (The War Within, Midnight)
+    - Card-based UI with background images and hover effects
+    - Seamless transition to services view
+    - "Coming Soon" badge for future expansions
+[x] Custom Order system
+    - Replaced Gift Cards tab with Custom Order
+    - Appealing form with feature highlights
+    - Category, budget, character info, faction selector
+    - Creates order with service_id "custom" for manual pricing
+    - Success message with dashboard redirect
+[x] Removed GOLD category (not selling gold)

@@ -182,7 +182,8 @@ class OperationsService:
         db: AsyncSession,
         booster_id: uuid.UUID,
         service_category: str,
-        config: AutoAssignConfig
+        config: AutoAssignConfig,
+        booster_rating: float | None = None
     ) -> float:
         """Calculate a booster's score for auto-assignment."""
         score = 0.0
@@ -226,10 +227,10 @@ class OperationsService:
             # Approximate based on historical orders in category
             specialty_score = 50
 
-        # 2. Rating score (0-100)
+        # 2. Rating score (0-100) - use the rating from User model
         rating_score = 0
-        if stats and stats.average_rating:
-            rating_score = (stats.average_rating / 5.0) * 100
+        if booster_rating:
+            rating_score = (booster_rating / 5.0) * 100
 
         # 3. Workload score (0-100, less is better)
         workload_score = max(0, 100 - (current_orders * 20))
@@ -311,14 +312,14 @@ class OperationsService:
             )
             current_shift = shift_result.scalar_one_or_none()
 
-            # Calculate score
-            score = await self.calculate_booster_score(db, booster.id, category, config)
+            # Calculate score (pass booster's average_rating from User model)
+            score = await self.calculate_booster_score(db, booster.id, category, config, booster.average_rating)
 
             # Determine if at capacity
             at_capacity = current_orders >= config.max_concurrent_orders
 
-            # Determine if below minimum rating
-            below_min_rating = stats and stats.average_rating and stats.average_rating < config.min_rating
+            # Determine if below minimum rating (use booster.average_rating from User model)
+            below_min_rating = booster.average_rating and booster.average_rating < config.min_rating
 
             # Check specialty match
             has_specialty = current_shift and category in current_shift.specialties
@@ -328,7 +329,7 @@ class OperationsService:
                 "booster_name": booster.discord_username,
                 "booster_avatar": booster.discord_avatar,
                 "score": round(score, 1),
-                "rating": round(stats.average_rating, 2) if stats and stats.average_rating else None,
+                "rating": round(booster.average_rating, 2) if booster.average_rating else None,
                 "total_orders": stats.total_orders if stats else 0,
                 "current_orders": current_orders,
                 "max_concurrent": config.max_concurrent_orders,

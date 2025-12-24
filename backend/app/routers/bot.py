@@ -831,3 +831,150 @@ async def update_bot_order_tracking(
         print(f"Failed to send tracking webhook: {e}")
 
     return {"success": True, "current_step": data.step}
+
+
+@router.post("/boosters/{discord_id}/toggle-availability")
+async def toggle_booster_availability(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Toggle booster availability status."""
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+
+    # Toggle availability
+    user.is_available = not user.is_available
+    await db.commit()
+
+    return {
+        "success": True,
+        "discord_id": discord_id,
+        "is_available": user.is_available,
+        "message": f"You are now {'available' if user.is_available else 'unavailable'} for orders"
+    }
+
+
+@router.get("/boosters/{discord_id}")
+async def get_booster_info(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get booster information including availability and stats."""
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+
+    # Count orders
+    in_progress_result = await db.execute(
+        select(func.count(Order.id)).where(
+            Order.booster_id == user.id,
+            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+        )
+    )
+    in_progress_count = in_progress_result.scalar() or 0
+
+    completed_result = await db.execute(
+        select(func.count(Order.id)).where(
+            Order.booster_id == user.id,
+            Order.status == OrderStatus.COMPLETED
+        )
+    )
+    completed_count = completed_result.scalar() or 0
+
+    return {
+        "discord_id": discord_id,
+        "discord_username": user.discord_username,
+        "is_available": user.is_available,
+        "role": user.role.value,
+        "in_progress_orders": in_progress_count,
+        "completed_orders": completed_count,
+        "average_rating": user.average_rating,
+        "total_completed": user.total_completed
+    }
+
+
+@router.get("/boosters/{discord_id}/orders")
+async def get_booster_orders(
+    discord_id: str,
+    status: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get orders assigned to a booster."""
+    user_result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = user_result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+
+    query = select(Order).where(Order.booster_id == user.id)
+
+    if status:
+        status_map = {
+            "pending": OrderStatus.PENDING,
+            "confirmed": OrderStatus.CONFIRMED,
+            "in_progress": OrderStatus.IN_PROGRESS,
+            "completed": OrderStatus.COMPLETED,
+            "cancelled": OrderStatus.CANCELLED
+        }
+        if status.lower() in status_map:
+            query = query.where(Order.status == status_map[status.lower()])
+
+    query = query.order_by(Order.created_at.desc()).limit(20)
+    result = await db.execute(query)
+    orders = result.scalars().all()
+
+    response = []
+    for order in orders:
+        # Get service name
+        service_name = "[Unknown]"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+        elif order.notes and order.notes.startswith("Custom Request:"):
+            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
+            service_name = f"[Custom] {custom_desc[:50]}"
+
+        # Get customer info
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+
+        response.append({
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "service_name": service_name,
+            "character_name": order.character_name,
+            "character_realm": order.character_realm,
+            "region": order.region.value,
+            "total_gold": order.total_gold,
+            "booster_earnings": int(order.total_gold * 0.7) if order.total_gold else 0,
+            "customer_discord_id": customer.discord_id if customer else None,
+            "customer_name": customer.discord_username if customer else "Unknown",
+            "created_at": order.created_at.isoformat()
+        })
+
+    return {"orders": response}

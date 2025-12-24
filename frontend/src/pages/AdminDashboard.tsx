@@ -7,12 +7,12 @@ import { Navigate } from 'react-router-dom'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 const categoryOptions = [
-  { value: 'mythic_plus', label: 'Mythic+' },
-  { value: 'raid', label: 'Raids' },
-  { value: 'pvp', label: 'PvP' },
-  { value: 'leveling', label: 'Leveling' },
-  { value: 'achievement', label: 'Achievements' },
-  { value: 'gift_card', label: 'Gift Cards' },
+  { value: 'MYTHIC_PLUS', label: 'Mythic+' },
+  { value: 'RAID', label: 'Raids' },
+  { value: 'PVP', label: 'PvP' },
+  { value: 'LEVELING', label: 'Leveling' },
+  { value: 'ACHIEVEMENT', label: 'Achievements' },
+  { value: 'GIFT_CARD', label: 'Gift Cards' },
 ]
 
 const statusConfig = {
@@ -77,6 +77,9 @@ function AdminDashboard() {
   const [selectedUserForAction, setSelectedUserForAction] = useState<User | null>(null)
   const [showBanModal, setShowBanModal] = useState(false)
   const [banReason, setBanReason] = useState('')
+  const [showServiceImport, setShowServiceImport] = useState(false)
+  const [serviceImportResult, setServiceImportResult] = useState<any>(null)
+  const serviceImportRef = useRef<HTMLInputElement>(null)
 
   const { data: statsData } = useQuery({
     queryKey: ['admin-stats'],
@@ -99,7 +102,7 @@ function AdminDashboard() {
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin' && assigningOrder !== null,
+    enabled: isAuthenticated && user?.role === 'admin',
   })
 
   const { data: servicesData, isLoading: servicesLoading } = useQuery({
@@ -325,6 +328,41 @@ function AdminDashboard() {
       queryClient.invalidateQueries({ queryKey: ['admin-services'] })
     },
   })
+
+  const importServicesMutation = useMutation({
+    mutationFn: ({ file, updateExisting }: { file: File; updateExisting: boolean }) =>
+      servicesApi.importJson(file, updateExisting),
+    onSuccess: (res) => {
+      setServiceImportResult(res.data)
+      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    },
+    onError: (err: any) => {
+      alert('Import failed: ' + (err.response?.data?.detail || err.message))
+    },
+  })
+
+  const handleExportServices = async () => {
+    try {
+      const response = await servicesApi.exportJson()
+      const data = response.data
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `services_export_${new Date().toISOString().split('T')[0]}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err: any) {
+      alert('Export failed: ' + (err.response?.data?.detail || err.message))
+    }
+  }
+
+  const handleServiceImportFile = (e: React.ChangeEvent<HTMLInputElement>, updateExisting: boolean) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      importServicesMutation.mutate({ file, updateExisting })
+    }
+  }
 
   const updateOrderMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: { status?: string } }) =>
@@ -638,12 +676,26 @@ function AdminDashboard() {
           <div className="card p-4 sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <h2 className="text-lg sm:text-xl font-bold">Services</h2>
-              <button
-                onClick={() => setIsCreatingService(true)}
-                className="btn-primary w-full sm:w-auto"
-              >
-                + Add Service
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => setShowServiceImport(true)}
+                  className="btn-secondary text-sm"
+                >
+                  Import JSON
+                </button>
+                <button
+                  onClick={handleExportServices}
+                  className="btn-secondary text-sm"
+                >
+                  Export JSON
+                </button>
+                <button
+                  onClick={() => setIsCreatingService(true)}
+                  className="btn-primary"
+                >
+                  + Add Service
+                </button>
+              </div>
             </div>
 
             {servicesLoading ? (
@@ -1486,6 +1538,154 @@ function AdminDashboard() {
                   disabled={banUserMutation.isPending}
                 >
                   {banUserMutation.isPending ? 'Banning...' : 'Ban User'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Service Import Modal */}
+        {showServiceImport && (
+          <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4">
+            <div className="bg-[#12111f] border border-gray-600 rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xl font-bold">Import Services</h3>
+                <button
+                  onClick={() => {
+                    setShowServiceImport(false)
+                    setServiceImportResult(null)
+                  }}
+                  className="text-gray-400 hover:text-white text-2xl"
+                >
+                  &times;
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {/* Instructions */}
+                <div className="bg-wow-accent/20 rounded-lg p-4">
+                  <h4 className="font-medium mb-2">JSON Format</h4>
+                  <p className="text-sm text-gray-400 mb-2">
+                    Upload a JSON file with a "services" array. Each service should have:
+                  </p>
+                  <ul className="text-sm text-gray-400 list-disc list-inside space-y-1">
+                    <li><span className="text-white">name</span> - Service name (required)</li>
+                    <li><span className="text-white">category</span> - MYTHIC_PLUS, RAID, PVP, LEVELING, ACHIEVEMENT, GIFT_CARD</li>
+                    <li><span className="text-white">description</span> - Service description</li>
+                    <li><span className="text-white">price_eu, price_us, price_kr, price_tw</span> - Prices in gold</li>
+                    <li><span className="text-white">options</span> - Array of service options (optional)</li>
+                  </ul>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await servicesApi.getImportTemplate()
+                        const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' })
+                        const url = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = 'services_template.json'
+                        a.click()
+                        URL.revokeObjectURL(url)
+                      } catch (err) {
+                        console.error(err)
+                      }
+                    }}
+                    className="btn-secondary text-sm mt-3"
+                  >
+                    Download Template
+                  </button>
+                </div>
+
+                {/* Upload Section */}
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div>
+                    <h4 className="font-medium mb-2">Add New Services Only</h4>
+                    <div
+                      onClick={() => serviceImportRef.current?.click()}
+                      className="border-2 border-dashed border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-wow-gold transition-colors"
+                    >
+                      <input
+                        ref={serviceImportRef}
+                        type="file"
+                        accept=".json"
+                        onChange={(e) => handleServiceImportFile(e, false)}
+                        className="hidden"
+                      />
+                      <div className="text-3xl mb-2">📄</div>
+                      <div className="text-gray-400 text-sm">Click to upload JSON</div>
+                      <div className="text-xs text-gray-500 mt-1">Skips existing services</div>
+                    </div>
+                  </div>
+                  <div>
+                    <h4 className="font-medium mb-2">Update Existing Services</h4>
+                    <div
+                      onClick={() => {
+                        const input = document.createElement('input')
+                        input.type = 'file'
+                        input.accept = '.json'
+                        input.onchange = (e) => handleServiceImportFile(e as any, true)
+                        input.click()
+                      }}
+                      className="border-2 border-dashed border-yellow-600/50 rounded-lg p-6 text-center cursor-pointer hover:border-yellow-500 transition-colors"
+                    >
+                      <div className="text-3xl mb-2">🔄</div>
+                      <div className="text-yellow-400 text-sm">Click to upload JSON</div>
+                      <div className="text-xs text-gray-500 mt-1">Updates services with matching names</div>
+                    </div>
+                  </div>
+                </div>
+
+                {importServicesMutation.isPending && (
+                  <div className="text-center text-wow-gold py-4">Importing services...</div>
+                )}
+
+                {/* Results */}
+                {serviceImportResult && (
+                  <div className="bg-wow-accent/20 rounded-lg p-4">
+                    <h4 className="font-medium mb-2">Import Results</h4>
+                    <div className="grid grid-cols-4 gap-3 text-sm mb-3">
+                      <div>
+                        <div className="text-gray-400">Total</div>
+                        <div className="text-white font-bold">{serviceImportResult.total}</div>
+                      </div>
+                      <div>
+                        <div className="text-gray-400">Created</div>
+                        <div className="text-green-400 font-bold">{serviceImportResult.created}</div>
+                      </div>
+                      <div>
+                        <div className="text-gray-400">Updated</div>
+                        <div className="text-blue-400 font-bold">{serviceImportResult.updated}</div>
+                      </div>
+                      <div>
+                        <div className="text-gray-400">Skipped</div>
+                        <div className="text-yellow-400 font-bold">{serviceImportResult.skipped}</div>
+                      </div>
+                    </div>
+                    {serviceImportResult.errors?.length > 0 && (
+                      <div>
+                        <div className="text-sm text-red-400 mb-1">Errors:</div>
+                        <div className="max-h-32 overflow-y-auto text-xs space-y-1">
+                          {serviceImportResult.errors.map((err: any, i: number) => (
+                            <div key={i} className="text-red-300">
+                              {err.name}: {err.error}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end mt-4">
+                <button
+                  onClick={() => {
+                    setShowServiceImport(false)
+                    setServiceImportResult(null)
+                  }}
+                  className="btn-secondary"
+                >
+                  Close
                 </button>
               </div>
             </div>

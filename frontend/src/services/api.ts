@@ -58,6 +58,18 @@ export const servicesApi = {
     })
   },
   deleteImage: (id: string) => api.delete(`/services/${id}/image`),
+  // Import/Export
+  exportJson: (category?: string, includeInactive: boolean = true) =>
+    api.get('/services/export/json', { params: { category, include_inactive: includeInactive } }),
+  importJson: (file: File, updateExisting: boolean = false) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/services/import/json', formData, {
+      params: { update_existing: updateExisting },
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+  getImportTemplate: () => api.get('/services/import/template'),
 }
 
 // Orders

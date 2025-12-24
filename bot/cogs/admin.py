@@ -93,6 +93,55 @@ class APIClient:
                 print(f"API Connection Error: {e}")
                 return None
 
+    async def toggle_booster_availability(self, discord_id: str) -> dict | None:
+        """Toggle booster availability status."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/boosters/{discord_id}/toggle-availability",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def get_booster_info(self, discord_id: str) -> dict | None:
+        """Get booster information."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.get(
+                    f"{self.base_url}/bot/boosters/{discord_id}",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def get_booster_orders(self, discord_id: str, status: str = None) -> dict | None:
+        """Get orders assigned to a booster."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                params = {}
+                if status:
+                    params["status"] = status
+                async with session.get(
+                    f"{self.base_url}/bot/boosters/{discord_id}/orders",
+                    params=params,
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
 
 def is_admin():
     async def predicate(interaction: discord.Interaction) -> bool:
