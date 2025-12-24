@@ -1,0 +1,516 @@
+"""Booster payment endpoints with secure code verification."""
+from uuid import UUID
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, or_
+from sqlalchemy.orm import selectinload
+from pydantic import BaseModel
+
+from app.database import get_db
+from app.services.auth import get_current_user, get_admin_user
+from app.models.user import User, UserRole
+from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
+
+router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
+
+
+# === Schemas ===
+
+class InitiatePaymentRequest(BaseModel):
+    booster_id: UUID
+    amount: int
+    notes: str | None = None
+    order_ids: list[str] | None = None  # Optional list of order IDs this covers
+
+
+class InitiatePaymentResponse(BaseModel):
+    """Response when admin initiates a payment - includes the secret code."""
+    id: UUID
+    booster_id: UUID
+    booster_name: str
+    amount: int
+    payment_code: str  # Only shown to initiating admin
+    status: str
+    expires_at: datetime
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentResponse(BaseModel):
+    """Public payment response - code is hidden."""
+    id: UUID
+    booster_id: UUID
+    booster_name: str
+    admin_id: UUID
+    admin_name: str
+    amount: int
+    status: str
+    created_at: datetime
+    sent_at: datetime | None
+    confirmed_at: datetime | None
+    expires_at: datetime
+    notes: str | None
+
+    class Config:
+        from_attributes = True
+
+
+class BoosterPaymentResponse(BaseModel):
+    """Payment response for boosters - no code, shows their payments."""
+    id: UUID
+    amount: int
+    status: str
+    admin_name: str
+    created_at: datetime
+    sent_at: datetime | None
+    confirmed_at: datetime | None
+    expires_at: datetime
+    is_expired: bool
+
+    class Config:
+        from_attributes = True
+
+
+class ConfirmPaymentRequest(BaseModel):
+    payment_code: str
+
+
+class PaymentListResponse(BaseModel):
+    payments: list[PaymentResponse]
+    total: int
+
+
+class BoosterPaymentListResponse(BaseModel):
+    pending: list[BoosterPaymentResponse]
+    confirmed: list[BoosterPaymentResponse]
+    total_earned: int
+
+
+# === Admin Endpoints ===
+
+@router.post("/initiate", response_model=InitiatePaymentResponse)
+async def initiate_payment(
+    data: InitiatePaymentRequest,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Initiate a payment to a booster. Generates a secure payment code.
+    Only the initiating admin sees the code in the response.
+    """
+    # Verify booster exists and is a booster
+    result = await db.execute(select(User).where(User.id == data.booster_id))
+    booster = result.scalar_one_or_none()
+
+    if not booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+
+    if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=400, detail="User is not a booster")
+
+    # Generate unique payment code
+    code = generate_payment_code()
+
+    # Ensure code is unique (extremely unlikely to collide, but be safe)
+    while True:
+        existing = await db.execute(
+            select(BoosterPayment).where(BoosterPayment.payment_code == code)
+        )
+        if not existing.scalar_one_or_none():
+            break
+        code = generate_payment_code()
+
+    # Create payment record
+    import json
+    payment = BoosterPayment(
+        booster_id=data.booster_id,
+        admin_id=admin.id,
+        amount=data.amount,
+        payment_code=code,
+        notes=data.notes,
+        order_ids=json.dumps(data.order_ids) if data.order_ids else None,
+        status=PaymentStatus.PENDING
+    )
+
+    db.add(payment)
+    await db.commit()
+    await db.refresh(payment)
+
+    return InitiatePaymentResponse(
+        id=payment.id,
+        booster_id=payment.booster_id,
+        booster_name=booster.discord_username,
+        amount=payment.amount,
+        payment_code=payment.payment_code,  # Only shown here!
+        status=payment.status.value,
+        expires_at=payment.expires_at,
+        created_at=payment.created_at
+    )
+
+
+@router.post("/{payment_id}/mark-sent")
+async def mark_payment_sent(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Mark a payment as sent. Booster must now confirm with the code."""
+    result = await db.execute(
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.booster))
+        .where(BoosterPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.status != PaymentStatus.PENDING:
+        raise HTTPException(status_code=400, detail=f"Payment is already {payment.status.value}")
+
+    if payment.is_expired:
+        payment.expire()
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    payment.mark_as_sent()
+    await db.commit()
+
+    return {
+        "message": "Payment marked as sent",
+        "status": payment.status.value,
+        "awaiting_confirmation_from": payment.booster.discord_username
+    }
+
+
+@router.get("/{payment_id}/code")
+async def get_payment_code(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get the payment code for a specific payment.
+    Only the admin who initiated it can view the code.
+    """
+    result = await db.execute(
+        select(BoosterPayment).where(BoosterPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    # Only the initiating admin can see the code
+    if payment.admin_id != admin.id:
+        raise HTTPException(status_code=403, detail="Only the initiating admin can view this code")
+
+    if payment.is_expired:
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    return {
+        "payment_code": payment.payment_code,
+        "expires_at": payment.expires_at
+    }
+
+
+@router.post("/{payment_id}/cancel")
+async def cancel_payment(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Cancel a pending payment."""
+    result = await db.execute(
+        select(BoosterPayment).where(BoosterPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.status == PaymentStatus.CONFIRMED:
+        raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payment")
+
+    payment.cancel()
+    await db.commit()
+
+    return {"message": "Payment cancelled", "status": payment.status.value}
+
+
+@router.get("", response_model=PaymentListResponse)
+async def list_payments(
+    status: PaymentStatus | None = None,
+    booster_id: UUID | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all payments (admin only). Codes are NOT included."""
+    query = select(BoosterPayment).options(
+        selectinload(BoosterPayment.booster),
+        selectinload(BoosterPayment.admin)
+    )
+
+    if status:
+        query = query.where(BoosterPayment.status == status)
+    if booster_id:
+        query = query.where(BoosterPayment.booster_id == booster_id)
+
+    # Count
+    count_query = select(func.count()).select_from(BoosterPayment)
+    if status:
+        count_query = count_query.where(BoosterPayment.status == status)
+    if booster_id:
+        count_query = count_query.where(BoosterPayment.booster_id == booster_id)
+
+    count_result = await db.execute(count_query)
+    total = count_result.scalar() or 0
+
+    # Paginate
+    query = query.order_by(BoosterPayment.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
+
+    result = await db.execute(query)
+    payments = result.scalars().all()
+
+    return PaymentListResponse(
+        payments=[
+            PaymentResponse(
+                id=p.id,
+                booster_id=p.booster_id,
+                booster_name=p.booster.discord_username if p.booster else "Unknown",
+                admin_id=p.admin_id,
+                admin_name=p.admin.discord_username if p.admin else "Unknown",
+                amount=p.amount,
+                status=p.status.value,
+                created_at=p.created_at,
+                sent_at=p.sent_at,
+                confirmed_at=p.confirmed_at,
+                expires_at=p.expires_at,
+                notes=p.notes
+            )
+            for p in payments
+        ],
+        total=total
+    )
+
+
+# === Booster Endpoints ===
+
+@router.get("/my-payments", response_model=BoosterPaymentListResponse)
+async def get_my_payments(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the current booster's payments. Codes are NOT included."""
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+
+    result = await db.execute(
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.booster_id == user.id)
+        .order_by(BoosterPayment.created_at.desc())
+    )
+    payments = result.scalars().all()
+
+    # Update expired payments
+    for p in payments:
+        if p.is_expired and p.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]:
+            p.expire()
+    await db.commit()
+
+    pending = [
+        BoosterPaymentResponse(
+            id=p.id,
+            amount=p.amount,
+            status=p.status.value,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            is_expired=p.is_expired
+        )
+        for p in payments
+        if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
+    ]
+
+    confirmed = [
+        BoosterPaymentResponse(
+            id=p.id,
+            amount=p.amount,
+            status=p.status.value,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            is_expired=False
+        )
+        for p in payments
+        if p.status == PaymentStatus.CONFIRMED
+    ]
+
+    total_earned = sum(p.amount for p in payments if p.status == PaymentStatus.CONFIRMED)
+
+    return BoosterPaymentListResponse(
+        pending=pending,
+        confirmed=confirmed,
+        total_earned=total_earned
+    )
+
+
+@router.post("/confirm", response_model=dict)
+async def confirm_payment(
+    data: ConfirmPaymentRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Confirm payment receipt using the payment code.
+    Only the booster the payment is for can confirm it.
+    """
+    # Normalize code (uppercase, strip whitespace)
+    code = data.payment_code.strip().upper()
+
+    # Find payment by code
+    result = await db.execute(
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.payment_code == code)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Invalid payment code")
+
+    # Security: Only the intended booster can confirm
+    if payment.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="This payment code is not for you")
+
+    # Check status
+    if payment.status == PaymentStatus.CONFIRMED:
+        raise HTTPException(status_code=400, detail="Payment already confirmed")
+
+    if payment.status == PaymentStatus.CANCELLED:
+        raise HTTPException(status_code=400, detail="Payment was cancelled")
+
+    if payment.status == PaymentStatus.EXPIRED or payment.is_expired:
+        payment.expire()
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    # Confirm the payment
+    payment.confirm()
+    await db.commit()
+
+    return {
+        "message": "Payment confirmed successfully",
+        "amount": payment.amount,
+        "confirmed_at": payment.confirmed_at.isoformat()
+    }
+
+
+# === Bot Endpoints (for Discord integration) ===
+
+@router.post("/bot/confirm")
+async def bot_confirm_payment(
+    discord_id: str,
+    payment_code: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Confirm payment via Discord bot.
+    Bot sends user's Discord ID and the code they provided.
+    """
+    # Find user by Discord ID
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        return {"success": False, "error": "User not found"}
+
+    # Normalize code
+    code = payment_code.strip().upper()
+
+    # Find payment
+    result = await db.execute(
+        select(BoosterPayment).where(BoosterPayment.payment_code == code)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        return {"success": False, "error": "Invalid payment code"}
+
+    if payment.booster_id != user.id:
+        return {"success": False, "error": "This payment code is not for you"}
+
+    if payment.status == PaymentStatus.CONFIRMED:
+        return {"success": False, "error": "Payment already confirmed"}
+
+    if payment.status == PaymentStatus.CANCELLED:
+        return {"success": False, "error": "Payment was cancelled"}
+
+    if payment.is_expired:
+        payment.expire()
+        await db.commit()
+        return {"success": False, "error": "Payment code has expired"}
+
+    # Confirm
+    payment.confirm()
+    await db.commit()
+
+    return {
+        "success": True,
+        "message": "Payment confirmed!",
+        "amount": payment.amount
+    }
+
+
+@router.get("/bot/pending/{discord_id}")
+async def bot_get_pending_payments(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """Get pending payments for a booster (for Discord bot notifications)."""
+    # Find user
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        return {"pending": []}
+
+    # Get pending payments
+    result = await db.execute(
+        select(BoosterPayment)
+        .where(
+            BoosterPayment.booster_id == user.id,
+            BoosterPayment.status.in_([PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION])
+        )
+        .order_by(BoosterPayment.created_at.desc())
+    )
+    payments = result.scalars().all()
+
+    return {
+        "pending": [
+            {
+                "id": str(p.id),
+                "amount": p.amount,
+                "status": p.status.value,
+                "created_at": p.created_at.isoformat(),
+                "expires_at": p.expires_at.isoformat()
+            }
+            for p in payments
+            if not p.is_expired
+        ]
+    }

@@ -18,7 +18,7 @@ function Dashboard() {
 
   const { data: ordersData, isLoading } = useQuery({
     queryKey: ['my-orders'],
-    queryFn: () => ordersApi.list({ page: 1, page_size: 50 }),
+    queryFn: () => ordersApi.list({ page: 1, page_size: 50, my_orders: true }),
     enabled: isAuthenticated,
   })
 

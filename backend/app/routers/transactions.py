@@ -79,8 +79,18 @@ async def list_transactions(
             "created_at": t.created_at,
             "order_number": t.order.order_number if t.order else None,
             "service_name": None,
-            "customer_discord_id": None
+            "customer_discord_id": None,
+            "confirmed_by_discord_username": None
         }
+
+        # Get confirmer's Discord username
+        if t.confirmed_by:
+            confirmer_result = await db.execute(
+                select(User).where(User.id == t.confirmed_by)
+            )
+            confirmer = confirmer_result.scalar_one_or_none()
+            if confirmer:
+                t_dict["confirmed_by_discord_username"] = confirmer.discord_username
 
         # Get order details
         if t.order:

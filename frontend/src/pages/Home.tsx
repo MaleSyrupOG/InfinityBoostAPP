@@ -62,7 +62,7 @@ function Home() {
                 Browse Services
               </Link>
               <a
-                href="https://discord.gg/XEcZ4vSDnq"
+                href="https://discord.gg/sNNhdhGRXB"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-secondary text-base sm:text-lg px-6 sm:px-8 py-3 shadow-lg shadow-midnight-purple/20 inline-flex items-center justify-center gap-2"

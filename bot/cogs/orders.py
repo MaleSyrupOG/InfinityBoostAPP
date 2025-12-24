@@ -94,6 +94,35 @@ class APIClient:
                 print(f"API Connection Error: {e}")
                 return False
 
+    async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict:
+        """Confirm a booster payment using the payment code."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/booster-payments/bot/confirm",
+                    params={"discord_id": discord_id, "payment_code": payment_code},
+                    headers=self.headers
+                ) as resp:
+                    return await resp.json()
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return {"success": False, "error": str(e)}
+
+    async def get_pending_payments(self, discord_id: str) -> dict:
+        """Get pending payments for a booster."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.get(
+                    f"{self.base_url}/booster-payments/bot/pending/{discord_id}",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return {"pending": []}
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return {"pending": []}
+
 
 class OrdersCog(commands.Cog):
     def __init__(self, bot):
@@ -590,6 +619,97 @@ class OrdersCog(commands.Cog):
         except Exception as e:
             print(f"Error applying referral code: {e}")
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
+
+    @app_commands.command(name="confirm-payment", description="Confirm a booster payment with your payment code")
+    @app_commands.describe(code="The payment code you received from the admin")
+    async def confirm_payment(self, interaction: discord.Interaction, code: str):
+        """Confirm booster payment using the payment code."""
+        await interaction.response.defer(ephemeral=True)
+
+        # Normalize code
+        payment_code = code.strip().upper()
+
+        result = await self.api.confirm_booster_payment(
+            discord_id=str(interaction.user.id),
+            payment_code=payment_code
+        )
+
+        if result.get("success"):
+            embed = discord.Embed(
+                title="Payment Confirmed!",
+                description="Your payment has been successfully confirmed.",
+                color=discord.Color.green()
+            )
+            embed.add_field(name="Amount", value=f"{result.get('amount', 0):,}g", inline=True)
+            embed.set_footer(text="Thank you for boosting with Infinity Boost!")
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            error = result.get("error", "Unknown error")
+            embed = discord.Embed(
+                title="Confirmation Failed",
+                description=f"Could not confirm payment: {error}",
+                color=discord.Color.red()
+            )
+            embed.set_footer(text="Please check your code and try again.")
+            await interaction.followup.send(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="my-earnings", description="View your pending and confirmed payments")
+    async def my_earnings(self, interaction: discord.Interaction):
+        """View booster's pending and confirmed payments."""
+        await interaction.response.defer(ephemeral=True)
+
+        result = await self.api.get_pending_payments(str(interaction.user.id))
+        pending = result.get("pending", [])
+
+        embed = discord.Embed(
+            title="Your Earnings",
+            description="View your pending payments below. Use `/confirm-payment <code>` to confirm received payments.",
+            color=discord.Color.gold()
+        )
+
+        if pending:
+            pending_total = sum(p.get("amount", 0) for p in pending)
+            embed.add_field(
+                name=f"Pending Payments ({len(pending)})",
+                value=f"**Total Awaiting Confirmation: {pending_total:,}g**",
+                inline=False
+            )
+
+            for p in pending[:5]:  # Show max 5 pending
+                status_emoji = "Enter Code" if p.get("status") == "awaiting_confirmation" else "Pending"
+                created = p.get("created_at", "")[:10]
+                embed.add_field(
+                    name=f"{p.get('amount', 0):,}g",
+                    value=f"Status: {status_emoji}\nCreated: {created}",
+                    inline=True
+                )
+
+            if len(pending) > 5:
+                embed.add_field(
+                    name="\u200b",
+                    value=f"*...and {len(pending) - 5} more pending*",
+                    inline=False
+                )
+        else:
+            embed.add_field(
+                name="No Pending Payments",
+                value="You have no pending payments. Keep boosting!",
+                inline=False
+            )
+
+        embed.add_field(
+            name="How to Confirm Payments",
+            value=(
+                "1. Admin initiates payment and receives a code\n"
+                "2. Admin sends you gold in-game\n"
+                "3. Admin shares the payment code with you\n"
+                "4. Use `/confirm-payment <code>` to verify receipt"
+            ),
+            inline=False
+        )
+
+        embed.set_footer(text="Check your full earnings history on the website!")
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="schedule", description="Schedule a boost for a specific time")
     async def schedule_boost(self, interaction: discord.Interaction):

@@ -8,7 +8,9 @@ import os
 import secrets
 
 from app.database import get_db
-from app.models.order import Order, OrderStatus, Faction, Region, BoostStep
+from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
+from datetime import timedelta
+import random
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
@@ -978,3 +980,304 @@ async def get_booster_orders(
         })
 
     return {"orders": response}
+
+
+# ==================== ROLL SYSTEM BOT ENDPOINTS ====================
+
+class StartRollBotRequest(BaseModel):
+    roll_duration_minutes: int = 5
+
+
+class RollBotRequest(BaseModel):
+    discord_id: str
+
+
+@router.post("/orders/{order_number}/start-roll")
+async def bot_start_roll(
+    order_number: str,
+    data: StartRollBotRequest,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Start roll period for an order (bot endpoint)."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.CONFIRMED:
+        raise HTTPException(status_code=400, detail="Order must be confirmed to start roll")
+
+    # Get service name
+    service_name = "[Unknown]"
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+        if service:
+            service_name = service.name
+
+    # Set roll end time and change status
+    order.status = OrderStatus.ROLLING
+    order.roll_ends_at = datetime.utcnow() + timedelta(minutes=data.roll_duration_minutes)
+
+    await db.commit()
+    await db.refresh(order)
+
+    return {
+        "order_number": order.order_number,
+        "status": "rolling",
+        "roll_ends_at": order.roll_ends_at.isoformat(),
+        "service_name": service_name,
+        "total_gold": order.total_gold,
+        "booster_earnings": int(order.total_gold * 0.7)
+    }
+
+
+@router.post("/orders/{order_number}/roll")
+async def bot_roll_on_order(
+    order_number: str,
+    data: RollBotRequest,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Booster rolls on an order via Discord bot."""
+    # Get user by discord_id
+    user_result = await db.execute(
+        select(User).where(User.discord_id == data.discord_id)
+    )
+    user = user_result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only boosters can roll on orders")
+
+    # Get order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.ROLLING:
+        raise HTTPException(status_code=400, detail="Order is not open for rolling")
+
+    # Check if roll period has ended
+    if order.roll_ends_at and datetime.utcnow() > order.roll_ends_at:
+        raise HTTPException(status_code=400, detail="Roll period has ended")
+
+    # Check if user already rolled
+    existing_roll_result = await db.execute(
+        select(OrderRoll).where(
+            OrderRoll.order_id == order.id,
+            OrderRoll.booster_id == user.id
+        )
+    )
+    if existing_roll_result.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="You have already rolled on this order")
+
+    # Generate random roll value (1-100)
+    roll_value = random.randint(1, 100)
+
+    # Create roll entry
+    new_roll = OrderRoll(
+        order_id=order.id,
+        booster_id=user.id,
+        roll_value=roll_value
+    )
+    db.add(new_roll)
+    await db.commit()
+
+    # Get all rolls for this order
+    rolls_result = await db.execute(
+        select(OrderRoll)
+        .join(User, OrderRoll.booster_id == User.id)
+        .where(OrderRoll.order_id == order.id)
+        .order_by(OrderRoll.roll_value.desc())
+    )
+    all_rolls = rolls_result.scalars().all()
+
+    # Get usernames for rolls
+    roll_list = []
+    for roll in all_rolls:
+        booster_result = await db.execute(select(User).where(User.id == roll.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        roll_list.append({
+            "discord_id": booster.discord_id if booster else None,
+            "username": booster.discord_username if booster else "Unknown",
+            "roll_value": roll.roll_value,
+            "rolled_at": roll.rolled_at.isoformat()
+        })
+
+    return {
+        "order_number": order.order_number,
+        "your_roll": roll_value,
+        "all_rolls": roll_list,
+        "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None
+    }
+
+
+@router.get("/orders/{order_number}/rolls")
+async def bot_get_rolls(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get all rolls for an order."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Get all rolls for this order
+    rolls_result = await db.execute(
+        select(OrderRoll)
+        .where(OrderRoll.order_id == order.id)
+        .order_by(OrderRoll.roll_value.desc())
+    )
+    all_rolls = rolls_result.scalars().all()
+
+    # Get usernames for rolls
+    roll_list = []
+    for roll in all_rolls:
+        booster_result = await db.execute(select(User).where(User.id == roll.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        roll_list.append({
+            "discord_id": booster.discord_id if booster else None,
+            "username": booster.discord_username if booster else "Unknown",
+            "roll_value": roll.roll_value,
+            "rolled_at": roll.rolled_at.isoformat()
+        })
+
+    return {
+        "order_number": order.order_number,
+        "status": order.status.value,
+        "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
+        "rolls": roll_list,
+        "roll_count": len(roll_list)
+    }
+
+
+@router.post("/orders/{order_number}/end-roll")
+async def bot_end_roll(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """End roll period and determine winner."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.ROLLING:
+        raise HTTPException(status_code=400, detail="Order is not in rolling state")
+
+    # Get all rolls for this order
+    rolls_result = await db.execute(
+        select(OrderRoll)
+        .where(OrderRoll.order_id == order.id)
+        .order_by(OrderRoll.roll_value.desc())
+    )
+    all_rolls = rolls_result.scalars().all()
+
+    if not all_rolls:
+        # No rolls - revert to confirmed
+        order.status = OrderStatus.CONFIRMED
+        order.roll_ends_at = None
+        await db.commit()
+        return {
+            "order_number": order.order_number,
+            "winner": None,
+            "message": "No boosters rolled. Order returned to confirmed status."
+        }
+
+    # Winner is highest roll
+    winning_roll = all_rolls[0]
+    winner_result = await db.execute(select(User).where(User.id == winning_roll.booster_id))
+    winner = winner_result.scalar_one()
+
+    # Assign order to winner
+    order.booster_id = winner.id
+    order.roll_winner_id = winner.id
+    order.status = OrderStatus.IN_PROGRESS
+    order.started_at = datetime.utcnow()
+    order.roll_ends_at = None
+
+    await db.commit()
+
+    # Build roll list for response
+    roll_list = []
+    for roll in all_rolls:
+        booster_result = await db.execute(select(User).where(User.id == roll.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        roll_list.append({
+            "discord_id": booster.discord_id if booster else None,
+            "username": booster.discord_username if booster else "Unknown",
+            "roll_value": roll.roll_value
+        })
+
+    return {
+        "order_number": order.order_number,
+        "winner": {
+            "discord_id": winner.discord_id,
+            "username": winner.discord_username,
+            "roll_value": winning_roll.roll_value
+        },
+        "all_rolls": roll_list,
+        "status": "in_progress"
+    }
+
+
+@router.get("/orders/rolling")
+async def bot_get_rolling_orders(
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get all orders currently open for rolling."""
+    result = await db.execute(
+        select(Order)
+        .where(Order.status == OrderStatus.ROLLING)
+        .order_by(Order.roll_ends_at.asc())
+    )
+    orders = result.scalars().all()
+
+    response = []
+    for order in orders:
+        # Get service name
+        service_name = "[Unknown]"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+
+        # Count rolls
+        rolls_count_result = await db.execute(
+            select(func.count(OrderRoll.id)).where(OrderRoll.order_id == order.id)
+        )
+        roll_count = rolls_count_result.scalar() or 0
+
+        response.append({
+            "order_number": order.order_number,
+            "service_name": service_name,
+            "total_gold": order.total_gold,
+            "booster_earnings": int(order.total_gold * 0.7),
+            "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
+            "roll_count": roll_count,
+            "region": order.region.value
+        })
+
+    return {"rolling_orders": response}

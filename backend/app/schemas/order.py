@@ -72,6 +72,17 @@ class OrderUpdate(BaseModel):
     discord_channel_id: str | None = None
 
 
+class OrderRollResponse(BaseModel):
+    id: UUID
+    booster_id: UUID
+    booster_username: str | None = None
+    roll_value: int
+    rolled_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class OrderResponse(OrderBase):
     id: UUID
     order_number: str
@@ -85,6 +96,12 @@ class OrderResponse(OrderBase):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+    # Roll system fields
+    roll_ends_at: datetime | None = None
+    roll_count: int = 0
+    # Customer Discord info
+    customer_discord_username: str | None = None
+    customer_discord_avatar: str | None = None
 
     class Config:
         from_attributes = True
@@ -104,3 +121,32 @@ class OrderListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class OrderRollCreate(BaseModel):
+    """Request to roll on an order."""
+    pass  # No extra fields needed, roll value is generated server-side
+
+
+class OrderRollResult(BaseModel):
+    """Result of a roll attempt."""
+    order_id: UUID
+    order_number: str
+    roll_value: int
+    current_rolls: list[OrderRollResponse]
+    roll_ends_at: datetime | None
+
+
+class StartRollRequest(BaseModel):
+    """Request to start rolling for an order (admin only)."""
+    roll_duration_minutes: int = 5  # Default 5 minutes
+
+
+class RollWinnerResponse(BaseModel):
+    """Response when determining roll winner."""
+    order_id: UUID
+    order_number: str
+    winner_id: UUID | None
+    winner_username: str | None
+    winning_roll: int | None
+    all_rolls: list[OrderRollResponse]

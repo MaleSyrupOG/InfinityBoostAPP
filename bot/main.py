@@ -1227,7 +1227,8 @@ async def help_command(interaction: discord.Interaction):
             "`/booster available` - Toggle your availability\n"
             "`/booster myorders` - View your assigned orders\n"
             "`/booster complete <order>` - Mark order complete\n"
-            "`/booster earnings` - View your earnings stats\n"
+            "`/my-earnings` - View your pending payments\n"
+            "`/confirm-payment <code>` - Confirm payment receipt\n"
             "*Click the Roll button on orders to claim them*"
         ),
         inline=False

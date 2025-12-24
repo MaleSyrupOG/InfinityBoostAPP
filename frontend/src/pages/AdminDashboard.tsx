@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse } from '../services/api'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse } from '../services/api'
 import { Navigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -15,9 +15,10 @@ const categoryOptions = [
   { value: 'GIFT_CARD', label: 'Gift Cards' },
 ]
 
-const statusConfig = {
+const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
   confirmed: { label: 'Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
+  rolling: { label: 'Rolling', color: 'text-purple-400', bg: 'bg-purple-400/20' },
   in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
   completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
   cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
@@ -47,6 +48,7 @@ interface Transaction {
   realm_received: string
   payment_method: string | null
   confirmed_by_discord_id: string | null
+  confirmed_by_discord_username: string | null
   confirmed_at: string | null
   notes: string | null
   created_at: string
@@ -80,6 +82,11 @@ function AdminDashboard() {
   const [showServiceImport, setShowServiceImport] = useState(false)
   const [serviceImportResult, setServiceImportResult] = useState<any>(null)
   const serviceImportRef = useRef<HTMLInputElement>(null)
+
+  // Booster Payment Code System
+  const [initiatingPayment, setInitiatingPayment] = useState<any>(null)
+  const [generatedPaymentCode, setGeneratedPaymentCode] = useState<string | null>(null)
+  const [paymentCodeCopied, setPaymentCodeCopied] = useState(false)
 
   const { data: statsData } = useQuery({
     queryKey: ['admin-stats'],
@@ -127,6 +134,38 @@ function AdminDashboard() {
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'booster-pays',
+  })
+
+  const { data: boosterPaymentsData, isLoading: paymentsLoading } = useQuery({
+    queryKey: ['admin-booster-payments'],
+    queryFn: () => boosterPaymentsApi.list({ page_size: 50 }),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'booster-pays',
+  })
+
+  const initiatePaymentMutation = useMutation({
+    mutationFn: (data: { booster_id: string; amount: number; notes?: string }) =>
+      boosterPaymentsApi.initiate(data),
+    onSuccess: (response) => {
+      setGeneratedPaymentCode(response.data.payment_code)
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-payments'] })
+    },
+  })
+
+  const markPaymentSentMutation = useMutation({
+    mutationFn: (paymentId: string) => boosterPaymentsApi.markSent(paymentId),
+    onSuccess: () => {
+      setInitiatingPayment(null)
+      setGeneratedPaymentCode(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-payments'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    },
+  })
+
+  const cancelPaymentMutation = useMutation({
+    mutationFn: (paymentId: string) => boosterPaymentsApi.cancel(paymentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-payments'] })
+    },
   })
 
   const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
@@ -417,6 +456,14 @@ function AdminDashboard() {
     },
   })
 
+  const deleteApplicationMutation = useMutation({
+    mutationFn: (id: string) => boosterApplicationsApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-application-stats'] })
+    },
+  })
+
   const banUserMutation = useMutation({
     mutationFn: ({ id, ban, reason }: { id: string; ban: boolean; reason?: string }) =>
       adminApi.banUser(id, ban, reason),
@@ -515,10 +562,10 @@ function AdminDashboard() {
             <div className="text-gray-400 text-xs sm:text-sm">Pending</div>
           </div>
           <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-3xl font-bold text-wow-gold">
+            <div className="text-lg sm:text-3xl font-bold text-green-400">
               {formatGold(stats.total_gold_earned)}g
             </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Gold Earned</div>
+            <div className="text-gray-400 text-xs sm:text-sm">Net Gold (30%)</div>
           </div>
         </div>
 
@@ -578,13 +625,24 @@ function AdminDashboard() {
                     {orders.map((order) => (
                       <tr key={order.id} className="border-b border-gray-800">
                         <td className="py-4 pr-4 font-mono">{order.order_number}</td>
-                        <td className="py-4 pr-4">{order.customer_id.slice(0, 8)}...</td>
+                        <td className="py-4 pr-4">
+                          <div className="flex items-center space-x-2">
+                            {order.customer_discord_avatar && (
+                              <img
+                                src={order.customer_discord_avatar}
+                                alt=""
+                                className="w-6 h-6 rounded-full"
+                              />
+                            )}
+                            <span>{order.customer_discord_username || 'Unknown'}</span>
+                          </div>
+                        </td>
                         <td className="py-4 pr-4">
                           {order.character_name}-{order.character_realm}
                         </td>
                         <td className="py-4 pr-4">
-                          <span className={`px-2 py-1 rounded text-sm ${statusConfig[order.status].bg} ${statusConfig[order.status].color}`}>
-                            {statusConfig[order.status].label}
+                          <span className={`px-2 py-1 rounded text-sm ${statusConfig[order.status]?.bg || 'bg-gray-400/20'} ${statusConfig[order.status]?.color || 'text-gray-400'}`}>
+                            {statusConfig[order.status]?.label || order.status}
                           </span>
                         </td>
                         <td className="py-4 pr-4">
@@ -891,7 +949,7 @@ function AdminDashboard() {
                             {t.payment_method || '-'}
                           </td>
                           <td className="py-3 text-sm text-gray-400">
-                            {t.confirmed_by_discord_id ? `<@${t.confirmed_by_discord_id}>` : '-'}
+                            {t.confirmed_by_discord_username || '-'}
                           </td>
                         </tr>
                       ))}
@@ -913,27 +971,106 @@ function AdminDashboard() {
         {/* Booster Pays Tab */}
         {activeTab === 'booster-pays' && (
           <div className="space-y-4 sm:space-y-6">
+            {/* Payment History - Active Payments */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Payment History</h2>
+              {paymentsLoading ? (
+                <div className="text-center py-4 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Booster</th>
+                        <th className="pb-3 pr-4">Amount</th>
+                        <th className="pb-3 pr-4">Status</th>
+                        <th className="pb-3 pr-4">Initiated</th>
+                        <th className="pb-3 pr-4">Confirmed</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {boosterPaymentsData?.data?.payments?.map((payment: any) => (
+                        <tr key={payment.id} className="border-b border-gray-800">
+                          <td className="py-3 pr-4">{payment.booster_name}</td>
+                          <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
+                          <td className="py-3 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400' :
+                              payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400' :
+                              payment.status === 'pending' ? 'bg-blue-500/20 text-blue-400' :
+                              payment.status === 'expired' ? 'bg-red-500/20 text-red-400' :
+                              'bg-gray-500/20 text-gray-400'
+                            }`}>
+                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Booster' : payment.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-sm text-gray-400">
+                            {new Date(payment.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="py-3 pr-4 text-sm">
+                            {payment.confirmed_at ? (
+                              <span className="text-green-400">{new Date(payment.confirmed_at).toLocaleDateString()}</span>
+                            ) : (
+                              <span className="text-gray-500">-</span>
+                            )}
+                          </td>
+                          <td className="py-3">
+                            {(payment.status === 'pending' || payment.status === 'awaiting_confirmation') && (
+                              <button
+                                onClick={() => cancelPaymentMutation.mutate(payment.id)}
+                                className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {(!boosterPaymentsData?.data?.payments || boosterPaymentsData.data.payments.length === 0) && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-gray-400">
+                            No payments yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
             {/* Booster Totals Summary */}
             <div className="card p-4 sm:p-6">
-              <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Payment Summary</h2>
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Earnings Summary</h2>
               {earningsLoading ? (
                 <div className="text-center py-8 text-gray-400">Loading...</div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {boosterEarningsData?.data?.booster_totals?.map((booster: any) => (
                     <div key={booster.booster_id} className="bg-wow-accent rounded-lg p-4">
-                      <div className="flex items-center space-x-3 mb-3">
-                        {booster.booster_avatar && (
-                          <img
-                            src={booster.booster_avatar}
-                            alt={booster.booster_name}
-                            className="w-10 h-10 rounded-full"
-                          />
-                        )}
-                        <div>
-                          <div className="font-bold">{booster.booster_name}</div>
-                          <div className="text-sm text-gray-400">{booster.order_count} orders</div>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center space-x-3">
+                          {booster.booster_avatar && (
+                            <img
+                              src={booster.booster_avatar}
+                              alt={booster.booster_name}
+                              className="w-10 h-10 rounded-full"
+                            />
+                          )}
+                          <div>
+                            <div className="font-bold">{booster.booster_name}</div>
+                            <div className="text-sm text-gray-400">{booster.order_count} orders</div>
+                          </div>
                         </div>
+                        {booster.total_unpaid > 0 && (
+                          <button
+                            onClick={() => setInitiatingPayment(booster)}
+                            className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded font-medium"
+                          >
+                            Pay Now
+                          </button>
+                        )}
                       </div>
                       <div className="space-y-1 text-sm">
                         <div className="flex justify-between">
@@ -977,7 +1114,6 @@ function AdminDashboard() {
                       <th className="pb-3 pr-4 text-right">Booster Cut (70%)</th>
                       <th className="pb-3 pr-4 text-right">Paid Out</th>
                       <th className="pb-3 pr-4 text-right">Unpaid</th>
-                      <th className="pb-3">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1012,21 +1148,11 @@ function AdminDashboard() {
                         <td className={`py-3 pr-4 text-right font-bold ${earning.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
                           {earning.unpaid?.toLocaleString()}g
                         </td>
-                        <td className="py-3">
-                          {earning.unpaid > 0 && (
-                            <button
-                              onClick={() => setPayoutOrder(earning)}
-                              className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1 rounded"
-                            >
-                              Pay
-                            </button>
-                          )}
-                        </td>
                       </tr>
                     ))}
                     {boosterEarningsData?.data?.orders?.length === 0 && (
                       <tr>
-                        <td colSpan={9} className="py-8 text-center text-gray-400">
+                        <td colSpan={8} className="py-8 text-center text-gray-400">
                           No booster earnings yet
                         </td>
                       </tr>
@@ -1148,12 +1274,25 @@ function AdminDashboard() {
                             {formatDate(app.created_at)}
                           </td>
                           <td className="py-4">
-                            <button
-                              onClick={() => setReviewingApplication(app)}
-                              className="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded"
-                            >
-                              Review
-                            </button>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => setReviewingApplication(app)}
+                                className="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded"
+                              >
+                                Review
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (confirm('Delete this application? This cannot be undone.')) {
+                                    deleteApplicationMutation.mutate(app.id)
+                                  }
+                                }}
+                                disabled={deleteApplicationMutation.isPending}
+                                className="text-xs bg-red-600 hover:bg-red-700 px-3 py-1 rounded disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -3038,7 +3177,142 @@ function AdminDashboard() {
           </div>
         )}
 
-        {/* Booster Payout Modal */}
+        {/* Payment Code Modal */}
+        {initiatingPayment && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Pay Booster</h2>
+
+              {!generatedPaymentCode ? (
+                // Step 1: Initiate Payment
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const formData = new FormData(e.target as HTMLFormElement)
+                    initiatePaymentMutation.mutate({
+                      booster_id: initiatingPayment.booster_id,
+                      amount: parseInt(formData.get('amount') as string),
+                      notes: formData.get('notes') as string || undefined,
+                    })
+                  }}
+                >
+                  <div className="mb-4 space-y-2">
+                    <p className="text-gray-400">
+                      Booster: <span className="text-blue-400 font-bold">{initiatingPayment.booster_name}</span>
+                    </p>
+                    <p className="text-gray-400">
+                      Unpaid Balance: <span className="text-red-400 font-bold">{initiatingPayment.total_unpaid?.toLocaleString()}g</span>
+                    </p>
+                  </div>
+
+                  <div className="mb-4">
+                    <label className="block text-sm text-gray-400 mb-1">Amount to Pay</label>
+                    <input
+                      type="number"
+                      name="amount"
+                      defaultValue={initiatingPayment.total_unpaid}
+                      className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2"
+                      required
+                    />
+                  </div>
+
+                  <div className="mb-4">
+                    <label className="block text-sm text-gray-400 mb-1">Notes (optional)</label>
+                    <input
+                      type="text"
+                      name="notes"
+                      placeholder="e.g., Weekly payout"
+                      className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2"
+                    />
+                  </div>
+
+                  <div className="flex space-x-3">
+                    <button
+                      type="button"
+                      onClick={() => setInitiatingPayment(null)}
+                      className="flex-1 bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={initiatePaymentMutation.isPending}
+                      className="flex-1 bg-green-600 hover:bg-green-700 px-4 py-2 rounded disabled:opacity-50"
+                    >
+                      {initiatePaymentMutation.isPending ? 'Generating...' : 'Generate Code'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                // Step 2: Show Payment Code
+                <div>
+                  <div className="mb-4 p-4 bg-wow-accent rounded-lg text-center">
+                    <p className="text-sm text-gray-400 mb-2">Payment Code</p>
+                    <div className="flex items-center justify-center space-x-2">
+                      <span className="text-3xl font-mono font-bold text-wow-gold tracking-wider">
+                        {generatedPaymentCode}
+                      </span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(generatedPaymentCode)
+                          setPaymentCodeCopied(true)
+                          setTimeout(() => setPaymentCodeCopied(false), 2000)
+                        }}
+                        className="p-2 hover:bg-gray-600 rounded"
+                        title="Copy to clipboard"
+                      >
+                        {paymentCodeCopied ? (
+                          <span className="text-green-400 text-sm">Copied!</span>
+                        ) : (
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mb-4 p-4 bg-blue-900/30 border border-blue-500/30 rounded-lg">
+                    <h3 className="font-bold text-blue-400 mb-2">Instructions:</h3>
+                    <ol className="text-sm text-gray-300 space-y-1 list-decimal list-inside">
+                      <li>Trade the gold to the booster in-game</li>
+                      <li>Share this code with them (whisper or trade note)</li>
+                      <li>Booster enters the code on their dashboard or Discord</li>
+                      <li>Payment is marked complete when they confirm</li>
+                    </ol>
+                  </div>
+
+                  <div className="flex space-x-3">
+                    <button
+                      onClick={() => {
+                        setInitiatingPayment(null)
+                        setGeneratedPaymentCode(null)
+                      }}
+                      className="flex-1 bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded"
+                    >
+                      Close
+                    </button>
+                    <button
+                      onClick={() => {
+                        // Find the payment ID from the response and mark as sent
+                        const paymentId = initiatePaymentMutation.data?.data?.id
+                        if (paymentId) {
+                          markPaymentSentMutation.mutate(paymentId)
+                        }
+                      }}
+                      disabled={markPaymentSentMutation.isPending}
+                      className="flex-1 bg-green-600 hover:bg-green-700 px-4 py-2 rounded disabled:opacity-50"
+                    >
+                      {markPaymentSentMutation.isPending ? 'Saving...' : 'Payment Sent'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Booster Payout Modal (Legacy) */}
         {payoutOrder && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-wow-card rounded-lg p-6 max-w-md w-full">

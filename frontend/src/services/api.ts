@@ -74,14 +74,20 @@ export const servicesApi = {
 
 // Orders
 export const ordersApi = {
-  list: (params?: { status?: string; page?: number; page_size?: number }) =>
+  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean }) =>
     api.get('/orders', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),
   create: (data: CreateOrderData) => api.post('/orders', data),
   update: (id: string, data: UpdateOrderData) => api.patch(`/orders/${id}`, data),
-  claim: (id: string) => api.post(`/orders/${id}/claim`),
   complete: (id: string) => api.post(`/orders/${id}/complete`),
+  // Roll system
+  getActiveRolls: () => api.get('/orders/rolling/active'),
+  roll: (id: string) => api.post(`/orders/${id}/roll`),
+  getRolls: (id: string) => api.get(`/orders/${id}/rolls`),
+  startRoll: (id: string, durationMinutes: number = 5) =>
+    api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
+  endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
 }
 
 // Admin
@@ -180,6 +186,26 @@ export const notificationsApi = {
   delete: (id: string) => api.delete(`/notifications/${id}`),
 }
 
+// Booster Payments (secure payment code verification)
+export const boosterPaymentsApi = {
+  // Admin endpoints
+  initiate: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
+    api.post('/booster-payments/initiate', data),
+  markSent: (paymentId: string) =>
+    api.post(`/booster-payments/${paymentId}/mark-sent`),
+  getCode: (paymentId: string) =>
+    api.get(`/booster-payments/${paymentId}/code`),
+  cancel: (paymentId: string) =>
+    api.post(`/booster-payments/${paymentId}/cancel`),
+  list: (params?: { status?: string; booster_id?: string; page?: number; page_size?: number }) =>
+    api.get('/booster-payments', { params }),
+
+  // Booster endpoints
+  getMyPayments: () => api.get('/booster-payments/my-payments'),
+  confirm: (paymentCode: string) =>
+    api.post('/booster-payments/confirm', { payment_code: paymentCode }),
+}
+
 // Types
 export interface User {
   id: string
@@ -238,7 +264,7 @@ export interface Order {
   customer_id: string
   booster_id: string | null
   service_id: string
-  status: 'pending' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled'
+  status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   gold_paid: number
   selected_options: Record<string, unknown> | null
@@ -252,6 +278,13 @@ export interface Order {
   created_at: string
   updated_at: string
   completed_at: string | null
+  // Roll system fields
+  roll_ends_at: string | null
+  roll_count: number
+  service_name?: string
+  // Customer Discord info
+  customer_discord_username?: string | null
+  customer_discord_avatar?: string | null
 }
 
 export interface CreateServiceData {
@@ -484,6 +517,8 @@ export const boosterApplicationsApi = {
     api.get<BoosterApplication>(`/admin/booster-applications/${id}`),
   review: (id: string, data: BoosterApplicationReview) =>
     api.patch<BoosterApplication>(`/admin/booster-applications/${id}/review`, data),
+  delete: (id: string) =>
+    api.delete(`/admin/booster-applications/${id}`),
 }
 
 // ==================== CUSTOMER EXPERIENCE ====================

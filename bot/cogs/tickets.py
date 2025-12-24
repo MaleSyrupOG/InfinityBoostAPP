@@ -78,6 +78,71 @@ class APIClient:
                 print(f"API Connection Error: {e}")
                 return None
 
+    async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
+        """Start roll period for an order."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/orders/{order_number}/start-roll",
+                    json={"roll_duration_minutes": duration_minutes},
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def roll_on_order(self, order_number: str, discord_id: str) -> dict | None:
+        """Booster rolls on an order. Returns roll value and all current rolls."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/orders/{order_number}/roll",
+                    json={"discord_id": discord_id},
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    elif resp.status == 400:
+                        data = await resp.json()
+                        return {"error": data.get("detail", "Roll failed")}
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def get_order_rolls(self, order_number: str) -> dict | None:
+        """Get all rolls for an order."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.get(
+                    f"{self.base_url}/bot/orders/{order_number}/rolls",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def end_roll(self, order_number: str) -> dict | None:
+        """End roll period and determine winner (highest roll wins)."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/orders/{order_number}/end-roll",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
 
 def is_booster_or_admin():
     """Check if user is a booster or admin."""
@@ -458,14 +523,16 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
 
 # Order Roll System
 class OrderRollView(discord.ui.View):
-    """View with Roll button for boosters to claim orders."""
+    """View with Roll button for boosters to claim orders. Uses backend API for synchronized rolls."""
 
     def __init__(self, bot, order: dict, cog):
         super().__init__(timeout=None)  # Persistent view
         self.bot = bot
         self.order = order
         self.cog = cog
-        self.rolled_boosters: list[discord.Member] = []
+        self.api = APIClient()
+        self.rolls: list[dict] = []  # Stores roll data from API {discord_id, username, roll_value}
+        self.rolled_discord_ids: set[str] = set()  # Track who has rolled locally for quick checks
         self.roll_started = False
         self.roll_task = None
         self.message = None
@@ -483,16 +550,38 @@ class OrderRollView(discord.ui.View):
                 )
                 return
 
-        # Check if already rolled
-        if interaction.user in self.rolled_boosters:
+        # Quick local check if already rolled
+        if str(interaction.user.id) in self.rolled_discord_ids:
             await interaction.response.send_message(
                 "You have already rolled for this order!",
                 ephemeral=True
             )
             return
 
-        # Add booster to roll list
-        self.rolled_boosters.append(interaction.user)
+        # Call backend API to register roll (generates random 1-100 value)
+        result = await self.api.roll_on_order(self.order["order_number"], str(interaction.user.id))
+
+        if not result:
+            await interaction.response.send_message(
+                "Failed to register roll. Please try again.",
+                ephemeral=True
+            )
+            return
+
+        if "error" in result:
+            await interaction.response.send_message(
+                result["error"],
+                ephemeral=True
+            )
+            return
+
+        # Get the roll value from API response
+        roll_value = result.get("your_roll", 0)
+        all_rolls = result.get("all_rolls", [])
+
+        # Update local tracking
+        self.rolled_discord_ids.add(str(interaction.user.id))
+        self.rolls = all_rolls
 
         # Start 10 second timer on first roll
         if not self.roll_started:
@@ -500,18 +589,16 @@ class OrderRollView(discord.ui.View):
             self.roll_task = asyncio.create_task(self.finish_roll(interaction.guild))
 
             await interaction.response.send_message(
-                f"🎲 **{interaction.user.display_name}** rolled! Timer started - 10 seconds remaining!",
+                f"🎲 **{interaction.user.display_name}** rolled **{roll_value}**! Timer started - 10 seconds remaining!",
                 ephemeral=False
             )
-            # Track the message for cleanup
             msg = await interaction.original_response()
             self.roll_messages.append(msg)
         else:
             await interaction.response.send_message(
-                f"🎲 **{interaction.user.display_name}** rolled! ({len(self.rolled_boosters)} boosters in the roll)",
+                f"🎲 **{interaction.user.display_name}** rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
                 ephemeral=False
             )
-            # Track the message for cleanup
             msg = await interaction.original_response()
             self.roll_messages.append(msg)
 
@@ -519,15 +606,20 @@ class OrderRollView(discord.ui.View):
         await self.update_embed()
 
     async def update_embed(self):
-        """Update the embed to show current rollers."""
+        """Update the embed to show current rollers with their roll values."""
         if not self.message:
             return
 
-        rollers_text = "\n".join([f"🎲 {b.display_name}" for b in self.rolled_boosters]) or "No one yet"
+        # Sort rolls by value descending to show leader at top
+        sorted_rolls = sorted(self.rolls, key=lambda x: x.get("roll_value", 0), reverse=True)
+        rollers_text = "\n".join([
+            f"{'🥇' if i == 0 else '🎲'} {r.get('username', 'Unknown')}: **{r.get('roll_value', 0)}**"
+            for i, r in enumerate(sorted_rolls)
+        ]) or "No one yet"
 
         embed = discord.Embed(
             title=f"📦 Order Available: {self.order['order_number']}",
-            description="A new order is ready for boosters! Click the button to roll.",
+            description="A new order is ready for boosters! Click the button to roll. **Highest roll wins!**",
             color=discord.Color.gold()
         )
         embed.add_field(name="Service", value=self.order["service_name"], inline=True)
@@ -536,8 +628,8 @@ class OrderRollView(discord.ui.View):
         embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=True)
 
         if self.roll_started:
-            embed.add_field(name="🎲 Boosters Rolling", value=rollers_text, inline=False)
-            embed.set_footer(text="⏱️ Roll ends in 10 seconds from first roll!")
+            embed.add_field(name="🎲 Current Rolls", value=rollers_text, inline=False)
+            embed.set_footer(text="⏱️ Roll ends in 10 seconds from first roll! Highest roll wins!")
         else:
             embed.set_footer(text="Click the button below to roll for this order!")
 
@@ -547,54 +639,88 @@ class OrderRollView(discord.ui.View):
             pass
 
     async def finish_roll(self, guild: discord.Guild):
-        """Finish the roll after 10 seconds and select a winner."""
+        """Finish the roll after 10 seconds. Highest roll wins (determined by backend)."""
         await asyncio.sleep(10)
-
-        if not self.rolled_boosters:
-            return
-
-        # Select random winner
-        winner = random.choice(self.rolled_boosters)
 
         # Disable the button
         for child in self.children:
             child.disabled = True
 
-        # Update order with booster
-        api = APIClient()
-        await api.update_order(self.order["order_number"], {
-            "booster_discord_id": str(winner.id),
-            "booster_discord_username": str(winner),
-            "booster_discord_avatar": str(winner.avatar.url) if winner.avatar else None,
-            "status": "in_progress"
-        })
+        # Call backend API to end roll and get winner
+        result = await self.api.end_roll(self.order["order_number"])
 
-        # Create ticket channel
-        ticket_channel = await self.cog.create_order_ticket(
-            guild,
-            self.order,
-            winner,
-            int(self.order["customer_discord_id"])
-        )
+        if not result:
+            # Fallback: No winner
+            try:
+                embed = discord.Embed(
+                    title=f"❌ Roll Failed: {self.order['order_number']}",
+                    description="Failed to determine winner. Please contact an admin.",
+                    color=discord.Color.red()
+                )
+                await self.message.edit(embed=embed, view=self)
+            except Exception:
+                pass
+            return
 
-        # Update order with ticket channel ID
-        if ticket_channel:
-            await api.update_order(self.order["order_number"], {
-                "discord_channel_id": str(ticket_channel.id)
-            })
+        winner_data = result.get("winner")
+        all_rolls = result.get("all_rolls", [])
 
-        # Update embed with winner
+        if not winner_data:
+            # No one rolled
+            try:
+                embed = discord.Embed(
+                    title=f"⏰ Roll Expired: {self.order['order_number']}",
+                    description="No boosters rolled for this order.",
+                    color=discord.Color.orange()
+                )
+                await self.message.edit(embed=embed, view=self)
+            except Exception:
+                pass
+            return
+
+        # Get winner Discord member
+        winner_discord_id = winner_data.get("discord_id")
+        winner_roll_value = winner_data.get("roll_value", 0)
+        winner_username = winner_data.get("username", "Unknown")
+
+        try:
+            winner = await guild.fetch_member(int(winner_discord_id))
+        except Exception:
+            winner = None
+
+        # Create ticket channel if we have the winner member
+        ticket_channel = None
+        if winner:
+            ticket_channel = await self.cog.create_order_ticket(
+                guild,
+                self.order,
+                winner,
+                int(self.order["customer_discord_id"])
+            )
+
+            # Update order with ticket channel ID
+            if ticket_channel:
+                await self.api.update_order(self.order["order_number"], {
+                    "discord_channel_id": str(ticket_channel.id)
+                })
+
+        # Update embed with winner - show all rolls sorted by value
         embed = discord.Embed(
             title=f"🎉 Order Assigned: {self.order['order_number']}",
-            description=f"**{winner.display_name}** won the roll and has been assigned!",
+            description=f"**{winner_username}** won with a roll of **{winner_roll_value}**!",
             color=discord.Color.green()
         )
         embed.add_field(name="Service", value=self.order["service_name"], inline=True)
         embed.add_field(name="Region", value=self.order["region"].upper(), inline=True)
-        embed.add_field(name="Winner", value=winner.mention, inline=True)
+        embed.add_field(name="Winner", value=f"{winner.mention if winner else winner_username} (🎲 {winner_roll_value})", inline=True)
 
-        rollers_text = "\n".join([f"{'🏆' if b == winner else '🎲'} {b.display_name}" for b in self.rolled_boosters])
-        embed.add_field(name="All Rollers", value=rollers_text, inline=False)
+        # Show all rollers with their values
+        sorted_rolls = sorted(all_rolls, key=lambda x: x.get("roll_value", 0), reverse=True)
+        rollers_text = "\n".join([
+            f"{'🏆' if r.get('discord_id') == winner_discord_id else '🎲'} {r.get('username', 'Unknown')}: **{r.get('roll_value', 0)}**"
+            for r in sorted_rolls
+        ])
+        embed.add_field(name="All Rolls", value=rollers_text or "No rolls", inline=False)
 
         if ticket_channel:
             embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
@@ -1024,6 +1150,12 @@ class BoosterCog(commands.Cog):
 
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID)
         if not channel:
+            return None
+
+        # Start the roll in the backend (changes status to ROLLING)
+        roll_result = await self.api.start_roll(order['order_number'], duration_minutes=60)
+        if not roll_result:
+            print(f"[OrderRoll] Failed to start roll for {order['order_number']}")
             return None
 
         # Calculate booster earnings (70% of gold paid)

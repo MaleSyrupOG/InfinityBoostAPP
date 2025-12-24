@@ -205,6 +205,27 @@ async def get_application(
     return BoosterApplicationResponse.model_validate(application)
 
 
+@router.delete("/admin/booster-applications/{app_id}")
+async def delete_application(
+    app_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete a booster application (admin only). For cleanup purposes."""
+    result = await db.execute(
+        select(BoosterApplication).where(BoosterApplication.id == app_id)
+    )
+    application = result.scalar_one_or_none()
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    await db.delete(application)
+    await db.commit()
+
+    return {"success": True, "message": "Application deleted"}
+
+
 @router.patch("/admin/booster-applications/{app_id}/review", response_model=BoosterApplicationResponse)
 async def review_application(
     app_id: UUID,

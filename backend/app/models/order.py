@@ -10,6 +10,7 @@ from app.database import Base
 class OrderStatus(str, enum.Enum):
     PENDING = "pending"          # Waiting for payment
     CONFIRMED = "confirmed"      # Payment received, waiting for booster
+    ROLLING = "rolling"          # Open for booster rolls
     IN_PROGRESS = "in_progress"  # Booster working on it
     COMPLETED = "completed"      # Service delivered
     CANCELLED = "cancelled"      # Order cancelled
@@ -89,6 +90,12 @@ class Order(Base):
     )
     step_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
+    # Roll system
+    roll_ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    roll_winner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
     # Timestamps (created_at indexed for sorting)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, index=True
@@ -119,6 +126,12 @@ class Order(Base):
     screenshots: Mapped[list["OrderScreenshot"]] = relationship(
         "OrderScreenshot", back_populates="order", cascade="all, delete-orphan"
     )
+    rolls: Mapped[list["OrderRoll"]] = relationship(
+        "OrderRoll", back_populates="order", cascade="all, delete-orphan"
+    )
+    roll_winner: Mapped["User | None"] = relationship(
+        "User", foreign_keys=[roll_winner_id]
+    )
 
     @property
     def is_paid(self) -> bool:
@@ -126,6 +139,30 @@ class Order(Base):
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"
+
+
+class OrderRoll(Base):
+    """Tracks booster rolls on orders."""
+    __tablename__ = "order_rolls"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    booster_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), index=True
+    )
+    roll_value: Mapped[int] = mapped_column(BigInteger)  # Random roll value 1-100
+    rolled_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    # Relationships
+    order: Mapped["Order"] = relationship("Order", back_populates="rolls")
+    booster: Mapped["User"] = relationship("User")
+
+    def __repr__(self):
+        return f"<OrderRoll order={self.order_id} booster={self.booster_id} roll={self.roll_value}>"
 
 
 # Import at bottom to avoid circular imports

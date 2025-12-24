@@ -7,14 +7,18 @@ from datetime import datetime
 import httpx
 import os
 
+from datetime import timedelta
+import random
+
 from app.database import get_db
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderRoll
 from app.models.service import Service
 from app.models.user import User, UserRole
 from app.schemas.order import (
-    OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse
+    OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
+    OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse
 )
-from app.services.auth import get_current_user, get_booster_or_admin
+from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services import gamification_service
 
@@ -78,28 +82,51 @@ async def notify_bot_order_created(
 @router.get("", response_model=OrderListResponse)
 async def list_orders(
     status: OrderStatus | None = None,
+    my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """List orders. Customers see their own, staff see all."""
-    query = select(Order)
+    """List orders. Customers see their own, staff see all (unless my_orders=true)."""
+    query = select(Order).options(selectinload(Order.customer))
 
-    # Filter by role
-    if user.role == UserRole.CUSTOMER:
+    # If my_orders=true, always filter by current user as customer (for "My Orders" page)
+    if my_orders:
+        query = query.where(Order.customer_id == user.id)
+    # Otherwise, filter by role
+    elif user.role == UserRole.CUSTOMER:
         query = query.where(Order.customer_id == user.id)
     elif user.role == UserRole.BOOSTER:
         query = query.where(
-            or_(Order.booster_id == user.id, Order.status == OrderStatus.CONFIRMED)
+            or_(
+                Order.booster_id == user.id,
+                Order.status == OrderStatus.CONFIRMED,
+                Order.status == OrderStatus.ROLLING
+            )
         )
-    # Admins see all
+    # Admins see all (when my_orders=false)
 
     if status:
         query = query.where(Order.status == status)
 
-    # Count total
-    count_result = await db.execute(select(func.count()).select_from(query.subquery()))
+    # Count total (without selectinload for counting)
+    count_query = select(Order)
+    if my_orders:
+        count_query = count_query.where(Order.customer_id == user.id)
+    elif user.role == UserRole.CUSTOMER:
+        count_query = count_query.where(Order.customer_id == user.id)
+    elif user.role == UserRole.BOOSTER:
+        count_query = count_query.where(
+            or_(
+                Order.booster_id == user.id,
+                Order.status == OrderStatus.CONFIRMED,
+                Order.status == OrderStatus.ROLLING
+            )
+        )
+    if status:
+        count_query = count_query.where(Order.status == status)
+    count_result = await db.execute(select(func.count()).select_from(count_query.subquery()))
     total = count_result.scalar() or 0
 
     # Paginate
@@ -109,8 +136,17 @@ async def list_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
+    # Build response with customer Discord info
+    order_responses = []
+    for o in orders:
+        resp = OrderResponse.model_validate(o)
+        if o.customer:
+            resp.customer_discord_username = o.customer.discord_username
+            resp.customer_discord_avatar = o.customer.discord_avatar
+        order_responses.append(resp)
+
     return OrderListResponse(
-        orders=[OrderResponse.model_validate(o) for o in orders],
+        orders=order_responses,
         total=total,
         page=page,
         page_size=page_size
@@ -270,34 +306,6 @@ async def update_order(
     return OrderResponse.model_validate(order)
 
 
-@router.post("/{order_id}/claim", response_model=OrderResponse)
-async def claim_order(
-    order_id: UUID,
-    user: User = Depends(get_booster_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Booster claims an order."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.status != OrderStatus.CONFIRMED:
-        raise HTTPException(status_code=400, detail="Order is not available for claiming")
-
-    if order.booster_id is not None:
-        raise HTTPException(status_code=400, detail="Order already claimed")
-
-    order.booster_id = user.id
-    order.status = OrderStatus.IN_PROGRESS
-
-    await db.commit()
-    await db.refresh(order)
-
-    return OrderResponse.model_validate(order)
-
-
 @router.post("/{order_id}/complete", response_model=OrderResponse)
 async def complete_order(
     order_id: UUID,
@@ -355,3 +363,296 @@ async def complete_order(
     )
 
     return OrderResponse.model_validate(order)
+
+
+# ==================== ROLL SYSTEM ENDPOINTS ====================
+
+async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, total_gold: int, service_name: str):
+    """Notify the bot that rolling has started for an order."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/roll-started",
+                json={
+                    "order_number": order_number,
+                    "roll_ends_at": roll_ends_at.isoformat(),
+                    "total_gold": total_gold,
+                    "service_name": service_name
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+            print(f"[Orders] Notified bot of roll start: {order_number}")
+    except Exception as e:
+        print(f"[Orders] Failed to notify bot of roll start: {e}")
+
+
+async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll_value: int):
+    """Notify the bot about the roll winner."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/roll-winner",
+                json={
+                    "order_number": order_number,
+                    "winner_discord_id": winner_discord_id,
+                    "roll_value": roll_value
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0
+            )
+            print(f"[Orders] Notified bot of roll winner: {order_number}")
+    except Exception as e:
+        print(f"[Orders] Failed to notify bot of roll winner: {e}")
+
+
+@router.post("/{order_id}/start-roll", response_model=OrderResponse)
+async def start_roll(
+    order_id: UUID,
+    data: StartRollRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Start roll period for an order (admin only). Order must be confirmed."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.CONFIRMED:
+        raise HTTPException(status_code=400, detail="Order must be confirmed to start roll")
+
+    # Set roll end time and change status
+    order.status = OrderStatus.ROLLING
+    order.roll_ends_at = datetime.utcnow() + timedelta(minutes=data.roll_duration_minutes)
+
+    await db.commit()
+    await db.refresh(order)
+
+    # Notify bot to announce roll in Discord
+    service_name = order.service.name if order.service else "[Unknown Service]"
+    background_tasks.add_task(
+        notify_bot_roll_started,
+        order.order_number,
+        order.roll_ends_at,
+        order.total_gold,
+        service_name
+    )
+
+    return OrderResponse.model_validate(order)
+
+
+@router.post("/{order_id}/roll", response_model=OrderRollResult)
+async def roll_on_order(
+    order_id: UUID,
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Booster rolls on an order. Only during active roll period."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.ROLLING:
+        raise HTTPException(status_code=400, detail="Order is not open for rolling")
+
+    # Check if roll period has ended
+    if order.roll_ends_at and datetime.utcnow() > order.roll_ends_at:
+        raise HTTPException(status_code=400, detail="Roll period has ended")
+
+    # Check if user already rolled
+    existing_roll = next((r for r in order.rolls if r.booster_id == user.id), None)
+    if existing_roll:
+        raise HTTPException(status_code=400, detail="You have already rolled on this order")
+
+    # Generate random roll value (1-100)
+    roll_value = random.randint(1, 100)
+
+    # Create roll entry
+    new_roll = OrderRoll(
+        order_id=order.id,
+        booster_id=user.id,
+        roll_value=roll_value
+    )
+    db.add(new_roll)
+    await db.commit()
+
+    # Refresh to get updated rolls
+    await db.refresh(order)
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one()
+
+    # Build roll responses with usernames
+    roll_responses = [
+        OrderRollResponse(
+            id=r.id,
+            booster_id=r.booster_id,
+            booster_username=r.booster.discord_username if r.booster else None,
+            roll_value=r.roll_value,
+            rolled_at=r.rolled_at
+        )
+        for r in sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+    ]
+
+    return OrderRollResult(
+        order_id=order.id,
+        order_number=order.order_number,
+        roll_value=roll_value,
+        current_rolls=roll_responses,
+        roll_ends_at=order.roll_ends_at
+    )
+
+
+@router.get("/{order_id}/rolls", response_model=list[OrderRollResponse])
+async def get_order_rolls(
+    order_id: UUID,
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get all rolls for an order."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Build roll responses with usernames, sorted by roll value descending
+    roll_responses = [
+        OrderRollResponse(
+            id=r.id,
+            booster_id=r.booster_id,
+            booster_username=r.booster.discord_username if r.booster else None,
+            roll_value=r.roll_value,
+            rolled_at=r.rolled_at
+        )
+        for r in sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+    ]
+
+    return roll_responses
+
+
+@router.post("/{order_id}/end-roll", response_model=RollWinnerResponse)
+async def end_roll(
+    order_id: UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """End roll period and determine winner (admin only). Highest roll wins."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status != OrderStatus.ROLLING:
+        raise HTTPException(status_code=400, detail="Order is not in rolling state")
+
+    # Find highest roll
+    if not order.rolls:
+        # No rolls - revert to confirmed
+        order.status = OrderStatus.CONFIRMED
+        order.roll_ends_at = None
+        await db.commit()
+        await db.refresh(order)
+
+        return RollWinnerResponse(
+            order_id=order.id,
+            order_number=order.order_number,
+            winner_id=None,
+            winner_username=None,
+            winning_roll=None,
+            all_rolls=[]
+        )
+
+    # Find winner (highest roll)
+    sorted_rolls = sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+    winning_roll = sorted_rolls[0]
+
+    # Assign order to winner
+    order.booster_id = winning_roll.booster_id
+    order.roll_winner_id = winning_roll.booster_id
+    order.status = OrderStatus.IN_PROGRESS
+    order.started_at = datetime.utcnow()
+    order.roll_ends_at = None
+
+    await db.commit()
+    await db.refresh(order)
+
+    # Build roll responses
+    roll_responses = [
+        OrderRollResponse(
+            id=r.id,
+            booster_id=r.booster_id,
+            booster_username=r.booster.discord_username if r.booster else None,
+            roll_value=r.roll_value,
+            rolled_at=r.rolled_at
+        )
+        for r in sorted_rolls
+    ]
+
+    # Notify bot about winner
+    if winning_roll.booster and winning_roll.booster.discord_id:
+        background_tasks.add_task(
+            notify_bot_roll_winner,
+            order.order_number,
+            winning_roll.booster.discord_id,
+            winning_roll.roll_value
+        )
+
+    return RollWinnerResponse(
+        order_id=order.id,
+        order_number=order.order_number,
+        winner_id=winning_roll.booster_id,
+        winner_username=winning_roll.booster.discord_username if winning_roll.booster else None,
+        winning_roll=winning_roll.roll_value,
+        all_rolls=roll_responses
+    )
+
+
+@router.get("/rolling/active", response_model=list[OrderResponse])
+async def get_active_rolls(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get all orders currently open for rolling."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.rolls))
+        .where(Order.status == OrderStatus.ROLLING)
+        .order_by(Order.roll_ends_at.asc())
+    )
+    orders = result.scalars().all()
+
+    # Add roll_count to each order response
+    responses = []
+    for order in orders:
+        response = OrderResponse.model_validate(order)
+        response.roll_count = len(order.rolls)
+        responses.append(response)
+
+    return responses

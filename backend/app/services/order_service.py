@@ -52,29 +52,41 @@ async def calculate_order_total(
 
 async def get_order_stats(db: AsyncSession) -> dict:
     """Get order statistics for admin dashboard."""
+    from sqlalchemy import text
+
     # Total orders
-    total_result = await db.execute(select(func.count(Order.id)))
+    total_result = await db.execute(select(func.count()).select_from(Order))
     total_orders = total_result.scalar() or 0
 
-    # Orders by status
+    # Orders by status - use raw SQL to avoid enum mismatch issues
     status_counts = {}
-    for status in OrderStatus:
-        result = await db.execute(
-            select(func.count(Order.id)).where(Order.status == status)
-        )
-        status_counts[status.value] = result.scalar() or 0
-
-    # Total gold earned (completed orders)
-    gold_result = await db.execute(
-        select(func.sum(Order.total_gold)).where(Order.status == OrderStatus.COMPLETED)
+    status_result = await db.execute(
+        text("SELECT status::text, COUNT(*) FROM orders GROUP BY status")
     )
-    total_gold = gold_result.scalar() or 0
+    for row in status_result:
+        # Normalize to lowercase for consistency
+        status_key = row[0].lower() if row[0] else 'unknown'
+        status_counts[status_key] = row[1]
 
-    # Orders today
-    today = datetime.utcnow().date()
+    # Ensure all expected statuses exist in the dict
+    for status_name in ['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']:
+        if status_name not in status_counts:
+            status_counts[status_name] = 0
+
+    # Net gold earned (30% company cut from completed orders)
+    gold_result = await db.execute(
+        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED'")
+    )
+    total_gold = int(gold_result.scalar() or 0)
+    net_gold = int(total_gold * 0.3)  # 30% company cut
+
+    # Orders today (using date comparison)
+    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
     today_result = await db.execute(
-        select(func.count(Order.id)).where(
-            func.date(Order.created_at) == today
+        select(func.count()).select_from(Order).where(
+            Order.created_at >= today_start,
+            Order.created_at <= today_end
         )
     )
     orders_today = today_result.scalar() or 0
@@ -82,6 +94,6 @@ async def get_order_stats(db: AsyncSession) -> dict:
     return {
         "total_orders": total_orders,
         "orders_by_status": status_counts,
-        "total_gold_earned": total_gold,
+        "total_gold_earned": net_gold,
         "orders_today": orders_today
     }

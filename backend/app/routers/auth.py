@@ -57,6 +57,13 @@ async def discord_callback(
     user_role = determine_user_role(member_data)
     is_guild_member = member_data is not None
 
+    # Block login for non-guild members
+    if not is_guild_member:
+        raise HTTPException(
+            status_code=403,
+            detail="DISCORD_MEMBERSHIP_REQUIRED"
+        )
+
     # Find or create user
     result = await db.execute(
         select(User).where(User.discord_id == discord_user["id"])

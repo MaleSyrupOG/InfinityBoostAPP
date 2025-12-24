@@ -322,7 +322,7 @@ function Layout() {
                 </p>
                 <div className="space-y-4">
                   <a
-                    href="https://discord.gg/infinityboost"
+                    href="https://discord.gg/sNNhdhGRXB"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-primary inline-flex items-center gap-2"

@@ -624,12 +624,21 @@ async def redeem_gift_card(
 @router.get("/gift-cards/{code}/balance")
 async def check_gift_card_balance(
     code: str,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
-    """Check the balance of a gift card."""
+    """Check the balance of a gift card. User must be purchaser, recipient, or admin."""
     card = await marketing_service.get_gift_card_by_code(db, code)
     if not card:
         raise HTTPException(status_code=404, detail="Gift card not found")
+
+    # Only allow access if user is purchaser, recipient, or admin
+    is_owner = card.purchased_by_id == current_user.id
+    is_recipient = card.redeemed_by_id == current_user.id
+    is_admin = current_user.role.value == 'admin'
+
+    if not (is_owner or is_recipient or is_admin):
+        raise HTTPException(status_code=403, detail="You don't have access to this gift card")
 
     return {
         "code": card.code,

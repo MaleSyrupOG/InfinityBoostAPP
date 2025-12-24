@@ -264,7 +264,7 @@ function JoinTeam() {
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <a
-                href="https://discord.gg/infinityboost"
+                href="https://discord.gg/sNNhdhGRXB"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-secondary inline-flex items-center justify-center gap-2"
@@ -311,7 +311,7 @@ function JoinTeam() {
               and unlock access to the booster application.
             </p>
             <a
-              href="https://discord.gg/infinityboost"
+              href="https://discord.gg/sNNhdhGRXB"
               target="_blank"
               rel="noopener noreferrer"
               className="btn-primary inline-flex items-center justify-center gap-2"

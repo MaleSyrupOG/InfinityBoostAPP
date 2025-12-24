@@ -37,6 +37,20 @@ Last Updated: 2025-12-24
     - User email preferences (order updates, marketing)
     - Settings page for email management
 
+=== BOOSTER PAYMENTS ===
+
+[x] Secure Payment Code Verification
+    - Admin initiates payment → system generates unique code (e.g., PAY-7X3K9M)
+    - Admin trades gold in-game and includes code in trade note/whisper
+    - Booster enters code in dashboard/Discord bot to confirm receipt
+    - Payment only marked complete after valid code entry
+    - Codes are one-time use, tied to specific payment, expire after 24h
+    - Prevents fake payments (admin needs booster to enter code)
+    - Prevents false claims (booster only has code if they received trade)
+    - Admin Dashboard: Booster Pays tab with initiate/send/view code
+    - Booster Dashboard: Earnings tab with confirm payment form
+    - Discord bot: /confirm-payment and /my-earnings commands
+
 === DISCORD FEATURES ===
 
 [ ] Booster leaderboard embed
@@ -174,3 +188,15 @@ Last Updated: 2025-12-24
     - Creates order with service_id "custom" for manual pricing
     - Success message with dashboard redirect
 [x] Removed GOLD category (not selling gold)
+[x] Booster payment verification system
+    - BoosterPayment model with unique codes and expiration
+    - Admin can initiate, mark sent, view code, cancel payments
+    - Booster confirms with code in dashboard or Discord
+    - Full payment history and earnings tracking
+[x] Roll-only order assignment
+    - Removed claim functionality (boosters must roll)
+    - Removed "Available" tab from Booster Dashboard
+    - Web and Discord rolls synchronized via same database
+[x] Admin can delete booster applications
+    - Delete button in Applications tab for cleanup
+    - Confirmation dialog before deletion

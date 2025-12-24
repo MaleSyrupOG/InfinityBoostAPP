@@ -45,6 +45,7 @@ class TransactionWithOrderResponse(TransactionResponse):
     order_number: str | None = None
     service_name: str | None = None
     customer_discord_id: str | None = None
+    confirmed_by_discord_username: str | None = None
 
     class Config:
         from_attributes = True
