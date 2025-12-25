@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Service, ordersApi, CreateOrderData } from '../services/api'
+import { getStoredReferralCode } from '../hooks/useReferral'
 
 interface OrderModalProps {
   service: Service
@@ -16,8 +17,17 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     character_class: '',
     faction: 'alliance' as 'alliance' | 'horde',
     notes: '',
+    referral_code: '',
   })
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
+
+  // Pre-fill referral code from localStorage if available
+  useEffect(() => {
+    const storedCode = getStoredReferralCode()
+    if (storedCode) {
+      setFormData(prev => ({ ...prev, referral_code: storedCode }))
+    }
+  }, [])
 
   const createOrder = useMutation({
     mutationFn: (data: CreateOrderData) => ordersApi.create(data),
@@ -36,6 +46,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       faction: formData.faction,
       region: region,
       notes: formData.notes || undefined,
+      referral_code: formData.referral_code || undefined,
     })
   }
 
@@ -204,6 +215,25 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                     }
                     placeholder="Any special requests or information..."
                   />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Referral Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    className="input"
+                    value={formData.referral_code}
+                    onChange={(e) =>
+                      setFormData({ ...formData, referral_code: e.target.value.toUpperCase() })
+                    }
+                    placeholder="Enter referral code if you have one"
+                    maxLength={20}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    Got a referral code from a friend? Enter it here!
+                  </p>
                 </div>
 
                 {createOrder.isError && (

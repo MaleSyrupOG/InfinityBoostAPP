@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { authApi } from '../services/api'
+import { authApi, marketingApi } from '../services/api'
+import { getStoredReferralCode, clearStoredReferralCode } from '../hooks/useReferral'
 
 function AuthCallback() {
   const [searchParams] = useSearchParams()
@@ -36,9 +37,24 @@ function AuthCallback() {
     const redirectUri = `${window.location.origin}/auth/callback`
     authApi
       .discordCallback(code, redirectUri)
-      .then((response) => {
+      .then(async (response) => {
         const { access_token, user } = response.data
         login(access_token, user)
+
+        // Track referral if there's a stored code
+        const referralCode = getStoredReferralCode()
+        if (referralCode) {
+          try {
+            await marketingApi.trackReferral(referralCode, window.location.href)
+            console.log(`[Referral] Successfully tracked referral with code: ${referralCode}`)
+          } catch (err) {
+            // Silently fail - user might already be referred or code invalid
+            console.log(`[Referral] Could not track referral: ${err}`)
+          } finally {
+            clearStoredReferralCode()
+          }
+        }
+
         // Redirect to the original page or dashboard
         navigate(returnUrl)
       })

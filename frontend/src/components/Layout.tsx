@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import NotificationBell from './NotificationBell'
 import { InstallPrompt } from './InstallPrompt'
 import { NotificationPrompt } from './NotificationPrompt'
+import { useReferralCapture } from '../hooks/useReferral'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -20,6 +21,9 @@ function Layout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const profileDropdownRef = useRef<HTMLDivElement>(null)
+
+  // Capture referral codes from URL (?ref=CODE)
+  useReferralCapture()
 
   // Admin preview mode for restricted page
   const isPreviewingRestricted = searchParams.get('preview') === 'restricted' && user?.role === 'admin'

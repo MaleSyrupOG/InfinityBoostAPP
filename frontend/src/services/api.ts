@@ -309,6 +309,7 @@ export interface CreateOrderData {
   region: 'eu' | 'us' | 'kr' | 'tw'
   selected_options?: Record<string, unknown>
   notes?: string
+  referral_code?: string
 }
 
 export interface UpdateOrderData {

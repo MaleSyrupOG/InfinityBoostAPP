@@ -370,6 +370,78 @@ class MarketingService:
         await db.commit()
         return True
 
+    async def process_affiliate_commission(
+        self, db: AsyncSession, order_id: uuid.UUID, customer_id: uuid.UUID, order_gold: int
+    ) -> AffiliateEarning | None:
+        """
+        Process affiliate commission when an order is completed.
+        Returns the earning record if commission was awarded, None otherwise.
+        """
+        # Check if customer was referred
+        result = await db.execute(
+            select(AffiliateReferral)
+            .options(selectinload(AffiliateReferral.affiliate))
+            .where(AffiliateReferral.referred_user_id == customer_id)
+        )
+        referral = result.scalar_one_or_none()
+
+        if not referral or not referral.affiliate:
+            return None
+
+        affiliate = referral.affiliate
+
+        # Check if affiliate is active
+        if not affiliate.is_active:
+            return None
+
+        # Check if commission already exists for this order
+        existing = await db.execute(
+            select(AffiliateEarning).where(AffiliateEarning.order_id == order_id)
+        )
+        if existing.scalar_one_or_none():
+            return None  # Already processed
+
+        # Calculate commission
+        commission_rate = affiliate.get_commission_rate()
+        commission_gold = int(order_gold * commission_rate / 100)
+
+        if commission_gold <= 0:
+            return None
+
+        # Create earning record
+        earning = AffiliateEarning(
+            affiliate_id=affiliate.id,
+            referral_id=referral.id,
+            order_id=order_id,
+            order_gold=order_gold,
+            commission_rate=commission_rate,
+            commission_gold=commission_gold,
+            status="pending"
+        )
+        db.add(earning)
+
+        # Update affiliate stats
+        affiliate.total_gold_generated += order_gold
+        affiliate.total_earnings += commission_gold
+        affiliate.available_balance += commission_gold
+
+        # Update referral stats
+        if not referral.has_purchased:
+            referral.has_purchased = True
+            referral.first_purchase_at = datetime.utcnow()
+            affiliate.successful_referrals += 1
+
+        referral.total_purchases += 1
+        referral.total_gold_spent += order_gold
+
+        # Check for tier upgrade
+        await self._check_tier_upgrade(affiliate)
+
+        await db.commit()
+        await db.refresh(earning)
+
+        return earning
+
     # ==================== GIFT CARDS ====================
 
     async def get_gift_card_denominations(self) -> list[dict]:

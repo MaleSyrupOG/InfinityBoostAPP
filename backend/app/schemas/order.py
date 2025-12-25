@@ -62,7 +62,15 @@ class OrderBase(BaseModel):
 
 
 class OrderCreate(OrderBase):
-    pass
+    referral_code: str | None = None  # Optional referral code for affiliate tracking
+
+    @field_validator('referral_code')
+    @classmethod
+    def validate_referral_code(cls, v):
+        if v is None:
+            return v
+        # Clean and uppercase the code
+        return v.strip().upper()[:20]
 
 
 class OrderUpdate(BaseModel):

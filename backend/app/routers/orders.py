@@ -21,6 +21,7 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services import gamification_service
+from app.services.marketing_service import marketing_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -255,6 +256,15 @@ async def create_order(
     await db.commit()
     await db.refresh(order)
 
+    # Track referral if code provided (links customer to affiliate)
+    if data.referral_code:
+        await marketing_service.track_referral(
+            db=db,
+            affiliate_code=data.referral_code,
+            referred_user_id=user.id,
+            source="order_checkout"
+        )
+
     # Notify bot to create payment ticket (if user has discord_id)
     if user.discord_id:
         background_tasks.add_task(
@@ -290,6 +300,11 @@ async def update_order(
         order.status = data.status
         if data.status == OrderStatus.COMPLETED:
             order.completed_at = datetime.utcnow()
+            # Process affiliate commission
+            if order.total_gold and order.total_gold > 0:
+                await marketing_service.process_affiliate_commission(
+                    db, order.id, order.customer_id, order.total_gold
+                )
 
     if data.booster_id is not None and user.role == UserRole.ADMIN:
         order.booster_id = data.booster_id
@@ -340,6 +355,12 @@ async def complete_order(
     # Gamification: Give customer a free spin token
     customer_streak = await gamification_service.get_or_create_login_streak(db, order.customer_id)
     customer_streak.spin_tokens += 1
+
+    # Process affiliate commission if customer was referred
+    if order.total_gold and order.total_gold > 0:
+        await marketing_service.process_affiliate_commission(
+            db, order.id, order.customer_id, order.total_gold
+        )
 
     await db.commit()
     await db.refresh(order)
