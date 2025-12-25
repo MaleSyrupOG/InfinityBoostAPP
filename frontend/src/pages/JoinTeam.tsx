@@ -61,10 +61,10 @@ function JoinTeam() {
   }, [user])
 
   // Check if user already applied
-  const { data: statusCheck } = useQuery({
+  const { data: statusCheck, isLoading: isCheckingStatus } = useQuery({
     queryKey: ['application-status', formData.discord_id],
     queryFn: () => boosterApplicationsApi.checkStatus(formData.discord_id),
-    enabled: !!formData.discord_id,
+    enabled: !!formData.discord_id && user?.role === 'customer', // Only check if not already a booster
   })
 
   const submitMutation = useMutation({
@@ -107,6 +107,58 @@ function JoinTeam() {
     }
 
     submitMutation.mutate(formData)
+  }
+
+  // Already a booster - show message
+  if (isAuthenticated && user && (user.role === 'booster' || user.role === 'admin')) {
+    return (
+      <div className="py-12 sm:py-20">
+        <div className="container mx-auto px-4 max-w-2xl text-center">
+          <div className="card p-8">
+            <div className="text-6xl mb-6">🎉</div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-wow-gold mb-4">
+              You're Already a Booster!
+            </h1>
+            <div className="flex items-center justify-center gap-3 mb-6">
+              {user.discord_avatar && (
+                <img src={user.discord_avatar} alt="" className="w-16 h-16 rounded-full ring-2 ring-green-500/50" />
+              )}
+              <div className="text-left">
+                <p className="text-white font-medium text-lg">{user.discord_username}</p>
+                <p className="text-green-400 text-sm flex items-center gap-1">
+                  <span>✓</span> {user.role === 'admin' ? 'Admin' : 'Verified Booster'}
+                </p>
+              </div>
+            </div>
+            <p className="text-gray-300 mb-6">
+              You already have the Booster role and can start taking orders right away!
+            </p>
+            <div className="flex flex-col sm:flex-row gap-4 justify-center">
+              <a href="/booster" className="btn-primary">
+                Go to Booster Dashboard
+              </a>
+              <a href="/services" className="btn-secondary">
+                View Available Services
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Loading state while checking application status
+  if (isAuthenticated && user?.is_guild_member && isCheckingStatus) {
+    return (
+      <div className="py-12 sm:py-20">
+        <div className="container mx-auto px-4 max-w-2xl text-center">
+          <div className="card p-8">
+            <div className="animate-spin w-12 h-12 border-4 border-wow-gold border-t-transparent rounded-full mx-auto mb-4"></div>
+            <p className="text-gray-400">Checking application status...</p>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   // Already applied - show status
