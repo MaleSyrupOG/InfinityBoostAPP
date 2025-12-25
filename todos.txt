@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-24
+Last Updated: 2025-12-25
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -110,11 +110,12 @@ Last Updated: 2025-12-24
     - Terser minification with console.log removal
     - AdminDashboard lazy data loading (only fetch on tab switch)
 
-[x] Docker resource limits
-    - db: 1 CPU, 512MB RAM
-    - backend: 2 CPUs, 1GB RAM
-    - bot: 1 CPU, 512MB RAM
+[x] Docker resource limits (Production - High)
+    - db: 4 CPUs, 4GB RAM (PostgreSQL tuned: shared_buffers=1GB, max_connections=200)
+    - backend: 4 CPUs, 4GB RAM (connection pool: 50 + 20 overflow)
+    - bot: 2 CPUs, 2GB RAM
     - frontend: 1 CPU, 512MB RAM
+    - Optimized for 500+ concurrent users
 
 === USER MANAGEMENT ===
 
@@ -216,3 +217,15 @@ Last Updated: 2025-12-24
     - Bot now checks database instead of in-memory set
     - DMs only sent once, persists across restarts
     - Added API endpoint to mark DMs as sent
+[x] Join Team page improvements
+    - Shows "Already a Booster" if user has booster/admin role
+    - Loading spinner while checking application status
+    - Prevents brief flash of application form
+[x] Complete affiliate referral system
+    - useReferral hook captures ?ref= URL parameter
+    - Stores referral code in localStorage (30-day expiry)
+    - Tracks referral on user login via AuthCallback
+    - Referral code field in checkout (pre-filled if stored)
+    - Commission calculated on order completion (5-15% by tier)
+    - Updates affiliate stats: earnings, balance, referral count
+    - Full integration with existing affiliate dashboard
