@@ -634,6 +634,24 @@ async def end_roll(
     )
 
 
+@router.post("/{order_id}/mark-cancellation-dm-sent")
+async def mark_cancellation_dm_sent(
+    order_id: UUID,
+    db: AsyncSession = Depends(get_db)
+):
+    """Mark that cancellation DM has been sent for this order (called by bot)."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    order.cancellation_dm_sent = True
+    await db.commit()
+
+    return {"success": True, "order_id": str(order_id)}
+
+
 @router.get("/rolling/active", response_model=list[OrderResponse])
 async def get_active_rolls(
     user: User = Depends(get_booster_or_admin),

@@ -334,7 +334,8 @@ async def list_bot_orders(
             "region": order.region.value,
             "booster_id": str(order.booster_id) if order.booster_id else None,
             "notes": order.notes,
-            "created_at": order.created_at.isoformat()
+            "created_at": order.created_at.isoformat(),
+            "cancellation_dm_sent": order.cancellation_dm_sent
         })
 
     return {"orders": response}
@@ -1239,6 +1240,31 @@ async def bot_end_roll(
         "all_rolls": roll_list,
         "status": "in_progress"
     }
+
+
+@router.post("/orders/{order_id}/mark-cancellation-dm-sent")
+async def bot_mark_cancellation_dm_sent(
+    order_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Mark that cancellation DM has been sent for this order (called by bot)."""
+    from uuid import UUID
+    try:
+        order_uuid = UUID(order_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid order ID format")
+
+    result = await db.execute(select(Order).where(Order.id == order_uuid))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    order.cancellation_dm_sent = True
+    await db.commit()
+
+    return {"success": True, "order_id": order_id}
 
 
 @router.get("/orders/rolling")

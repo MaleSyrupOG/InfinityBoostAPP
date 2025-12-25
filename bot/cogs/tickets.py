@@ -143,6 +143,19 @@ class APIClient:
                 print(f"API Connection Error: {e}")
                 return None
 
+    async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
+        """Mark that cancellation DM has been sent for an order."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/orders/{order_id}/mark-cancellation-dm-sent",
+                    headers=self.headers
+                ) as resp:
+                    return resp.status == 200
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return False
+
 
 def is_booster_or_admin():
     """Check if user is a booster or admin."""
@@ -963,14 +976,14 @@ class BoosterCog(commands.Cog):
 
             for order in orders:
                 order_number = order["order_number"]
+                order_id = order.get("id")
 
-                # Skip if already processed
-                if order_number in self.processed_cancellations:
+                # Skip if DM was already sent (persisted in database)
+                if order.get("cancellation_dm_sent"):
                     continue
 
-                # Only process if there's a ticket channel to clean up
-                if not order.get("discord_channel_id"):
-                    self.processed_cancellations.add(order_number)
+                # Skip if already processed in this session (local cache)
+                if order_number in self.processed_cancellations:
                     continue
 
                 print(f"[CancellationCheck] Processing cancellation for {order_number}")
@@ -979,37 +992,38 @@ class BoosterCog(commands.Cog):
                 if not guild:
                     continue
 
-                # Mark as processed immediately to prevent double processing
+                # Mark as processed immediately to prevent double processing in this session
                 self.processed_cancellations.add(order_number)
 
-                # Get the ticket channel
-                try:
-                    ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
-                    if ticket_channel:
-                        # Get cancellation reason from notes
-                        reason = None
-                        if order.get("notes") and order["notes"].startswith("Cancelled:"):
-                            reason = order["notes"].replace("Cancelled:", "").strip()
+                # Process ticket channel cleanup if exists
+                if order.get("discord_channel_id"):
+                    try:
+                        ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
+                        if ticket_channel:
+                            # Get cancellation reason from notes
+                            reason = None
+                            if order.get("notes") and order["notes"].startswith("Cancelled:"):
+                                reason = order["notes"].replace("Cancelled:", "").strip()
 
-                        # Send cancellation message to the ticket
-                        cancel_embed = discord.Embed(
-                            title="Order Cancelled",
-                            description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
-                            color=discord.Color.red()
-                        )
-                        if reason:
-                            cancel_embed.add_field(name="Reason", value=reason, inline=False)
-                        await ticket_channel.send(embed=cancel_embed)
+                            # Send cancellation message to the ticket
+                            cancel_embed = discord.Embed(
+                                title="Order Cancelled",
+                                description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
+                                color=discord.Color.red()
+                            )
+                            if reason:
+                                cancel_embed.add_field(name="Reason", value=reason, inline=False)
+                            await ticket_channel.send(embed=cancel_embed)
 
-                        # Schedule channel deletion after 60 seconds
-                        await asyncio.sleep(60)
-                        try:
-                            await ticket_channel.delete(reason=f"Order {order_number} cancelled")
-                            print(f"[CancellationCheck] Deleted ticket channel for {order_number}")
-                        except (discord.NotFound, discord.Forbidden):
-                            pass
-                except Exception as e:
-                    print(f"[CancellationCheck] Error processing channel for {order_number}: {e}")
+                            # Schedule channel deletion after 60 seconds
+                            await asyncio.sleep(60)
+                            try:
+                                await ticket_channel.delete(reason=f"Order {order_number} cancelled")
+                                print(f"[CancellationCheck] Deleted ticket channel for {order_number}")
+                            except (discord.NotFound, discord.Forbidden):
+                                pass
+                    except Exception as e:
+                        print(f"[CancellationCheck] Error processing channel for {order_number}: {e}")
 
                 # Notify customer via DM
                 try:
@@ -1054,6 +1068,11 @@ class BoosterCog(commands.Cog):
                             print(f"[CancellationCheck] Notified booster for {order_number}")
                     except Exception as e:
                         print(f"[CancellationCheck] Error notifying booster for {order_number}: {e}")
+
+                # Mark in database that cancellation DM has been sent (persists across restarts)
+                if order_id:
+                    await self.api.mark_cancellation_dm_sent(order_id)
+                    print(f"[CancellationCheck] Marked cancellation DM as sent for {order_number}")
 
         except Exception as e:
             import traceback

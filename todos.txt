@@ -211,3 +211,8 @@ Last Updated: 2025-12-24
     - Backend tracks unpaid_order_ids per booster
     - Discord bot receives payment confirmation webhook
     - Unpaid balance updates correctly after confirmation
+[x] Fixed cancellation DM spam on bot restart
+    - Added cancellation_dm_sent field to Order model
+    - Bot now checks database instead of in-memory set
+    - DMs only sent once, persists across restarts
+    - Added API endpoint to mark DMs as sent

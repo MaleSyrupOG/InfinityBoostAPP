@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, ForeignKey
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -105,6 +105,9 @@ class Order(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Cancellation tracking
+    cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Relationships
     customer: Mapped["User"] = relationship(
