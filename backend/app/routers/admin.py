@@ -287,8 +287,8 @@ async def get_booster_earnings(
 
         service = order.service  # Already loaded via selectinload
 
-        # Calculate earnings (70% of gold_paid)
-        booster_earnings = int(order.gold_paid * 0.7)
+        # Calculate earnings (65% of gold_paid)
+        booster_earnings = int(order.gold_paid * 0.65)
         paid_out = payout_map.get(order.id, 0)
         unpaid = booster_earnings - paid_out
 
@@ -331,6 +331,96 @@ async def get_booster_earnings(
     return {
         "orders": earnings,
         "booster_totals": list(booster_totals.values())
+    }
+
+
+@router.get("/advertiser-earnings")
+async def get_advertiser_earnings(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get advertiser earnings for orders with advertisers assigned."""
+    # Get all orders with advertisers assigned - EAGER LOAD advertiser and service
+    query = select(Order).options(
+        selectinload(Order.advertiser),
+        selectinload(Order.service)
+    ).where(
+        Order.advertiser_id.isnot(None),
+        Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED])
+    ).order_by(Order.created_at.desc())
+
+    result = await db.execute(query)
+    orders = result.scalars().all()
+
+    # Get all advertiser payments to calculate paid amounts
+    from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+    payment_query = select(AdvertiserPayment).where(
+        AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
+    )
+    payment_result = await db.execute(payment_query)
+    payments = payment_result.scalars().all()
+
+    # Create a map of advertiser_id -> total paid
+    paid_map = {}
+    for payment in payments:
+        if payment.advertiser_id not in paid_map:
+            paid_map[payment.advertiser_id] = 0
+        paid_map[payment.advertiser_id] += payment.amount
+
+    # Build response with advertiser earnings
+    earnings = []
+    advertiser_totals = {}  # Track totals by advertiser
+
+    for order in orders:
+        advertiser = order.advertiser  # Already loaded via selectinload
+        if not advertiser:
+            continue
+
+        service = order.service  # Already loaded via selectinload
+
+        # Calculate earnings (30% of gold_paid)
+        advertiser_earnings = int(order.gold_paid * 0.30)
+
+        # Track totals by advertiser
+        if str(advertiser.id) not in advertiser_totals:
+            advertiser_totals[str(advertiser.id)] = {
+                "id": str(advertiser.id),
+                "discord_username": advertiser.discord_username,
+                "discord_avatar": advertiser.discord_avatar,
+                "total_earnings": 0,
+                "total_paid": paid_map.get(advertiser.id, 0),
+                "unpaid": 0,
+                "completed_orders": 0,
+                "in_progress_orders": 0
+            }
+
+        advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
+
+        if order.status == OrderStatus.COMPLETED:
+            advertiser_totals[str(advertiser.id)]["completed_orders"] += 1
+        else:
+            advertiser_totals[str(advertiser.id)]["in_progress_orders"] += 1
+
+        earnings.append({
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "service_name": service.name if service else "[Custom]",
+            "advertiser_id": str(advertiser.id),
+            "advertiser_name": advertiser.discord_username,
+            "gold_paid": order.gold_paid,
+            "advertiser_earnings": advertiser_earnings,
+            "created_at": order.created_at.isoformat(),
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None
+        })
+
+    # Calculate unpaid for each advertiser
+    for adv_id, totals in advertiser_totals.items():
+        totals["unpaid"] = max(0, totals["total_earnings"] - totals["total_paid"])
+
+    return {
+        "orders": earnings,
+        "advertisers": list(advertiser_totals.values())
     }
 
 

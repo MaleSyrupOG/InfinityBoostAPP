@@ -22,7 +22,7 @@ class WoWBoostBot(commands.Bot):
 
     async def setup_hook(self):
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications"]
+        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
@@ -485,7 +485,7 @@ async def handle_application_result(request):
                         "2. **Watch for orders**: Check the orders channel\n"
                         "3. **Claim orders**: Click the Roll button on orders you want\n"
                         "4. **Complete orders**: A ticket is created for you and the customer\n"
-                        "5. **Get paid**: You earn 70% of the gold paid"
+                        "5. **Get paid**: You earn 65% of the gold paid"
                     ),
                     inline=False
                 )
@@ -1223,6 +1223,105 @@ async def handle_payment_confirmed(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_advertiser_payout(request):
+    """Handle advertiser payout webhook from backend - sends DM to advertiser."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        advertiser_discord_id = data.get("advertiser_discord_id")
+        order_number = data.get("order_number")
+        gold_amount = data.get("gold_amount", 0)
+        character_received = data.get("character_received")
+        realm_received = data.get("realm_received")
+        service_name = data.get("service_name")
+
+        print(f"[Webhook] Advertiser payout: {order_number} - {gold_amount}g to {advertiser_discord_id}")
+
+        # Send DM to advertiser
+        if advertiser_discord_id:
+            try:
+                advertiser = await bot.fetch_user(int(advertiser_discord_id))
+                if advertiser:
+                    embed = discord.Embed(
+                        title="💰 Advertiser Payout Received!",
+                        description=f"You've been paid for order **{order_number}**",
+                        color=discord.Color.gold()
+                    )
+                    embed.add_field(name="Amount (30%)", value=f"{gold_amount:,}g", inline=True)
+                    embed.add_field(name="Sent To", value=f"{character_received}-{realm_received}", inline=True)
+                    if service_name:
+                        embed.add_field(name="Service", value=service_name, inline=True)
+                    embed.set_footer(text="Thank you for advertising with Infinity Boost!")
+                    await advertiser.send(embed=embed)
+                    print(f"[Webhook] Sent payout DM to advertiser {advertiser_discord_id}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM advertiser {advertiser_discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to DM advertiser: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        print(f"[Webhook] Advertiser payout error: {e}")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_advertiser_payment_confirmed(request):
+    """Handle advertiser payment confirmation webhook from backend."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        advertiser_discord_id = data.get("advertiser_discord_id")
+        amount = data.get("amount", 0)
+        order_numbers = data.get("order_numbers", [])
+        payment_code = data.get("payment_code")
+
+        print(f"[Webhook] Advertiser payment confirmed: {payment_code} - {amount}g for {advertiser_discord_id}")
+
+        if not advertiser_discord_id:
+            return web.json_response({"error": "No advertiser_discord_id provided"}, status=400)
+
+        # Send DM to advertiser
+        try:
+            advertiser = await bot.fetch_user(int(advertiser_discord_id))
+            if advertiser:
+                embed = discord.Embed(
+                    title="✅ Advertiser Payment Confirmed!",
+                    description=f"Your payment has been verified and recorded.",
+                    color=discord.Color.green()
+                )
+                embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                embed.add_field(name="Code", value=payment_code, inline=True)
+                if order_numbers:
+                    embed.add_field(
+                        name="Orders",
+                        value=", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders",
+                        inline=False
+                    )
+                embed.set_footer(text="Thank you for advertising with Infinity Boost!")
+                await advertiser.send(embed=embed)
+                print(f"[Webhook] Sent payment confirmation DM to advertiser {advertiser_discord_id}")
+        except discord.Forbidden:
+            print(f"[Webhook] Cannot DM advertiser {advertiser_discord_id} - DMs disabled")
+        except Exception as e:
+            print(f"[Webhook] Failed to DM advertiser: {e}")
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Advertiser payment confirmed error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def handle_roll_winner(request):
     """Handle roll winner webhook from backend - creates ticket and notifies winner."""
     try:
@@ -1286,9 +1385,9 @@ async def handle_roll_winner(request):
                     })
                     print(f"[Webhook] Created ticket channel {ticket_channel.id} for {order_number}")
 
-            # Calculate booster earnings (70% of gold)
+            # Calculate booster earnings (65% of gold)
             gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-            booster_earnings = int(gold_paid * 0.7)
+            booster_earnings = int(gold_paid * 0.65)
 
             # Send DM to winner
             try:
@@ -1298,7 +1397,7 @@ async def handle_roll_winner(request):
                     color=discord.Color.green()
                 )
                 winner_embed.add_field(name="Service", value=order.get("service_name", "Unknown"), inline=True)
-                winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+                winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
                 winner_embed.add_field(name="🎲 Your Roll", value=str(roll_value), inline=True)
                 winner_embed.add_field(
                     name="Character",
@@ -1345,6 +1444,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/user-kick", handle_user_kick)
     app.router.add_post("/webhook/roll-winner", handle_roll_winner)
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
+    app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
+    app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
 
     runner = web.AppRunner(app)
     await runner.setup()
@@ -1389,6 +1490,16 @@ async def help_command(interaction: discord.Interaction):
             "`/my-earnings` - View your pending payments\n"
             "`/confirm-payment <code>` - Confirm payment receipt\n"
             "*Click the Roll button on orders to claim them*"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="Advertiser Commands",
+        value=(
+            "`/book-order` - Book an order for a customer\n"
+            "`/my-ad-orders` - View orders you've booked\n"
+            "`/ad-earnings` - View your advertiser earnings"
         ),
         inline=False
     )

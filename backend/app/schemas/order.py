@@ -76,6 +76,7 @@ class OrderCreate(OrderBase):
 class OrderUpdate(BaseModel):
     status: OrderStatus | None = None
     booster_id: UUID | None = None
+    advertiser_id: UUID | None = None
     notes: str | None = None
     discord_channel_id: str | None = None
 
@@ -97,6 +98,7 @@ class OrderResponse(OrderBase):
     service_id: UUID | None  # Override to allow NULL (deleted services)
     customer_id: UUID
     booster_id: UUID | None
+    advertiser_id: UUID | None = None
     status: OrderStatus
     total_gold: int
     gold_paid: int

@@ -7,7 +7,8 @@ from app.models.user import User, UserRole
 from app.schemas.user import UserResponse, TokenResponse, UserUpdate
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
-    get_current_user, get_discord_guild_member, determine_user_role
+    get_current_user, get_discord_guild_member, determine_user_role,
+    get_discord_roles_json
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -55,6 +56,7 @@ async def discord_callback(
     # Get guild member info to check roles
     member_data = await get_discord_guild_member(discord_user["id"])
     user_role = determine_user_role(member_data)
+    discord_roles_json = get_discord_roles_json(member_data)
     is_guild_member = member_data is not None
 
     # Block login for non-guild members
@@ -82,7 +84,8 @@ async def discord_callback(
             discord_avatar=avatar_url,
             email=discord_user.get("email"),
             role=user_role,
-            is_guild_member=is_guild_member
+            is_guild_member=is_guild_member,
+            discord_roles=discord_roles_json
         )
         db.add(user)
         await db.flush()
@@ -102,6 +105,8 @@ async def discord_callback(
         user.role = user_role
         # Update guild membership status
         user.is_guild_member = is_guild_member
+        # Store all Discord roles for multi-role dashboard access
+        user.discord_roles = discord_roles_json
 
     await db.commit()
     await db.refresh(user)

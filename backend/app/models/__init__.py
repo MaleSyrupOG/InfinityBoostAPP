@@ -31,6 +31,7 @@ from app.models.audit import (
     WebhookEventType, Webhook, WebhookDeliveryStatus, WebhookDelivery
 )
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 
 __all__ = [
     "User", "UserRole",
@@ -63,4 +64,6 @@ __all__ = [
     "WebhookEventType", "Webhook", "WebhookDeliveryStatus", "WebhookDelivery",
     # Booster Payments
     "BoosterPayment", "PaymentStatus", "generate_payment_code",
+    # Advertiser Payments
+    "AdvertiserPayment", "AdvertiserPaymentStatus",
 ]

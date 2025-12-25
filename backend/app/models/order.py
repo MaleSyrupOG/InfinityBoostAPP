@@ -55,6 +55,9 @@ class Order(Base):
     booster_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
     )
+    advertiser_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
+    )
     service_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -115,6 +118,9 @@ class Order(Base):
     )
     booster: Mapped["User | None"] = relationship(
         "User", back_populates="booster_orders", foreign_keys=[booster_id]
+    )
+    advertiser: Mapped["User | None"] = relationship(
+        "User", back_populates="advertiser_orders", foreign_keys=[advertiser_id]
     )
     service: Mapped["Service | None"] = relationship("Service", back_populates="orders")
     transactions: Mapped[list["Transaction"]] = relationship(

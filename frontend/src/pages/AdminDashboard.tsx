@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse } from '../services/api'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse, AdvertiserPayment } from '../services/api'
 import { Navigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -59,7 +59,7 @@ interface Transaction {
 function AdminDashboard() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'services' | 'transactions' | 'booster-pays' | 'applications' | 'reviews' | 'gift-cards' | 'analytics' | 'operations' | 'audit' | 'webhooks' | 'import' | 'stats'>('orders')
+  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'services' | 'transactions' | 'booster-pays' | 'advertiser-pays' | 'applications' | 'reviews' | 'gift-cards' | 'analytics' | 'operations' | 'audit' | 'webhooks' | 'import' | 'stats'>('orders')
   const [analyticsDays, setAnalyticsDays] = useState(30)
   const [slaDays, setSLADays] = useState(30)
   const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
@@ -165,6 +165,56 @@ function AdminDashboard() {
     mutationFn: (paymentId: string) => boosterPaymentsApi.cancel(paymentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-booster-payments'] })
+    },
+  })
+
+  // Advertiser payment queries and mutations
+  const [initiatingAdvertiserPayment, setInitiatingAdvertiserPayment] = useState<any>(null)
+  const [generatedAdvertiserPaymentCode, setGeneratedAdvertiserPaymentCode] = useState<string | null>(null)
+
+  const { data: advertiserEarningsData, isLoading: advertiserEarningsLoading } = useQuery({
+    queryKey: ['admin-advertiser-earnings'],
+    queryFn: () => adminApi.getAdvertiserEarnings(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'advertiser-pays',
+  })
+
+  const { data: advertiserPaymentsData, isLoading: advertiserPaymentsLoading } = useQuery({
+    queryKey: ['admin-advertiser-payments'],
+    queryFn: () => advertiserPaymentsApi.list({ page_size: 50 }),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'advertiser-pays',
+  })
+
+  const initiateAdvertiserPaymentMutation = useMutation({
+    mutationFn: (data: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
+      advertiserPaymentsApi.initiate(data),
+    onSuccess: (response) => {
+      setGeneratedAdvertiserPaymentCode(response.data.payment_code)
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+    },
+    onError: (error: any) => {
+      console.error('Failed to initiate advertiser payment:', error)
+      alert(`Failed to initiate payment: ${error.response?.data?.detail || error.message}`)
+    },
+  })
+
+  const markAdvertiserPaymentSentMutation = useMutation({
+    mutationFn: (paymentId: string) => advertiserPaymentsApi.markSent(paymentId),
+    onSuccess: () => {
+      setInitiatingAdvertiserPayment(null)
+      setGeneratedAdvertiserPaymentCode(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+    },
+    onError: (error: any) => {
+      console.error('Failed to mark advertiser payment as sent:', error)
+      alert(`Failed to mark as sent: ${error.response?.data?.detail || error.message}`)
+    },
+  })
+
+  const cancelAdvertiserPaymentMutation = useMutation({
+    mutationFn: (paymentId: string) => advertiserPaymentsApi.cancel(paymentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
     },
   })
 
@@ -565,14 +615,14 @@ function AdminDashboard() {
             <div className="text-lg sm:text-3xl font-bold text-green-400">
               {formatGold(stats.total_gold_earned)}g
             </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Net Gold (30%)</div>
+            <div className="text-gray-400 text-xs sm:text-sm">Server Revenue</div>
           </div>
         </div>
 
         {/* Tabs - scrollable on mobile */}
         <div className="overflow-x-auto mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
           <div className="flex space-x-2 sm:space-x-4 min-w-max">
-            {(['orders', 'services', 'transactions', 'booster-pays', 'applications', 'reviews', 'gift-cards', 'analytics', 'operations', 'audit', 'webhooks', 'import', 'users', 'stats'] as const).map((tab) => (
+            {(['orders', 'services', 'transactions', 'booster-pays', 'advertiser-pays', 'applications', 'reviews', 'gift-cards', 'analytics', 'operations', 'audit', 'webhooks', 'import', 'users', 'stats'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -580,7 +630,7 @@ function AdminDashboard() {
                   activeTab === tab ? 'bg-wow-gold text-black' : 'bg-wow-card hover:bg-wow-accent'
                 }`}
               >
-                {tab === 'booster-pays' ? 'Booster Pays' : tab === 'gift-cards' ? 'Gift Cards' : tab === 'audit' ? 'Audit Log' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+                {tab === 'booster-pays' ? 'Booster Pays' : tab === 'advertiser-pays' ? 'Advertiser Pays' : tab === 'gift-cards' ? 'Gift Cards' : tab === 'audit' ? 'Audit Log' : tab.charAt(0).toUpperCase() + tab.slice(1)}
               </button>
             ))}
           </div>
@@ -1111,7 +1161,7 @@ function AdminDashboard() {
                       <th className="pb-3 pr-4">Booster</th>
                       <th className="pb-3 pr-4">Status</th>
                       <th className="pb-3 pr-4 text-right">Gold Paid</th>
-                      <th className="pb-3 pr-4 text-right">Booster Cut (70%)</th>
+                      <th className="pb-3 pr-4 text-right">Booster Cut (65%)</th>
                       <th className="pb-3 pr-4 text-right">Paid Out</th>
                       <th className="pb-3 pr-4 text-right">Unpaid</th>
                     </tr>
@@ -1161,6 +1211,229 @@ function AdminDashboard() {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Advertiser Pays Tab */}
+        {activeTab === 'advertiser-pays' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Payment History - Active Payments */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Payment History</h2>
+              {advertiserPaymentsLoading ? (
+                <div className="text-center py-4 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Advertiser</th>
+                        <th className="pb-3 pr-4">Amount</th>
+                        <th className="pb-3 pr-4">Status</th>
+                        <th className="pb-3 pr-4">Initiated</th>
+                        <th className="pb-3 pr-4">Confirmed</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {advertiserPaymentsData?.data?.payments?.map((payment: AdvertiserPayment) => (
+                        <tr key={payment.id} className="border-b border-gray-800">
+                          <td className="py-3 pr-4">{payment.advertiser_name}</td>
+                          <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
+                          <td className="py-3 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400' :
+                              payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400' :
+                              payment.status === 'pending' ? 'bg-blue-500/20 text-blue-400' :
+                              payment.status === 'expired' ? 'bg-red-500/20 text-red-400' :
+                              'bg-gray-500/20 text-gray-400'
+                            }`}>
+                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Advertiser' : payment.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-sm text-gray-400">
+                            {new Date(payment.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="py-3 pr-4 text-sm">
+                            {payment.confirmed_at ? (
+                              <span className="text-green-400">{new Date(payment.confirmed_at).toLocaleDateString()}</span>
+                            ) : (
+                              <span className="text-gray-500">-</span>
+                            )}
+                          </td>
+                          <td className="py-3">
+                            {payment.status === 'pending' && (
+                              <button
+                                onClick={() => cancelAdvertiserPaymentMutation.mutate(payment.id)}
+                                className="text-red-400 hover:text-red-300 text-sm"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {(!advertiserPaymentsData?.data?.payments || advertiserPaymentsData?.data?.payments?.length === 0) && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-gray-400">
+                            No advertiser payments yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Unpaid Advertiser Earnings */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Unpaid Advertiser Earnings (30% cut)</h2>
+              {advertiserEarningsLoading ? (
+                <div className="text-center py-4 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Advertiser</th>
+                        <th className="pb-3 pr-4">Completed Orders</th>
+                        <th className="pb-3 pr-4">Total Earned</th>
+                        <th className="pb-3 pr-4">Already Paid</th>
+                        <th className="pb-3 pr-4">Unpaid</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {advertiserEarningsData?.data?.advertisers?.map((advertiser: any) => (
+                        <tr key={advertiser.id} className="border-b border-gray-800">
+                          <td className="py-3 pr-4">{advertiser.discord_username}</td>
+                          <td className="py-3 pr-4">{advertiser.completed_orders}</td>
+                          <td className="py-3 pr-4 text-wow-gold">{advertiser.total_earnings?.toLocaleString()}g</td>
+                          <td className="py-3 pr-4 text-green-400">{advertiser.total_paid?.toLocaleString()}g</td>
+                          <td className="py-3 pr-4 text-yellow-400 font-bold">{advertiser.unpaid?.toLocaleString()}g</td>
+                          <td className="py-3">
+                            {advertiser.unpaid > 0 && (
+                              <button
+                                onClick={() => setInitiatingAdvertiserPayment(advertiser)}
+                                className="btn btn-primary text-sm"
+                              >
+                                Pay
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {(!advertiserEarningsData?.data?.advertisers || advertiserEarningsData?.data?.advertisers?.length === 0) && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-gray-400">
+                            No advertiser earnings yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Initiate Advertiser Payment Modal */}
+            {initiatingAdvertiserPayment && (
+              <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+                <div className="card p-6 max-w-md w-full max-h-[90vh] overflow-y-auto">
+                  <h3 className="text-xl font-bold mb-4">Pay Advertiser: {initiatingAdvertiserPayment.discord_username}</h3>
+
+                  {!generatedAdvertiserPaymentCode ? (
+                    <form onSubmit={(e) => {
+                      e.preventDefault()
+                      const form = e.target as HTMLFormElement
+                      const amount = parseInt((form.elements.namedItem('amount') as HTMLInputElement).value)
+                      initiateAdvertiserPaymentMutation.mutate({
+                        advertiser_id: initiatingAdvertiserPayment.id,
+                        amount,
+                        notes: `Payment to ${initiatingAdvertiserPayment.discord_username}`,
+                      })
+                    }}>
+                      <div className="space-y-4">
+                        <div>
+                          <label className="block text-sm text-gray-400 mb-2">Unpaid Amount</label>
+                          <div className="text-2xl font-bold text-wow-gold">{initiatingAdvertiserPayment.unpaid?.toLocaleString()}g</div>
+                        </div>
+                        <div>
+                          <label className="block text-sm text-gray-400 mb-2">Amount to Pay</label>
+                          <input
+                            type="number"
+                            name="amount"
+                            defaultValue={initiatingAdvertiserPayment.unpaid}
+                            max={initiatingAdvertiserPayment.unpaid}
+                            min={1}
+                            className="input w-full"
+                            required
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            className="btn btn-primary flex-1"
+                            disabled={initiateAdvertiserPaymentMutation.isPending}
+                          >
+                            {initiateAdvertiserPaymentMutation.isPending ? 'Generating...' : 'Generate Code'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInitiatingAdvertiserPayment(null)
+                              setGeneratedAdvertiserPaymentCode(null)
+                            }}
+                            className="btn flex-1"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="bg-wow-accent p-4 rounded text-center">
+                        <div className="text-sm text-gray-400 mb-2">Payment Code for Advertiser</div>
+                        <div className="text-3xl font-bold text-wow-gold tracking-wider">{generatedAdvertiserPaymentCode}</div>
+                        <div className="text-sm text-gray-400 mt-2">
+                          Send this code to the advertiser after completing the gold trade
+                        </div>
+                      </div>
+                      <div className="text-sm text-gray-400">
+                        <p>1. Trade the gold to the advertiser in-game</p>
+                        <p>2. Tell them to confirm with: <code className="bg-wow-accent px-1 rounded">/confirm-payment {generatedAdvertiserPaymentCode}</code></p>
+                        <p>3. Or confirm on the Advertiser Dashboard</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => {
+                            const paymentId = initiateAdvertiserPaymentMutation.data?.data?.id
+                            if (paymentId) {
+                              markAdvertiserPaymentSentMutation.mutate(paymentId)
+                            }
+                          }}
+                          className="btn btn-primary flex-1"
+                          disabled={markAdvertiserPaymentSentMutation.isPending}
+                        >
+                          {markAdvertiserPaymentSentMutation.isPending ? 'Marking...' : 'Mark as Sent'}
+                        </button>
+                        <button
+                          onClick={() => {
+                            setInitiatingAdvertiserPayment(null)
+                            setGeneratedAdvertiserPaymentCode(null)
+                          }}
+                          className="btn flex-1"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2973,7 +3246,7 @@ function AdminDashboard() {
                     className="input"
                     placeholder="Leave as-is or enter new total"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Change this if the final price differs from the original (affects booster 70% cut)</p>
+                  <p className="text-xs text-gray-500 mt-1">Change this if the final price differs from the original (affects booster 65% cut)</p>
                 </div>
                 <div>
                   <label className="block text-sm mb-1">Gold Amount Received Now</label>

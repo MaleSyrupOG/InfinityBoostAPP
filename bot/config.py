@@ -25,6 +25,7 @@ class Config:
     # Role IDs
     ADMIN_ROLE_ID = int(os.getenv("ADMIN_ROLE_ID", "0"))
     BOOSTER_ROLE_ID = int(os.getenv("BOOSTER_ROLE_ID", "0"))
+    ADVERTISER_ROLE_ID = int(os.getenv("ADVERTISER_ROLE_ID", "0"))
 
     # Settings
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))

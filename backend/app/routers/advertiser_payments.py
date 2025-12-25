@@ -1,0 +1,401 @@
+"""Advertiser payment endpoints with secure code verification."""
+import os
+import json
+import httpx
+from uuid import UUID
+from datetime import datetime
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
+from pydantic import BaseModel
+
+from app.database import get_db
+from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
+from app.models.user import User, UserRole
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
+from app.models.order import Order
+from app.models.transaction import Transaction, TransactionType, PaymentMethod
+
+BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+
+router = APIRouter(prefix="/advertiser-payments", tags=["Advertiser Payments"])
+
+
+# === Schemas ===
+
+class InitiatePaymentRequest(BaseModel):
+    advertiser_id: UUID
+    amount: int
+    notes: str | None = None
+    order_ids: list[str] | None = None
+
+
+class InitiatePaymentResponse(BaseModel):
+    id: UUID
+    advertiser_id: UUID
+    advertiser_name: str
+    amount: int
+    payment_code: str
+    status: str
+    expires_at: datetime
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentResponse(BaseModel):
+    id: UUID
+    advertiser_id: UUID
+    advertiser_name: str
+    admin_id: UUID
+    admin_name: str
+    amount: int
+    status: str
+    created_at: datetime
+    sent_at: datetime | None
+    confirmed_at: datetime | None
+    expires_at: datetime
+    notes: str | None
+
+    class Config:
+        from_attributes = True
+
+
+class AdvertiserPaymentResponse(BaseModel):
+    id: UUID
+    amount: int
+    status: str
+    admin_name: str
+    created_at: datetime
+    sent_at: datetime | None
+    confirmed_at: datetime | None
+    expires_at: datetime
+    is_expired: bool
+
+    class Config:
+        from_attributes = True
+
+
+class ConfirmPaymentRequest(BaseModel):
+    payment_code: str
+
+
+class PaymentListResponse(BaseModel):
+    payments: list[PaymentResponse]
+    total: int
+
+
+class AdvertiserPaymentListResponse(BaseModel):
+    pending: list[AdvertiserPaymentResponse]
+    confirmed: list[AdvertiserPaymentResponse]
+    total_earned: int
+
+
+# === Admin Endpoints ===
+
+@router.post("/initiate", response_model=InitiatePaymentResponse)
+async def initiate_payment(
+    data: InitiatePaymentRequest,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Initiate a payment to an advertiser. Generates a secure payment code."""
+    result = await db.execute(select(User).where(User.id == data.advertiser_id))
+    advertiser = result.scalar_one_or_none()
+
+    if not advertiser:
+        raise HTTPException(status_code=404, detail="Advertiser not found")
+
+    # Check if user has advertiser role OR has orders as advertiser (allowing boosters who also advertise)
+    if advertiser.role not in [UserRole.ADVERTISER, UserRole.ADMIN, UserRole.BOOSTER]:
+        # Check if they have any orders as advertiser
+        order_check = await db.execute(
+            select(Order.id).where(Order.advertiser_id == advertiser.id).limit(1)
+        )
+        if not order_check.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="User has no advertiser earnings")
+
+    code = generate_payment_code()
+    while True:
+        existing = await db.execute(
+            select(AdvertiserPayment).where(AdvertiserPayment.payment_code == code)
+        )
+        if not existing.scalar_one_or_none():
+            break
+        code = generate_payment_code()
+
+    payment = AdvertiserPayment(
+        advertiser_id=data.advertiser_id,
+        admin_id=admin.id,
+        amount=data.amount,
+        payment_code=code,
+        notes=data.notes,
+        order_ids=json.dumps(data.order_ids) if data.order_ids else None,
+        status=AdvertiserPaymentStatus.PENDING.value
+    )
+
+    db.add(payment)
+    await db.commit()
+    await db.refresh(payment)
+
+    return InitiatePaymentResponse(
+        id=payment.id,
+        advertiser_id=payment.advertiser_id,
+        advertiser_name=advertiser.discord_username,
+        amount=payment.amount,
+        payment_code=payment.payment_code,
+        status=payment.status,
+        expires_at=payment.expires_at,
+        created_at=payment.created_at
+    )
+
+
+@router.post("/{payment_id}/mark-sent")
+async def mark_payment_sent(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Mark a payment as sent."""
+    result = await db.execute(
+        select(AdvertiserPayment)
+        .options(selectinload(AdvertiserPayment.advertiser))
+        .where(AdvertiserPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.status != AdvertiserPaymentStatus.PENDING.value:
+        raise HTTPException(status_code=400, detail=f"Payment is already {payment.status}")
+
+    if payment.is_expired:
+        payment.expire()
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    payment.mark_as_sent()
+    await db.commit()
+
+    return {
+        "message": "Payment marked as sent",
+        "status": payment.status,
+        "awaiting_confirmation_from": payment.advertiser.discord_username
+    }
+
+
+@router.get("/{payment_id}/code")
+async def get_payment_code(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the payment code. Only the initiating admin can view it."""
+    result = await db.execute(
+        select(AdvertiserPayment).where(AdvertiserPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.admin_id != admin.id:
+        raise HTTPException(status_code=403, detail="Only the initiating admin can view this code")
+
+    if payment.is_expired:
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    return {
+        "payment_code": payment.payment_code,
+        "expires_at": payment.expires_at
+    }
+
+
+@router.post("/{payment_id}/cancel")
+async def cancel_payment(
+    payment_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Cancel a pending payment."""
+    result = await db.execute(
+        select(AdvertiserPayment).where(AdvertiserPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
+        raise HTTPException(status_code=400, detail="Cannot cancel a confirmed payment")
+
+    payment.cancel()
+    await db.commit()
+
+    return {"message": "Payment cancelled", "status": payment.status}
+
+
+@router.get("", response_model=PaymentListResponse)
+async def list_payments(
+    status: AdvertiserPaymentStatus | None = None,
+    advertiser_id: UUID | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all advertiser payments (admin only)."""
+    query = select(AdvertiserPayment).options(
+        selectinload(AdvertiserPayment.advertiser),
+        selectinload(AdvertiserPayment.admin)
+    )
+
+    if status:
+        query = query.where(AdvertiserPayment.status == status)
+    if advertiser_id:
+        query = query.where(AdvertiserPayment.advertiser_id == advertiser_id)
+
+    count_query = select(func.count()).select_from(AdvertiserPayment)
+    if status:
+        count_query = count_query.where(AdvertiserPayment.status == status)
+    if advertiser_id:
+        count_query = count_query.where(AdvertiserPayment.advertiser_id == advertiser_id)
+
+    count_result = await db.execute(count_query)
+    total = count_result.scalar() or 0
+
+    query = query.order_by(AdvertiserPayment.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
+
+    result = await db.execute(query)
+    payments = result.scalars().all()
+
+    return PaymentListResponse(
+        payments=[
+            PaymentResponse(
+                id=p.id,
+                advertiser_id=p.advertiser_id,
+                advertiser_name=p.advertiser.discord_username if p.advertiser else "Unknown",
+                admin_id=p.admin_id,
+                admin_name=p.admin.discord_username if p.admin else "Unknown",
+                amount=p.amount,
+                status=p.status,
+                created_at=p.created_at,
+                sent_at=p.sent_at,
+                confirmed_at=p.confirmed_at,
+                expires_at=p.expires_at,
+                notes=p.notes
+            )
+            for p in payments
+        ],
+        total=total
+    )
+
+
+# === Advertiser Endpoints ===
+
+@router.get("/my-payments", response_model=AdvertiserPaymentListResponse)
+async def get_my_payments(
+    user: User = Depends(get_advertiser_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the current advertiser's payments."""
+    result = await db.execute(
+        select(AdvertiserPayment)
+        .options(selectinload(AdvertiserPayment.admin))
+        .where(AdvertiserPayment.advertiser_id == user.id)
+        .order_by(AdvertiserPayment.created_at.desc())
+    )
+    payments = result.scalars().all()
+
+    for p in payments:
+        if p.is_expired and p.status not in [AdvertiserPaymentStatus.CONFIRMED.value, AdvertiserPaymentStatus.CANCELLED.value, AdvertiserPaymentStatus.EXPIRED.value]:
+            p.expire()
+    await db.commit()
+
+    pending = [
+        AdvertiserPaymentResponse(
+            id=p.id,
+            amount=p.amount,
+            status=p.status,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            is_expired=p.is_expired
+        )
+        for p in payments
+        if p.status in [AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value]
+    ]
+
+    confirmed = [
+        AdvertiserPaymentResponse(
+            id=p.id,
+            amount=p.amount,
+            status=p.status,
+            admin_name=p.admin.discord_username if p.admin else "Unknown",
+            created_at=p.created_at,
+            sent_at=p.sent_at,
+            confirmed_at=p.confirmed_at,
+            expires_at=p.expires_at,
+            is_expired=False
+        )
+        for p in payments
+        if p.status == AdvertiserPaymentStatus.CONFIRMED.value
+    ]
+
+    total_earned = sum(p.amount for p in payments if p.status == AdvertiserPaymentStatus.CONFIRMED.value)
+
+    return AdvertiserPaymentListResponse(
+        pending=pending,
+        confirmed=confirmed,
+        total_earned=total_earned
+    )
+
+
+@router.post("/confirm", response_model=dict)
+async def confirm_payment(
+    data: ConfirmPaymentRequest,
+    user: User = Depends(get_advertiser_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Confirm payment receipt using the payment code."""
+    code = data.payment_code.strip().upper()
+
+    result = await db.execute(
+        select(AdvertiserPayment)
+        .options(selectinload(AdvertiserPayment.admin), selectinload(AdvertiserPayment.advertiser))
+        .where(AdvertiserPayment.payment_code == code)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Invalid payment code")
+
+    if payment.advertiser_id != user.id:
+        raise HTTPException(status_code=403, detail="This payment code is not for you")
+
+    if payment.status == AdvertiserPaymentStatus.CONFIRMED.value:
+        raise HTTPException(status_code=400, detail="Payment already confirmed")
+
+    if payment.status == AdvertiserPaymentStatus.CANCELLED.value:
+        raise HTTPException(status_code=400, detail="Payment was cancelled")
+
+    if payment.status == AdvertiserPaymentStatus.EXPIRED.value or payment.is_expired:
+        payment.expire()
+        await db.commit()
+        raise HTTPException(status_code=400, detail="Payment code has expired")
+
+    payment.confirm()
+    await db.commit()
+
+    return {
+        "message": "Payment confirmed successfully",
+        "amount": payment.amount,
+        "confirmed_at": payment.confirmed_at.isoformat()
+    }

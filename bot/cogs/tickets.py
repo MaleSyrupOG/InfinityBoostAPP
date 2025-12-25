@@ -745,9 +745,9 @@ class OrderRollView(discord.ui.View):
 
         # Notify winner via DM
         try:
-            # Calculate booster earnings (70% of gold paid)
+            # Calculate booster earnings (65% of gold paid)
             gold_paid = self.order.get("gold_paid", self.order.get("total_gold", 0))
-            booster_earnings = int(gold_paid * 0.7)
+            booster_earnings = int(gold_paid * 0.65)
 
             winner_embed = discord.Embed(
                 title="🎉 You won the roll!",
@@ -755,7 +755,7 @@ class OrderRollView(discord.ui.View):
                 color=discord.Color.green()
             )
             winner_embed.add_field(name="Service", value=self.order["service_name"], inline=True)
-            winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+            winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
             winner_embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=False)
             if ticket_channel:
                 winner_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
@@ -883,7 +883,7 @@ class BoosterCog(commands.Cog):
                         # Notify booster via DM
                         try:
                             gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-                            booster_earnings = int(gold_paid * 0.7)
+                            booster_earnings = int(gold_paid * 0.65)
 
                             booster_embed = discord.Embed(
                                 title="🎯 Order Ready to Start!",
@@ -891,7 +891,7 @@ class BoosterCog(commands.Cog):
                                 color=discord.Color.green()
                             )
                             booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                            booster_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+                            booster_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
                             booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
                             if ticket_channel:
                                 booster_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
@@ -1177,9 +1177,9 @@ class BoosterCog(commands.Cog):
             print(f"[OrderRoll] Failed to start roll for {order['order_number']}")
             return None
 
-        # Calculate booster earnings (70% of gold paid)
+        # Calculate booster earnings (65% of gold paid)
         gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-        booster_earnings = int(gold_paid * 0.7)
+        booster_earnings = int(gold_paid * 0.65)
 
         embed = discord.Embed(
             title=f"📦 Order Available: {order['order_number']}",
@@ -1188,7 +1188,7 @@ class BoosterCog(commands.Cog):
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-        embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (70%)", inline=True)
+        embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.set_footer(text="Click the button below to roll for this order!")
 
@@ -1504,8 +1504,8 @@ class BoosterCog(commands.Cog):
         completed_orders = [o for o in my_orders if o["status"] == "completed"]
         in_progress_orders = [o for o in my_orders if o["status"] == "in_progress"]
 
-        # Calculate earnings (assuming 70% cut for boosters)
-        booster_cut = 0.70
+        # Calculate earnings (assuming 65% cut for boosters)
+        booster_cut = 0.65
         total_gold = sum(o["total_gold"] for o in completed_orders)
         booster_earnings = int(total_gold * booster_cut)
 
@@ -1524,7 +1524,7 @@ class BoosterCog(commands.Cog):
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
         embed.add_field(name="Total Gold Generated", value=f"{total_gold:,}g", inline=True)
-        embed.add_field(name="Your Earnings (70%)", value=f"{booster_earnings:,}g", inline=True)
+        embed.add_field(name="Your Earnings (65%)", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
         # Recent orders
@@ -1536,7 +1536,7 @@ class BoosterCog(commands.Cog):
             ])
             embed.add_field(name="Recent Completions", value=recent_text, inline=False)
 
-        embed.set_footer(text="Earnings are calculated at 70% booster cut")
+        embed.set_footer(text="Earnings are calculated at 65% booster cut")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

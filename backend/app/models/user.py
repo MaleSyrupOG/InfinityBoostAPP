@@ -11,6 +11,7 @@ from app.database import Base
 class UserRole(str, enum.Enum):
     CUSTOMER = "customer"
     BOOSTER = "booster"
+    ADVERTISER = "advertiser"
     ADMIN = "admin"
 
 
@@ -37,6 +38,7 @@ class User(Base):
     is_banned: Mapped[bool] = mapped_column(default=False)
     ban_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
+    discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -67,6 +69,9 @@ class User(Base):
     )
     booster_orders: Mapped[list["Order"]] = relationship(
         "Order", back_populates="booster", foreign_keys="Order.booster_id"
+    )
+    advertiser_orders: Mapped[list["Order"]] = relationship(
+        "Order", back_populates="advertiser", foreign_keys="Order.advertiser_id"
     )
     confirmed_transactions: Mapped[list["Transaction"]] = relationship(
         "Transaction", back_populates="confirmed_by_user"

@@ -46,6 +46,7 @@ class BotOrderCreate(BaseModel):
     faction: str = "horde"
     notes: str | None = None
     total_gold: int
+    advertiser_discord_id: str | None = None  # Discord ID of advertiser who booked this order
 
 
 class BotOrderResponse(BaseModel):
@@ -100,7 +101,24 @@ async def create_bot_order(
         await db.flush()
 
     # Check if this is a custom order (no service required)
-    is_custom_order = data.service_name and data.service_name.startswith("[CUSTOM]")
+    is_custom_order = data.service_name and (data.service_name.startswith("[CUSTOM]") or data.service_name.startswith("[ADVERTISER]"))
+
+    # Get advertiser user if advertiser_discord_id provided
+    advertiser = None
+    if data.advertiser_discord_id:
+        advertiser_result = await db.execute(
+            select(User).where(User.discord_id == data.advertiser_discord_id)
+        )
+        advertiser = advertiser_result.scalar_one_or_none()
+        if not advertiser:
+            # Create advertiser user if doesn't exist
+            advertiser = User(
+                discord_id=data.advertiser_discord_id,
+                discord_username=f"Advertiser-{data.advertiser_discord_id[-4:]}",
+                role=UserRole.ADVERTISER
+            )
+            db.add(advertiser)
+            await db.flush()
 
     # Find service by ID or name (unless custom order)
     service = None
@@ -156,6 +174,7 @@ async def create_bot_order(
         order_number=order_number,
         customer_id=user.id,
         service_id=service.id if service else None,
+        advertiser_id=advertiser.id if advertiser else None,
         total_gold=data.total_gold,
         character_name=data.character_name,
         character_realm=data.character_realm,
@@ -1307,3 +1326,126 @@ async def bot_get_rolling_orders(
         })
 
     return {"rolling_orders": response}
+
+
+# ==================== ADVERTISER BOT ENDPOINTS ====================
+
+@router.get("/advertiser/orders/{discord_id}")
+async def bot_get_advertiser_orders(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get orders created by an advertiser (for Discord bot)."""
+    # Get advertiser user
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        return {"orders": []}
+
+    # Get orders where this user is the advertiser
+    orders_result = await db.execute(
+        select(Order)
+        .where(Order.advertiser_id == user.id)
+        .order_by(Order.created_at.desc())
+        .limit(20)
+    )
+    orders = orders_result.scalars().all()
+
+    response = []
+    for order in orders:
+        # Get service name
+        service_name = "[Unknown]"
+        if order.service_id:
+            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+            service = service_result.scalar_one_or_none()
+            if service:
+                service_name = service.name
+        elif order.notes and "Custom Request:" in order.notes:
+            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
+            service_name = f"[Custom] {custom_desc[:50]}"
+
+        response.append({
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "service_name": service_name,
+            "total_gold": order.total_gold,
+            "gold_paid": order.gold_paid,
+            "created_at": order.created_at.isoformat()
+        })
+
+    return {"orders": response}
+
+
+@router.get("/advertiser/earnings/{discord_id}")
+async def bot_get_advertiser_earnings(
+    discord_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get earnings summary for an advertiser (for Discord bot)."""
+    # Get advertiser user
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        return None
+
+    # Count total orders
+    total_orders_result = await db.execute(
+        select(func.count(Order.id)).where(Order.advertiser_id == user.id)
+    )
+    total_orders = total_orders_result.scalar() or 0
+
+    # Count completed orders
+    completed_result = await db.execute(
+        select(func.count(Order.id)).where(
+            Order.advertiser_id == user.id,
+            Order.status == OrderStatus.COMPLETED
+        )
+    )
+    completed_orders = completed_result.scalar() or 0
+
+    # Calculate earnings (30% of gold_paid on completed orders)
+    earnings_result = await db.execute(
+        select(func.sum(Order.gold_paid)).where(
+            Order.advertiser_id == user.id,
+            Order.status == OrderStatus.COMPLETED
+        )
+    )
+    total_gold = earnings_result.scalar() or 0
+    total_earnings = int(total_gold * 0.30)
+
+    # Calculate pending earnings (orders in progress)
+    pending_result = await db.execute(
+        select(func.sum(Order.gold_paid)).where(
+            Order.advertiser_id == user.id,
+            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.ROLLING])
+        )
+    )
+    pending_gold = pending_result.scalar() or 0
+    pending_earnings = int(pending_gold * 0.30)
+
+    # Get unpaid amount from AdvertiserPayment
+    from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+    paid_result = await db.execute(
+        select(func.sum(AdvertiserPayment.amount)).where(
+            AdvertiserPayment.advertiser_id == user.id,
+            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
+        )
+    )
+    total_paid = paid_result.scalar() or 0
+    unpaid = max(0, total_earnings - total_paid)
+
+    return {
+        "total_orders": total_orders,
+        "completed_orders": completed_orders,
+        "total_earnings": total_earnings,
+        "pending_earnings": pending_earnings,
+        "unpaid": unpaid
+    }

@@ -10,6 +10,7 @@ const OrderLookup = lazy(() => import('./pages/OrderLookup'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
 const BoosterDashboard = lazy(() => import('./pages/BoosterDashboard'))
+const AdvertiserDashboard = lazy(() => import('./pages/AdvertiserDashboard'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const Rewards = lazy(() => import('./pages/Rewards'))
 const Bundles = lazy(() => import('./pages/Bundles'))
@@ -55,6 +56,7 @@ function App() {
           <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="booster" element={<BoosterDashboard />} />
+          <Route path="advertiser" element={<AdvertiserDashboard />} />
           <Route path="admin" element={<AdminDashboard />} />
           <Route path="auth/callback" element={<AuthCallback />} />
         </Route>

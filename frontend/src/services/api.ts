@@ -112,6 +112,8 @@ export const adminApi = {
     api.get('/transactions/stats/summary'),
   getBoosterEarnings: () =>
     api.get('/admin/booster-earnings'),
+  getAdvertiserEarnings: () =>
+    api.get('/admin/advertiser-earnings'),
   getReviews: () =>
     api.get('/admin/reviews'),
 
@@ -214,11 +216,12 @@ export interface User {
   discord_avatar: string | null
   battle_tag: string | null
   email: string | null
-  role: 'customer' | 'booster' | 'admin'
+  role: 'customer' | 'booster' | 'advertiser' | 'admin'
   is_available: boolean
   is_banned: boolean
   ban_reason: string | null
   is_guild_member: boolean
+  discord_roles: string | null  // JSON array of Discord role IDs for multi-role access
   referral_code: string | null
   total_completed: number
   average_rating: number | null
@@ -263,6 +266,7 @@ export interface Order {
   order_number: string
   customer_id: string
   booster_id: string | null
+  advertiser_id: string | null
   service_id: string
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
@@ -1402,4 +1406,88 @@ export const operationsApi = {
     api.get<{ breaches: SLABreach[] }>('/operations/sla/breaches', { params }),
   getSLAStats: (days?: number) =>
     api.get<SLAStats>('/operations/sla/stats', { params: { days } }),
+}
+
+// Advertiser API
+export interface AdvertiserOrder {
+  id: string
+  order_number: string
+  service_name: string | null
+  customer_name: string
+  booster_name: string | null
+  status: string
+  total_gold: number
+  gold_paid: number
+  advertiser_cut: number
+  character_name: string
+  character_realm: string
+  region: string
+  faction: string
+  created_at: string
+  completed_at: string | null
+}
+
+export interface AdvertiserEarnings {
+  total_orders: number
+  completed_orders: number
+  total_gold_generated: number
+  total_earnings: number
+  pending_earnings: number
+  paid_out: number
+  unpaid: number
+}
+
+export interface AdvertiserPayment {
+  id: string
+  amount: number
+  status: string
+  admin_name: string
+  created_at: string
+  sent_at: string | null
+  confirmed_at: string | null
+  expires_at: string
+  is_expired: boolean
+}
+
+export interface CreateAdvertiserOrderData {
+  customer_discord_id: string
+  service_id?: string
+  service_name?: string
+  character_name: string
+  character_realm: string
+  character_class?: string
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  total_gold: number
+  notes?: string
+}
+
+export const advertiserApi = {
+  // Orders
+  getMyOrders: (params?: { status?: string; page?: number; page_size?: number }) =>
+    api.get<{ orders: AdvertiserOrder[]; total: number; page: number; page_size: number }>('/advertiser/orders', { params }),
+  getEarnings: () =>
+    api.get<AdvertiserEarnings>('/advertiser/earnings'),
+  createOrder: (data: CreateAdvertiserOrderData) =>
+    api.post<{ id: string; order_number: string; status: string; total_gold: number; message: string }>('/advertiser/orders', data),
+}
+
+export const advertiserPaymentsApi = {
+  // Advertiser endpoints
+  getMyPayments: () =>
+    api.get<{ pending: AdvertiserPayment[]; confirmed: AdvertiserPayment[]; total_earned: number }>('/advertiser-payments/my-payments'),
+  confirm: (paymentCode: string) =>
+    api.post('/advertiser-payments/confirm', { payment_code: paymentCode }),
+
+  // Admin endpoints
+  initiate: (data: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
+    api.post('/advertiser-payments/initiate', data),
+  markSent: (paymentId: string) =>
+    api.post(`/advertiser-payments/${paymentId}/mark-sent`),
+  getCode: (paymentId: string) =>
+    api.get<{ payment_code: string; expires_at: string }>(`/advertiser-payments/${paymentId}/code`),
+  cancel: (paymentId: string) =>
+    api.post(`/advertiser-payments/${paymentId}/cancel`),
+  list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
+    api.get('/advertiser-payments', { params }),
 }

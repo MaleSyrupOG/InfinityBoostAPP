@@ -859,8 +859,8 @@ class AdminCog(commands.Cog):
             await interaction.response.send_message("This order has no booster assigned.", ephemeral=True)
             return
 
-        # Calculate booster earnings (70% of gold_paid)
-        booster_earnings = int(order.get("gold_paid", 0) * 0.7)
+        # Calculate booster earnings (65% of gold_paid)
+        booster_earnings = int(order.get("gold_paid", 0) * 0.65)
 
         # Create payout transaction record
         transaction_data = {
@@ -884,7 +884,7 @@ class AdminCog(commands.Cog):
             color=discord.Color.green()
         )
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Booster Earnings (70%)", value=f"{booster_earnings:,}g", inline=True)
+        embed.add_field(name="Booster Earnings (65%)", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 

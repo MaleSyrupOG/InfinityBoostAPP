@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     ticket_category_id: str = ""
     admin_role_id: str = ""
     booster_role_id: str = ""
+    advertiser_role_id: str = ""
 
     # Bot API Key
     bot_api_key: str = "bot-secret-key-change-me"

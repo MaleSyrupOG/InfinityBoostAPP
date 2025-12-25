@@ -481,7 +481,7 @@ class ApplicationsCog(commands.Cog):
             description=(
                 "Welcome! We're excited you want to join our boosting team.\n\n"
                 "**Benefits:**\n"
-                "- 70% commission on all orders\n"
+                "- 65% commission on all orders\n"
                 "- Flexible hours - work when you want\n"
                 "- Access to premium customers\n\n"
                 "Please select your options below, then click Continue."

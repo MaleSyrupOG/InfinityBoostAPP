@@ -91,9 +91,14 @@ function Layout() {
               <Link to="/join-team" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Join Team
               </Link>
-              {(user?.role === 'booster' || user?.role === 'admin') && (
+              {(user?.role === 'booster' || user?.role === 'admin' || (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID))) && (
                 <Link to="/booster" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                   Booster
+                </Link>
+              )}
+              {(user?.role === 'advertiser' || user?.role === 'admin' || (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))) && (
+                <Link to="/advertiser" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                  Advertiser
                 </Link>
               )}
               {user?.role === 'admin' && (
@@ -258,14 +263,21 @@ function Layout() {
               )}
 
               {/* Staff Links */}
-              {(user?.role === 'booster' || user?.role === 'admin') && (
+              {(user?.role === 'booster' || user?.role === 'advertiser' || user?.role === 'admin') && (
                 <>
                   <div className="pt-2 mt-2 border-t border-midnight-purple/20">
                     <span className="text-xs text-gray-500 uppercase tracking-wider">Staff</span>
                   </div>
-                  <Link to="/booster" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
-                    Booster Dashboard
-                  </Link>
+                  {(user?.role === 'booster' || user?.role === 'admin' || (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID))) && (
+                    <Link to="/booster" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                      Booster Dashboard
+                    </Link>
+                  )}
+                  {(user?.role === 'advertiser' || user?.role === 'admin' || (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))) && (
+                    <Link to="/advertiser" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
+                      Advertiser Dashboard
+                    </Link>
+                  )}
                   {user?.role === 'admin' && (
                     <Link to="/admin" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                       Admin Panel

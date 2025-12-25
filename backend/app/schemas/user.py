@@ -35,6 +35,7 @@ class UserResponse(UserBase):
     is_banned: bool = False
     ban_reason: str | None = None
     is_guild_member: bool = False
+    discord_roles: str | None = None  # JSON array of Discord role IDs for multi-role access
     referral_code: str | None = None
     total_completed: int = 0
     average_rating: float | None = None

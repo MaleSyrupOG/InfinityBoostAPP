@@ -229,3 +229,14 @@ Last Updated: 2025-12-25
     - Commission calculated on order completion (5-15% by tier)
     - Updates affiliate stats: earnings, balance, referral count
     - Full integration with existing affiliate dashboard
+[x] Advertiser system
+    - New ADVERTISER role with 30% cut of gold payments
+    - Revenue split: Booster 65%, Advertiser 30%, Server 5% (or 35% if no advertiser)
+    - Advertiser Dashboard with orders, earnings, and payment confirmation
+    - Advertisers can book orders for customers via web or Discord
+    - /book-order, /my-ad-orders, /ad-earnings Discord commands
+    - AdvertiserPayment model with secure PAY code verification
+    - Admin can initiate payments with code generation
+    - Advertiser confirms with /confirm-payment or dashboard
+    - Multi-role support (boosters can also be advertisers)
+    - Full integration with order flow (tickets, rolling, etc.)

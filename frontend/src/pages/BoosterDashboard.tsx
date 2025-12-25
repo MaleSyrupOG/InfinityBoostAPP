@@ -410,7 +410,7 @@ export default function BoosterDashboard() {
                     </div>
                     <div className="text-right">
                       <div className="text-sm font-medium text-green-400">
-                        {formatGold(Math.floor(order.total_gold * 0.7))}
+                        {formatGold(Math.floor(order.total_gold * 0.65))}
                       </div>
                       <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(order.status)}`}>
                         🎲 ROLLING
@@ -458,7 +458,7 @@ export default function BoosterDashboard() {
                             </div>
                             <div className="text-right">
                               <div className="text-sm font-medium text-green-400">
-                                {formatGold(Math.floor(order.total_gold * 0.7))}
+                                {formatGold(Math.floor(order.total_gold * 0.65))}
                               </div>
                               <div className="text-xs text-gray-500">your cut</div>
                             </div>
@@ -494,7 +494,7 @@ export default function BoosterDashboard() {
                             </div>
                             <div className="text-right">
                               <div className="text-sm font-medium text-green-400">
-                                +{formatGold(Math.floor(order.total_gold * 0.7))}
+                                +{formatGold(Math.floor(order.total_gold * 0.65))}
                               </div>
                               <span className="text-xs px-2 py-0.5 rounded bg-green-500/20 text-green-400">
                                 completed

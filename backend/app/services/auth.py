@@ -72,6 +72,12 @@ async def get_booster_or_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+async def get_advertiser_or_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role not in [UserRole.ADVERTISER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Advertiser or admin access required")
+    return user
+
+
 async def exchange_discord_code(code: str, redirect_uri: str | None = None) -> dict:
     """Exchange Discord OAuth code for tokens."""
     async with httpx.AsyncClient() as client:
@@ -119,13 +125,17 @@ async def get_discord_guild_member(user_id: str) -> dict | None:
 
 
 def determine_user_role(member_data: dict | None) -> UserRole:
-    """Determine user role based on their Discord server roles."""
+    """Determine user role based on their Discord server roles.
+
+    Priority: ADMIN > BOOSTER > ADVERTISER > CUSTOMER
+    Note: discord_roles is stored separately to allow multi-role dashboard access.
+    """
     if not member_data:
         return UserRole.CUSTOMER
 
     member_roles = member_data.get("roles", [])
 
-    # Check for admin role
+    # Check for admin role (highest priority)
     if settings.admin_role_id and settings.admin_role_id in member_roles:
         return UserRole.ADMIN
 
@@ -133,4 +143,19 @@ def determine_user_role(member_data: dict | None) -> UserRole:
     if settings.booster_role_id and settings.booster_role_id in member_roles:
         return UserRole.BOOSTER
 
+    # Check for advertiser role
+    if settings.advertiser_role_id and settings.advertiser_role_id in member_roles:
+        return UserRole.ADVERTISER
+
     return UserRole.CUSTOMER
+
+
+def get_discord_roles_json(member_data: dict | None) -> str | None:
+    """Get Discord roles as JSON string for storage."""
+    import json
+    if not member_data:
+        return None
+    member_roles = member_data.get("roles", [])
+    if member_roles:
+        return json.dumps(member_roles)
+    return None

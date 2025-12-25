@@ -73,12 +73,22 @@ async def get_order_stats(db: AsyncSession) -> dict:
         if status_name not in status_counts:
             status_counts[status_name] = 0
 
-    # Net gold earned (30% company cut from completed orders)
-    gold_result = await db.execute(
-        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED'")
+    # Net gold earned (server cut from completed orders)
+    # If order has advertiser: Server gets 5% (booster 65% + advertiser 30%)
+    # If order has no advertiser: Server gets 35% (booster 65%)
+    gold_with_advertiser = await db.execute(
+        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED' AND advertiser_id IS NOT NULL")
     )
-    total_gold = int(gold_result.scalar() or 0)
-    net_gold = int(total_gold * 0.3)  # 30% company cut
+    gold_with_adv = int(gold_with_advertiser.scalar() or 0)
+
+    gold_without_advertiser = await db.execute(
+        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED' AND advertiser_id IS NULL")
+    )
+    gold_without_adv = int(gold_without_advertiser.scalar() or 0)
+
+    # 5% from orders with advertiser + 35% from orders without advertiser
+    net_gold = int(gold_with_adv * 0.05) + int(gold_without_adv * 0.35)
+    total_gold = gold_with_adv + gold_without_adv
 
     # Orders today (using date comparison)
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
