@@ -144,7 +144,7 @@ Last Updated: 2025-12-25
 
 === COMPLETED ===
 
-[x] Cloudflare Tunnel migration (infinityboost.me)
+[x] Cloudflare Tunnel migration
 [x] Customer disputes page with Discord integration
 [x] Booster recommendation system
 [x] Home page improvements (Join Discord button)
