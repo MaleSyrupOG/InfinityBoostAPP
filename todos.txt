@@ -150,7 +150,7 @@ Last Updated: 2025-12-27
 [x] Home page improvements (Join Discord button)
 [x] Under Development badge
 [x] Security audit & fixes
-[x] Gamification system (badges, daily rewards, spin wheel)
+[x] Gamification system (removed - using affiliate system instead)
 [x] Marketing features (bundles, flash sales, affiliates)
 [x] Analytics dashboard
 [x] Operations system (scheduling, disputes, capacity, SLA)
@@ -311,3 +311,9 @@ Last Updated: 2025-12-27
     - Deleted frontend page and routes
     - Dropped database tables
     - Using affiliate referral system instead
+[x] Removed gamification/rewards system
+    - Removed badges, daily rewards, spin wheel, booster ranks
+    - Deleted all gamification models, services, routers
+    - Removed frontend components (Rewards page, BadgeDisplay, SpinWheel, etc.)
+    - Dropped user_badges, booster_stats, spin_history, user_discounts tables
+    - Affiliate system retained for customer incentives
