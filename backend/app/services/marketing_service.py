@@ -435,7 +435,7 @@ class MarketingService:
         referral.total_gold_spent += order_gold
 
         # Check for tier upgrade
-        await self._check_tier_upgrade(affiliate)
+        await self._check_affiliate_tier_upgrade(db, affiliate)
 
         await db.commit()
         await db.refresh(earning)
