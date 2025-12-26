@@ -375,12 +375,15 @@ async def get_my_disputes(
                 "order_number": d.order.order_number if d.order else None,
                 "category": d.category.value,
                 "subject": d.subject,
+                "description": d.description,
                 "status": d.status.value,
                 "priority": d.priority,
                 "resolution_type": d.resolution_type.value if d.resolution_type else None,
                 "resolution_notes": d.resolution_notes if d.status == DisputeStatus.RESOLVED else None,
                 "refund_amount": d.refund_amount,
+                "discord_channel_id": d.discord_channel_id,
                 "created_at": d.created_at.isoformat(),
+                "updated_at": d.updated_at.isoformat() if d.updated_at else d.created_at.isoformat(),
                 "resolved_at": d.resolved_at.isoformat() if d.resolved_at else None
             }
             for d in disputes
