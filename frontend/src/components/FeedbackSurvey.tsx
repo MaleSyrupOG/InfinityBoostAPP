@@ -384,19 +384,27 @@ export default function FeedbackSurvey({
               <span className="text-sm font-medium">Show on website</span>
               <p className="text-xs text-gray-500">Help others find great boosters</p>
             </div>
-            <button
-              type="button"
+            <div
+              role="switch"
+              aria-checked={formData.is_public}
+              tabIndex={0}
               onClick={() => setFormData({ ...formData, is_public: !formData.is_public })}
-              className={`relative w-14 h-7 rounded-full transition-colors duration-200 flex-shrink-0 ${
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  setFormData({ ...formData, is_public: !formData.is_public })
+                }
+              }}
+              className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 cursor-pointer ${
                 formData.is_public ? 'bg-wow-gold' : 'bg-gray-700'
               }`}
             >
               <span
-                className={`pointer-events-none absolute top-1 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
-                  formData.is_public ? 'translate-x-8' : 'translate-x-1'
+                className={`pointer-events-none absolute top-1 left-0 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                  formData.is_public ? 'translate-x-7' : 'translate-x-1'
                 }`}
               />
-            </button>
+            </div>
           </div>
 
           {/* Submit */}
