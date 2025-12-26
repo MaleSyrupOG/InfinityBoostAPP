@@ -5,12 +5,6 @@ from app.models.transaction import Transaction, TransactionType
 from app.models.notification import Notification, NotificationType, PushSubscription
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus, PaymentPreference
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
-from app.models.gamification import (
-    BadgeType, UserBadge, BADGE_DEFINITIONS,
-    BoosterRank, BoosterStats, RANK_DEFINITIONS,
-    DailyLoginReward, UserLoginStreak, DAILY_REWARDS,
-    SpinPrize, SpinHistory, UserDiscounts, SPIN_PRIZES
-)
 from app.models.marketing import (
     Bundle, BundleItem,
     FlashSale,
@@ -40,11 +34,6 @@ __all__ = [
     "Notification", "NotificationType", "PushSubscription",
     "BoosterApplication", "BoosterApplicationStatus", "PaymentPreference",
     "OrderFavorite", "OrderScreenshot",
-    # Gamification
-    "BadgeType", "UserBadge", "BADGE_DEFINITIONS",
-    "BoosterRank", "BoosterStats", "RANK_DEFINITIONS",
-    "DailyLoginReward", "UserLoginStreak", "DAILY_REWARDS",
-    "SpinPrize", "SpinHistory", "UserDiscounts", "SPIN_PRIZES",
     # Marketing
     "Bundle", "BundleItem",
     "FlashSale",

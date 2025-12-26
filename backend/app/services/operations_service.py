@@ -15,7 +15,6 @@ from app.models.operations import (
 )
 from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
-from app.models.gamification import BoosterStats
 
 
 class OperationsService:
@@ -188,12 +187,6 @@ class OperationsService:
         """Calculate a booster's score for auto-assignment."""
         score = 0.0
 
-        # Get booster stats
-        stats_result = await db.execute(
-            select(BoosterStats).where(BoosterStats.user_id == booster_id)
-        )
-        stats = stats_result.scalar_one_or_none()
-
         # Get current workload
         workload_result = await db.execute(
             select(func.count(Order.id)).where(
@@ -223,8 +216,8 @@ class OperationsService:
         specialty_score = 0
         if current_shift and service_category in current_shift.specialties:
             specialty_score = 100
-        elif stats and stats.total_orders > 0:
-            # Approximate based on historical orders in category
+        else:
+            # Default score for boosters without specialty match
             specialty_score = 50
 
         # 2. Rating score (0-100) - use the rating from User model
@@ -292,12 +285,6 @@ class OperationsService:
             )
             current_orders = workload_result.scalar() or 0
 
-            # Get stats
-            stats_result = await db.execute(
-                select(BoosterStats).where(BoosterStats.user_id == booster.id)
-            )
-            stats = stats_result.scalar_one_or_none()
-
             # Check if booster is on shift
             now = datetime.utcnow()
             shift_result = await db.execute(
@@ -330,7 +317,7 @@ class OperationsService:
                 "booster_avatar": booster.discord_avatar,
                 "score": round(score, 1),
                 "rating": round(booster.average_rating, 2) if booster.average_rating else None,
-                "total_orders": stats.total_orders if stats else 0,
+                "total_orders": booster.total_completed or 0,
                 "current_orders": current_orders,
                 "max_concurrent": config.max_concurrent_orders,
                 "is_on_shift": current_shift is not None,

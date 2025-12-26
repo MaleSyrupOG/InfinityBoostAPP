@@ -150,20 +150,6 @@ function Layout() {
                           <span className="mr-2">🔍</span> Order Lookup
                         </Link>
                         <Link
-                          to="/rewards"
-                          onClick={() => setIsProfileOpen(false)}
-                          className="flex items-center px-4 py-2 text-sm text-midnight-silver/80 hover:bg-midnight-purple/20 hover:text-wow-gold"
-                        >
-                          <span className="mr-2">🎁</span> Rewards
-                        </Link>
-                        <Link
-                          to="/gift-cards"
-                          onClick={() => setIsProfileOpen(false)}
-                          className="flex items-center px-4 py-2 text-sm text-midnight-silver/80 hover:bg-midnight-purple/20 hover:text-wow-gold"
-                        >
-                          <span className="mr-2">💳</span> Gift Cards
-                        </Link>
-                        <Link
                           to="/disputes"
                           onClick={() => setIsProfileOpen(false)}
                           className="flex items-center px-4 py-2 text-sm text-midnight-silver/80 hover:bg-midnight-purple/20 hover:text-wow-gold"
@@ -246,12 +232,6 @@ function Layout() {
                   </Link>
                   <Link to="/lookup" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                     🔍 Order Lookup
-                  </Link>
-                  <Link to="/rewards" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
-                    🎁 Rewards
-                  </Link>
-                  <Link to="/gift-cards" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
-                    💳 Gift Cards
                   </Link>
                   <Link to="/disputes" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                     🎫 Disputes

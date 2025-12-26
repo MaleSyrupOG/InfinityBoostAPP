@@ -12,7 +12,6 @@ from app.models.marketing import (
     AffiliateTier, AFFILIATE_TIERS,
     SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
-from app.models.gamification import UserLoginStreak, UserDiscounts
 from app.models.service import Service
 from app.models.user import User
 
@@ -675,31 +674,9 @@ class MarketingService:
     async def _apply_event_reward(
         self, db: AsyncSession, user_id: uuid.UUID, reward: EventReward
     ):
-        """Apply the reward to the user."""
-        # Get or create user streak for credits
-        result = await db.execute(
-            select(UserLoginStreak).where(UserLoginStreak.user_id == user_id)
-        )
-        streak = result.scalar_one_or_none()
-        if not streak:
-            streak = UserLoginStreak(user_id=user_id)
-            db.add(streak)
-            await db.flush()
-
-        if reward.reward_type == "gold_credit":
-            streak.gold_credit += reward.reward_value
-        elif reward.reward_type == "spin_token":
-            streak.spin_tokens += reward.reward_value
-        elif reward.reward_type == "discount":
-            # Create a discount
-            discount = UserDiscounts(
-                user_id=user_id,
-                discount_type="percentage",
-                discount_value=reward.reward_value,
-                source=f"event:{reward.event.name}",
-                expires_at=reward.event.ends_at
-            )
-            db.add(discount)
+        """Apply the reward to the user (gamification removed - no-op)."""
+        # Gamification system removed - event rewards are no longer applied
+        pass
 
     async def check_event_rewards_for_order(
         self, db: AsyncSession, user_id: uuid.UUID, order_id: uuid.UUID, order_gold: int

@@ -21,7 +21,6 @@ from app.schemas.order import (
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services import gamification_service
 from app.services.marketing_service import marketing_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -428,17 +427,6 @@ async def complete_order(
 
     order.status = OrderStatus.COMPLETED
     order.completed_at = datetime.utcnow()
-
-    # Gamification: Check and award badges to customer
-    await gamification_service.check_and_award_badges(db, order.customer_id, order)
-
-    # Gamification: Update booster stats if assigned
-    if order.booster_id:
-        await gamification_service.update_booster_stats(db, order.booster_id, order)
-
-    # Gamification: Give customer a free spin token
-    customer_streak = await gamification_service.get_or_create_login_streak(db, order.customer_id)
-    customer_streak.spin_tokens += 1
 
     # Process affiliate commission if customer was referred
     if order.total_gold and order.total_gold > 0:
