@@ -400,9 +400,11 @@ export default function FeedbackSurvey({
               }`}
             >
               <span
-                className={`pointer-events-none absolute top-1 left-0 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
-                  formData.is_public ? 'translate-x-7' : 'translate-x-1'
-                }`}
+                className="pointer-events-none absolute top-1 w-4 h-4 rounded-full bg-white shadow-md"
+                style={{
+                  transform: formData.is_public ? 'translateX(28px)' : 'translateX(4px)',
+                  transition: 'transform 200ms ease-out'
+                }}
               />
             </div>
           </div>
