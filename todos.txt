@@ -260,3 +260,22 @@ Last Updated: 2025-12-26
     - Fixed feedback button URL (localhost → infinityboost.me)
     - Fixed missing select import in affiliate balance endpoint
     - Fixed toggle animations in feedback survey
+[x] SLA automatic monitoring system
+    - Background task checks orders every 5 minutes
+    - Auto-records breaches when time limits exceeded
+    - Edit and delete SLA rules from admin dashboard
+    - Warning (75%), Critical (90%), Breached (100%) thresholds
+[x] SLA Discord notifications
+    - DMs booster when their order is at risk
+    - Posts alerts to #in-progress-order channel
+    - Different colors for warning/critical/breached
+    - Tracks notified alerts to prevent spam
+[x] Dispute system improvements
+    - Dispute tickets created under correct Discord category
+    - Fixed missing description in dispute API response
+    - Reduced validation requirements for easier submission
+[x] Legal pages
+    - Terms of Service (/terms)
+    - Privacy Policy (/privacy)
+    - Legal Notice (/legal)
+    - Footer links on all pages

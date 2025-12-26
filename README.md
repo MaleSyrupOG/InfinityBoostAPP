@@ -2,36 +2,59 @@
 
 A complete Point of Sale system for World of Warcraft boosting services with Discord bot integration and a modern web application. All payments are tracked in WoW gold only (in-game currency).
 
+**Live:** [infinityboost.me](https://infinityboost.me)
+
 ## Features
 
 ### Core System
-- **Discord Bot**: Full-featured bot with slash commands for ordering, tracking, and management
-- **Web Application**: Modern React app with Midnight expansion theme
+- **Discord Bot**: Full-featured bot with 20+ slash commands for ordering, tracking, and management
+- **Web Application**: Modern React PWA with Midnight expansion theme
 - **Real-time Sync**: WebSocket notifications between Discord and webapp
 - **Discord OAuth**: Login with Discord, role-based access control
+- **Push Notifications**: Browser push notifications for order updates
+- **Mobile PWA**: Install as app on iOS/Android with offline support
 
 ### Customer Features
 - Browse and order services via Discord or webapp
 - Real-time order tracking with live booster updates
 - Customer loyalty tiers (Bronze → Diamond) with discounts
 - Disputes system with Discord ticket integration
-- Order favorites and one-click reorder
-- Review and feedback system
+- Order lookup and history
+- Review and feedback system with star ratings
+- Affiliate balance can be used as order discount
 
 ### Booster Features
 - Dedicated booster dashboard
-- Order claiming and tracking updates
+- Discord-based rolling system for fair order assignment
 - Screenshot uploads for progress proof
-- Earnings tracking and payout management
+- Earnings tracking with secure payment verification
 - Rank system (Apprentice → Legend)
+- Availability toggle for order notifications
+
+### Advertiser Features
+- Advertiser dashboard for booking orders
+- 30% commission on orders they bring in
+- Payment confirmation with secure codes
+- Earnings tracking and history
 
 ### Admin Features
-- Full admin dashboard with analytics
+- Full admin dashboard with 15+ tabs
 - Order management and booster assignment
-- Booster recommendation algorithm
-- Dispute resolution system
+- Booster recommendation algorithm with weighted scoring
+- Dispute resolution with Discord integration
 - Gift card management
 - Revenue and retention analytics
+- User management (ban, kick, role changes)
+- Audit trail for all admin actions
+- Custom webhooks for integrations
+- Bulk order import (CSV)
+- Service import/export (JSON)
+
+### Operations
+- **SLA Monitoring**: Automatic background monitoring every 5 minutes
+- **SLA Alerts**: DMs boosters + posts to Discord when orders at risk
+- **Dispute Tickets**: Auto-created Discord channels for disputes
+- **Booster Scheduling**: Shift management and capacity limits
 
 ### Gamification
 - Achievement badges for customers
@@ -40,11 +63,18 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 - Booster leaderboards
 
 ### Marketing
-- Bundle deals
-- Flash sales with countdown
-- Affiliate program with tiered commissions
+- Bundle deals with discount pricing
+- Flash sales with countdown timers
+- Affiliate program with tiered commissions (5-15%)
 - Gift cards / Store credit
-- Seasonal events
+- Referral tracking with URL parameters
+
+### Security
+- SSL/TLS encryption for all connections
+- Secure payment code verification
+- Rate limiting and login attempt tracking
+- Audit logging for sensitive operations
+- GDPR-compliant privacy controls
 
 ## Tech Stack
 
@@ -181,7 +211,16 @@ InfinityBoostAPP/
 | `/booster progress` | Update order progress |
 | `/booster track` | Update tracking step |
 | `/booster earnings` | View earnings stats |
+| `/confirm-payment [code]` | Confirm payment with code |
 | `/apply-booster` | Apply to become a booster |
+
+### Advertiser
+| Command | Description |
+|---------|-------------|
+| `/book-order` | Book order for a customer |
+| `/my-ad-orders` | View advertiser orders |
+| `/ad-earnings` | View advertiser earnings |
+| `/confirm-ad-payment [code]` | Confirm advertiser payment |
 
 ### Admin
 | Command | Description |
@@ -221,10 +260,18 @@ See `.env.example` for all available configuration options.
 - `BOOSTER_APPLICATIONS_CHANNEL_ID` - Application embeds
 - `DISPUTE_CATEGORY_ID` - Dispute tickets
 
+## Legal
+
+- [Terms of Service](https://infinityboost.me/terms)
+- [Privacy Policy](https://infinityboost.me/privacy)
+- [Legal Notice](https://infinityboost.me/legal)
+
+All services are paid with in-game gold only. Infinity Boost is not affiliated with or endorsed by Blizzard Entertainment.
+
 ## License
 
 MIT
 
 ## Support
 
-Join our Discord: [discord.gg/XEcZ4vSDnq](https://discord.gg/XEcZ4vSDnq)
+Join our Discord: [discord.gg/sNNhdhGRXB](https://discord.gg/sNNhdhGRXB)
