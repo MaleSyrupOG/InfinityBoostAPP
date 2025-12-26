@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { advertiserApi, advertiserPaymentsApi, servicesApi, AdvertiserOrder, AdvertiserPayment, Service } from '../services/api'
+import { advertiserApi, advertiserPaymentsApi, servicesApi, marketingApi, AdvertiserOrder, AdvertiserPayment, Service, Bundle } from '../services/api'
 
 type TabType = 'orders' | 'create' | 'earnings'
 
@@ -80,6 +80,12 @@ export default function AdvertiserDashboard() {
     enabled: isAuthenticated && hasAdvertiserAccess
   })
 
+  const { data: bundlesData } = useQuery({
+    queryKey: ['bundles', createForm.region],
+    queryFn: () => marketingApi.getBundles(createForm.region),
+    enabled: isAuthenticated && hasAdvertiserAccess
+  })
+
   // Mutations
   const createOrderMutation = useMutation({
     mutationFn: advertiserApi.createOrder,
@@ -134,6 +140,7 @@ export default function AdvertiserDashboard() {
   const earnings = earningsData?.data
   const payments = paymentsData?.data
   const services: Service[] = servicesData?.data || []
+  const bundles: Bundle[] = bundlesData?.data?.bundles || []
 
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault()
@@ -318,16 +325,46 @@ export default function AdvertiserDashboard() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Service (optional)</label>
+                    <label className="block text-sm text-gray-400 mb-1">Service or Bundle (optional)</label>
                     <select
                       value={createForm.service_id}
-                      onChange={(e) => setCreateForm({ ...createForm, service_id: e.target.value })}
+                      onChange={(e) => {
+                        const value = e.target.value
+                        // Check if it's a bundle (prefixed with 'bundle:')
+                        if (value.startsWith('bundle:')) {
+                          const bundleId = value.replace('bundle:', '')
+                          const bundle = bundles.find(b => b.id === bundleId)
+                          if (bundle) {
+                            setCreateForm({
+                              ...createForm,
+                              service_id: '',
+                              service_name: `[BUNDLE] ${bundle.name}`,
+                              total_gold: bundle.price
+                            })
+                          }
+                        } else {
+                          setCreateForm({ ...createForm, service_id: value, service_name: '' })
+                        }
+                      }}
                       className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
                     >
                       <option value="">Custom Order</option>
-                      {services.map((service) => (
-                        <option key={service.id} value={service.id}>{service.name}</option>
-                      ))}
+                      {services.length > 0 && (
+                        <optgroup label="Services">
+                          {services.map((service) => (
+                            <option key={service.id} value={service.id}>{service.name}</option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {bundles.length > 0 && (
+                        <optgroup label="Bundles">
+                          {bundles.map((bundle) => (
+                            <option key={bundle.id} value={`bundle:${bundle.id}`}>
+                              {bundle.name} ({formatGold(bundle.price)})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                   <div>
@@ -338,7 +375,7 @@ export default function AdvertiserDashboard() {
                       onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
                       placeholder="e.g., Heroic Raid Clear"
                       className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-                      disabled={!!createForm.service_id}
+                      disabled={!!createForm.service_id || createForm.service_name.startsWith('[BUNDLE]')}
                     />
                   </div>
                 </div>
