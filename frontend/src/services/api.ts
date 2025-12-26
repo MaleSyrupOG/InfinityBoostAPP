@@ -1405,6 +1405,10 @@ export const operationsApi = {
     api.get<{ configs: SLAConfig[] }>('/operations/sla/config'),
   createSLAConfig: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
     api.post('/operations/sla/config', data),
+  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
+    api.put(`/operations/sla/config/${configId}`, data),
+  deleteSLAConfig: (configId: string) =>
+    api.delete(`/operations/sla/config/${configId}`),
   checkOrderSLA: (orderId: string) =>
     api.get(`/operations/sla/check/${orderId}`),
   getSLABreaches: (params?: { status?: string; limit?: number }) =>

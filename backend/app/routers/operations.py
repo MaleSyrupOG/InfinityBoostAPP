@@ -877,6 +877,66 @@ async def create_sla_config(
     return {"message": "SLA config saved", "id": str(config.id)}
 
 
+@router.put("/sla/config/{config_id}")
+async def update_sla_config(
+    config_id: uuid.UUID,
+    data: SLAConfigCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Update an existing SLA configuration."""
+    from app.models.operations import SLAConfig
+    from sqlalchemy import select
+
+    result = await db.execute(select(SLAConfig).where(SLAConfig.id == config_id))
+    config = result.scalar_one_or_none()
+
+    if not config:
+        raise HTTPException(status_code=404, detail="SLA config not found")
+
+    # Update fields
+    if data.max_assignment_time is not None:
+        config.max_assignment_time = data.max_assignment_time
+    if data.max_start_time is not None:
+        config.max_start_time = data.max_start_time
+    if data.max_completion_time is not None:
+        config.max_completion_time = data.max_completion_time
+    if data.warning_threshold is not None:
+        config.warning_threshold = data.warning_threshold
+    if data.critical_threshold is not None:
+        config.critical_threshold = data.critical_threshold
+    if data.auto_reassign_on_breach is not None:
+        config.auto_reassign_on_breach = data.auto_reassign_on_breach
+    if data.notify_admin_on_warning is not None:
+        config.notify_admin_on_warning = data.notify_admin_on_warning
+    if data.notify_admin_on_breach is not None:
+        config.notify_admin_on_breach = data.notify_admin_on_breach
+
+    await db.commit()
+    return {"message": "SLA config updated", "id": str(config.id)}
+
+
+@router.delete("/sla/config/{config_id}")
+async def delete_sla_config(
+    config_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Delete an SLA configuration (soft delete by setting is_active=False)."""
+    from app.models.operations import SLAConfig
+    from sqlalchemy import select
+
+    result = await db.execute(select(SLAConfig).where(SLAConfig.id == config_id))
+    config = result.scalar_one_or_none()
+
+    if not config:
+        raise HTTPException(status_code=404, detail="SLA config not found")
+
+    config.is_active = False
+    await db.commit()
+    return {"message": "SLA config deleted"}
+
+
 @router.get("/sla/check/{order_id}")
 async def check_order_sla(
     order_id: uuid.UUID,

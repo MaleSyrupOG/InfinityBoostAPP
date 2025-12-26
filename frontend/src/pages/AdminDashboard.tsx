@@ -65,6 +65,7 @@ function AdminDashboard() {
   const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
   const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null)
   const [isCreatingSLA, setIsCreatingSLA] = useState(false)
+  const [editingSLAConfig, setEditingSLAConfig] = useState<SLAConfig | null>(null)
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [editingService, setEditingService] = useState<Service | null>(null)
@@ -326,6 +327,22 @@ function AdminDashboard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
       setIsCreatingSLA(false)
+    },
+  })
+
+  const updateSLAConfigMutation = useMutation({
+    mutationFn: ({ configId, data }: { configId: string; data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number } }) =>
+      operationsApi.updateSLAConfig(configId, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
+      setEditingSLAConfig(null)
+    },
+  })
+
+  const deleteSLAConfigMutation = useMutation({
+    mutationFn: (configId: string) => operationsApi.deleteSLAConfig(configId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
     },
   })
 
@@ -2584,16 +2601,40 @@ function AdminDashboard() {
                 <div className="space-y-2 mb-6">
                   {slaConfigsData.data.configs.map((config: SLAConfig) => (
                     <div key={config.id} className="bg-midnight-deep rounded-lg p-3 flex items-center justify-between">
-                      <div>
+                      <div className="flex-1">
                         <span className="font-medium">
                           {config.is_global ? 'Global Default' : config.category ? `Category: ${config.category}` : `Service: ${config.service_id?.slice(0, 8)}...`}
                         </span>
                         <div className="text-xs text-gray-400 mt-1">
                           Assign: {config.max_assignment_time}min | Start: {config.max_start_time}min | Complete: {config.max_completion_time || 'N/A'}min
                         </div>
+                        <div className="text-xs text-gray-500 mt-0.5">
+                          Warn: {config.warning_threshold}% | Critical: {config.critical_threshold}%
+                        </div>
                       </div>
-                      <div className="text-xs text-gray-500">
-                        Warn: {config.warning_threshold}% | Critical: {config.critical_threshold}%
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setEditingSLAConfig(config)}
+                          className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
+                          title="Edit"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm('Are you sure you want to delete this SLA rule?')) {
+                              deleteSLAConfigMutation.mutate(config.id)
+                            }
+                          }}
+                          className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
+                          title="Delete"
+                        >
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -2875,6 +2916,65 @@ function AdminDashboard() {
                   </button>
                   <button type="submit" className="btn-primary" disabled={createSLAConfigMutation.isPending}>
                     {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Rule'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit SLA Config Modal */}
+        {editingSLAConfig && (
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+            <div className="card p-6 max-w-md w-full">
+              <h2 className="text-xl font-bold mb-4">Edit SLA Rule</h2>
+              <p className="text-sm text-gray-400 mb-4">
+                {editingSLAConfig.is_global ? 'Global Default' : editingSLAConfig.category ? `Category: ${editingSLAConfig.category}` : `Service: ${editingSLAConfig.service_id?.slice(0, 8)}...`}
+              </p>
+              <form onSubmit={(e) => {
+                e.preventDefault()
+                const formData = new FormData(e.currentTarget)
+                updateSLAConfigMutation.mutate({
+                  configId: editingSLAConfig.id,
+                  data: {
+                    max_assignment_time: parseInt(formData.get('max_assignment_time') as string),
+                    max_start_time: parseInt(formData.get('max_start_time') as string),
+                    max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
+                    warning_threshold: parseInt(formData.get('warning_threshold') as string),
+                    critical_threshold: parseInt(formData.get('critical_threshold') as string),
+                  },
+                })
+              }}>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
+                    <input type="number" name="max_assignment_time" defaultValue={editingSLAConfig.max_assignment_time} min={5} className="input w-full" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
+                    <input type="number" name="max_start_time" defaultValue={editingSLAConfig.max_start_time} min={5} className="input w-full" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
+                    <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Leave empty for no limit" min={30} className="input w-full" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm text-gray-400 mb-1">Warning Threshold (%)</label>
+                      <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required />
+                    </div>
+                    <div>
+                      <label className="block text-sm text-gray-400 mb-1">Critical Threshold (%)</label>
+                      <input type="number" name="critical_threshold" defaultValue={editingSLAConfig.critical_threshold} min={50} max={99} className="input w-full" required />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-3 mt-6">
+                  <button type="button" onClick={() => setEditingSLAConfig(null)} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary" disabled={updateSLAConfigMutation.isPending}>
+                    {updateSLAConfigMutation.isPending ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </form>

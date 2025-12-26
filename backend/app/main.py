@@ -8,6 +8,7 @@ from pathlib import Path
 from collections import defaultdict
 import time
 import logging
+import asyncio
 from datetime import datetime
 
 from app.config import get_settings
@@ -211,12 +212,77 @@ class LoginAttemptTracker:
 login_tracker = LoginAttemptTracker(max_attempts=5, lockout_minutes=15)
 
 
+async def sla_monitoring_task():
+    """Background task that periodically checks SLA status for active orders."""
+    from app.database import async_session
+    from app.services.operations_service import operations_service
+    from app.models.order import Order, OrderStatus
+    from app.models.operations import SLABreachStatus
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    while True:
+        try:
+            await asyncio.sleep(300)  # Check every 5 minutes
+
+            async with async_session() as db:
+                # Get active orders (pending, confirmed, in_progress)
+                result = await db.execute(
+                    select(Order)
+                    .options(selectinload(Order.service))
+                    .where(Order.status.in_([
+                        OrderStatus.PENDING,
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.IN_PROGRESS
+                    ]))
+                )
+                orders = result.scalars().all()
+
+                for order in orders:
+                    try:
+                        sla_status = await operations_service.check_order_sla(db, order)
+
+                        # Record breaches if any
+                        for breach in sla_status.get("breaches", []):
+                            if breach.get("status") == "breached":
+                                from datetime import datetime
+                                expected_by = datetime.fromisoformat(breach["expected_by"])
+                                await operations_service.record_sla_breach(
+                                    db,
+                                    order.id,
+                                    breach["type"],
+                                    expected_by,
+                                    SLABreachStatus.BREACHED
+                                )
+                                audit_logger.warning(
+                                    f"[SLA] Breach detected for order {order.order_number}: "
+                                    f"{breach['type']} - {breach.get('minutes_over', 0)} minutes over"
+                                )
+                    except Exception as e:
+                        audit_logger.error(f"[SLA] Error checking order {order.id}: {e}")
+
+        except Exception as e:
+            audit_logger.error(f"[SLA] Background task error: {e}")
+            await asyncio.sleep(60)  # Wait a bit before retrying
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
     await init_db()
+
+    # Start SLA monitoring background task
+    sla_task = asyncio.create_task(sla_monitoring_task())
+    audit_logger.info("[SLA] Background monitoring task started")
+
     yield
+
     # Shutdown
+    sla_task.cancel()
+    try:
+        await sla_task
+    except asyncio.CancelledError:
+        pass
 
 
 app = FastAPI(
