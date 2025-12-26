@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-25
+Last Updated: 2025-12-26
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -240,3 +240,23 @@ Last Updated: 2025-12-25
     - Advertiser confirms with /confirm-payment or dashboard
     - Multi-role support (boosters can also be advertisers)
     - Full integration with order flow (tickets, rolling, etc.)
+[x] Bundle ordering system
+    - Bundle detail page with order form
+    - Backend support for bundle_id in orders
+    - Auto-calculate bundle pricing with discounts
+    - Bundles appear in advertiser service selector
+[x] Feedback survey improvements
+    - Modal popup for completed orders (auto-shows)
+    - SVG star ratings with hover glow animations
+    - Rating feedback text (Excellent, Great, etc.)
+    - Fixed "Show on website" toggle animation
+    - Smooth slide-up modal with backdrop blur
+[x] Affiliate balance as order discount
+    - Toggle in checkout to use affiliate balance
+    - Price breakdown showing discount applied
+    - Backend deducts balance on order creation
+    - GET /marketing/affiliate/balance endpoint
+[x] Bug fixes
+    - Fixed feedback button URL (localhost → infinityboost.me)
+    - Fixed missing select import in affiliate balance endpoint
+    - Fixed toggle animations in feedback survey
