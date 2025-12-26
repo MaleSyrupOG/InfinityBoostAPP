@@ -387,12 +387,12 @@ export default function FeedbackSurvey({
             <button
               type="button"
               onClick={() => setFormData({ ...formData, is_public: !formData.is_public })}
-              className={`relative w-14 h-7 rounded-full transition-colors duration-200 ${
+              className={`relative w-14 h-7 rounded-full transition-colors duration-200 flex-shrink-0 ${
                 formData.is_public ? 'bg-wow-gold' : 'bg-gray-700'
               }`}
             >
-              <div
-                className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
+              <span
+                className={`pointer-events-none absolute top-1 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
                   formData.is_public ? 'translate-x-8' : 'translate-x-1'
                 }`}
               />
