@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, AdminGiftCard, AdminGiftCardStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse, AdvertiserPayment } from '../services/api'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse, AdvertiserPayment } from '../services/api'
 import { Navigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -12,7 +12,6 @@ const categoryOptions = [
   { value: 'PVP', label: 'PvP' },
   { value: 'LEVELING', label: 'Leveling' },
   { value: 'ACHIEVEMENT', label: 'Achievements' },
-  { value: 'GIFT_CARD', label: 'Gift Cards' },
 ]
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
@@ -59,7 +58,7 @@ interface Transaction {
 function AdminDashboard() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'services' | 'transactions' | 'booster-pays' | 'advertiser-pays' | 'applications' | 'reviews' | 'gift-cards' | 'analytics' | 'operations' | 'audit' | 'webhooks' | 'import' | 'stats'>('orders')
+  const [activeTab, setActiveTab] = useState<'orders' | 'users' | 'services' | 'transactions' | 'booster-pays' | 'advertiser-pays' | 'applications' | 'reviews' | 'analytics' | 'operations' | 'audit' | 'webhooks' | 'import' | 'stats'>('orders')
   const [analyticsDays, setAnalyticsDays] = useState(30)
   const [slaDays, setSLADays] = useState(30)
   const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
@@ -247,15 +246,6 @@ function AdminDashboard() {
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'reviews',
   })
 
-  const [giftCardFilter, setGiftCardFilter] = useState<string>('')
-  const [isCreatingGiftCard, setIsCreatingGiftCard] = useState(false)
-
-  const { data: giftCardsData, isLoading: giftCardsLoading } = useQuery({
-    queryKey: ['admin-gift-cards', giftCardFilter],
-    queryFn: () => marketingApi.adminGetAllGiftCards(giftCardFilter || undefined),
-    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'gift-cards',
-  })
-
   // Analytics queries
   const { data: revenueData, isLoading: revenueLoading } = useQuery({
     queryKey: ['analytics-revenue', analyticsDays],
@@ -389,15 +379,6 @@ function AdminDashboard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
       setAssigningOrder(null)
-    },
-  })
-
-  const createGiftCardMutation = useMutation({
-    mutationFn: (data: { value: number; quantity?: number; recipient_name?: string; gift_message?: string; reason?: string }) =>
-      marketingApi.adminCreateGiftCards(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-gift-cards'] })
-      setIsCreatingGiftCard(false)
     },
   })
 
@@ -694,7 +675,7 @@ function AdminDashboard() {
         {/* Tabs - scrollable on mobile */}
         <div className="overflow-x-auto mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
           <div className="flex space-x-2 sm:space-x-4 min-w-max">
-            {(['orders', 'services', 'transactions', 'booster-pays', 'advertiser-pays', 'applications', 'reviews', 'gift-cards', 'analytics', 'operations', 'audit', 'webhooks', 'import', 'users', 'stats'] as const).map((tab) => (
+            {(['orders', 'services', 'transactions', 'booster-pays', 'advertiser-pays', 'applications', 'reviews', 'analytics', 'operations', 'audit', 'webhooks', 'import', 'users', 'stats'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -702,7 +683,7 @@ function AdminDashboard() {
                   activeTab === tab ? 'bg-wow-gold text-black' : 'bg-wow-card hover:bg-wow-accent'
                 }`}
               >
-                {tab === 'booster-pays' ? 'Booster Pays' : tab === 'advertiser-pays' ? 'Advertiser Pays' : tab === 'gift-cards' ? 'Gift Cards' : tab === 'audit' ? 'Audit Log' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+                {tab === 'booster-pays' ? 'Booster Pays' : tab === 'advertiser-pays' ? 'Advertiser Pays' : tab === 'audit' ? 'Audit Log' : tab.charAt(0).toUpperCase() + tab.slice(1)}
               </button>
             ))}
           </div>
@@ -2149,7 +2130,7 @@ function AdminDashboard() {
                   </p>
                   <ul className="text-sm text-gray-400 list-disc list-inside space-y-1">
                     <li><span className="text-white">name</span> - Service name (required)</li>
-                    <li><span className="text-white">category</span> - MYTHIC_PLUS, RAID, PVP, LEVELING, ACHIEVEMENT, GIFT_CARD</li>
+                    <li><span className="text-white">category</span> - MYTHIC_PLUS, RAID, PVP, LEVELING, ACHIEVEMENT</li>
                     <li><span className="text-white">description</span> - Service description</li>
                     <li><span className="text-white">price_eu, price_us, price_kr, price_tw</span> - Prices in gold</li>
                     <li><span className="text-white">options</span> - Array of service options (optional)</li>
@@ -2268,119 +2249,6 @@ function AdminDashboard() {
                 </button>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Gift Cards Tab */}
-        {activeTab === 'gift-cards' && (
-          <div className="card p-4 sm:p-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-              <h2 className="text-lg sm:text-xl font-bold">Gift Cards</h2>
-              <div className="flex flex-wrap gap-2">
-                <select
-                  value={giftCardFilter}
-                  onChange={(e) => setGiftCardFilter(e.target.value)}
-                  className="select text-sm"
-                >
-                  <option value="">All</option>
-                  <option value="active">Active</option>
-                  <option value="redeemed">Redeemed</option>
-                  <option value="expired">Expired</option>
-                </select>
-                <button
-                  onClick={() => setIsCreatingGiftCard(true)}
-                  className="btn-primary text-sm"
-                >
-                  + Create Gift Card
-                </button>
-              </div>
-            </div>
-
-            {/* Stats */}
-            {giftCardsData?.data?.stats && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-2xl font-bold text-wow-gold">{giftCardsData.data.stats.total_cards}</div>
-                  <div className="text-xs text-gray-400">Total Cards</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-2xl font-bold text-wow-gold">{giftCardsData.data.stats.total_value_issued.toLocaleString()}g</div>
-                  <div className="text-xs text-gray-400">Total Issued</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-2xl font-bold text-green-400">{giftCardsData.data.stats.total_redeemed}</div>
-                  <div className="text-xs text-gray-400">Redeemed</div>
-                </div>
-                <div className="bg-midnight-deep rounded-lg p-3 text-center">
-                  <div className="text-2xl font-bold text-blue-400">{giftCardsData.data.stats.total_active_balance.toLocaleString()}g</div>
-                  <div className="text-xs text-gray-400">Active Balance</div>
-                </div>
-              </div>
-            )}
-
-            {giftCardsLoading ? (
-              <p>Loading gift cards...</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-gray-400 border-b border-gray-700">
-                      <th className="pb-3 pr-4">Code</th>
-                      <th className="pb-3 pr-4">Value</th>
-                      <th className="pb-3 pr-4">Balance</th>
-                      <th className="pb-3 pr-4">Status</th>
-                      <th className="pb-3 pr-4">Purchased By</th>
-                      <th className="pb-3 pr-4">Redeemed By</th>
-                      <th className="pb-3 pr-4">Created</th>
-                      <th className="pb-3">Source</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(giftCardsData?.data?.gift_cards || []).map((card: AdminGiftCard) => (
-                      <tr key={card.id} className="border-b border-gray-700/50 hover:bg-wow-card/50">
-                        <td className="py-3 pr-4">
-                          <code className="bg-midnight-deep px-2 py-1 rounded text-wow-gold font-mono text-xs">
-                            {card.code}
-                          </code>
-                        </td>
-                        <td className="py-3 pr-4 text-wow-gold">{card.initial_value.toLocaleString()}g</td>
-                        <td className="py-3 pr-4">
-                          <span className={card.current_balance > 0 ? 'text-green-400' : 'text-gray-500'}>
-                            {card.current_balance.toLocaleString()}g
-                          </span>
-                        </td>
-                        <td className="py-3 pr-4">
-                          {card.redeemed_by ? (
-                            <span className="text-xs px-2 py-1 rounded bg-green-500/20 text-green-400">Redeemed</span>
-                          ) : card.is_active ? (
-                            <span className="text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-400">Active</span>
-                          ) : (
-                            <span className="text-xs px-2 py-1 rounded bg-red-500/20 text-red-400">Inactive</span>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4 text-gray-400">{card.purchased_by || '-'}</td>
-                        <td className="py-3 pr-4 text-gray-400">{card.redeemed_by || '-'}</td>
-                        <td className="py-3 pr-4 text-gray-400 text-xs">
-                          {new Date(card.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 text-xs">
-                          {card.admin_created ? (
-                            <span className="text-purple-400" title={card.admin_reason || ''}>Admin</span>
-                          ) : card.order_id ? (
-                            <span className="text-blue-400">Order</span>
-                          ) : (
-                            <span className="text-gray-500">-</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {(giftCardsData?.data?.gift_cards || []).length === 0 && (
-                  <p className="text-center text-gray-400 py-8">No gift cards found</p>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -3366,57 +3234,6 @@ function AdminDashboard() {
                   Cancel
                 </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Create Gift Card Modal */}
-        {isCreatingGiftCard && (
-          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-            <div className="card p-6 max-w-md w-full">
-              <h2 className="text-xl font-bold mb-4">Create Gift Card</h2>
-              <form onSubmit={(e) => {
-                e.preventDefault()
-                const formData = new FormData(e.currentTarget)
-                createGiftCardMutation.mutate({
-                  value: parseInt(formData.get('value') as string),
-                  quantity: parseInt(formData.get('quantity') as string) || 1,
-                  recipient_name: formData.get('recipient_name') as string || undefined,
-                  gift_message: formData.get('gift_message') as string || undefined,
-                  reason: formData.get('reason') as string || undefined,
-                })
-              }}>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm mb-1">Value (Gold) *</label>
-                    <input type="number" name="value" className="input" required min="1" placeholder="e.g., 50000" />
-                  </div>
-                  <div>
-                    <label className="block text-sm mb-1">Quantity</label>
-                    <input type="number" name="quantity" className="input" defaultValue={1} min={1} max={100} />
-                  </div>
-                  <div>
-                    <label className="block text-sm mb-1">Recipient Name</label>
-                    <input type="text" name="recipient_name" className="input" placeholder="Optional" />
-                  </div>
-                  <div>
-                    <label className="block text-sm mb-1">Gift Message</label>
-                    <textarea name="gift_message" className="input" rows={2} placeholder="Optional message" />
-                  </div>
-                  <div>
-                    <label className="block text-sm mb-1">Admin Reason</label>
-                    <input type="text" name="reason" className="input" placeholder="e.g., Giveaway, Compensation" />
-                  </div>
-                </div>
-                <div className="flex gap-3 mt-6">
-                  <button type="submit" className="btn-primary flex-1" disabled={createGiftCardMutation.isPending}>
-                    {createGiftCardMutation.isPending ? 'Creating...' : 'Create'}
-                  </button>
-                  <button type="button" onClick={() => setIsCreatingGiftCard(false)} className="btn-secondary flex-1">
-                    Cancel
-                  </button>
-                </div>
-              </form>
             </div>
           </div>
         )}
