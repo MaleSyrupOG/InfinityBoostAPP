@@ -14,7 +14,7 @@ from app.database import get_db
 from app.models.order import Order, OrderStatus, OrderRoll
 from app.models.service import Service
 from app.models.user import User, UserRole
-from app.models.marketing import Bundle, BundleItem
+from app.models.marketing import Bundle, BundleItem, Affiliate
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse
@@ -290,6 +290,34 @@ async def create_order(
     else:
         raise HTTPException(status_code=400, detail="Either service_id or bundle_id is required")
 
+    # Handle affiliate balance discount
+    affiliate_balance_used = 0
+    if data.use_affiliate_balance:
+        # Get user's affiliate record
+        affiliate_result = await db.execute(
+            select(Affiliate).where(Affiliate.user_id == user.id)
+        )
+        affiliate = affiliate_result.scalar_one_or_none()
+
+        if affiliate and affiliate.available_balance > 0:
+            # Determine how much to use
+            if data.affiliate_balance_amount is not None:
+                # Use specific amount requested (capped at available balance and order total)
+                affiliate_balance_used = min(
+                    data.affiliate_balance_amount,
+                    affiliate.available_balance,
+                    total_gold
+                )
+            else:
+                # Use as much as possible (up to order total)
+                affiliate_balance_used = min(affiliate.available_balance, total_gold)
+
+            if affiliate_balance_used > 0:
+                # Deduct from affiliate balance
+                affiliate.available_balance -= affiliate_balance_used
+                # Reduce order total
+                total_gold -= affiliate_balance_used
+
     # Generate order number
     order_number = await generate_order_number(db)
 
@@ -298,6 +326,7 @@ async def create_order(
         customer_id=user.id,
         service_id=data.service_id,
         total_gold=total_gold,
+        affiliate_balance_used=affiliate_balance_used,
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,

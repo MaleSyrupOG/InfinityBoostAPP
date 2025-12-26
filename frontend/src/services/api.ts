@@ -315,6 +315,8 @@ export interface CreateOrderData {
   selected_options?: Record<string, unknown>
   notes?: string
   referral_code?: string
+  use_affiliate_balance?: boolean  // Apply affiliate balance as discount
+  affiliate_balance_amount?: number  // Specific amount to use (optional)
 }
 
 export interface UpdateOrderData {
@@ -1013,6 +1015,8 @@ export const marketingApi = {
     api.get<{ tiers: AffiliateTier[] }>('/marketing/affiliate/tiers'),
   getMyAffiliate: () =>
     api.get<{ enrolled: boolean; affiliate?: AffiliateProfile; recent_earnings?: AffiliateEarning[] }>('/marketing/affiliate/me'),
+  getAffiliateBalance: () =>
+    api.get<{ has_balance: boolean; balance: number }>('/marketing/affiliate/balance'),
   enrollAsAffiliate: (data?: { website_url?: string; social_media?: Record<string, string> }) =>
     api.post<{ id: string; referral_code: string }>('/marketing/affiliate/enroll', data || {}),
   setCustomCode: (code: string) =>

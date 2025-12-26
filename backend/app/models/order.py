@@ -112,6 +112,9 @@ class Order(Base):
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Affiliate balance discount
+    affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
+
     # Relationships
     customer: Mapped["User"] = relationship(
         "User", back_populates="customer_orders", foreign_keys=[customer_id]

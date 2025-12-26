@@ -481,6 +481,26 @@ async def get_my_affiliate(
     }
 
 
+@router.get("/affiliate/balance")
+async def get_affiliate_balance(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Quick endpoint to get current user's affiliate balance for checkout."""
+    result = await db.execute(
+        select(Affiliate).where(Affiliate.user_id == current_user.id)
+    )
+    affiliate = result.scalar_one_or_none()
+
+    if not affiliate:
+        return {"has_balance": False, "balance": 0}
+
+    return {
+        "has_balance": affiliate.available_balance > 0,
+        "balance": affiliate.available_balance
+    }
+
+
 @router.post("/affiliate/enroll")
 async def enroll_as_affiliate(
     data: AffiliateCreate,

@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { Service, ordersApi, CreateOrderData } from '../services/api'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Service, ordersApi, marketingApi, CreateOrderData } from '../services/api'
 import { getStoredReferralCode } from '../hooks/useReferral'
+import { useAuth } from '../context/AuthContext'
 
 interface OrderModalProps {
   service: Service
@@ -11,6 +12,7 @@ interface OrderModalProps {
 }
 
 function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
+  const { isAuthenticated } = useAuth()
   const [formData, setFormData] = useState({
     character_name: '',
     character_realm: '',
@@ -20,6 +22,17 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     referral_code: '',
   })
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
+  const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
+
+  // Fetch affiliate balance for authenticated users
+  const { data: affiliateBalanceData } = useQuery({
+    queryKey: ['affiliate-balance'],
+    queryFn: () => marketingApi.getAffiliateBalance(),
+    enabled: isAuthenticated && isOpen,
+  })
+
+  const affiliateBalance = affiliateBalanceData?.data?.balance || 0
+  const hasAffiliateBalance = affiliateBalanceData?.data?.has_balance || false
 
   // Pre-fill referral code from localStorage if available
   useEffect(() => {
@@ -28,6 +41,13 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       setFormData(prev => ({ ...prev, referral_code: storedCode }))
     }
   }, [])
+
+  // Reset affiliate balance toggle when modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      setUseAffiliateBalance(false)
+    }
+  }, [isOpen])
 
   const createOrder = useMutation({
     mutationFn: (data: CreateOrderData) => ordersApi.create(data),
@@ -47,6 +67,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       region: region,
       notes: formData.notes || undefined,
       referral_code: formData.referral_code || undefined,
+      use_affiliate_balance: useAffiliateBalance,
     })
   }
 
@@ -54,7 +75,11 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     return amount.toLocaleString()
   }
 
-  const price = region === 'eu' ? service.price_eu : service.price_us
+  const basePrice = region === 'eu' ? service.price_eu : service.price_us
+
+  // Calculate discount and final price
+  const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
+  const finalPrice = basePrice - discountAmount
 
   if (!isOpen) return null
 
@@ -78,9 +103,14 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                 <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
                   <li>Join our Discord server</li>
                   <li>A staff member will contact you</li>
-                  <li>Trade <span className="text-wow-gold">{formatGold(price)}g</span> to our character</li>
+                  <li>Trade <span className="text-wow-gold">{formatGold(finalPrice)}g</span> to our character</li>
                   <li>Your boost will begin!</li>
                 </ol>
+                {discountAmount > 0 && (
+                  <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm">
+                    Affiliate balance discount applied: -{formatGold(discountAmount)}g
+                  </div>
+                )}
               </div>
               <button onClick={onClose} className="btn-primary w-full">
                 Close
@@ -103,10 +133,70 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
               <div className="bg-wow-accent rounded p-3 sm:p-4 mb-4 sm:mb-6">
                 <h3 className="font-bold text-sm sm:text-base">{service.name}</h3>
                 <p className="text-xs sm:text-sm text-gray-400">{service.description}</p>
-                <div className="mt-2 text-wow-gold text-lg sm:text-xl font-bold">
-                  {formatGold(price)}g ({region.toUpperCase()})
+                <div className="mt-2">
+                  {discountAmount > 0 ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-gray-500 line-through text-sm">{formatGold(basePrice)}g</span>
+                      <span className="text-wow-gold text-lg sm:text-xl font-bold">{formatGold(finalPrice)}g</span>
+                      <span className="text-green-400 text-xs bg-green-500/20 px-2 py-0.5 rounded">
+                        -{formatGold(discountAmount)}g
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-wow-gold text-lg sm:text-xl font-bold">
+                      {formatGold(basePrice)}g ({region.toUpperCase()})
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Affiliate Balance Discount Option */}
+              {hasAffiliateBalance && isAuthenticated && (
+                <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 sm:p-4 mb-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-green-400 font-medium text-sm sm:text-base">Use Affiliate Balance</span>
+                        <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded">
+                          {formatGold(affiliateBalance)}g available
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Apply your affiliate earnings as a discount
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUseAffiliateBalance(!useAffiliateBalance)}
+                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
+                        useAffiliateBalance ? 'bg-green-500' : 'bg-gray-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none absolute top-1 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                          useAffiliateBalance ? 'translate-x-7' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  {useAffiliateBalance && discountAmount > 0 && (
+                    <div className="mt-2 pt-2 border-t border-green-500/20 text-sm">
+                      <div className="flex justify-between text-gray-400">
+                        <span>Original price:</span>
+                        <span>{formatGold(basePrice)}g</span>
+                      </div>
+                      <div className="flex justify-between text-green-400">
+                        <span>Discount:</span>
+                        <span>-{formatGold(discountAmount)}g</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-wow-gold mt-1">
+                        <span>You pay:</span>
+                        <span>{formatGold(finalPrice)}g</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
@@ -255,7 +345,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                     disabled={createOrder.isPending}
                     className="btn-primary flex-1"
                   >
-                    {createOrder.isPending ? 'Creating...' : 'Place Order'}
+                    {createOrder.isPending ? 'Creating...' : `Order for ${formatGold(finalPrice)}g`}
                   </button>
                 </div>
               </form>

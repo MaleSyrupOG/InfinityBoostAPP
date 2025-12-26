@@ -64,6 +64,8 @@ class OrderBase(BaseModel):
 
 class OrderCreate(OrderBase):
     referral_code: str | None = None  # Optional referral code for affiliate tracking
+    use_affiliate_balance: bool = False  # Apply affiliate balance as discount
+    affiliate_balance_amount: int | None = None  # Specific amount to use (optional, defaults to max available)
 
     @field_validator('referral_code')
     @classmethod
