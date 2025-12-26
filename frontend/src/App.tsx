@@ -14,6 +14,7 @@ const AdvertiserDashboard = lazy(() => import('./pages/AdvertiserDashboard'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const Rewards = lazy(() => import('./pages/Rewards'))
 const Bundles = lazy(() => import('./pages/Bundles'))
+const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const Affiliate = lazy(() => import('./pages/Affiliate'))
 const GiftCards = lazy(() => import('./pages/GiftCards'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
@@ -50,6 +51,7 @@ function App() {
           <Route path="join-team" element={<JoinTeam />} />
           <Route path="rewards" element={<Rewards />} />
           <Route path="bundles" element={<Bundles />} />
+          <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="affiliate" element={<Affiliate />} />
           <Route path="gift-cards" element={<GiftCards />} />
           <Route path="disputes" element={<DisputesPage />} />

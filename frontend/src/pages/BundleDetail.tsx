@@ -1,0 +1,370 @@
+import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
+import { marketingApi, ordersApi } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+
+function BundleDetail() {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { isAuthenticated, user } = useAuth()
+  const [region, setRegion] = useState<'eu' | 'us'>('eu')
+  const [characterName, setCharacterName] = useState('')
+  const [characterRealm, setCharacterRealm] = useState('')
+  const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
+  const [notes, setNotes] = useState('')
+  const [showOrderForm, setShowOrderForm] = useState(false)
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['bundle', id, region],
+    queryFn: () => marketingApi.getBundle(id!, region),
+    enabled: !!id,
+  })
+
+  const bundle = data?.data
+
+  const createOrderMutation = useMutation({
+    mutationFn: (orderData: {
+      service_id: string
+      character_name: string
+      character_realm: string
+      region: string
+      faction: string
+      notes?: string
+      total_gold: number
+    }) => ordersApi.create(orderData),
+    onSuccess: (response) => {
+      navigate(`/dashboard?order=${response.data.order_number}`)
+    },
+    onError: (error: any) => {
+      alert(`Failed to create order: ${error.response?.data?.detail || error.message}`)
+    },
+  })
+
+  const formatGold = (amount: number) => {
+    return amount.toLocaleString()
+  }
+
+  const getOriginalPrice = () => {
+    if (!bundle) return 0
+    if (bundle.discount_type === 'percentage') {
+      return Math.round(bundle.price / (1 - bundle.discount_value / 100))
+    } else {
+      return bundle.price + bundle.discount_value
+    }
+  }
+
+  const handleOrder = () => {
+    if (!bundle) return
+    if (!characterName || !characterRealm) {
+      alert('Please fill in your character details')
+      return
+    }
+
+    // For bundles, we create a special order with the bundle info in notes
+    createOrderMutation.mutate({
+      service_id: bundle.items[0]?.service_id || '', // Use first service as primary
+      character_name: characterName,
+      character_realm: characterRealm,
+      region: region.toUpperCase(),
+      faction: faction,
+      notes: `[BUNDLE ORDER: ${bundle.name}]\n\nIncluded services:\n${bundle.items.map(item => `- ${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.service_name}`).join('\n')}\n\nCustomer notes: ${notes || 'None'}`,
+      total_gold: bundle.price,
+    })
+  }
+
+  if (isLoading) {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-wow-gold mx-auto mb-4"></div>
+            <p className="text-gray-400">Loading bundle...</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !bundle) {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4">
+          <div className="text-center">
+            <div className="text-6xl mb-4">😕</div>
+            <h2 className="text-xl font-bold mb-2">Bundle Not Found</h2>
+            <p className="text-gray-400 mb-4">
+              This bundle may have expired or doesn't exist.
+            </p>
+            <Link to="/bundles" className="btn-primary">
+              View All Bundles
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const originalPrice = getOriginalPrice()
+  const savings = originalPrice - bundle.price
+
+  return (
+    <div className="py-8 sm:py-12">
+      <div className="container mx-auto px-4">
+        {/* Breadcrumb */}
+        <div className="mb-6">
+          <Link to="/bundles" className="text-gray-400 hover:text-wow-gold transition-colors">
+            ← Back to Bundles
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Bundle Image & Info */}
+          <div>
+            {/* Image */}
+            <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
+              {bundle.image_url ? (
+                <img
+                  src={bundle.image_url}
+                  alt={bundle.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
+                  <span className="text-8xl">📦</span>
+                </div>
+              )}
+              <div className="absolute top-4 left-4 bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full">
+                BUNDLE DEAL
+              </div>
+              <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full">
+                SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
+              </div>
+            </div>
+
+            {/* Description */}
+            <div className="card p-6">
+              <h1 className="text-2xl sm:text-3xl font-bold mb-4">{bundle.name}</h1>
+              <p className="text-gray-400 mb-6">{bundle.description}</p>
+
+              {/* Limited availability */}
+              {bundle.max_purchases && (
+                <div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-3 mb-4">
+                  <div className="flex items-center gap-2 text-orange-400">
+                    <span>⏰</span>
+                    <span className="font-semibold">Limited Availability</span>
+                  </div>
+                  <p className="text-sm text-gray-400 mt-1">
+                    Only {bundle.max_purchases - bundle.times_purchased} of {bundle.max_purchases} bundles remaining!
+                  </p>
+                </div>
+              )}
+
+              {/* Time-limited */}
+              {bundle.ends_at && (
+                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
+                  <div className="flex items-center gap-2 text-blue-400">
+                    <span>📅</span>
+                    <span className="font-semibold">Limited Time Offer</span>
+                  </div>
+                  <p className="text-sm text-gray-400 mt-1">
+                    Available until {new Date(bundle.ends_at).toLocaleDateString()}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Order Section */}
+          <div>
+            {/* Included Services */}
+            <div className="card p-6 mb-6">
+              <h2 className="font-bold text-lg mb-4 flex items-center gap-2">
+                <span className="text-green-400">✓</span>
+                What's Included
+              </h2>
+              <ul className="space-y-3">
+                {bundle.items.map((item) => (
+                  <li key={item.id} className="flex items-start gap-3 p-3 bg-gray-800/50 rounded-lg">
+                    <span className="text-green-400 mt-1">✓</span>
+                    <div>
+                      <div className="font-semibold">
+                        {item.quantity > 1 && <span className="text-wow-gold">{item.quantity}x </span>}
+                        {item.service_name}
+                      </div>
+                      {item.service_description && (
+                        <p className="text-sm text-gray-400 mt-1">{item.service_description}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Pricing */}
+            <div className="card p-6 mb-6">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <div className="text-gray-500 text-sm">Regular Price</div>
+                  <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}g</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-gray-500 text-sm">Bundle Price</div>
+                  <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}g</div>
+                </div>
+              </div>
+              <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center">
+                <span className="text-green-400 font-bold text-lg">
+                  You save {formatGold(savings)}g ({bundle.discount_value}% off)!
+                </span>
+              </div>
+            </div>
+
+            {/* Region Selector */}
+            <div className="card p-6 mb-6">
+              <label className="block text-sm font-semibold mb-2">Select Region</label>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setRegion('eu')}
+                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
+                    region === 'eu'
+                      ? 'bg-wow-gold text-black'
+                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                  }`}
+                >
+                  EU
+                </button>
+                <button
+                  onClick={() => setRegion('us')}
+                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
+                    region === 'us'
+                      ? 'bg-wow-gold text-black'
+                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                  }`}
+                >
+                  US
+                </button>
+              </div>
+            </div>
+
+            {/* Order Form or Button */}
+            {!showOrderForm ? (
+              <button
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    alert('Please login with Discord to order')
+                    return
+                  }
+                  setShowOrderForm(true)
+                }}
+                disabled={!bundle.is_available}
+                className="w-full btn-primary py-4 text-lg font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {bundle.is_available ? 'Order This Bundle' : 'Currently Unavailable'}
+              </button>
+            ) : (
+              <div className="card p-6">
+                <h3 className="font-bold text-lg mb-4">Complete Your Order</h3>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-semibold mb-1">Character Name</label>
+                    <input
+                      type="text"
+                      value={characterName}
+                      onChange={(e) => setCharacterName(e.target.value)}
+                      placeholder="Your character name"
+                      className="input w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold mb-1">Realm</label>
+                    <input
+                      type="text"
+                      value={characterRealm}
+                      onChange={(e) => setCharacterRealm(e.target.value)}
+                      placeholder="e.g., Illidan, Ragnaros"
+                      className="input w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold mb-1">Faction</label>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setFaction('horde')}
+                        className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
+                          faction === 'horde'
+                            ? 'bg-red-600 text-white'
+                            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                        }`}
+                      >
+                        Horde
+                      </button>
+                      <button
+                        onClick={() => setFaction('alliance')}
+                        className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
+                          faction === 'alliance'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                        }`}
+                      >
+                        Alliance
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold mb-1">Additional Notes (Optional)</label>
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="Any special requests or information..."
+                      rows={3}
+                      className="input w-full"
+                    />
+                  </div>
+
+                  <div className="pt-4 space-y-2">
+                    <button
+                      onClick={handleOrder}
+                      disabled={createOrderMutation.isPending || !characterName || !characterRealm}
+                      className="w-full btn-primary py-3 font-bold disabled:opacity-50"
+                    >
+                      {createOrderMutation.isPending ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}g`}
+                    </button>
+                    <button
+                      onClick={() => setShowOrderForm(false)}
+                      className="w-full py-2 text-gray-400 hover:text-white transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Trust badges */}
+            <div className="mt-6 grid grid-cols-3 gap-4 text-center">
+              <div className="p-3">
+                <div className="text-2xl mb-1">🔒</div>
+                <div className="text-xs text-gray-400">Secure Payment</div>
+              </div>
+              <div className="p-3">
+                <div className="text-2xl mb-1">⚡</div>
+                <div className="text-xs text-gray-400">Fast Delivery</div>
+              </div>
+              <div className="p-3">
+                <div className="text-2xl mb-1">💬</div>
+                <div className="text-xs text-gray-400">24/7 Support</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default BundleDetail
