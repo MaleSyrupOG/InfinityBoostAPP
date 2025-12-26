@@ -305,7 +305,8 @@ export interface CreateServiceData {
 }
 
 export interface CreateOrderData {
-  service_id: string
+  service_id?: string  // Optional for bundle orders
+  bundle_id?: string   // For bundle orders
   character_name: string
   character_realm: string
   character_class?: string

@@ -32,7 +32,8 @@ def validate_wow_name(value: str) -> str:
 
 
 class OrderBase(BaseModel):
-    service_id: UUID
+    service_id: UUID | None = None  # Optional for bundle orders
+    bundle_id: UUID | None = None  # For bundle orders
     character_name: str
     character_realm: str
     character_class: str | None = None

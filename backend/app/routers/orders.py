@@ -14,6 +14,7 @@ from app.database import get_db
 from app.models.order import Order, OrderStatus, OrderRoll
 from app.models.service import Service
 from app.models.user import User, UserRole
+from app.models.marketing import Bundle, BundleItem
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse
@@ -216,24 +217,76 @@ async def create_order(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new order."""
-    # Get service
-    result = await db.execute(
-        select(Service)
-        .options(selectinload(Service.options))
-        .where(Service.id == data.service_id)
-    )
-    service = result.scalar_one_or_none()
+    service = None
+    bundle = None
+    service_name = "[Custom Order]"
 
-    if not service:
-        raise HTTPException(status_code=404, detail="Service not found")
+    # Handle bundle orders
+    if data.bundle_id:
+        bundle_result = await db.execute(
+            select(Bundle)
+            .options(selectinload(Bundle.items).selectinload(BundleItem.service))
+            .where(Bundle.id == data.bundle_id)
+        )
+        bundle = bundle_result.scalar_one_or_none()
 
-    if not service.is_active:
-        raise HTTPException(status_code=400, detail="Service is not available")
+        if not bundle:
+            raise HTTPException(status_code=404, detail="Bundle not found")
 
-    # Calculate total
-    total_gold = await calculate_order_total(
-        service, data.region.value, data.selected_options
-    )
+        if not bundle.is_active:
+            raise HTTPException(status_code=400, detail="Bundle is not available")
+
+        # Get bundle price for the region
+        region_prices = {
+            "eu": bundle.price_eu,
+            "us": bundle.price_us,
+            "kr": bundle.price_kr,
+            "tw": bundle.price_tw,
+        }
+        total_gold = region_prices.get(data.region.value, bundle.price_eu)
+        service_name = f"[BUNDLE] {bundle.name}"
+
+        # Get the first service from bundle items for service_id
+        if bundle.items and not data.service_id:
+            data.service_id = bundle.items[0].service_id
+            service = bundle.items[0].service
+
+        # Build bundle notes
+        bundle_items_list = "\n".join([
+            f"- {item.quantity}x {item.service.name}" if item.service else f"- {item.quantity}x Service"
+            for item in bundle.items
+        ])
+        bundle_note = f"[BUNDLE ORDER: {bundle.name}]\n\nIncluded services:\n{bundle_items_list}"
+        if data.notes:
+            data.notes = f"{bundle_note}\n\nCustomer notes: {data.notes}"
+        else:
+            data.notes = bundle_note
+
+        # Increment bundle purchase count
+        bundle.times_purchased += 1
+
+    # Handle regular service orders
+    elif data.service_id:
+        result = await db.execute(
+            select(Service)
+            .options(selectinload(Service.options))
+            .where(Service.id == data.service_id)
+        )
+        service = result.scalar_one_or_none()
+
+        if not service:
+            raise HTTPException(status_code=404, detail="Service not found")
+
+        if not service.is_active:
+            raise HTTPException(status_code=400, detail="Service is not available")
+
+        # Calculate total
+        total_gold = await calculate_order_total(
+            service, data.region.value, data.selected_options
+        )
+        service_name = service.name
+    else:
+        raise HTTPException(status_code=400, detail="Either service_id or bundle_id is required")
 
     # Generate order number
     order_number = await generate_order_number(db)
@@ -271,7 +324,7 @@ async def create_order(
             notify_bot_order_created,
             order.order_number,
             user.discord_id,
-            service.name,
+            service_name,
             total_gold,
             data.character_name,
             data.character_realm,

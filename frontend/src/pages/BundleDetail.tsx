@@ -25,19 +25,19 @@ function BundleDetail() {
 
   const createOrderMutation = useMutation({
     mutationFn: (orderData: {
-      service_id: string
+      bundle_id: string
       character_name: string
       character_realm: string
-      region: string
-      faction: string
+      region: 'eu' | 'us'
+      faction: 'horde' | 'alliance'
       notes?: string
-      total_gold: number
     }) => ordersApi.create(orderData),
     onSuccess: (response) => {
       navigate(`/dashboard?order=${response.data.order_number}`)
     },
     onError: (error: any) => {
-      alert(`Failed to create order: ${error.response?.data?.detail || error.message}`)
+      const message = error.response?.data?.detail || error.message || 'Unknown error'
+      alert(`Failed to create order: ${message}`)
     },
   })
 
@@ -61,15 +61,14 @@ function BundleDetail() {
       return
     }
 
-    // For bundles, we create a special order with the bundle info in notes
+    // Create bundle order - backend handles pricing and notes
     createOrderMutation.mutate({
-      service_id: bundle.items[0]?.service_id || '', // Use first service as primary
+      bundle_id: bundle.id,
       character_name: characterName,
       character_realm: characterRealm,
-      region: region.toUpperCase(),
+      region: region,
       faction: faction,
-      notes: `[BUNDLE ORDER: ${bundle.name}]\n\nIncluded services:\n${bundle.items.map(item => `- ${item.quantity > 1 ? `${item.quantity}x ` : ''}${item.service_name}`).join('\n')}\n\nCustomer notes: ${notes || 'None'}`,
-      total_gold: bundle.price,
+      notes: notes || undefined,
     })
   }
 
