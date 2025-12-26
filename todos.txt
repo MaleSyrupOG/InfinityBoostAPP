@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-26
+Last Updated: 2025-12-27
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -296,3 +296,13 @@ Last Updated: 2025-12-26
     - Notifies all admins via notification bell
     - Admins receive push notification when order ready
     - Step appears before "Completed" in progress tracker
+[x] Admin payment tabs reordering
+    - Booster Pays: Summary first, then Order Details, then History
+    - Advertiser Pays: Unpaid Earnings first, then History
+    - Payment history limited to 20 entries
+[x] Production database reset
+    - Cleared all test orders, payments, disputes, reviews
+    - Reset affiliate stats (earnings, balance, referrals)
+    - Reset bundle purchase counts
+    - Reset user ratings
+    - Preserved users and services/bundles configuration
