@@ -1188,76 +1188,7 @@ function AdminDashboard() {
         {/* Booster Pays Tab */}
         {activeTab === 'booster-pays' && (
           <div className="space-y-4 sm:space-y-6">
-            {/* Payment History - Active Payments */}
-            <div className="card p-4 sm:p-6">
-              <h2 className="text-lg sm:text-xl font-bold mb-4">Payment History</h2>
-              {paymentsLoading ? (
-                <div className="text-center py-4 text-gray-400">Loading...</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="text-left text-gray-400 border-b border-gray-700">
-                        <th className="pb-3 pr-4">Booster</th>
-                        <th className="pb-3 pr-4">Amount</th>
-                        <th className="pb-3 pr-4">Status</th>
-                        <th className="pb-3 pr-4">Initiated</th>
-                        <th className="pb-3 pr-4">Confirmed</th>
-                        <th className="pb-3">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {boosterPaymentsData?.data?.payments?.map((payment: any) => (
-                        <tr key={payment.id} className="border-b border-gray-800">
-                          <td className="py-3 pr-4">{payment.booster_name}</td>
-                          <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
-                          <td className="py-3 pr-4">
-                            <span className={`px-2 py-1 rounded text-xs ${
-                              payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400' :
-                              payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400' :
-                              payment.status === 'pending' ? 'bg-blue-500/20 text-blue-400' :
-                              payment.status === 'expired' ? 'bg-red-500/20 text-red-400' :
-                              'bg-gray-500/20 text-gray-400'
-                            }`}>
-                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Booster' : payment.status}
-                            </span>
-                          </td>
-                          <td className="py-3 pr-4 text-sm text-gray-400">
-                            {new Date(payment.created_at).toLocaleDateString()}
-                          </td>
-                          <td className="py-3 pr-4 text-sm">
-                            {payment.confirmed_at ? (
-                              <span className="text-green-400">{new Date(payment.confirmed_at).toLocaleDateString()}</span>
-                            ) : (
-                              <span className="text-gray-500">-</span>
-                            )}
-                          </td>
-                          <td className="py-3">
-                            {(payment.status === 'pending' || payment.status === 'awaiting_confirmation') && (
-                              <button
-                                onClick={() => cancelPaymentMutation.mutate(payment.id)}
-                                className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {(!boosterPaymentsData?.data?.payments || boosterPaymentsData.data.payments.length === 0) && (
-                        <tr>
-                          <td colSpan={6} className="py-8 text-center text-gray-400">
-                            No payments yet
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {/* Booster Totals Summary */}
+            {/* Booster Totals Summary - Priority */}
             <div className="card p-4 sm:p-6">
               <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Earnings Summary</h2>
               {earningsLoading ? (
@@ -1378,23 +1309,18 @@ function AdminDashboard() {
                 </table>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* Advertiser Pays Tab */}
-        {activeTab === 'advertiser-pays' && (
-          <div className="space-y-4 sm:space-y-6">
-            {/* Payment History - Active Payments */}
+            {/* Payment History */}
             <div className="card p-4 sm:p-6">
-              <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Payment History</h2>
-              {advertiserPaymentsLoading ? (
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Payment History (Last 20)</h2>
+              {paymentsLoading ? (
                 <div className="text-center py-4 text-gray-400">Loading...</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full">
                     <thead>
                       <tr className="text-left text-gray-400 border-b border-gray-700">
-                        <th className="pb-3 pr-4">Advertiser</th>
+                        <th className="pb-3 pr-4">Booster</th>
                         <th className="pb-3 pr-4">Amount</th>
                         <th className="pb-3 pr-4">Status</th>
                         <th className="pb-3 pr-4">Initiated</th>
@@ -1403,9 +1329,9 @@ function AdminDashboard() {
                       </tr>
                     </thead>
                     <tbody>
-                      {advertiserPaymentsData?.data?.payments?.map((payment: AdvertiserPayment) => (
+                      {boosterPaymentsData?.data?.payments?.slice(0, 20).map((payment: any) => (
                         <tr key={payment.id} className="border-b border-gray-800">
-                          <td className="py-3 pr-4">{payment.advertiser_name}</td>
+                          <td className="py-3 pr-4">{payment.booster_name}</td>
                           <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
                           <td className="py-3 pr-4">
                             <span className={`px-2 py-1 rounded text-xs ${
@@ -1415,7 +1341,7 @@ function AdminDashboard() {
                               payment.status === 'expired' ? 'bg-red-500/20 text-red-400' :
                               'bg-gray-500/20 text-gray-400'
                             }`}>
-                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Advertiser' : payment.status}
+                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Booster' : payment.status}
                             </span>
                           </td>
                           <td className="py-3 pr-4 text-sm text-gray-400">
@@ -1429,10 +1355,10 @@ function AdminDashboard() {
                             )}
                           </td>
                           <td className="py-3">
-                            {payment.status === 'pending' && (
+                            {(payment.status === 'pending' || payment.status === 'awaiting_confirmation') && (
                               <button
-                                onClick={() => cancelAdvertiserPaymentMutation.mutate(payment.id)}
-                                className="text-red-400 hover:text-red-300 text-sm"
+                                onClick={() => cancelPaymentMutation.mutate(payment.id)}
+                                className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
                               >
                                 Cancel
                               </button>
@@ -1440,10 +1366,10 @@ function AdminDashboard() {
                           </td>
                         </tr>
                       ))}
-                      {(!advertiserPaymentsData?.data?.payments || advertiserPaymentsData?.data?.payments?.length === 0) && (
+                      {(!boosterPaymentsData?.data?.payments || boosterPaymentsData.data.payments.length === 0) && (
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-gray-400">
-                            No advertiser payments yet
+                            No payments yet
                           </td>
                         </tr>
                       )}
@@ -1452,8 +1378,13 @@ function AdminDashboard() {
                 </div>
               )}
             </div>
+          </div>
+        )}
 
-            {/* Unpaid Advertiser Earnings */}
+        {/* Advertiser Pays Tab */}
+        {activeTab === 'advertiser-pays' && (
+          <div className="space-y-4 sm:space-y-6">
+            {/* Unpaid Advertiser Earnings - Priority */}
             <div className="card p-4 sm:p-6">
               <h2 className="text-lg sm:text-xl font-bold mb-4">Unpaid Advertiser Earnings (30% cut)</h2>
               {advertiserEarningsLoading ? (
@@ -1495,6 +1426,75 @@ function AdminDashboard() {
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-gray-400">
                             No advertiser earnings yet
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Payment History */}
+            <div className="card p-4 sm:p-6">
+              <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Payment History (Last 20)</h2>
+              {advertiserPaymentsLoading ? (
+                <div className="text-center py-4 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Advertiser</th>
+                        <th className="pb-3 pr-4">Amount</th>
+                        <th className="pb-3 pr-4">Status</th>
+                        <th className="pb-3 pr-4">Initiated</th>
+                        <th className="pb-3 pr-4">Confirmed</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {advertiserPaymentsData?.data?.payments?.slice(0, 20).map((payment: AdvertiserPayment) => (
+                        <tr key={payment.id} className="border-b border-gray-800">
+                          <td className="py-3 pr-4">{payment.advertiser_name}</td>
+                          <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
+                          <td className="py-3 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400' :
+                              payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400' :
+                              payment.status === 'pending' ? 'bg-blue-500/20 text-blue-400' :
+                              payment.status === 'expired' ? 'bg-red-500/20 text-red-400' :
+                              'bg-gray-500/20 text-gray-400'
+                            }`}>
+                              {payment.status === 'awaiting_confirmation' ? 'Awaiting Advertiser' : payment.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pr-4 text-sm text-gray-400">
+                            {new Date(payment.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="py-3 pr-4 text-sm">
+                            {payment.confirmed_at ? (
+                              <span className="text-green-400">{new Date(payment.confirmed_at).toLocaleDateString()}</span>
+                            ) : (
+                              <span className="text-gray-500">-</span>
+                            )}
+                          </td>
+                          <td className="py-3">
+                            {payment.status === 'pending' && (
+                              <button
+                                onClick={() => cancelAdvertiserPaymentMutation.mutate(payment.id)}
+                                className="text-red-400 hover:text-red-300 text-sm"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {(!advertiserPaymentsData?.data?.payments || advertiserPaymentsData?.data?.payments?.length === 0) && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-gray-400">
+                            No advertiser payments yet
                           </td>
                         </tr>
                       )}
