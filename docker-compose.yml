@@ -2,6 +2,7 @@ version: '3.8'
 
 services:
   # PostgreSQL Database (SSL Enabled)
+  # SECURITY: Ensure DB_PASSWORD is set in .env (generate with: openssl rand -hex 32)
   db:
     build:
       context: ./postgres
@@ -9,12 +10,15 @@ services:
     container_name: wow_pos_db
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
+      # WARNING: Change this! Use: openssl rand -hex 32
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       POSTGRES_DB: wow_pos
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Database port bound to localhost only for security
+    # Remove this section entirely if external DB access is not needed
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     command: >
       -c ssl=on
       -c ssl_cert_file=/var/lib/postgresql/ssl/server.crt
@@ -47,7 +51,7 @@ services:
       dockerfile: Dockerfile
     container_name: wow_pos_backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-changeme}@db:5432/wow_pos?ssl=require
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@db:5432/wow_pos?ssl=require
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
@@ -93,7 +97,7 @@ services:
       dockerfile: Dockerfile
     container_name: wow_pos_bot
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD:-changeme}@db:5432/wow_pos?ssl=require
+      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@db:5432/wow_pos?ssl=require
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
       API_URL: http://backend:8000

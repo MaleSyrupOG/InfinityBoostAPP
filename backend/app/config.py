@@ -23,11 +23,11 @@ class Settings(BaseSettings):
     booster_role_id: str = ""
     advertiser_role_id: str = ""
 
-    # Bot API Key
-    bot_api_key: str = "bot-secret-key-change-me"
+    # Bot API Key (REQUIRED - generate with: openssl rand -hex 32)
+    bot_api_key: str
 
-    # JWT
-    secret_key: str = "your-secret-key-change-in-production"
+    # JWT (REQUIRED - generate with: openssl rand -hex 32)
+    secret_key: str
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24  # 24 hours (reduced from 7 days for security)
 
