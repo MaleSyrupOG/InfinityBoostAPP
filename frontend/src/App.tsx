@@ -16,7 +16,6 @@ const Rewards = lazy(() => import('./pages/Rewards'))
 const Bundles = lazy(() => import('./pages/Bundles'))
 const BundleDetail = lazy(() => import('./pages/BundleDetail'))
 const Affiliate = lazy(() => import('./pages/Affiliate'))
-const GiftCards = lazy(() => import('./pages/GiftCards'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const AuthCallback = lazy(() => import('./pages/AuthCallback'))
@@ -56,7 +55,6 @@ function App() {
           <Route path="bundles" element={<Bundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="affiliate" element={<Affiliate />} />
-          <Route path="gift-cards" element={<GiftCards />} />
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />

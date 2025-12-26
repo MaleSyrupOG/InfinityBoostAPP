@@ -15,7 +15,6 @@ from app.models.marketing import (
     Bundle, BundleItem,
     FlashSale,
     AffiliateTier, Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout, AFFILIATE_TIERS,
-    GiftCard, GiftCardTransaction, GIFT_CARD_DENOMINATIONS,
     SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
 from app.models.operations import (
@@ -50,7 +49,6 @@ __all__ = [
     "Bundle", "BundleItem",
     "FlashSale",
     "AffiliateTier", "Affiliate", "AffiliateReferral", "AffiliateEarning", "AffiliatePayout", "AFFILIATE_TIERS",
-    "GiftCard", "GiftCardTransaction", "GIFT_CARD_DENOMINATIONS",
     "SeasonalEvent", "EventSpecialService", "EventReward", "EventRewardClaim",
     # Operations
     "ShiftStatus", "BoosterShift", "ShiftTemplate",

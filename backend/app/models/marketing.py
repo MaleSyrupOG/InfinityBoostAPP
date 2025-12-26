@@ -1,4 +1,4 @@
-"""Business & Marketing models for bundles, flash sales, affiliates, gift cards, and seasonal events."""
+"""Business & Marketing models for bundles, flash sales, affiliates, and seasonal events."""
 import uuid
 import enum
 import secrets
@@ -347,107 +347,6 @@ class AffiliatePayout(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-# ==================== GIFT CARDS / STORE CREDIT ====================
-
-class GiftCard(Base):
-    """Gift cards that can be purchased and redeemed."""
-    __tablename__ = "gift_cards"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-
-    # Card details
-    code: Mapped[str] = mapped_column(
-        String(20), unique=True, index=True, default=lambda: f"GIFT-{secrets.token_urlsafe(8)[:12].upper()}"
-    )
-    initial_value: Mapped[int] = mapped_column(Integer)  # Gold value
-    current_balance: Mapped[int] = mapped_column(Integer)  # Remaining balance
-
-    # Purchase info
-    purchased_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
-    )
-    purchase_price: Mapped[int | None] = mapped_column(Integer, nullable=True)  # If purchased with gold
-
-    # Link to order (for gift cards purchased via order system)
-    order_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True, unique=True, index=True
-    )
-
-    # Recipient info (for gifting)
-    recipient_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    recipient_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    gift_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    # Redemption
-    redeemed_by_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True, index=True
-    )
-    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    # Admin creation fields (for promotions/giveaways)
-    admin_created: Mapped[bool] = mapped_column(Boolean, default=False)
-    admin_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
-    )
-    admin_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
-
-    # Status
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-    purchased_by: Mapped["User"] = relationship("User", foreign_keys=[purchased_by_id], backref="purchased_gift_cards")
-    redeemed_by: Mapped["User"] = relationship("User", foreign_keys=[redeemed_by_id], backref="redeemed_gift_cards")
-    admin: Mapped["User"] = relationship("User", foreign_keys=[admin_id])
-    transactions: Mapped[list["GiftCardTransaction"]] = relationship(
-        "GiftCardTransaction", back_populates="gift_card", cascade="all, delete-orphan"
-    )
-
-
-class GiftCardTransaction(Base):
-    """Transaction history for gift cards."""
-    __tablename__ = "gift_card_transactions"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    gift_card_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("gift_cards.id", ondelete="CASCADE"), index=True
-    )
-
-    # Transaction details
-    transaction_type: Mapped[str] = mapped_column(String(20))  # "redeem", "use", "refund"
-    amount: Mapped[int] = mapped_column(Integer)  # Positive for additions, negative for uses
-    balance_after: Mapped[int] = mapped_column(Integer)
-
-    # References
-    user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
-    )
-    order_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True
-    )
-
-    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-    gift_card: Mapped["GiftCard"] = relationship("GiftCard", back_populates="transactions")
-
-
-# Gift card denominations available for purchase
-GIFT_CARD_DENOMINATIONS = [
-    {"value": 10000, "label": "10,000 Gold", "bonus": 0},
-    {"value": 25000, "label": "25,000 Gold", "bonus": 1000},  # +1k bonus
-    {"value": 50000, "label": "50,000 Gold", "bonus": 3000},  # +3k bonus
-    {"value": 100000, "label": "100,000 Gold", "bonus": 8000},  # +8k bonus
-    {"value": 250000, "label": "250,000 Gold", "bonus": 25000},  # +25k bonus
-    {"value": 500000, "label": "500,000 Gold", "bonus": 60000},  # +60k bonus
-]
 
 
 # ==================== SEASONAL EVENTS ====================

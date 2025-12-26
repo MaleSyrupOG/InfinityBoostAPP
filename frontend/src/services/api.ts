@@ -883,53 +883,6 @@ export interface AffiliateEarning {
   created_at: string
 }
 
-// Gift Card types
-export interface GiftCardDenomination {
-  value: number
-  label: string
-  bonus: number
-}
-
-export interface GiftCard {
-  id: string
-  code: string
-  initial_value: number
-  current_balance: number
-  is_active: boolean
-  expires_at: string | null
-  redeemed: boolean
-  is_mine?: boolean
-  created_at: string
-}
-
-export interface AdminGiftCard {
-  id: string
-  code: string
-  initial_value: number
-  current_balance: number
-  is_active: boolean
-  purchased_by: string | null
-  purchased_by_id: string | null
-  redeemed_by: string | null
-  redeemed_by_id: string | null
-  redeemed_at: string | null
-  recipient_name: string | null
-  recipient_email: string | null
-  gift_message: string | null
-  admin_created: boolean
-  admin_reason: string | null
-  order_id: string | null
-  expires_at: string | null
-  created_at: string
-}
-
-export interface AdminGiftCardStats {
-  total_cards: number
-  total_value_issued: number
-  total_redeemed: number
-  total_active_balance: number
-}
-
 // Seasonal Event types
 export interface EventSpecialService {
   id: string
@@ -1043,34 +996,6 @@ export const marketingApi = {
     api.post<{ message: string; code: string }>('/marketing/affiliate/custom-code', { code }),
   trackReferral: (code: string, source?: string) =>
     api.post('/marketing/affiliate/track-referral', { code, source }),
-
-  // Gift Cards
-  getGiftCardDenominations: () =>
-    api.get<{ denominations: GiftCardDenomination[] }>('/marketing/gift-cards/denominations'),
-  getMyGiftCards: () =>
-    api.get<{ gift_cards: GiftCard[] }>('/marketing/gift-cards/my'),
-  purchaseGiftCard: (data: {
-    value: number
-    recipient_email?: string
-    recipient_name?: string
-    gift_message?: string
-  }) => api.post<{ id: string; code: string; value: number }>('/marketing/gift-cards/purchase', data),
-  redeemGiftCard: (code: string) =>
-    api.post<{ message: string; value_added: number }>('/marketing/gift-cards/redeem', { code }),
-  checkGiftCardBalance: (code: string) =>
-    api.get<{ code: string; current_balance: number; is_active: boolean; expires_at: string | null; redeemed: boolean }>(`/marketing/gift-cards/${code}/balance`),
-
-  // Admin Gift Cards
-  adminGetAllGiftCards: (status?: string) =>
-    api.get<{ gift_cards: AdminGiftCard[]; stats: AdminGiftCardStats }>('/marketing/gift-cards/admin/all', { params: { status } }),
-  adminCreateGiftCards: (data: {
-    value: number
-    quantity?: number
-    recipient_email?: string
-    recipient_name?: string
-    gift_message?: string
-    reason?: string
-  }) => api.post<{ message: string; cards: { id: string; code: string; value: number }[] }>('/marketing/gift-cards/admin/create', data),
 
   // Seasonal Events
   getActiveEvents: () =>
