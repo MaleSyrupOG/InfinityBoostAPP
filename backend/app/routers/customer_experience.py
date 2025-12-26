@@ -16,6 +16,7 @@ from app.models.order import Order, OrderStatus, BoostStep
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.services.auth import get_current_user
+from app.services.notification_service import notify_admins_order_ready_for_completion
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
@@ -120,7 +121,8 @@ STEP_INFO = {
     "in_progress": {"name": "In Progress", "description": "Your boost is underway", "order": 3},
     "final_stage": {"name": "Final Stage", "description": "Almost there!", "order": 4},
     "wrapping_up": {"name": "Wrapping Up", "description": "Finishing final details", "order": 5},
-    "completed": {"name": "Completed", "description": "Your boost is complete!", "order": 6},
+    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready for admin to mark complete", "order": 6},
+    "completed": {"name": "Completed", "description": "Your boost is complete!", "order": 7},
 }
 TOTAL_STEPS = len(STEP_INFO)
 
@@ -426,6 +428,18 @@ async def update_order_tracking(
                 )
     except Exception as e:
         print(f"Failed to send tracking webhook: {e}")
+
+    # If step is "waiting_completion", notify all admins
+    if data.step == "waiting_completion":
+        try:
+            await notify_admins_order_ready_for_completion(
+                db=db,
+                order=order,
+                booster_name=user.discord_username or "Unknown",
+                service_name=service_name
+            )
+        except Exception as e:
+            print(f"Failed to notify admins of order ready for completion: {e}")
 
     return {"success": True, "current_step": data.step}
 

@@ -35,6 +35,7 @@ class BoostStep(str, enum.Enum):
     IN_PROGRESS = "in_progress"
     FINAL_STAGE = "final_stage"
     WRAPPING_UP = "wrapping_up"
+    WAITING_COMPLETION = "waiting_completion"
     COMPLETED = "completed"
 
 

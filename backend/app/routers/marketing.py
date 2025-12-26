@@ -42,6 +42,23 @@ class BundleCreate(BaseModel):
     max_purchases: Optional[int] = None
 
 
+class BundleUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
+    discount_value: Optional[int] = None
+    service_items: Optional[list[BundleItemCreate]] = None
+    price_eu: Optional[int] = None
+    price_us: Optional[int] = None
+    price_kr: Optional[int] = None
+    price_tw: Optional[int] = None
+    image_url: Optional[str] = None
+    is_active: Optional[bool] = None
+    starts_at: Optional[datetime] = None
+    ends_at: Optional[datetime] = None
+    max_purchases: Optional[int] = None
+
+
 class BundleItemResponse(BaseModel):
     id: str
     service_id: str
@@ -270,6 +287,49 @@ async def get_bundles(
     }
 
 
+@router.get("/bundles/all", response_model=dict)
+async def get_all_bundles(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Get all bundles including inactive (admin only)."""
+    bundles = await marketing_service.get_all_bundles(db)
+    return {
+        "bundles": [
+            {
+                "id": str(b.id),
+                "name": b.name,
+                "description": b.description,
+                "image_url": b.image_url,
+                "discount_type": b.discount_type,
+                "discount_value": b.discount_value,
+                "price_eu": b.price_eu,
+                "price_us": b.price_us,
+                "price_kr": b.price_kr,
+                "price_tw": b.price_tw,
+                "is_active": b.is_active,
+                "starts_at": b.starts_at,
+                "ends_at": b.ends_at,
+                "max_purchases": b.max_purchases,
+                "times_purchased": b.times_purchased,
+                "items": [
+                    {
+                        "id": str(item.id),
+                        "service_id": str(item.service_id),
+                        "service_name": item.service.name if item.service else "Unknown",
+                        "quantity": item.quantity,
+                        "preset_options": item.preset_options
+                    }
+                    for item in b.items
+                ],
+                "is_available": b.is_available(),
+                "created_at": b.created_at.isoformat() if b.created_at else None
+            }
+            for b in bundles
+        ]
+    }
+
+
 @router.get("/bundles/{bundle_id}")
 async def get_bundle(
     bundle_id: str,
@@ -330,6 +390,57 @@ async def create_bundle(
         max_purchases=data.max_purchases
     )
     return {"id": str(bundle.id), "message": "Bundle created successfully"}
+
+
+@router.put("/bundles/{bundle_id}", response_model=dict)
+async def update_bundle(
+    bundle_id: str,
+    data: BundleUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Update an existing bundle (admin only)."""
+    region_prices = {}
+    if data.price_eu is not None:
+        region_prices["eu"] = data.price_eu
+    if data.price_us is not None:
+        region_prices["us"] = data.price_us
+    if data.price_kr is not None:
+        region_prices["kr"] = data.price_kr
+    if data.price_tw is not None:
+        region_prices["tw"] = data.price_tw
+
+    bundle = await marketing_service.update_bundle(
+        db=db,
+        bundle_id=uuid.UUID(bundle_id),
+        name=data.name,
+        description=data.description,
+        discount_type=data.discount_type,
+        discount_value=data.discount_value,
+        service_items=[item.model_dump() for item in data.service_items] if data.service_items else None,
+        region_prices=region_prices if region_prices else None,
+        image_url=data.image_url,
+        is_active=data.is_active,
+        starts_at=data.starts_at,
+        ends_at=data.ends_at,
+        max_purchases=data.max_purchases
+    )
+    if not bundle:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+    return {"message": "Bundle updated successfully"}
+
+
+@router.delete("/bundles/{bundle_id}", response_model=dict)
+async def delete_bundle(
+    bundle_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Delete a bundle (admin only)."""
+    success = await marketing_service.delete_bundle(db, uuid.UUID(bundle_id))
+    if not success:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+    return {"message": "Bundle deleted successfully"}
 
 
 # ==================== FLASH SALE ENDPOINTS ====================

@@ -100,6 +100,87 @@ class MarketingService:
             return True
         return False
 
+    async def update_bundle(
+        self, db: AsyncSession, bundle_id: uuid.UUID,
+        name: str | None = None, description: str | None = None,
+        discount_type: str | None = None, discount_value: int | None = None,
+        service_items: list[dict] | None = None, region_prices: dict | None = None,
+        image_url: str | None = None, is_active: bool | None = None,
+        starts_at: datetime | None = None, ends_at: datetime | None = None,
+        max_purchases: int | None = None
+    ) -> Bundle | None:
+        """Update an existing bundle."""
+        bundle = await self.get_bundle_by_id(db, bundle_id)
+        if not bundle:
+            return None
+
+        if name is not None:
+            bundle.name = name
+        if description is not None:
+            bundle.description = description
+        if discount_type is not None:
+            bundle.discount_type = discount_type
+        if discount_value is not None:
+            bundle.discount_value = discount_value
+        if image_url is not None:
+            bundle.image_url = image_url
+        if is_active is not None:
+            bundle.is_active = is_active
+        if starts_at is not None:
+            bundle.starts_at = starts_at
+        if ends_at is not None:
+            bundle.ends_at = ends_at
+        if max_purchases is not None:
+            bundle.max_purchases = max_purchases
+        if region_prices:
+            if "eu" in region_prices:
+                bundle.price_eu = region_prices["eu"]
+            if "us" in region_prices:
+                bundle.price_us = region_prices["us"]
+            if "kr" in region_prices:
+                bundle.price_kr = region_prices["kr"]
+            if "tw" in region_prices:
+                bundle.price_tw = region_prices["tw"]
+
+        # Update bundle items if provided
+        if service_items is not None:
+            # Delete existing items
+            await db.execute(
+                BundleItem.__table__.delete().where(BundleItem.bundle_id == bundle_id)
+            )
+            # Add new items
+            for idx, item in enumerate(service_items):
+                bundle_item = BundleItem(
+                    bundle_id=bundle.id,
+                    service_id=uuid.UUID(item["service_id"]),
+                    quantity=item.get("quantity", 1),
+                    preset_options=item.get("preset_options"),
+                    sort_order=idx
+                )
+                db.add(bundle_item)
+
+        await db.commit()
+        await db.refresh(bundle)
+        return bundle
+
+    async def delete_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
+        """Delete a bundle (cascade deletes items)."""
+        bundle = await self.get_bundle_by_id(db, bundle_id)
+        if not bundle:
+            return False
+        await db.delete(bundle)
+        await db.commit()
+        return True
+
+    async def get_all_bundles(self, db: AsyncSession) -> list[Bundle]:
+        """Get all bundles (including inactive) for admin."""
+        result = await db.execute(
+            select(Bundle)
+            .options(selectinload(Bundle.items).selectinload(BundleItem.service))
+            .order_by(Bundle.sort_order, Bundle.created_at.desc())
+        )
+        return list(result.scalars().all())
+
     # ==================== FLASH SALES ====================
 
     async def get_active_flash_sales(self, db: AsyncSession) -> list[FlashSale]:

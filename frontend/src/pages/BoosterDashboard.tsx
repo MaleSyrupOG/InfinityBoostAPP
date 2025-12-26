@@ -9,13 +9,14 @@ const BOOST_STEPS = [
   { value: 'in_progress', label: 'In Progress', icon: '🎮', description: 'Actively working on the boost' },
   { value: 'final_stage', label: 'Final Stage', icon: '🏁', description: 'Almost done, finishing up objectives' },
   { value: 'wrapping_up', label: 'Wrapping Up', icon: '✨', description: 'Final checks and cleanup' },
+  { value: 'waiting_completion', label: 'Waiting for Completion', icon: '✅', description: 'Ready for admin to mark complete' },
   { value: 'completed', label: 'Completed', icon: '🏆', description: 'Boost finished successfully' },
 ]
 
 export default function BoosterDashboard() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
-  const [activeTab, setActiveTab] = useState<'my-orders' | 'rolling' | 'earnings'>('rolling')
+  const [activeTab, setActiveTab] = useState<'my-orders' | 'rolling' | 'earnings'>('my-orders')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null)
   const [paymentCode, setPaymentCode] = useState('')
@@ -185,23 +186,21 @@ export default function BoosterDashboard() {
   return (
     <div className="container mx-auto px-4 py-6 sm:py-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold">Booster Dashboard</h1>
-          <p className="text-gray-400">Roll for orders, manage your boosts, and track progress</p>
-        </div>
-        <div className="flex items-center gap-4">
+      <div className="text-center mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold">Booster Dashboard</h1>
+        <p className="text-gray-400 mb-4">Roll for orders, manage your boosts, and track progress</p>
+        <div className="flex items-center justify-center gap-8">
           <div className="text-center">
-            <span className="text-sm text-gray-400">Active</span>
-            <div className="text-wow-gold font-bold text-xl">{myOrdersInProgress.length}</div>
+            <span className="text-base text-gray-400">Active</span>
+            <div className="text-wow-gold font-bold text-3xl">{myOrdersInProgress.length}</div>
           </div>
           <div className="text-center">
-            <span className="text-sm text-gray-400">Rolling</span>
-            <div className="text-purple-400 font-bold text-xl">{rollingOrders.length}</div>
+            <span className="text-base text-gray-400">Rolling</span>
+            <div className="text-purple-400 font-bold text-3xl">{rollingOrders.length}</div>
           </div>
           <div className="text-center">
-            <span className="text-sm text-gray-400">Completed</span>
-            <div className="text-green-400 font-bold text-xl">{myOrdersCompleted.length}</div>
+            <span className="text-base text-gray-400">Completed</span>
+            <div className="text-green-400 font-bold text-3xl">{myOrdersCompleted.length}</div>
           </div>
         </div>
       </div>

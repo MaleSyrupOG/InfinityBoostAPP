@@ -988,6 +988,26 @@ export const marketingApi = {
     ends_at?: string
     max_purchases?: number
   }) => api.post('/marketing/bundles', data),
+  getAllBundles: () =>
+    api.get<{ bundles: Bundle[] }>('/marketing/bundles/all'),
+  updateBundle: (id: string, data: {
+    name?: string
+    description?: string
+    discount_type?: string
+    discount_value?: number
+    service_items?: Array<{ service_id: string; quantity?: number; preset_options?: Record<string, unknown> }>
+    price_eu?: number
+    price_us?: number
+    price_kr?: number
+    price_tw?: number
+    image_url?: string
+    is_active?: boolean
+    starts_at?: string | null
+    ends_at?: string | null
+    max_purchases?: number | null
+  }) => api.put(`/marketing/bundles/${id}`, data),
+  deleteBundle: (id: string) =>
+    api.delete(`/marketing/bundles/${id}`),
 
   // Flash Sales
   getFlashSales: (homepageOnly: boolean = false) =>

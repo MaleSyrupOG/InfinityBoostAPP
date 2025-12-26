@@ -15,7 +15,7 @@ from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
-from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned
+from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 import httpx
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
@@ -769,7 +769,8 @@ STEP_INFO = {
     "in_progress": {"name": "In Progress", "description": "Actively working on the boost", "order": 3},
     "final_stage": {"name": "Final Stage", "description": "Almost done, finishing up objectives", "order": 4},
     "wrapping_up": {"name": "Wrapping Up", "description": "Final checks and cleanup", "order": 5},
-    "completed": {"name": "Completed", "description": "Boost finished successfully", "order": 6},
+    "waiting_completion": {"name": "Waiting for Completion", "description": "Ready for admin to mark complete", "order": 6},
+    "completed": {"name": "Completed", "description": "Boost finished successfully", "order": 7},
 }
 
 
@@ -782,7 +783,7 @@ async def update_bot_order_tracking(
 ):
     """Update tracking step for an order from Discord bot."""
     # Validate step
-    valid_steps = ["waiting", "preparing", "in_progress", "final_stage", "wrapping_up", "completed"]
+    valid_steps = ["waiting", "preparing", "in_progress", "final_stage", "wrapping_up", "waiting_completion", "completed"]
     if data.step not in valid_steps:
         raise HTTPException(status_code=400, detail=f"Invalid step. Must be one of: {', '.join(valid_steps)}")
 
@@ -843,7 +844,7 @@ async def update_bot_order_tracking(
                         "step_name": step_info["name"],
                         "step_description": step_info["description"],
                         "step_order": step_info["order"],
-                        "total_steps": 6,
+                        "total_steps": 7,
                         "booster_name": booster_name,
                     },
                     headers={"X-Bot-Key": BOT_API_KEY},
@@ -851,6 +852,18 @@ async def update_bot_order_tracking(
                 )
     except Exception as e:
         print(f"Failed to send tracking webhook: {e}")
+
+    # If step is "waiting_completion", notify all admins
+    if data.step == "waiting_completion":
+        try:
+            await notify_admins_order_ready_for_completion(
+                db=db,
+                order=order,
+                booster_name=booster_name,
+                service_name=service_name
+            )
+        except Exception as e:
+            print(f"Failed to notify admins of order ready for completion: {e}")
 
     return {"success": True, "current_step": data.step}
 

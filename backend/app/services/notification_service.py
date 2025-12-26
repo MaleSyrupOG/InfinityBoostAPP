@@ -8,7 +8,7 @@ import os
 
 from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.websocket import manager
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
@@ -463,3 +463,65 @@ async def send_discord_gift_card_notification(
             )
     except Exception as e:
         print(f"[Notification] Failed to send gift card Discord notification: {e}")
+
+
+async def notify_admins_order_ready_for_completion(
+    db: AsyncSession,
+    order: Order,
+    booster_name: str,
+    service_name: str = None
+):
+    """Notify all admins when a booster marks an order as ready for completion."""
+    # Get all admin users
+    result = await db.execute(select(User).where(User.role == UserRole.ADMIN))
+    admins = result.scalars().all()
+
+    if not admins:
+        print("[Notification] No admins found to notify")
+        return
+
+    title = "Order Ready for Completion"
+    message = f"Order {order.order_number} ({service_name or 'Boost'}) is ready to be marked complete. Booster: {booster_name}"
+
+    for admin in admins:
+        # Create notification in database
+        notification = await create_notification(
+            db=db,
+            user_id=admin.id,
+            notification_type=NotificationType.ORDER_READY_FOR_COMPLETION,
+            title=title,
+            message=message,
+            order_id=order.id
+        )
+
+        # Send via WebSocket to connected admin clients
+        await manager.send_personal(
+            {
+                "type": "notification",
+                "data": {
+                    "id": str(notification.id),
+                    "notification_type": notification.type.value,
+                    "title": title,
+                    "message": message,
+                    "order_number": order.order_number,
+                    "order_id": str(order.id),
+                    "created_at": notification.created_at.isoformat()
+                }
+            },
+            str(admin.id)
+        )
+
+        # Send push notification
+        try:
+            from app.services.push_service import send_push_notification
+            await send_push_notification(
+                db=db,
+                user_id=admin.id,
+                title=title,
+                body=message,
+                url=f"/admin",
+                tag=f"order-ready-{order.order_number}",
+                data={"type": "order_ready_for_completion", "order_number": order.order_number}
+            )
+        except Exception as e:
+            print(f"[Notification] Failed to send push notification to admin: {e}")

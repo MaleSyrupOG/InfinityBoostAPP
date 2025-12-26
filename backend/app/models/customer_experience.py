@@ -81,6 +81,7 @@ class BoostStep(str, enum.Enum):
     IN_PROGRESS = "in_progress"      # Actively working
     FINAL_STAGE = "final_stage"      # Near completion
     WRAPPING_UP = "wrapping_up"      # Finishing touches
+    WAITING_COMPLETION = "waiting_completion"  # Ready for admin to complete
     COMPLETED = "completed"          # Done
 
 
@@ -116,11 +117,17 @@ BOOST_STEP_INFO = {
         "icon": "check-circle",
         "order": 5
     },
+    BoostStep.WAITING_COMPLETION: {
+        "name": "Waiting for Completion",
+        "description": "Ready for admin to mark complete",
+        "icon": "clipboard-check",
+        "order": 6
+    },
     BoostStep.COMPLETED: {
         "name": "Completed",
         "description": "Your boost is complete!",
         "icon": "trophy",
-        "order": 6
+        "order": 7
     }
 }
 

@@ -84,6 +84,10 @@ function AdminDashboard() {
   const [serviceImportResult, setServiceImportResult] = useState<any>(null)
   const serviceImportRef = useRef<HTMLInputElement>(null)
 
+  // Bundle management
+  const [editingBundle, setEditingBundle] = useState<any>(null)
+  const [isCreatingBundle, setIsCreatingBundle] = useState(false)
+
   // Booster Payment Code System
   const [initiatingPayment, setInitiatingPayment] = useState<any>(null)
   const [generatedPaymentCode, setGeneratedPaymentCode] = useState<string | null>(null)
@@ -116,6 +120,12 @@ function AdminDashboard() {
   const { data: servicesData, isLoading: servicesLoading } = useQuery({
     queryKey: ['admin-services'],
     queryFn: () => servicesApi.listAll(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'services',
+  })
+
+  const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
+    queryKey: ['admin-bundles'],
+    queryFn: () => marketingApi.getAllBundles(),
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'services',
   })
 
@@ -447,6 +457,50 @@ function AdminDashboard() {
     },
   })
 
+  // Bundle mutations
+  const createBundleMutation = useMutation({
+    mutationFn: (data: {
+      name: string
+      description: string
+      discount_type: string
+      discount_value: number
+      service_items: Array<{ service_id: string; quantity?: number }>
+      price_eu: number
+      price_us: number
+      price_kr?: number
+      price_tw?: number
+      image_url?: string
+      starts_at?: string
+      ends_at?: string
+      max_purchases?: number
+    }) => marketingApi.createBundle(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+      setIsCreatingBundle(false)
+    },
+  })
+
+  const updateBundleMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateBundle>[1] }) =>
+      marketingApi.updateBundle(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+      setEditingBundle(null)
+    },
+  })
+
+  const deleteBundleMutation = useMutation({
+    mutationFn: (id: string) => marketingApi.deleteBundle(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+    },
+    onError: (error: unknown) => {
+      const axiosError = error as { response?: { data?: { detail?: string } } }
+      const detail = axiosError.response?.data?.detail || 'Failed to delete bundle'
+      alert(detail)
+    },
+  })
+
   const handleExportServices = async () => {
     try {
       const response = await servicesApi.exportJson()
@@ -585,6 +639,7 @@ function AdminDashboard() {
   })
   const boosters: User[] = boostersData?.data || []
   const services: Service[] = servicesData?.data || []
+  const bundles = bundlesData?.data?.bundles || []
   const stats = statsData?.data || {
     total_orders: 0,
     orders_by_status: {},
@@ -917,6 +972,101 @@ function AdminDashboard() {
                 ))}
               </div>
             )}
+
+            {/* Bundles Section */}
+            <div className="mt-8">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <h2 className="text-lg sm:text-xl font-bold">Bundles</h2>
+                <button
+                  onClick={() => setIsCreatingBundle(true)}
+                  className="btn-primary"
+                >
+                  + Add Bundle
+                </button>
+              </div>
+
+              {bundlesLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : bundles.length === 0 ? (
+                <div className="text-center py-8 text-gray-400">No bundles created yet</div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {bundles.map((bundle: any) => (
+                    <div
+                      key={bundle.id}
+                      className="bg-wow-accent rounded-lg p-4 relative"
+                    >
+                      {/* Bundle Image */}
+                      {bundle.image_url && (
+                        <div className="mb-3">
+                          <img
+                            src={bundle.image_url}
+                            alt={bundle.name}
+                            className="w-full h-32 object-cover rounded"
+                          />
+                        </div>
+                      )}
+
+                      {/* Bundle Info */}
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <h3 className="font-bold">{bundle.name}</h3>
+                          <p className="text-sm text-gray-400 line-clamp-2">{bundle.description}</p>
+                          <p className="text-wow-gold text-sm mt-1">
+                            EU: {bundle.price_eu?.toLocaleString()}g
+                          </p>
+                          <p className="text-xs text-gray-500 mt-1">
+                            {bundle.discount_type === 'percentage' ? `${bundle.discount_value}% off` : `${bundle.discount_value}g off`}
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            {bundle.items?.length || 0} services included
+                          </p>
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <span className={`text-xs px-2 py-1 rounded ${bundle.is_active ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                            {bundle.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                          {bundle.times_purchased > 0 && (
+                            <span className="text-xs text-gray-400">
+                              {bundle.times_purchased} sold
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex gap-2 mt-3">
+                        <button
+                          onClick={() => setEditingBundle(bundle)}
+                          className="flex-1 text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => updateBundleMutation.mutate({
+                            id: bundle.id,
+                            data: { is_active: !bundle.is_active }
+                          })}
+                          className="flex-1 text-xs bg-yellow-600 hover:bg-yellow-700 px-2 py-1 rounded"
+                        >
+                          {bundle.is_active ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm('Delete this bundle?')) {
+                              deleteBundleMutation.mutate(bundle.id)
+                            }
+                          }}
+                          className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -3543,6 +3693,237 @@ function AdminDashboard() {
                   </button>
                   <button type="submit" className="btn-primary flex-1">
                     Save Changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Create Bundle Modal */}
+        {isCreatingBundle && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Create New Bundle</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  const selectedServices = (formData.getAll('service_ids') as string[]).map(id => ({
+                    service_id: id,
+                    quantity: 1
+                  }))
+                  createBundleMutation.mutate({
+                    name: formData.get('name') as string,
+                    description: formData.get('description') as string,
+                    discount_type: formData.get('discount_type') as string,
+                    discount_value: parseInt(formData.get('discount_value') as string) || 0,
+                    service_items: selectedServices,
+                    price_eu: parseInt(formData.get('price_eu') as string) || 0,
+                    price_us: parseInt(formData.get('price_us') as string) || 0,
+                    price_kr: parseInt(formData.get('price_kr') as string) || 0,
+                    price_tw: parseInt(formData.get('price_tw') as string) || 0,
+                    image_url: formData.get('image_url') as string || undefined,
+                    max_purchases: parseInt(formData.get('max_purchases') as string) || undefined,
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Bundle Name</label>
+                  <input type="text" name="name" className="input" placeholder="e.g., Weekly M+ Pack" required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Description</label>
+                  <textarea name="description" className="input" rows={3} placeholder="Describe what's included in this bundle" required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Image URL (optional)</label>
+                  <input type="text" name="image_url" className="input" placeholder="https://example.com/image.jpg" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Discount Type</label>
+                    <select name="discount_type" className="select" required>
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="flat">Flat (gold)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Discount Value</label>
+                    <input type="number" name="discount_value" className="input" placeholder="e.g., 10" required />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Price EU (gold)</label>
+                    <input type="number" name="price_eu" className="input" defaultValue="0" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price US (gold)</label>
+                    <input type="number" name="price_us" className="input" defaultValue="0" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price KR (gold)</label>
+                    <input type="number" name="price_kr" className="input" defaultValue="0" />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price TW (gold)</label>
+                    <input type="number" name="price_tw" className="input" defaultValue="0" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Max Purchases (optional, leave 0 for unlimited)</label>
+                  <input type="number" name="max_purchases" className="input" defaultValue="0" />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Included Services</label>
+                  <div className="bg-wow-accent rounded p-3 max-h-48 overflow-y-auto">
+                    {services.length === 0 ? (
+                      <p className="text-gray-400 text-sm">No services available</p>
+                    ) : (
+                      services.filter(s => s.is_active).map(service => (
+                        <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                          <input type="checkbox" name="service_ids" value={service.id} className="rounded" />
+                          <span>{service.name}</span>
+                          <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="flex space-x-3 pt-2">
+                  <button type="button" onClick={() => setIsCreatingBundle(false)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={createBundleMutation.isPending} className="btn-primary flex-1">
+                    {createBundleMutation.isPending ? 'Creating...' : 'Create Bundle'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Bundle Modal */}
+        {editingBundle && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Edit Bundle</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  const selectedServices = (formData.getAll('service_ids') as string[]).map(id => ({
+                    service_id: id,
+                    quantity: 1
+                  }))
+                  updateBundleMutation.mutate({
+                    id: editingBundle.id,
+                    data: {
+                      name: formData.get('name') as string,
+                      description: formData.get('description') as string,
+                      discount_type: formData.get('discount_type') as string,
+                      discount_value: parseInt(formData.get('discount_value') as string) || 0,
+                      service_items: selectedServices,
+                      price_eu: parseInt(formData.get('price_eu') as string) || 0,
+                      price_us: parseInt(formData.get('price_us') as string) || 0,
+                      price_kr: parseInt(formData.get('price_kr') as string) || 0,
+                      price_tw: parseInt(formData.get('price_tw') as string) || 0,
+                      image_url: formData.get('image_url') as string || undefined,
+                      is_active: (formData.get('is_active') as string) === 'true',
+                      max_purchases: parseInt(formData.get('max_purchases') as string) || undefined,
+                    }
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Bundle Name</label>
+                  <input type="text" name="name" className="input" defaultValue={editingBundle.name} required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Description</label>
+                  <textarea name="description" className="input" rows={3} defaultValue={editingBundle.description} required />
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Image URL (optional)</label>
+                  <input type="text" name="image_url" className="input" defaultValue={editingBundle.image_url || ''} />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Discount Type</label>
+                    <select name="discount_type" className="select" defaultValue={editingBundle.discount_type} required>
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="flat">Flat (gold)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Discount Value</label>
+                    <input type="number" name="discount_value" className="input" defaultValue={editingBundle.discount_value} required />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Price EU (gold)</label>
+                    <input type="number" name="price_eu" className="input" defaultValue={editingBundle.price_eu} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price US (gold)</label>
+                    <input type="number" name="price_us" className="input" defaultValue={editingBundle.price_us} required />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price KR (gold)</label>
+                    <input type="number" name="price_kr" className="input" defaultValue={editingBundle.price_kr} />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Price TW (gold)</label>
+                    <input type="number" name="price_tw" className="input" defaultValue={editingBundle.price_tw} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm mb-1">Status</label>
+                    <select name="is_active" className="select" defaultValue={editingBundle.is_active ? 'true' : 'false'}>
+                      <option value="true">Active</option>
+                      <option value="false">Inactive</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-1">Max Purchases (0 = unlimited)</label>
+                    <input type="number" name="max_purchases" className="input" defaultValue={editingBundle.max_purchases || 0} />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm mb-1">Included Services</label>
+                  <div className="bg-wow-accent rounded p-3 max-h-48 overflow-y-auto">
+                    {services.length === 0 ? (
+                      <p className="text-gray-400 text-sm">No services available</p>
+                    ) : (
+                      services.filter(s => s.is_active).map(service => (
+                        <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                          <input
+                            type="checkbox"
+                            name="service_ids"
+                            value={service.id}
+                            defaultChecked={editingBundle.items?.some((item: any) => item.service_id === service.id)}
+                            className="rounded"
+                          />
+                          <span>{service.name}</span>
+                          <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="flex space-x-3 pt-2">
+                  <button type="button" onClick={() => setEditingBundle(null)} className="btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={updateBundleMutation.isPending} className="btn-primary flex-1">
+                    {updateBundleMutation.isPending ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
               </form>

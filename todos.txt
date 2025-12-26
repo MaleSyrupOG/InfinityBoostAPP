@@ -279,3 +279,20 @@ Last Updated: 2025-12-26
     - Privacy Policy (/privacy)
     - Legal Notice (/legal)
     - Footer links on all pages
+[x] Bundle management in admin dashboard
+    - View all bundles in Services tab
+    - Create new bundles with service selection
+    - Edit existing bundles (name, description, prices, services)
+    - Delete bundles with confirmation
+    - Enable/Disable toggle for quick activation
+    - Shows discount info and purchase count
+[x] Booster Dashboard improvements
+    - Default tab changed to "My Orders" instead of "Rolling"
+    - Stats (Active, Rolling, Completed) centered and enlarged
+    - Bigger font for stats visibility (text-3xl)
+[x] Order "Waiting for Completion" step
+    - New progress step for boosters to mark order ready
+    - Added to BoostStep enum (backend + frontend)
+    - Notifies all admins via notification bell
+    - Admins receive push notification when order ready
+    - Step appears before "Completed" in progress tracker
