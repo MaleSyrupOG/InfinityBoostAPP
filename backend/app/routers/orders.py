@@ -28,6 +28,7 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):
@@ -40,7 +41,8 @@ async def notify_bot_order_complete(order_number: str, customer_discord_id: str,
                     "order_number": order_number,
                     "customer_discord_id": customer_discord_id,
                     "service_name": service_name,
-                    "discord_channel_id": discord_channel_id
+                    "discord_channel_id": discord_channel_id,
+                    "frontend_url": FRONTEND_URL
                 },
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0

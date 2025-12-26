@@ -13,7 +13,7 @@ from app.websocket import manager
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
 
 
 # Status change titles and messages
