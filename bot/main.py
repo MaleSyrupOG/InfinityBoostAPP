@@ -1426,6 +1426,117 @@ async def handle_roll_winner(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_sla_alert(request):
+    """Handle SLA alert webhook - DM booster and post to admin channel."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        booster_discord_id = data.get("booster_discord_id")
+        booster_name = data.get("booster_name")
+        service_name = data.get("service_name")
+        breach_type = data.get("breach_type")  # assignment, start, completion
+        alert_status = data.get("alert_status")  # warning, critical, breached
+        percentage = data.get("percentage")
+        minutes_over = data.get("minutes_over")
+
+        print(f"[SLA] Alert for {order_number}: {breach_type} - {alert_status}")
+
+        # Determine alert color and emoji
+        if alert_status == "breached":
+            color = discord.Color.red()
+            emoji = "🚨"
+            title = "SLA BREACHED"
+        elif alert_status == "critical":
+            color = discord.Color.orange()
+            emoji = "⚠️"
+            title = "SLA Critical Warning"
+        else:  # warning
+            color = discord.Color.gold()
+            emoji = "⏰"
+            title = "SLA Warning"
+
+        # Create message based on breach type
+        breach_messages = {
+            "assignment": {
+                "booster": None,  # No booster assigned yet
+                "admin": f"Order **{order_number}** needs a booster assigned!"
+            },
+            "start": {
+                "booster": f"Please start working on order **{order_number}** ({service_name}) soon!",
+                "admin": f"Booster **{booster_name}** hasn't started order **{order_number}** yet."
+            },
+            "completion": {
+                "booster": f"Order **{order_number}** ({service_name}) is taking longer than expected. Please complete it soon!",
+                "admin": f"Order **{order_number}** completion is delayed."
+            }
+        }
+
+        # DM the booster (if assigned and not assignment breach)
+        if booster_discord_id and breach_type != "assignment":
+            try:
+                booster_user = await bot.fetch_user(int(booster_discord_id))
+                if booster_user:
+                    embed = discord.Embed(
+                        title=f"{emoji} {title}",
+                        description=breach_messages.get(breach_type, {}).get("booster", "Please check your order."),
+                        color=color
+                    )
+                    embed.add_field(name="Order", value=order_number, inline=True)
+                    embed.add_field(name="Service", value=service_name, inline=True)
+
+                    if alert_status == "breached" and minutes_over:
+                        embed.add_field(name="Time Over", value=f"{minutes_over} minutes", inline=True)
+                    elif percentage:
+                        embed.add_field(name="SLA Usage", value=f"{percentage:.0f}%", inline=True)
+
+                    embed.set_footer(text="Please complete the order to maintain your rating")
+                    await booster_user.send(embed=embed)
+                    print(f"[SLA] DM sent to booster {booster_name}")
+            except Exception as e:
+                print(f"[SLA] Failed to DM booster: {e}")
+
+        # Post to admin channel (1319349196163383356)
+        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        try:
+            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            if channel:
+                embed = discord.Embed(
+                    title=f"{emoji} {title}: {breach_type.capitalize()}",
+                    description=breach_messages.get(breach_type, {}).get("admin", f"SLA issue with order {order_number}"),
+                    color=color
+                )
+                embed.add_field(name="Order", value=order_number, inline=True)
+                embed.add_field(name="Service", value=service_name, inline=True)
+
+                if booster_name:
+                    embed.add_field(name="Booster", value=booster_name, inline=True)
+                else:
+                    embed.add_field(name="Booster", value="Not assigned", inline=True)
+
+                if alert_status == "breached" and minutes_over:
+                    embed.add_field(name="Time Over", value=f"{minutes_over} minutes", inline=True)
+                elif percentage:
+                    embed.add_field(name="SLA Usage", value=f"{percentage:.0f}%", inline=True)
+
+                await channel.send(embed=embed)
+                print(f"[SLA] Alert posted to channel")
+        except Exception as e:
+            print(f"[SLA] Failed to post to channel: {e}")
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] SLA alert error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def start_webhook_server():
     """Start the webhook server."""
     app = web.Application()
@@ -1446,6 +1557,7 @@ async def start_webhook_server():
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
     app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
     app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
+    app.router.add_post("/webhook/sla-alert", handle_sla_alert)
 
     runner = web.AppRunner(app)
     await runner.setup()
