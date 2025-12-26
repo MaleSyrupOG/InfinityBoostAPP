@@ -53,8 +53,8 @@ class AutoAssignConfigUpdate(BaseModel):
 class DisputeCreate(BaseModel):
     order_id: uuid.UUID
     category: DisputeCategory
-    subject: str = Field(..., min_length=5, max_length=200)
-    description: str = Field(..., min_length=20)
+    subject: str = Field(..., min_length=3, max_length=200)
+    description: str = Field(..., min_length=10)
     priority: int = Field(1, ge=1, le=3)
 
 
