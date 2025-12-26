@@ -368,11 +368,26 @@ function Layout() {
 
       {/* Footer */}
       <footer className="bg-wow-card border-t border-midnight-purple/20 py-8">
-        <div className="container mx-auto px-4 text-center">
-          <p className="text-midnight-silver/70">&copy; 2025 Infinity Boost. All services are paid with in-game currency only.</p>
-          <p className="text-sm mt-2 text-midnight-silver/50">
-            World of Warcraft is a trademark of Blizzard Entertainment.
-          </p>
+        <div className="container mx-auto px-4">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="text-center md:text-left">
+              <p className="text-midnight-silver/70">&copy; 2025 Infinity Boost. All services are paid with in-game currency only.</p>
+              <p className="text-sm mt-1 text-midnight-silver/50">
+                World of Warcraft is a trademark of Blizzard Entertainment.
+              </p>
+            </div>
+            <div className="flex items-center gap-6 text-sm">
+              <Link to="/terms" className="text-midnight-silver/60 hover:text-wow-gold transition-colors">
+                Terms of Service
+              </Link>
+              <Link to="/privacy" className="text-midnight-silver/60 hover:text-wow-gold transition-colors">
+                Privacy Policy
+              </Link>
+              <Link to="/legal" className="text-midnight-silver/60 hover:text-wow-gold transition-colors">
+                Legal Notice
+              </Link>
+            </div>
+          </div>
         </div>
       </footer>
 

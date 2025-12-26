@@ -20,6 +20,9 @@ const GiftCards = lazy(() => import('./pages/GiftCards'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const AuthCallback = lazy(() => import('./pages/AuthCallback'))
+const TermsOfService = lazy(() => import('./pages/TermsOfService'))
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
+const LegalNotice = lazy(() => import('./pages/LegalNotice'))
 
 // Loading spinner for lazy-loaded components
 function PageLoader() {
@@ -61,6 +64,9 @@ function App() {
           <Route path="advertiser" element={<AdvertiserDashboard />} />
           <Route path="admin" element={<AdminDashboard />} />
           <Route path="auth/callback" element={<AuthCallback />} />
+          <Route path="terms" element={<TermsOfService />} />
+          <Route path="privacy" element={<PrivacyPolicy />} />
+          <Route path="legal" element={<LegalNotice />} />
         </Route>
       </Routes>
     </Suspense>
