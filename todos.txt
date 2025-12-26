@@ -151,7 +151,7 @@ Last Updated: 2025-12-27
 [x] Under Development badge
 [x] Security audit & fixes
 [x] Gamification system (badges, daily rewards, spin wheel)
-[x] Marketing features (bundles, flash sales, affiliates, gift cards)
+[x] Marketing features (bundles, flash sales, affiliates)
 [x] Analytics dashboard
 [x] Operations system (scheduling, disputes, capacity, SLA)
 [x] Production security (SSL, secure keys)
@@ -306,3 +306,8 @@ Last Updated: 2025-12-27
     - Reset bundle purchase counts
     - Reset user ratings
     - Preserved users and services/bundles configuration
+[x] Removed gift card system
+    - Removed models, services, API endpoints
+    - Deleted frontend page and routes
+    - Dropped database tables
+    - Using affiliate referral system instead
