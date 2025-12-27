@@ -257,8 +257,8 @@ function JoinTeam() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 sm:mb-12">
           <div className="card p-4 text-center">
             <div className="text-3xl mb-2">💰</div>
-            <h3 className="font-semibold text-wow-gold">70% Commission</h3>
-            <p className="text-gray-400 text-sm">Keep 70% of every order you complete</p>
+            <h3 className="font-semibold text-wow-gold">Competitive Commission</h3>
+            <p className="text-gray-400 text-sm">Earn gold for every order you complete</p>
           </div>
           <div className="card p-4 text-center">
             <div className="text-3xl mb-2">🕐</div>
