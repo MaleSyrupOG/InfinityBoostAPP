@@ -2,8 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+    <!-- Preconnect to external domains -->
+    <link rel="preconnect" href="https://cdn.discordapp.com" crossorigin />
+    <link rel="dns-prefetch" href="https://cdn.discordapp.com" />
 
     <!-- PWA Meta Tags -->
     <meta name="theme-color" content="#d4a017" />
@@ -26,9 +30,21 @@
     <link rel="apple-touch-startup-image" href="/icons/icon.svg" />
 
     <title>Infinity Boost</title>
+
+    <!-- Critical inline CSS for faster FCP/LCP -->
+    <style>
+      body { margin: 0; background: #0d0d0f; color: #fff; font-family: system-ui, -apple-system, sans-serif; }
+      #root { min-height: 100vh; }
+      .initial-loader { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+      .initial-loader-text { color: #d4a017; font-size: 1.25rem; animation: pulse 2s infinite; }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Initial loading state shown before JS hydration -->
+      <div class="initial-loader"><div class="initial-loader-text">Loading...</div></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

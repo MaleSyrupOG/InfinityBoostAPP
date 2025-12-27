@@ -35,10 +35,8 @@ export default defineConfig({
             './src/pages/OrderLookup.tsx',
           ],
           'marketing': [
-            './src/pages/Rewards.tsx',
             './src/pages/Bundles.tsx',
             './src/pages/Affiliate.tsx',
-            './src/pages/GiftCards.tsx',
           ],
         },
       },

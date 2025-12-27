@@ -35,14 +35,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    deploy:
-      resources:
-        limits:
-          cpus: '4.0'
-          memory: 4G
-        reservations:
-          cpus: '1.0'
-          memory: 1G
 
   # FastAPI Backend
   backend:
@@ -81,14 +73,6 @@ services:
       - ./backend:/app
       - uploads_data:/app/uploads
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-    deploy:
-      resources:
-        limits:
-          cpus: '4.0'
-          memory: 4G
-        reservations:
-          cpus: '1.0'
-          memory: 1G
 
   # Discord Bot
   bot:
@@ -125,14 +109,6 @@ services:
       - ./bot:/app
       - uploads_data:/app/uploads
     command: python main.py
-    deploy:
-      resources:
-        limits:
-          cpus: '2.0'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
 
   # React Frontend
   frontend:
@@ -154,14 +130,6 @@ services:
       - ./frontend:/app
       - /app/node_modules
     command: npm run dev -- --host
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
 
 volumes:
   postgres_data:

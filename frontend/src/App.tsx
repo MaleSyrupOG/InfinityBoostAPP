@@ -1,7 +1,6 @@
 import { Routes, Route } from 'react-router-dom'
 import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
-import { useAuth } from './context/AuthContext'
 
 // Lazy load pages for better initial load performance
 const Home = lazy(() => import('./pages/Home'))
@@ -32,16 +31,7 @@ function PageLoader() {
 }
 
 function App() {
-  const { isLoading } = useAuth()
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-wow-gold text-xl">Loading...</div>
-      </div>
-    )
-  }
-
+  // Don't block render while checking auth - let the page load immediately
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
