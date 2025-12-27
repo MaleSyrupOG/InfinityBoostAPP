@@ -290,8 +290,25 @@ class TicketsCog(commands.Cog):
             ephemeral=True
         )
 
-    @app_commands.command(name="closeticket", description="Close the current ticket")
+    @app_commands.command(name="closeticket", description="Close the current ticket (Staff only)")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def close_ticket(self, interaction: discord.Interaction):
+        # Check if user is staff (admin or booster)
+        member = interaction.guild.get_member(interaction.user.id)
+        is_staff = member.guild_permissions.administrator
+        if Config.ADMIN_ROLE_ID:
+            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        if Config.BOOSTER_ROLE_ID:
+            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
+
+        if not is_staff:
+            await interaction.response.send_message(
+                "Only staff members can close tickets.",
+                ephemeral=True
+            )
+            return
+
         # Check if this is a ticket channel
         user_id = None
         for uid, channel_id in self.active_tickets.items():
@@ -1083,7 +1100,12 @@ class BoosterCog(commands.Cog):
     async def before_check_cancellations(self):
         await self.bot.wait_until_ready()
 
-    booster_group = app_commands.Group(name="booster", description="Booster commands")
+    booster_group = app_commands.Group(
+        name="booster",
+        description="Booster commands",
+        default_permissions=discord.Permissions(manage_messages=True),
+        guild_only=True
+    )
 
     async def create_order_ticket(
         self,

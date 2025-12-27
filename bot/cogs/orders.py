@@ -622,8 +622,21 @@ class OrdersCog(commands.Cog):
 
     @app_commands.command(name="confirm-payment", description="Confirm a booster payment with your payment code")
     @app_commands.describe(code="The payment code you received from the admin")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def confirm_payment(self, interaction: discord.Interaction, code: str):
-        """Confirm booster payment using the payment code."""
+        """Confirm booster payment using the payment code (Booster only)."""
+        # Check if user has booster role
+        if Config.BOOSTER_ROLE_ID:
+            member = interaction.guild.get_member(interaction.user.id)
+            if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
+                if not any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
+                    await interaction.response.send_message(
+                        "You need the Booster role to use this command.",
+                        ephemeral=True
+                    )
+                    return
+
         await interaction.response.defer(ephemeral=True)
 
         # Normalize code
@@ -654,8 +667,21 @@ class OrdersCog(commands.Cog):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="my-earnings", description="View your pending and confirmed payments")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def my_earnings(self, interaction: discord.Interaction):
-        """View booster's pending and confirmed payments."""
+        """View booster's pending and confirmed payments (Booster only)."""
+        # Check if user has booster role
+        if Config.BOOSTER_ROLE_ID:
+            member = interaction.guild.get_member(interaction.user.id)
+            if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
+                if not any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
+                    await interaction.response.send_message(
+                        "You need the Booster role to use this command.",
+                        ephemeral=True
+                    )
+                    return
+
         await interaction.response.defer(ephemeral=True)
 
         result = await self.api.get_pending_payments(str(interaction.user.id))
@@ -727,34 +753,6 @@ class OrdersCog(commands.Cog):
         )
 
         view = ScheduleBoostView(self)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
-
-    @app_commands.command(name="quickorder", description="Quick order from popular services")
-    async def quick_order(self, interaction: discord.Interaction):
-        """Show quick order buttons for popular services."""
-        embed = discord.Embed(
-            title="Quick Order",
-            description="Select a popular service to quickly create an order:",
-            color=discord.Color.gold()
-        )
-
-        embed.add_field(
-            name="Mythic+ Dungeons",
-            value="🔑 M+10 | 🔑 M+15 | 🔑 M+20",
-            inline=False
-        )
-        embed.add_field(
-            name="Raids",
-            value="⚔️ Normal | ⚔️ Heroic | ⚔️ Mythic",
-            inline=False
-        )
-        embed.add_field(
-            name="PvP",
-            value="🏆 1800 Rating | 🏆 2100 Rating",
-            inline=False
-        )
-
-        view = QuickOrderView(self)
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     def create_order_embed(self, order: dict) -> discord.Embed:
@@ -1158,50 +1156,6 @@ class OrderModalWithService(discord.ui.Modal):
             print(f"[OrderModalWithService] Error creating payment ticket: {e}")
 
 
-class QuickOrderView(discord.ui.View):
-    """View with quick order buttons for popular services."""
-
-    SERVICES = {
-        "m10": {"name": "Mythic+10 Key", "price": 50000, "emoji": "🔑"},
-        "m15": {"name": "Mythic+15 Key", "price": 150000, "emoji": "🔑"},
-        "m20": {"name": "Mythic+20 Key", "price": 400000, "emoji": "🔑"},
-        "normal_raid": {"name": "Normal Raid Clear", "price": 100000, "emoji": "⚔️"},
-        "heroic_raid": {"name": "Heroic Raid Clear", "price": 300000, "emoji": "⚔️"},
-        "mythic_raid": {"name": "Mythic Raid Clear", "price": 2000000, "emoji": "⚔️"},
-        "pvp_1800": {"name": "1800 PvP Rating", "price": 200000, "emoji": "🏆"},
-        "pvp_2100": {"name": "2100 PvP Rating", "price": 500000, "emoji": "🏆"},
-    }
-
-    def __init__(self, cog):
-        super().__init__(timeout=120)
-        self.cog = cog
-
-        # Row 1: M+ Keys
-        self.add_item(QuickOrderButton("M+10", "m10", discord.ButtonStyle.primary, "🔑", 0))
-        self.add_item(QuickOrderButton("M+15", "m15", discord.ButtonStyle.primary, "🔑", 0))
-        self.add_item(QuickOrderButton("M+20", "m20", discord.ButtonStyle.primary, "🔑", 0))
-
-        # Row 2: Raids
-        self.add_item(QuickOrderButton("Normal Raid", "normal_raid", discord.ButtonStyle.success, "⚔️", 1))
-        self.add_item(QuickOrderButton("Heroic Raid", "heroic_raid", discord.ButtonStyle.success, "⚔️", 1))
-        self.add_item(QuickOrderButton("Mythic Raid", "mythic_raid", discord.ButtonStyle.success, "⚔️", 1))
-
-        # Row 3: PvP
-        self.add_item(QuickOrderButton("1800 Rating", "pvp_1800", discord.ButtonStyle.danger, "🏆", 2))
-        self.add_item(QuickOrderButton("2100 Rating", "pvp_2100", discord.ButtonStyle.danger, "🏆", 2))
-
-
-class QuickOrderButton(discord.ui.Button):
-    def __init__(self, label: str, service_key: str, style: discord.ButtonStyle, emoji: str, row: int):
-        super().__init__(label=label, style=style, emoji=emoji, row=row)
-        self.service_key = service_key
-
-    async def callback(self, interaction: discord.Interaction):
-        service = QuickOrderView.SERVICES[self.service_key]
-        modal = QuickOrderModal(self.view.cog, service["name"], service["price"])
-        await interaction.response.send_modal(modal)
-
-
 class ScheduleBoostView(discord.ui.View):
     """View with buttons to schedule boosts."""
 
@@ -1232,107 +1186,6 @@ class ScheduleBoostButton(discord.ui.Button):
         service = ScheduleBoostView.SERVICES[self.service_key]
         modal = ScheduleBoostModal(self.view.cog, service["name"], service["price"])
         await interaction.response.send_modal(modal)
-
-
-class QuickOrderModal(discord.ui.Modal):
-    def __init__(self, cog, service_name: str, price: int):
-        super().__init__(title=f"Order: {service_name}")
-        self.cog = cog
-        self.service_name = service_name
-        self.price = price
-
-    character = discord.ui.TextInput(
-        label="Character Name",
-        placeholder="Your character name",
-        required=True,
-        max_length=50
-    )
-
-    realm = discord.ui.TextInput(
-        label="Realm",
-        placeholder="Your realm (e.g., Illidan, Ragnaros)",
-        required=True,
-        max_length=50
-    )
-
-    region = discord.ui.TextInput(
-        label="Region",
-        placeholder="EU, US, KR, or TW",
-        required=True,
-        max_length=5,
-        default="EU"
-    )
-
-    notes = discord.ui.TextInput(
-        label="Notes (Optional)",
-        placeholder="Any special requests or requirements",
-        required=False,
-        style=discord.TextStyle.paragraph,
-        max_length=500
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        # Validate region
-        region = self.region.value.upper().strip()
-        if region not in ["EU", "US", "KR", "TW"]:
-            await interaction.followup.send("Invalid region. Please use EU, US, KR, or TW.", ephemeral=True)
-            return
-
-        # Create order via API
-        order_data = {
-            "discord_id": str(interaction.user.id),
-            "discord_username": str(interaction.user),
-            "discord_avatar": str(interaction.user.display_avatar.url) if interaction.user.display_avatar else None,
-            "service_name": self.service_name,
-            "character_name": self.character.value,
-            "character_realm": self.realm.value,
-            "region": region.lower(),
-            "faction": "horde",
-            "notes": self.notes.value if self.notes.value else None,
-            "total_gold": self.price
-        }
-
-        result = await self.cog.api.create_order(order_data)
-
-        if result:
-            embed = discord.Embed(
-                title="Order Created!",
-                description=f"Your order **{result['order_number']}** has been created.",
-                color=discord.Color.green()
-            )
-            embed.add_field(name="Service", value=self.service_name, inline=True)
-            embed.add_field(name="Total", value=f"{self.price:,}g", inline=True)
-            embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
-            embed.add_field(
-                name="Next Steps",
-                value="Please wait for payment instructions. You will receive a DM when your order is ready.",
-                inline=False
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
-            # Create payment ticket for the order
-            try:
-                payment_channel = await self.cog.create_payment_ticket(
-                    guild=interaction.guild,
-                    order_number=result['order_number'],
-                    customer=interaction.user,
-                    service_name=self.service_name,
-                    total_gold=self.price,
-                    character_name=self.character.value,
-                    character_realm=self.realm.value,
-                    region=region
-                )
-                if payment_channel:
-                    await interaction.followup.send(
-                        f"A payment ticket has been created for you: {payment_channel.mention}",
-                        ephemeral=True
-                    )
-            except Exception as e:
-                print(f"[QuickOrderModal] Error creating payment ticket: {e}")
-        else:
-            await interaction.followup.send("Failed to create order. Please try again.", ephemeral=True)
 
 
 class ScheduleBoostModal(discord.ui.Modal, title="Schedule Your Boost"):

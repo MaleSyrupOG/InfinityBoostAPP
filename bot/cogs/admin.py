@@ -178,7 +178,12 @@ class AdminCog(commands.Cog):
         self.bot = bot
         self.api = APIClient()
 
-    admin_group = app_commands.Group(name="admin", description="Admin commands")
+    admin_group = app_commands.Group(
+        name="admin",
+        description="Admin commands",
+        default_permissions=discord.Permissions(administrator=True),
+        guild_only=True
+    )
 
     async def create_order_ticket(
         self,

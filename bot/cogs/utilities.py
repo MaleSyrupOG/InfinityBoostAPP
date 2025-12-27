@@ -482,6 +482,8 @@ class UtilitiesCog(commands.Cog):
     # ==================== MANUAL COMMANDS ====================
 
     @app_commands.command(name="report", description="Generate a performance report")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @app_commands.checks.has_permissions(administrator=True)
     async def manual_report(self, interaction: discord.Interaction):
         """Manually trigger a report."""

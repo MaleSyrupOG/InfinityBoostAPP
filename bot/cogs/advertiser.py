@@ -243,6 +243,7 @@ class Advertiser(commands.Cog):
 
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def book_order(self, interaction: discord.Interaction):
         """Open modal to book an order for a customer."""
         if not self.is_advertiser(interaction.user):
@@ -257,6 +258,7 @@ class Advertiser(commands.Cog):
 
     @app_commands.command(name="my-ad-orders", description="View orders you've booked (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def my_ad_orders(self, interaction: discord.Interaction):
         """View orders created by this advertiser."""
         if not self.is_advertiser(interaction.user):
@@ -306,6 +308,7 @@ class Advertiser(commands.Cog):
 
     @app_commands.command(name="ad-earnings", description="View your advertiser earnings (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     async def ad_earnings(self, interaction: discord.Interaction):
         """View earnings summary."""
         if not self.is_advertiser(interaction.user):

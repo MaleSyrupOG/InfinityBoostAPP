@@ -493,6 +493,8 @@ class ApplicationsCog(commands.Cog):
         await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(name="applications", description="View pending booster applications")
+    @app_commands.guild_only()
+    @app_commands.default_permissions(administrator=True)
     @is_admin()
     @app_commands.describe(status="Filter by status")
     @app_commands.choices(status=[
