@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { marketingApi, AffiliateProfile, AffiliateEarning, AffiliateTier } from '../services/api'
+import { marketingApi, AffiliateProfile, AffiliateEarning } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 
 function Affiliate() {
@@ -13,11 +13,6 @@ function Affiliate() {
     queryKey: ['affiliate', 'me'],
     queryFn: () => marketingApi.getMyAffiliate(),
     enabled: isAuthenticated,
-  })
-
-  const { data: tiersData } = useQuery({
-    queryKey: ['affiliate', 'tiers'],
-    queryFn: () => marketingApi.getAffiliateTiers(),
   })
 
   const enrollMutation = useMutation({
@@ -37,7 +32,6 @@ function Affiliate() {
 
   const affiliate = affiliateData?.data?.affiliate as AffiliateProfile | undefined
   const recentEarnings = affiliateData?.data?.recent_earnings as AffiliateEarning[] | undefined
-  const tiers = tiersData?.data?.tiers || []
   const enrolled = affiliateData?.data?.enrolled
 
   const copyLink = () => {
@@ -91,54 +85,33 @@ function Affiliate() {
             <div className="text-6xl mb-4">🤝</div>
             <h1 className="text-3xl font-bold mb-4">Join Our Affiliate Program</h1>
             <p className="text-gray-400 max-w-2xl mx-auto">
-              Earn gold commissions by referring new customers. Share your unique link and earn up to 15% on every purchase!
+              Earn gold commissions by referring new customers. Share your unique link and earn on every purchase!
             </p>
-          </div>
-
-          {/* Tiers Overview */}
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
-            {tiers.map((tier: AffiliateTier) => (
-              <div
-                key={tier.tier}
-                className="card p-4 text-center"
-                style={{ borderColor: tier.color }}
-              >
-                <div className="text-2xl mb-2" style={{ color: tier.color }}>
-                  {tier.tier === 'bronze' ? '🥉' :
-                   tier.tier === 'silver' ? '🥈' :
-                   tier.tier === 'gold' ? '🥇' :
-                   tier.tier === 'platinum' ? '💎' : '👑'}
-                </div>
-                <h3 className="font-bold" style={{ color: tier.color }}>{tier.name}</h3>
-                <p className="text-2xl font-bold text-wow-gold">{tier.commission_rate}%</p>
-                <p className="text-xs text-gray-500 mt-1">commission</p>
-              </div>
-            ))}
           </div>
 
           {/* Benefits */}
           <div className="card p-6 mb-8">
-            <h2 className="text-xl font-bold mb-4">Benefits</h2>
+            <h2 className="text-xl font-bold mb-4">How It Works</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
+              <div className="text-center">
+                <div className="text-3xl mb-2">🔗</div>
+                <h3 className="font-bold mb-1">Share Your Link</h3>
+                <p className="text-gray-400 text-sm">
+                  Get a unique referral link to share with friends
+                </p>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl mb-2">🛒</div>
+                <h3 className="font-bold mb-1">They Order</h3>
+                <p className="text-gray-400 text-sm">
+                  When someone uses your link and places an order
+                </p>
+              </div>
+              <div className="text-center">
                 <div className="text-3xl mb-2">💰</div>
-                <h3 className="font-bold mb-1">Earn Commissions</h3>
+                <h3 className="font-bold mb-1">You Earn</h3>
                 <p className="text-gray-400 text-sm">
-                  Get 5-15% commission on every order from your referrals
-                </p>
-              </div>
-              <div>
-                <div className="text-3xl mb-2">📈</div>
-                <h3 className="font-bold mb-1">Tier Upgrades</h3>
-                <p className="text-gray-400 text-sm">
-                  Earn more as you refer more customers
-                </p>
-              </div>
-              <div>
-                <div className="text-3xl mb-2">🎯</div>
-                <h3 className="font-bold mb-1">Custom Links</h3>
-                <p className="text-gray-400 text-sm">
-                  Get your own vanity referral code
+                  Receive commission for each successful referral
                 </p>
               </div>
             </div>
@@ -165,31 +138,18 @@ function Affiliate() {
         <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
 
         {/* Stats Overview */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-          <div className="card p-4">
-            <p className="text-gray-500 text-sm">Current Tier</p>
-            <p
-              className="text-2xl font-bold"
-              style={{ color: affiliate?.tier_info?.color }}
-            >
-              {affiliate?.tier_info?.name}
-            </p>
-            <p className="text-wow-gold text-sm">{affiliate?.tier_info?.commission_rate}% rate</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+          <div className="card p-6 text-center">
+            <p className="text-gray-500 text-sm mb-1">Successful Referrals</p>
+            <p className="text-4xl font-bold text-wow-gold">{affiliate?.successful_referrals || 0}</p>
           </div>
-          <div className="card p-4">
-            <p className="text-gray-500 text-sm">Total Referrals</p>
-            <p className="text-2xl font-bold">{affiliate?.total_referrals}</p>
-            <p className="text-green-400 text-sm">{affiliate?.successful_referrals} converted</p>
+          <div className="card p-6 text-center">
+            <p className="text-gray-500 text-sm mb-1">Total Earnings</p>
+            <p className="text-4xl font-bold text-green-400">{formatGold(affiliate?.total_earnings || 0)}g</p>
           </div>
-          <div className="card p-4">
-            <p className="text-gray-500 text-sm">Total Earnings</p>
-            <p className="text-2xl font-bold text-wow-gold">{formatGold(affiliate?.total_earnings || 0)}g</p>
-            <p className="text-gray-500 text-sm">lifetime</p>
-          </div>
-          <div className="card p-4">
-            <p className="text-gray-500 text-sm">Available Balance</p>
-            <p className="text-2xl font-bold text-green-400">{formatGold(affiliate?.available_balance || 0)}g</p>
-            <p className="text-gray-500 text-sm">pending payout</p>
+          <div className="card p-6 text-center">
+            <p className="text-gray-500 text-sm mb-1">Available Balance</p>
+            <p className="text-4xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}g</p>
           </div>
         </div>
 
@@ -244,46 +204,9 @@ function Affiliate() {
           </div>
         </div>
 
-        {/* Progress to Next Tier */}
-        {affiliate?.next_tier && (
-          <div className="card p-6 mb-8">
-            <h2 className="text-xl font-bold mb-4">Progress to {affiliate.next_tier.name}</h2>
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>Successful Referrals</span>
-                  <span>{affiliate.successful_referrals} / {affiliate.next_tier.min_referrals}</span>
-                </div>
-                <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-wow-gold transition-all"
-                    style={{
-                      width: `${Math.min(100, (affiliate.successful_referrals / affiliate.next_tier.min_referrals) * 100)}%`
-                    }}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>Gold Generated</span>
-                  <span>{formatGold(affiliate.total_gold_generated)}g / {formatGold(affiliate.next_tier.min_total_gold)}g</span>
-                </div>
-                <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-wow-gold transition-all"
-                    style={{
-                      width: `${Math.min(100, (affiliate.total_gold_generated / affiliate.next_tier.min_total_gold) * 100)}%`
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Recent Earnings */}
         <div className="card p-6">
-          <h2 className="text-xl font-bold mb-4">Recent Earnings</h2>
+          <h2 className="text-xl font-bold mb-4">Referral Earnings</h2>
           {recentEarnings?.length ? (
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -291,7 +214,6 @@ function Affiliate() {
                   <tr className="text-left text-gray-500 text-sm">
                     <th className="pb-2">Date</th>
                     <th className="pb-2">Order Value</th>
-                    <th className="pb-2">Rate</th>
                     <th className="pb-2">Commission</th>
                     <th className="pb-2">Status</th>
                   </tr>
@@ -303,7 +225,6 @@ function Affiliate() {
                         {new Date(earning.created_at).toLocaleDateString()}
                       </td>
                       <td className="py-2 text-wow-gold">{formatGold(earning.order_gold)}g</td>
-                      <td className="py-2">{earning.commission_rate}%</td>
                       <td className="py-2 text-green-400">+{formatGold(earning.commission_gold)}g</td>
                       <td className="py-2">
                         <span className={`px-2 py-0.5 rounded text-xs ${

@@ -307,6 +307,10 @@ class MarketingService:
         if not affiliate or not affiliate.is_active:
             return None
 
+        # Prevent self-referral exploit
+        if affiliate.user_id == referred_user_id:
+            return None
+
         # Check if user already has a referral
         existing = await db.execute(
             select(AffiliateReferral).where(AffiliateReferral.referred_user_id == referred_user_id)
@@ -468,6 +472,10 @@ class MarketingService:
             return None
 
         affiliate = referral.affiliate
+
+        # Prevent self-referral commission (extra safety check)
+        if affiliate.user_id == customer_id:
+            return None
 
         # Check if affiliate is active
         if not affiliate.is_active:
