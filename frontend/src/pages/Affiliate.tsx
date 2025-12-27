@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { marketingApi, AffiliateProfile, AffiliateEarning } from '../services/api'
+import { marketingApi, AffiliateProfile } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 
 function Affiliate() {
@@ -31,7 +31,6 @@ function Affiliate() {
   })
 
   const affiliate = affiliateData?.data?.affiliate as AffiliateProfile | undefined
-  const recentEarnings = affiliateData?.data?.recent_earnings as AffiliateEarning[] | undefined
   const enrolled = affiliateData?.data?.enrolled
 
   const copyLink = () => {
@@ -148,8 +147,9 @@ function Affiliate() {
             <p className="text-4xl font-bold text-green-400">{formatGold(affiliate?.total_earnings || 0)}g</p>
           </div>
           <div className="card p-6 text-center">
-            <p className="text-gray-500 text-sm mb-1">Available Balance</p>
+            <p className="text-gray-500 text-sm mb-1">Available for Discounts</p>
             <p className="text-4xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}g</p>
+            <p className="text-gray-500 text-xs mt-1">Use at checkout</p>
           </div>
         </div>
 
@@ -204,47 +204,13 @@ function Affiliate() {
           </div>
         </div>
 
-        {/* Recent Earnings */}
-        <div className="card p-6">
-          <h2 className="text-xl font-bold mb-4">Referral Earnings</h2>
-          {recentEarnings?.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="text-left text-gray-500 text-sm">
-                    <th className="pb-2">Date</th>
-                    <th className="pb-2">Order Value</th>
-                    <th className="pb-2">Commission</th>
-                    <th className="pb-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-700">
-                  {recentEarnings.map((earning) => (
-                    <tr key={earning.id}>
-                      <td className="py-2">
-                        {new Date(earning.created_at).toLocaleDateString()}
-                      </td>
-                      <td className="py-2 text-wow-gold">{formatGold(earning.order_gold)}g</td>
-                      <td className="py-2 text-green-400">+{formatGold(earning.commission_gold)}g</td>
-                      <td className="py-2">
-                        <span className={`px-2 py-0.5 rounded text-xs ${
-                          earning.status === 'paid' ? 'bg-green-500/20 text-green-400' :
-                          earning.status === 'approved' ? 'bg-blue-500/20 text-blue-400' :
-                          'bg-yellow-500/20 text-yellow-400'
-                        }`}>
-                          {earning.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-gray-500 text-center py-8">
-              No earnings yet. Share your link to start earning!
-            </p>
-          )}
+        {/* Info Card */}
+        <div className="card p-6 bg-gradient-to-r from-blue-500/10 to-purple-500/10">
+          <h2 className="text-xl font-bold mb-2">How Your Balance Works</h2>
+          <p className="text-gray-400">
+            When friends use your referral link and complete orders, you earn commission that's added to your balance.
+            Use your balance as a discount when ordering any service at checkout!
+          </p>
         </div>
       </div>
     </div>
