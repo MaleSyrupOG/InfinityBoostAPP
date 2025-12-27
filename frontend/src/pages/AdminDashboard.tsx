@@ -116,16 +116,24 @@ function AdminDashboard() {
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: servicesData, isLoading: servicesLoading } = useQuery({
+  const { data: servicesData, isLoading: servicesLoading, refetch: refetchServices } = useQuery({
     queryKey: ['admin-services'],
     queryFn: () => servicesApi.listAll(),
-    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'services',
+    enabled: isAuthenticated && user?.role === 'admin',
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
 
-  const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
+  const { data: bundlesData, isLoading: bundlesLoading, refetch: refetchBundles } = useQuery({
     queryKey: ['admin-bundles'],
     queryFn: () => marketingApi.getAllBundles(),
-    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'services',
+    enabled: isAuthenticated && user?.role === 'admin',
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
 
   const { data: transactionsData, isLoading: transactionsLoading } = useQuery({
@@ -386,28 +394,43 @@ function AdminDashboard() {
     mutationFn: (data: CreateServiceData) => servicesApi.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+      queryClient.invalidateQueries({ queryKey: ['services'] })
       setIsCreatingService(false)
+    },
+    onError: (error: unknown) => {
+      const axiosError = error as { response?: { data?: { detail?: string } } }
+      const detail = axiosError.response?.data?.detail || 'Failed to create service'
+      alert(detail)
     },
   })
 
   const updateServiceMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<CreateServiceData> }) =>
       servicesApi.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
+    onError: (error: unknown) => {
+      const axiosError = error as { response?: { data?: { detail?: string } } }
+      const detail = axiosError.response?.data?.detail || 'Failed to update service'
+      alert(detail)
+    },
+    onSuccess: async () => {
       setEditingService(null)
+      await refetchServices()
+      queryClient.invalidateQueries({ queryKey: ['services'] })
     },
   })
 
   const deleteServiceMutation = useMutation({
     mutationFn: (id: string) => servicesApi.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-services'] })
-    },
     onError: (error: unknown) => {
       const axiosError = error as { response?: { data?: { detail?: string } } }
       const detail = axiosError.response?.data?.detail || 'Failed to delete service'
       alert(detail)
+    },
+    onSuccess: async () => {
+      // Force immediate refetch to get fresh data
+      await refetchServices()
+      // Invalidate customer cache
+      queryClient.invalidateQueries({ queryKey: ['services'] })
     },
   })
 
@@ -455,8 +478,9 @@ function AdminDashboard() {
       ends_at?: string
       max_purchases?: number
     }) => marketingApi.createBundle(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+    onSuccess: async () => {
+      await refetchBundles()
+      queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setIsCreatingBundle(false)
     },
   })
@@ -464,16 +488,18 @@ function AdminDashboard() {
   const updateBundleMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateBundle>[1] }) =>
       marketingApi.updateBundle(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+    onSuccess: async () => {
+      await refetchBundles()
+      queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setEditingBundle(null)
     },
   })
 
   const deleteBundleMutation = useMutation({
     mutationFn: (id: string) => marketingApi.deleteBundle(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-bundles'] })
+    onSuccess: async () => {
+      await refetchBundles()
+      queryClient.invalidateQueries({ queryKey: ['bundles'] })
     },
     onError: (error: unknown) => {
       const axiosError = error as { response?: { data?: { detail?: string } } }
@@ -621,6 +647,7 @@ function AdminDashboard() {
   const boosters: User[] = boostersData?.data || []
   const services: Service[] = servicesData?.data || []
   const bundles = bundlesData?.data?.bundles || []
+
   const stats = statsData?.data || {
     total_orders: 0,
     orders_by_status: {},
@@ -924,12 +951,14 @@ function AdminDashboard() {
                     {/* Actions */}
                     <div className="flex gap-2 mt-3">
                       <button
+                        type="button"
                         onClick={() => setEditingService(service)}
                         className="flex-1 text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
                       >
                         Edit
                       </button>
                       <button
+                        type="button"
                         onClick={() => updateServiceMutation.mutate({
                           id: service.id,
                           data: { is_active: !service.is_active }
@@ -939,6 +968,7 @@ function AdminDashboard() {
                         {service.is_active ? 'Disable' : 'Enable'}
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
                           if (confirm('Delete this service?')) {
                             deleteServiceMutation.mutate(service.id)

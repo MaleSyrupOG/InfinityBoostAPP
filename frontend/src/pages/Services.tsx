@@ -245,12 +245,20 @@ ${customOrderForm.description}
     queryFn: () =>
       servicesApi.list(selectedCategory !== 'all' && selectedCategory !== 'bundles' ? selectedCategory : undefined),
     enabled: selectedCategory !== 'bundles' && selectedGame !== null,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
 
   const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
     queryKey: ['bundles'],
     queryFn: () => marketingApi.getBundles(),
     enabled: (selectedCategory === 'bundles' || selectedCategory === 'all') && selectedGame !== null,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
 
   // Use API services if available, only fall back to sample services if API returned empty (not while loading)

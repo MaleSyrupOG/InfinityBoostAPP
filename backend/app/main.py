@@ -105,15 +105,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 class CacheControlMiddleware(BaseHTTPMiddleware):
     # Public endpoints that can be cached at Cloudflare edge
     CACHEABLE_PATHS = {
-        "/services": 300,           # 5 min - service list changes occasionally
-        "/bundles": 300,            # 5 min - bundle list
-        "/marketing/events": 60,    # 1 min - seasonal events
-        "/marketing/flash-sales": 60,  # 1 min - flash sales (time-sensitive)
         "/health": 60,              # 1 min - health check
         "/": 3600,                  # 1 hour - API root
     }
 
-    # Paths that should never be cached (user-specific data)
+    # Paths that should never be cached (user-specific data or admin-editable)
     PRIVATE_PATHS = [
         "/auth/",
         "/orders",
@@ -127,6 +123,8 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
         "/push/",
         "/transactions",
         "/ws/",
+        "/services",   # Admin edits need real-time updates
+        "/marketing",  # Bundles, affiliates need real-time updates
     ]
 
     async def dispatch(self, request: Request, call_next):
