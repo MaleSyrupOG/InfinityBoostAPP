@@ -101,6 +101,64 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+# Cache control middleware for Cloudflare edge caching
+class CacheControlMiddleware(BaseHTTPMiddleware):
+    # Public endpoints that can be cached at Cloudflare edge
+    CACHEABLE_PATHS = {
+        "/services": 300,           # 5 min - service list changes occasionally
+        "/bundles": 300,            # 5 min - bundle list
+        "/marketing/events": 60,    # 1 min - seasonal events
+        "/marketing/flash-sales": 60,  # 1 min - flash sales (time-sensitive)
+        "/health": 60,              # 1 min - health check
+        "/": 3600,                  # 1 hour - API root
+    }
+
+    # Paths that should never be cached (user-specific data)
+    PRIVATE_PATHS = [
+        "/auth/",
+        "/orders",
+        "/admin/",
+        "/bot/",
+        "/booster/",
+        "/advertiser/",
+        "/notifications",
+        "/analytics/",
+        "/operations/",
+        "/push/",
+        "/transactions",
+        "/ws/",
+    ]
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        method = request.method
+
+        # Only cache GET requests
+        if method != "GET":
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        # Check if path is private (user-specific)
+        for private_path in self.PRIVATE_PATHS:
+            if path.startswith(private_path):
+                response.headers["Cache-Control"] = "private, no-cache, no-store, must-revalidate"
+                response.headers["Pragma"] = "no-cache"
+                return response
+
+        # Check for cacheable paths
+        for cache_path, max_age in self.CACHEABLE_PATHS.items():
+            if path.startswith(cache_path):
+                # s-maxage = CDN cache time, max-age = browser cache time
+                response.headers["Cache-Control"] = f"public, s-maxage={max_age}, max-age={max_age // 2}, stale-while-revalidate={max_age}"
+                response.headers["Vary"] = "Accept-Encoding"
+                return response
+
+        # Default: short cache for unknown GET endpoints
+        response.headers["Cache-Control"] = "public, s-maxage=60, max-age=30"
+        return response
+
+
 # HTTPS enforcement middleware (for production behind reverse proxy)
 class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -368,6 +426,9 @@ app.add_middleware(
 
 # Add security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)
+
+# Add cache control middleware for Cloudflare edge caching
+app.add_middleware(CacheControlMiddleware)
 
 # Add HTTPS redirect middleware (for production)
 app.add_middleware(HTTPSRedirectMiddleware)
