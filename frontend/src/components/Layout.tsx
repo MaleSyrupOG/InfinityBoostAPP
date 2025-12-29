@@ -69,12 +69,6 @@ function Layout() {
                 <span className="text-wow-gold text-xl sm:text-2xl font-bold">Infinity</span>
                 <span className="text-midnight-ethereal text-xl sm:text-2xl font-bold">Boost</span>
               </Link>
-              <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs bg-yellow-500/20 text-yellow-400 px-1.5 sm:px-2 py-0.5 rounded-full border border-yellow-500/30">
-                <span className="hidden sm:inline">🚧</span>
-                <span className="sm:hidden">🚧</span>
-                <span className="hidden sm:inline">Under Development</span>
-                <span className="sm:hidden">Dev</span>
-              </span>
             </div>
 
             {/* Desktop Navigation - Compact */}

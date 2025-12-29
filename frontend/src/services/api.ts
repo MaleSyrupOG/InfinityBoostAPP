@@ -35,7 +35,7 @@ export const authApi = {
   discordCallback: (code: string, redirectUri: string) =>
     api.post('/auth/discord', null, { params: { code, redirect_uri: redirectUri } }),
   getMe: () => api.get('/auth/me'),
-  updateMe: (data: { battle_tag?: string; email?: string }) =>
+  updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean }) =>
     api.patch('/auth/me', data),
 }
 
@@ -328,7 +328,7 @@ export interface UpdateOrderData {
 
 export interface CreateTransactionData {
   order_id: string
-  type: 'payment' | 'refund'
+  type: 'payment' | 'refund' | 'payout'
   gold_amount: number
   character_received: string
   realm_received: string

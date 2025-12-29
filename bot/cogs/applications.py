@@ -250,7 +250,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             color=discord.Color.blue()
         )
         embed.set_thumbnail(url=interaction.user.display_avatar.url)
-        embed.add_field(name="Discord", value=f"{interaction.user.mention}\n`{interaction.user.id}`", inline=True)
+        embed.add_field(name="Discord", value=f"{interaction.user.name}\n`{interaction.user.id}`", inline=True)
         embed.add_field(name="Character", value=f"{self.character_name.value}-{self.character_realm.value}", inline=True)
         embed.add_field(name="Region", value=self.region, inline=True)
         embed.add_field(name="Hours/Week", value=str(self.hours_per_week.value), inline=True)
@@ -344,6 +344,66 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
             # Get applicant info from the original embed before deleting
             original_embed = interaction.message.embeds[0] if interaction.message.embeds else None
             applicant_name = original_embed.description.split("**")[1] if original_embed else "Unknown"
+
+            # Extract Discord ID from the embed
+            applicant_discord_id = None
+            if original_embed:
+                for field in original_embed.fields:
+                    if field.name == "Discord" and field.value:
+                        # Format is "<@id>\n`id`" - extract the ID from backticks
+                        lines = field.value.split('\n')
+                        if len(lines) > 1:
+                            applicant_discord_id = lines[1].strip('`')
+                        break
+
+            # If approved, assign booster role and send welcome DM
+            if self.approved and applicant_discord_id and interaction.guild:
+                try:
+                    member = interaction.guild.get_member(int(applicant_discord_id))
+                    if not member:
+                        member = await interaction.guild.fetch_member(int(applicant_discord_id))
+
+                    if member:
+                        # Assign booster role
+                        if Config.BOOSTER_ROLE_ID:
+                            booster_role = interaction.guild.get_role(Config.BOOSTER_ROLE_ID)
+                            if booster_role:
+                                await member.add_roles(booster_role, reason="Booster application approved")
+                                print(f"[Applications] Added booster role to {member}")
+
+                        # Send welcome DM
+                        try:
+                            welcome_embed = discord.Embed(
+                                title="Welcome to the Infinity Boost Team!",
+                                description="Congratulations! Your booster application has been approved.",
+                                color=discord.Color.gold()
+                            )
+                            welcome_embed.add_field(
+                                name="Getting Started",
+                                value=(
+                                    "1. **Toggle availability**: `/booster available`\n"
+                                    "2. **Watch for orders**: Check the orders channel\n"
+                                    "3. **Roll for orders**: Click the Roll button on orders you want\n"
+                                    "4. **Complete orders**: A ticket is created for you and the customer\n"
+                                    "5. **Get paid**: You earn 65% of the gold paid"
+                                ),
+                                inline=False
+                            )
+                            welcome_embed.add_field(
+                                name="Useful Commands",
+                                value=(
+                                    "`/booster myorders` - View your assigned orders\n"
+                                    "`/my-earnings` - Check your earnings\n"
+                                    "`/booster available` - Toggle availability"
+                                ),
+                                inline=False
+                            )
+                            await member.send(embed=welcome_embed)
+                            print(f"[Applications] Sent welcome DM to {member}")
+                        except discord.Forbidden:
+                            print(f"[Applications] Could not DM {member} - DMs disabled")
+                except Exception as e:
+                    print(f"[Applications] Error assigning role/sending DM: {e}")
 
             # Delete the application message
             try:

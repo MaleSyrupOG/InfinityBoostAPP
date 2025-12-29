@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, AdminReviewStats, RevenueAnalytics, ServicePopularity, PeakHoursAnalysis, CustomerRetention, BoosterShift, Dispute, DisputeStats, SLAConfig, SLABreach, SLAStats, AutoAssignConfig, BoosterRecommendation, BoosterRecommendationsResponse, AdvertiserPayment } from '../services/api'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, BoosterShift, Dispute, SLAConfig, SLABreach, AdvertiserPayment } from '../services/api'
 import { Navigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -73,7 +73,6 @@ function AdminDashboard() {
   const [applicationStatusFilter, setApplicationStatusFilter] = useState<string>('')
   const [reviewingApplication, setReviewingApplication] = useState<BoosterApplication | null>(null)
   const [assigningOrder, setAssigningOrder] = useState<Order | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const [userSearch, setUserSearch] = useState('')
   const [userRoleFilter, setUserRoleFilter] = useState<string>('')
   const [selectedUserForAction, setSelectedUserForAction] = useState<User | null>(null)
@@ -286,13 +285,13 @@ function AdminDashboard() {
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
   })
 
-  const { data: slaConfigsData, isLoading: slaConfigsLoading } = useQuery({
+  const { data: slaConfigsData } = useQuery({
     queryKey: ['sla-configs'],
     queryFn: () => operationsApi.getSLAConfigs(),
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
   })
 
-  const { data: slaBreachesData, isLoading: slaBreachesLoading } = useQuery({
+  const { data: slaBreachesData } = useQuery({
     queryKey: ['sla-breaches'],
     queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'operations',
@@ -351,14 +350,6 @@ function AdminDashboard() {
     mutationFn: (configId: string) => operationsApi.deleteSLAConfig(configId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
-    },
-  })
-
-  const updateAutoAssignMutation = useMutation({
-    mutationFn: (data: Partial<{ is_enabled: boolean; weight_specialty: number; weight_rating: number; weight_workload: number; weight_availability: number; weight_response_time: number; min_rating: number; max_concurrent_orders: number }>) =>
-      operationsApi.updateAutoAssignConfig(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['auto-assign-config'] })
     },
   })
 
@@ -1119,7 +1110,7 @@ function AdminDashboard() {
               <div className="card p-4 sm:p-6">
                 <h3 className="text-base sm:text-lg font-bold mb-3">Top Receiving Characters</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {transactionStatsData.data.top_receiving_characters.map((char: { character: string; realm: string; total_gold: number; transaction_count: number }, i: number) => (
+                  {transactionStatsData?.data?.top_receiving_characters?.map((char: { character: string; realm: string; total_gold: number; transaction_count: number }, i: number) => (
                     <div key={i} className="bg-wow-accent rounded p-3">
                       <div className="font-bold">{char.character}-{char.realm}</div>
                       <div className="text-wow-gold">{char.total_gold.toLocaleString()}g</div>
@@ -1467,7 +1458,7 @@ function AdminDashboard() {
                     <tbody>
                       {advertiserPaymentsData?.data?.payments?.slice(0, 20).map((payment: AdvertiserPayment) => (
                         <tr key={payment.id} className="border-b border-gray-800">
-                          <td className="py-3 pr-4">{payment.advertiser_name}</td>
+                          <td className="py-3 pr-4">{(payment as any).advertiser_name || 'Unknown'}</td>
                           <td className="py-3 pr-4 text-wow-gold font-bold">{payment.amount?.toLocaleString()}g</td>
                           <td className="py-3 pr-4">
                             <span className={`px-2 py-1 rounded text-xs ${
@@ -2336,7 +2327,7 @@ function AdminDashboard() {
                 <div className="mt-4">
                   <h4 className="text-sm text-gray-400 mb-2">Daily Revenue</h4>
                   <div className="flex items-end h-40 gap-1 overflow-x-auto">
-                    {revenueData.data.daily.slice(-30).map((day, i) => {
+                    {revenueData.data.daily.slice(-30).map((day) => {
                       const maxRevenue = Math.max(...revenueData.data.daily.map(d => d.revenue))
                       const height = maxRevenue > 0 ? (day.revenue / maxRevenue) * 100 : 0
                       return (

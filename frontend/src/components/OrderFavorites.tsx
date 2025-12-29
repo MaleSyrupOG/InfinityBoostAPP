@@ -57,8 +57,6 @@ export default function OrderFavorites() {
     )
   }
 
-  const formatGold = (amount: number) => amount.toLocaleString()
-
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'Never used'
     return new Date(dateString).toLocaleDateString('en-US', {

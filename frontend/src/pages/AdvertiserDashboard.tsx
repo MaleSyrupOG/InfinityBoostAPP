@@ -62,7 +62,7 @@ export default function AdvertiserDashboard() {
     enabled: isAuthenticated && hasAdvertiserAccess
   })
 
-  const { data: earningsData, isLoading: earningsLoading } = useQuery({
+  const { data: earningsData } = useQuery({
     queryKey: ['advertiser-earnings'],
     queryFn: () => advertiserApi.getEarnings(),
     enabled: isAuthenticated && hasAdvertiserAccess

@@ -1,6 +1,20 @@
-FROM node:20-alpine
+FROM node:20-alpine AS builder
 
 WORKDIR /app
+
+# Build args for Vite environment variables
+ARG VITE_API_URL
+ARG VITE_WS_URL
+ARG VITE_DISCORD_CLIENT_ID
+ARG VITE_DISCORD_REDIRECT_URI
+ARG VITE_VAPID_PUBLIC_KEY
+
+# Set as environment variables for build
+ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_WS_URL=$VITE_WS_URL
+ENV VITE_DISCORD_CLIENT_ID=$VITE_DISCORD_CLIENT_ID
+ENV VITE_DISCORD_REDIRECT_URI=$VITE_DISCORD_REDIRECT_URI
+ENV VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY
 
 # Install dependencies
 COPY package*.json ./
@@ -9,8 +23,22 @@ RUN npm install
 # Copy application code
 COPY . .
 
+# Build for production
+RUN npm run build
+
+# Production stage - serve static files
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install serve for static file serving
+RUN npm install -g serve
+
+# Copy built files from builder
+COPY --from=builder /app/dist ./dist
+
 # Expose port
 EXPOSE 3000
 
-# Run development server
-CMD ["npm", "run", "dev", "--", "--host"]
+# Serve static files
+CMD ["serve", "-s", "dist", "-l", "3000"]

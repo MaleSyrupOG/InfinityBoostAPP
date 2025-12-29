@@ -13,7 +13,7 @@ const games = [
     id: 'wow-tww',
     name: 'World of Warcraft',
     expansion: 'The War Within',
-    image: 'https://www.creativeuncut.com/gallery-46/art/wowtww-logo.jpg',
+    image: '/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png',
     available: true,
   },
   {

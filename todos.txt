@@ -1,6 +1,6 @@
 Infinity Boost - TODO List
 ===========================
-Last Updated: 2025-12-27
+Last Updated: 2025-12-29
 
 === PRODUCTION SECURITY (Priority) ===
 
@@ -107,8 +107,9 @@ Last Updated: 2025-12-27
 [x] Frontend performance
     - React.lazy() for route-based code splitting (App.tsx)
     - Vite manual chunks for vendor/feature bundles
-    - Terser minification with console.log removal
+    - esbuild minification (fast, built-in)
     - AdminDashboard lazy data loading (only fetch on tab switch)
+    - Production build with TypeScript checking
 
 [x] Docker resource limits (Production - High)
     - db: 4 CPUs, 4GB RAM (PostgreSQL tuned: shared_buffers=1GB, max_connections=200)
@@ -317,3 +318,30 @@ Last Updated: 2025-12-27
     - Removed frontend components (Rewards page, BadgeDisplay, SpinWheel, etc.)
     - Dropped user_badges, booster_stats, spin_history, user_discounts tables
     - Affiliate system retained for customer incentives
+[x] Fixed service/bundle editing cache issues
+    - Added /services and /marketing to PRIVATE_PATHS (no-cache headers)
+    - Backend returns Cache-Control: no-cache, no-store, must-revalidate
+    - Frontend React Query: gcTime=0, refetchOnMount='always'
+    - Enable/disable, edit, delete now persist immediately
+[x] Frontend production build
+    - Changed from Vite dev server to static production build
+    - TypeScript type checking enabled in build (tsc && vite build)
+    - Fixed all TypeScript errors across 9 files:
+      * OrderFavorites.tsx - removed unused formatGold
+      * useWebSocket.ts - fixed NodeJS.Timeout for browser
+      * AdminDashboard.tsx - removed unused mutation, fixed types
+      * AdvertiserDashboard.tsx - removed unused earningsLoading
+      * BoosterDashboard.tsx - removed unused state, fixed optional chaining
+      * BundleDetail.tsx - removed unused user destructuring
+      * Dashboard.tsx - added 'rolling' status to statusConfig
+      * DisputesPage.tsx - fixed Dispute type conflict with api.ts
+    - vite.config.ts: removed non-existent packages, switched to esbuild minifier
+    - docker-compose.yml: removed dev mode overrides for frontend
+    - Dockerfile: added build args for VITE_* environment variables
+    - Production serve: Uses 'serve' package for static file serving
+      * Multi-stage Docker build (builder → production)
+      * Build stage: npm install, npm run build (tsc + vite)
+      * Production stage: serve -s dist -l 3000
+      * No source code in production container, only compiled dist/
+      * ~55KB CSS, ~160KB vendor-react, ~77KB vendor-utils, ~153KB admin chunk
+    - Benefits: Smaller bundle, no source maps, faster load times, SEO-ready

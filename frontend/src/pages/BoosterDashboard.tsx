@@ -18,9 +18,7 @@ export default function BoosterDashboard() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<'my-orders' | 'rolling' | 'earnings'>('my-orders')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [uploadingOrderId, setUploadingOrderId] = useState<string | null>(null)
   const [paymentCode, setPaymentCode] = useState('')
-  const [confirmingPayment, setConfirmingPayment] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Fetch booster's assigned orders (in_progress and completed)
@@ -76,7 +74,6 @@ export default function BoosterDashboard() {
       customerExperienceApi.uploadScreenshot(orderId, file, caption),
     onSuccess: () => {
       refetchScreenshots()
-      setUploadingOrderId(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
     },
   })
@@ -93,7 +90,6 @@ export default function BoosterDashboard() {
     mutationFn: (code: string) => boosterPaymentsApi.confirm(code),
     onSuccess: () => {
       setPaymentCode('')
-      setConfirmingPayment(false)
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
     },
   })
@@ -304,11 +300,11 @@ export default function BoosterDashboard() {
           </div>
 
           {/* Pending Payments */}
-          {myPaymentsData?.data?.pending?.length > 0 && (
+          {(myPaymentsData?.data?.pending?.length ?? 0) > 0 && (
             <div className="card p-6">
               <h3 className="text-lg font-bold mb-4 text-yellow-400">Pending Payments</h3>
               <div className="space-y-3">
-                {myPaymentsData.data.pending.map((payment: any) => (
+                {myPaymentsData?.data?.pending?.map((payment: any) => (
                   <div key={payment.id} className="bg-wow-accent rounded-lg p-4 flex items-center justify-between">
                     <div>
                       <div className="text-wow-gold font-bold text-lg">{payment.amount?.toLocaleString()}g</div>
@@ -334,9 +330,9 @@ export default function BoosterDashboard() {
             <h3 className="text-lg font-bold mb-4 text-green-400">Payment History</h3>
             {paymentsLoading ? (
               <div className="text-center py-8 text-gray-400">Loading...</div>
-            ) : myPaymentsData?.data?.confirmed?.length > 0 ? (
+            ) : (myPaymentsData?.data?.confirmed?.length ?? 0) > 0 ? (
               <div className="space-y-2">
-                {myPaymentsData.data.confirmed.slice(0, 10).map((payment: any) => (
+                {myPaymentsData?.data?.confirmed?.slice(0, 10).map((payment: any) => (
                   <div key={payment.id} className="flex items-center justify-between py-2 border-b border-gray-700">
                     <div className="flex items-center gap-3">
                       <span className="text-green-400">+{payment.amount?.toLocaleString()}g</span>
@@ -682,7 +678,6 @@ export default function BoosterDashboard() {
                       onChange={(e) => {
                         const file = e.target.files?.[0]
                         if (file) {
-                          setUploadingOrderId(selectedOrder.id)
                           handleFileUpload(selectedOrder.id, file)
                         }
                       }}

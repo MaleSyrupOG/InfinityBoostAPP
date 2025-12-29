@@ -110,26 +110,22 @@ services:
       - uploads_data:/app/uploads
     command: python main.py
 
-  # React Frontend
+  # React Frontend (Production Build)
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL:-http://localhost:8000}
+        - VITE_WS_URL=${VITE_WS_URL:-ws://localhost:8000}
+        - VITE_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
+        - VITE_DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
+        - VITE_VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
     container_name: wow_pos_frontend
-    environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-      VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000}
-      VITE_DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
-      VITE_DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI:-http://localhost:3000/auth/callback}
-      VITE_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
     ports:
       - "3000:3000"
     depends_on:
       - backend
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    command: npm run dev -- --host
 
 volumes:
   postgres_data:

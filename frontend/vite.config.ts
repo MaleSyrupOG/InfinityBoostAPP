@@ -21,8 +21,7 @@ export default defineConfig({
         manualChunks: {
           // Vendor chunks - split large dependencies
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-ui': ['framer-motion', 'lucide-react'],
-          'vendor-utils': ['axios', 'date-fns'],
+          'vendor-utils': ['axios', '@tanstack/react-query'],
           // Feature chunks - split by feature area
           'admin': [
             './src/pages/AdminDashboard.tsx',
@@ -43,13 +42,7 @@ export default defineConfig({
     },
     // Increase chunk size warning limit
     chunkSizeWarningLimit: 500,
-    // Enable minification
-    minify: 'terser',
-    terserOptions: {
-      compress: {
-        drop_console: true,  // Remove console.logs in production
-        drop_debugger: true,
-      },
-    },
+    // Use esbuild for minification (Vite default)
+    minify: 'esbuild',
   },
 })

@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
 
-interface Dispute {
+interface CustomerDispute {
   id: string
   order_id: string
   order_number: string
@@ -57,7 +57,7 @@ export default function DisputesPage() {
   const [subject, setSubject] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<number>(1)
-  const [viewingDispute, setViewingDispute] = useState<Dispute | null>(null)
+  const [viewingDispute, setViewingDispute] = useState<CustomerDispute | null>(null)
 
   // Check for order query param to auto-open create modal
   useEffect(() => {
@@ -99,7 +99,7 @@ export default function DisputesPage() {
     },
   })
 
-  const disputes = disputesData?.data?.disputes || []
+  const disputes = (disputesData?.data?.disputes || []) as unknown as CustomerDispute[]
   const orders = ordersData?.data?.orders || []
 
   // Filter orders that can have disputes (not already disputed, not cancelled)
@@ -155,19 +155,19 @@ export default function DisputesPage() {
         </div>
         <div className="card p-4 text-center">
           <div className="text-2xl font-bold text-yellow-400">
-            {disputes.filter((d: Dispute) => d.status === 'open' || d.status === 'under_review').length}
+            {disputes.filter((d: CustomerDispute) => d.status === 'open' || d.status === 'under_review').length}
           </div>
           <div className="text-sm text-gray-400">Active</div>
         </div>
         <div className="card p-4 text-center">
           <div className="text-2xl font-bold text-green-400">
-            {disputes.filter((d: Dispute) => d.status === 'resolved').length}
+            {disputes.filter((d: CustomerDispute) => d.status === 'resolved').length}
           </div>
           <div className="text-sm text-gray-400">Resolved</div>
         </div>
         <div className="card p-4 text-center">
           <div className="text-2xl font-bold text-purple-400">
-            {disputes.filter((d: Dispute) => d.status === 'awaiting_response').length}
+            {disputes.filter((d: CustomerDispute) => d.status === 'awaiting_response').length}
           </div>
           <div className="text-sm text-gray-400">Awaiting Response</div>
         </div>
@@ -193,7 +193,7 @@ export default function DisputesPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {disputes.map((dispute: Dispute) => (
+          {disputes.map((dispute: CustomerDispute) => (
             <div
               key={dispute.id}
               className="card p-4 hover:bg-wow-accent/80 transition-colors cursor-pointer"
@@ -263,7 +263,7 @@ export default function DisputesPage() {
                   <option value="">Select an order...</option>
                   {eligibleOrders.map((order: Order) => (
                     <option key={order.id} value={order.id}>
-                      {order.order_number} - {order.service?.name || 'Custom Order'} ({order.status})
+                      {order.order_number} - {(order as any).service?.name || 'Custom Order'} ({order.status})
                     </option>
                   ))}
                 </select>

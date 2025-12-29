@@ -9,9 +9,10 @@ import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import { useAuth } from '../context/AuthContext'
 
-const statusConfig = {
+const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending Payment', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
   confirmed: { label: 'Payment Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
+  rolling: { label: 'Finding Booster', color: 'text-purple-400', bg: 'bg-purple-400/20' },
   in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
   completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
   cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },

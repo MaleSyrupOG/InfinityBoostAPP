@@ -6,7 +6,7 @@ interface BundleCardProps {
   region?: string
 }
 
-function BundleCard({ bundle, region = 'eu' }: BundleCardProps) {
+function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
   const formatGold = (amount: number) => {
     return amount.toLocaleString()
   }

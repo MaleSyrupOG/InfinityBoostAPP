@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext'
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { isAuthenticated, user } = useAuth()
+  const { isAuthenticated } = useAuth()
   const [region, setRegion] = useState<'eu' | 'us'>('eu')
   const [characterName, setCharacterName] = useState('')
   const [characterRealm, setCharacterRealm] = useState('')
