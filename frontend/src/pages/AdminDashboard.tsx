@@ -1959,6 +1959,7 @@ function AdminDashboard() {
                   <option value="">All Roles</option>
                   <option value="admin">Admin</option>
                   <option value="booster">Booster</option>
+                  <option value="advertiser">Advertiser</option>
                   <option value="customer">Customer</option>
                 </select>
               </div>
@@ -1997,6 +1998,7 @@ function AdminDashboard() {
                         <span className={`px-2 py-1 rounded text-sm ${
                           u.role === 'admin' ? 'bg-red-500/20 text-red-400' :
                           u.role === 'booster' ? 'bg-blue-500/20 text-blue-400' :
+                          u.role === 'advertiser' ? 'bg-purple-500/20 text-purple-400' :
                           'bg-gray-500/20 text-gray-400'
                         }`}>
                           {u.role}
