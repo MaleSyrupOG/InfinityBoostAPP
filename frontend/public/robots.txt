@@ -1,12 +1,9 @@
-# Infinity Boost - WoW Boosting Services
 User-agent: *
 Allow: /
 
-# Sitemap location
-Sitemap: https://infinityboost.me/sitemap.xml
-
-# Disallow admin/private pages (client-side routes, but good practice)
 Disallow: /admin
 Disallow: /booster
 Disallow: /advertiser
 Disallow: /dashboard
+
+Sitemap: https://infinityboost.me/sitemap.xml
