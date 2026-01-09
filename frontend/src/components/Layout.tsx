@@ -345,7 +345,7 @@ function Layout() {
         <div className="container mx-auto px-4">
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="text-center md:text-left">
-              <p className="text-midnight-silver/70">&copy; 2025 Infinity Boost. All services are paid with in-game currency only.</p>
+              <p className="text-midnight-silver/70">&copy; 2026 Infinity Boost. All services are paid with in-game currency only.</p>
               <p className="text-sm mt-1 text-midnight-silver/50">
                 World of Warcraft is a trademark of Blizzard Entertainment.
               </p>
