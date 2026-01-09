@@ -65,9 +65,16 @@ function Layout() {
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
             <div className="flex items-center gap-3">
-              <Link to="/" className="flex items-center space-x-2">
-                <span className="text-wow-gold text-xl sm:text-2xl font-bold">Infinity</span>
-                <span className="text-midnight-ethereal text-xl sm:text-2xl font-bold">Boost</span>
+              <Link to="/" className="flex items-center gap-2">
+                <img
+                  src="/logo.png"
+                  alt="Infinity Boost"
+                  className="w-8 h-8 sm:w-10 sm:h-10"
+                />
+                <div className="flex items-center space-x-1">
+                  <span className="text-wow-gold text-xl sm:text-2xl font-bold">Infinity</span>
+                  <span className="text-midnight-ethereal text-xl sm:text-2xl font-bold">Boost</span>
+                </div>
               </Link>
             </div>
 

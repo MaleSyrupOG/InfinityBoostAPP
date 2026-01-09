@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import FlashSaleBanner from '../components/FlashSaleBanner'
 import SeasonalEventBanner from '../components/SeasonalEventBanner'
+import HiringBanner from '../components/HiringBanner'
 
 function Home() {
   const features = [
@@ -84,6 +85,7 @@ function Home() {
       <section className="container mx-auto px-4 -mt-8 relative z-20">
         <SeasonalEventBanner />
         <FlashSaleBanner />
+        <HiringBanner />
       </section>
 
       {/* Stats Section */}

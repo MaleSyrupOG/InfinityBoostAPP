@@ -49,16 +49,29 @@
     <priority>0.7</priority>
   </url>
 
-  <!-- Join Team - Recruitment -->
+  <!-- Join Team - Booster Recruitment -->
   <url>
     <loc>https://infinityboost.me/join-team</loc>
     <lastmod>2026-01-10</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.75</priority>
+    <priority>0.8</priority>
     <image:image>
       <image:loc>https://infinityboost.me/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png</image:loc>
       <image:title>Join Infinity Boost - Become a WoW Booster</image:title>
       <image:caption>Earn gold by helping players conquer WoW content</image:caption>
+    </image:image>
+  </url>
+
+  <!-- Become Advertiser - Advertiser Recruitment -->
+  <url>
+    <loc>https://infinityboost.me/become-advertiser</loc>
+    <lastmod>2026-01-10</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <image:image>
+      <image:loc>https://infinityboost.me/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png</image:loc>
+      <image:title>Become an Advertiser at Infinity Boost</image:title>
+      <image:caption>Earn gold commissions by finding customers for WoW boosts</image:caption>
     </image:image>
   </url>
 
