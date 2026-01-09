@@ -1,9 +1,45 @@
+# Infinity Boost - robots.txt
+# https://infinityboost.me
+
+# Allow all search engines
 User-agent: *
 Allow: /
+Allow: /services
+Allow: /bundles
+Allow: /join-team
+Allow: /affiliate
+Allow: /order-lookup
+Allow: /terms
+Allow: /privacy
+Allow: /legal
 
+# Block private/authenticated areas
 Disallow: /admin
+Disallow: /admin/*
 Disallow: /booster
+Disallow: /booster/*
 Disallow: /advertiser
+Disallow: /advertiser/*
 Disallow: /dashboard
+Disallow: /dashboard/*
+Disallow: /settings
+Disallow: /auth/*
+Disallow: /api/*
 
+# Block query parameters that create duplicate content
+Disallow: /*?ref=
+Disallow: /*?utm_
+
+# Crawl delay for politeness (optional, most engines ignore)
+Crawl-delay: 1
+
+# Googlebot specific
+User-agent: Googlebot
+Allow: /
+
+# Bingbot specific
+User-agent: Bingbot
+Allow: /
+
+# Sitemaps
 Sitemap: https://infinityboost.me/sitemap.xml
