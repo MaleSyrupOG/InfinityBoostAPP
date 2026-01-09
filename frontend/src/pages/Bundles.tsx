@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { marketingApi } from '../services/api'
 import BundleCard from '../components/BundleCard'
+import { SEO } from '../components/SEO'
 
 function Bundles() {
   const { data, isLoading } = useQuery({
@@ -11,9 +12,15 @@ function Bundles() {
   const bundles = data?.data?.bundles || []
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="container mx-auto px-4">
-        {/* Header */}
+    <>
+      <SEO
+        title="WoW Bundle Deals | Discounted Boost Packages for Gold"
+        description="Save up to 25% with our exclusive World of Warcraft bundle packages. Combine Mythic+, raids, and PvP boosts at discounted rates - all paid with in-game gold."
+        keywords="WoW bundles, boost packages, discounted WoW boost, M+ bundle, raid bundle, PvP package, WoW gold deals, bundle discount, best WoW deals, The War Within bundles"
+      />
+      <div className="py-8 sm:py-12">
+        <div className="container mx-auto px-4">
+          {/* Header */}
         <div className="text-center mb-8 sm:mb-12">
           <h1 className="text-3xl sm:text-4xl font-bold mb-3 sm:mb-4">
             Bundle Deals
@@ -68,8 +75,9 @@ function Bundles() {
             </p>
           </div>
         </div>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

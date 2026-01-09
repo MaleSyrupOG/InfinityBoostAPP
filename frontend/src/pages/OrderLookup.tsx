@@ -8,6 +8,7 @@ import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import { useAuth } from '../context/AuthContext'
+import { SEO } from '../components/SEO'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending Payment', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
@@ -95,10 +96,16 @@ function OrderLookup() {
   }
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="container mx-auto px-4 max-w-2xl">
-        <div className="text-center mb-8 sm:mb-12">
-          <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Order Lookup</h1>
+    <>
+      <SEO
+        title="Order Lookup | Track Your WoW Boost Status"
+        description="Track your World of Warcraft boost order status in real-time. Enter your order number to see progress, completion status, and communicate with your booster."
+        keywords="WoW order tracking, boost status, order lookup, track WoW boost, boost progress, order status check"
+      />
+      <div className="py-8 sm:py-12">
+        <div className="container mx-auto px-4 max-w-2xl">
+          <div className="text-center mb-8 sm:mb-12">
+            <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Order Lookup</h1>
           <p className="text-sm sm:text-base text-gray-400">
             Enter your order number to check the status of your boost.
           </p>
@@ -371,8 +378,9 @@ function OrderLookup() {
             />
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

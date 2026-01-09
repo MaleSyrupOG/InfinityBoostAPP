@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
+import { SEO } from '../components/SEO'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -241,9 +242,15 @@ function JoinTeam() {
   }
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="container mx-auto px-4 max-w-4xl">
-        {/* Hero Section */}
+    <>
+      <SEO
+        title="Join Our Team | Become a WoW Booster - Earn Gold"
+        description="Join Infinity Boost as a booster and earn gold while helping players conquer World of Warcraft. Apply now to become part of our professional boosting team."
+        keywords="become WoW booster, join boosting team, earn WoW gold, booster application, WoW carry job, professional booster, M+ booster recruitment, raid booster wanted"
+      />
+      <div className="py-8 sm:py-12">
+        <div className="container mx-auto px-4 max-w-4xl">
+          {/* Hero Section */}
         <div className="text-center mb-8 sm:mb-12">
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-wow-gold mb-4">
             Join Our Team
@@ -550,8 +557,9 @@ function JoinTeam() {
             </form>
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

@@ -2,6 +2,15 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { marketingApi, AffiliateProfile } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import { SEO } from '../components/SEO'
+
+const affiliateSEO = (
+  <SEO
+    title="Affiliate Program | Earn Gold Referring WoW Players"
+    description="Join Infinity Boost's affiliate program and earn gold commissions by referring new customers. Share your unique link and earn on every WoW boost purchase."
+    keywords="WoW affiliate program, earn WoW gold, referral program, boost affiliate, WoW gold commission, refer friends WoW, boost referral rewards"
+  />
+)
 
 function Affiliate() {
   const { isAuthenticated } = useAuth()
@@ -53,15 +62,18 @@ function Affiliate() {
 
   if (!isAuthenticated) {
     return (
-      <div className="py-12">
-        <div className="container mx-auto px-4 text-center">
-          <div className="text-6xl mb-4">🤝</div>
-          <h1 className="text-3xl font-bold mb-4">Affiliate Program</h1>
-          <p className="text-gray-400 mb-6">
-            Please log in to access the affiliate program.
-          </p>
+      <>
+        {affiliateSEO}
+        <div className="py-12">
+          <div className="container mx-auto px-4 text-center">
+            <div className="text-6xl mb-4">🤝</div>
+            <h1 className="text-3xl font-bold mb-4">Affiliate Program</h1>
+            <p className="text-gray-400 mb-6">
+              Please log in to access the affiliate program.
+            </p>
+          </div>
         </div>
-      </div>
+      </>
     )
   }
 
@@ -78,11 +90,13 @@ function Affiliate() {
   // Not enrolled - show signup
   if (!enrolled) {
     return (
-      <div className="py-12">
-        <div className="container mx-auto px-4 max-w-4xl">
-          <div className="text-center mb-12">
-            <div className="text-6xl mb-4">🤝</div>
-            <h1 className="text-3xl font-bold mb-4">Join Our Affiliate Program</h1>
+      <>
+        {affiliateSEO}
+        <div className="py-12">
+          <div className="container mx-auto px-4 max-w-4xl">
+            <div className="text-center mb-12">
+              <div className="text-6xl mb-4">🤝</div>
+              <h1 className="text-3xl font-bold mb-4">Join Our Affiliate Program</h1>
             <p className="text-gray-400 max-w-2xl mx-auto">
               Earn gold commissions by referring new customers. Share your unique link and earn on every purchase!
             </p>
@@ -125,16 +139,19 @@ function Affiliate() {
               {enrollMutation.isPending ? 'Enrolling...' : 'Become an Affiliate'}
             </button>
           </div>
+          </div>
         </div>
-      </div>
+      </>
     )
   }
 
   // Enrolled - show dashboard
   return (
-    <div className="py-8 sm:py-12">
-      <div className="container mx-auto px-4 max-w-6xl">
-        <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
+    <>
+      {affiliateSEO}
+      <div className="py-8 sm:py-12">
+        <div className="container mx-auto px-4 max-w-6xl">
+          <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
 
         {/* Stats Overview */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
@@ -212,8 +229,9 @@ function Affiliate() {
             Use your balance as a discount when ordering any service at checkout!
           </p>
         </div>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
 

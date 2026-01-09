@@ -4,6 +4,7 @@ import { servicesApi, marketingApi, ordersApi, Service, Bundle } from '../servic
 import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
+import { SEO } from '../components/SEO'
 import { useNavigate } from 'react-router-dom'
 
 // Available games - image path relative to public folder
@@ -371,9 +372,15 @@ ${customOrderForm.description}
   const currentGame = games.find(g => g.id === selectedGame)
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="container mx-auto px-4">
-        {/* Header with Back Button */}
+    <>
+      <SEO
+        title="WoW Boosting Services | Mythic+, Raids, PvP Boost for Gold"
+        description="Browse our complete catalog of World of Warcraft boosting services. Mythic+ dungeon carries, raid boosts, PvP rating services, leveling, and achievements - all paid with in-game gold."
+        keywords="WoW services, Mythic+ boost, raid carry, PvP boost, leveling service, achievement boost, WoW gold boost, buy boost with gold, M+ carry, The War Within services, TWW boost"
+      />
+      <div className="py-8 sm:py-12">
+        <div className="container mx-auto px-4">
+          {/* Header with Back Button */}
         <div className="mb-6">
           <button
             onClick={handleBackToGames}
@@ -795,7 +802,8 @@ ${customOrderForm.description}
           }}
         />
       )}
-    </div>
+      </div>
+    </>
   )
 }
 
