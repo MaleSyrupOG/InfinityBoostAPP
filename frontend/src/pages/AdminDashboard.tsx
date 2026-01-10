@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdminReview, BoosterShift, Dispute, SLAConfig, SLABreach, AdvertiserPayment } from '../services/api'
+import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, advertiserApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdvertiserApplication, AdminReview, BoosterShift, Dispute, SLAConfig, SLABreach, AdvertiserPayment } from '../services/api'
 import { Navigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -72,6 +72,8 @@ function AdminDashboard() {
   const [payoutOrder, setPayoutOrder] = useState<any>(null)
   const [applicationStatusFilter, setApplicationStatusFilter] = useState<string>('')
   const [reviewingApplication, setReviewingApplication] = useState<BoosterApplication | null>(null)
+  const [advertiserApplicationStatusFilter, setAdvertiserApplicationStatusFilter] = useState<string>('')
+  const [reviewingAdvertiserApplication, setReviewingAdvertiserApplication] = useState<AdvertiserApplication | null>(null)
   const [assigningOrder, setAssigningOrder] = useState<Order | null>(null)
   const [userSearch, setUserSearch] = useState('')
   const [userRoleFilter, setUserRoleFilter] = useState<string>('')
@@ -244,6 +246,19 @@ function AdminDashboard() {
   const { data: applicationStatsData } = useQuery({
     queryKey: ['admin-application-stats'],
     queryFn: () => boosterApplicationsApi.getStats(),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'applications',
+  })
+
+  // Advertiser applications
+  const { data: advertiserApplicationsData, isLoading: advertiserApplicationsLoading } = useQuery({
+    queryKey: ['admin-advertiser-applications', advertiserApplicationStatusFilter],
+    queryFn: () => advertiserApplicationsApi.list(advertiserApplicationStatusFilter || undefined),
+    enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'applications',
+  })
+
+  const { data: advertiserApplicationStatsData } = useQuery({
+    queryKey: ['admin-advertiser-application-stats'],
+    queryFn: () => advertiserApplicationsApi.getStats(),
     enabled: isAuthenticated && user?.role === 'admin' && activeTab === 'applications',
   })
 
@@ -580,6 +595,24 @@ function AdminDashboard() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-applications'] })
       queryClient.invalidateQueries({ queryKey: ['admin-application-stats'] })
+    },
+  })
+
+  const reviewAdvertiserApplicationMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { approved: boolean; admin_notes?: string } }) =>
+      advertiserApplicationsApi.review(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-application-stats'] })
+      setReviewingAdvertiserApplication(null)
+    },
+  })
+
+  const deleteAdvertiserApplicationMutation = useMutation({
+    mutationFn: (id: string) => advertiserApplicationsApi.delete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-application-stats'] })
     },
   })
 
@@ -1742,6 +1775,151 @@ function AdminDashboard() {
                         <tr>
                           <td colSpan={7} className="py-8 text-center text-gray-400">
                             No applications found
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Advertiser Applications Section */}
+            {advertiserApplicationStatsData?.data && (
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4">
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-yellow-400">
+                    {advertiserApplicationStatsData.data.pending || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Pending</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-blue-400">
+                    {advertiserApplicationStatsData.data.reviewing || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Reviewing</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-green-400">
+                    {advertiserApplicationStatsData.data.approved || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Approved</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-red-400">
+                    {advertiserApplicationStatsData.data.rejected || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Rejected</div>
+                </div>
+                <div className="card p-4 sm:p-6">
+                  <div className="text-lg sm:text-2xl font-bold text-purple-400">
+                    {advertiserApplicationStatsData.data.total || 0}
+                  </div>
+                  <div className="text-gray-400 text-xs sm:text-sm">Total</div>
+                </div>
+              </div>
+            )}
+
+            <div className="card p-4 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <h2 className="text-lg sm:text-xl font-bold">Advertiser Applications</h2>
+                <select
+                  value={advertiserApplicationStatusFilter}
+                  onChange={(e) => setAdvertiserApplicationStatusFilter(e.target.value)}
+                  className="select w-full sm:w-40"
+                >
+                  <option value="">All Status</option>
+                  <option value="pending">Pending</option>
+                  <option value="reviewing">Reviewing</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+
+              {advertiserApplicationsLoading ? (
+                <div className="text-center py-8 text-gray-400">Loading...</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="text-left text-gray-400 border-b border-gray-700">
+                        <th className="pb-3 pr-4">Discord</th>
+                        <th className="pb-3 pr-4">Character</th>
+                        <th className="pb-3 pr-4">Experience</th>
+                        <th className="pb-3 pr-4">Languages</th>
+                        <th className="pb-3 pr-4">Status</th>
+                        <th className="pb-3 pr-4">Date</th>
+                        <th className="pb-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(advertiserApplicationsData?.data || []).map((app: AdvertiserApplication) => (
+                        <tr key={app.id} className="border-b border-gray-800">
+                          <td className="py-4 pr-4">
+                            <div className="font-medium">{app.discord_username}</div>
+                            <div className="text-xs text-gray-500">{app.discord_id}</div>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <div>{app.character_name}-{app.character_realm}</div>
+                            <div className="text-xs text-gray-500">{app.region}</div>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <span className="text-xs bg-wow-accent px-2 py-1 rounded capitalize">
+                              {app.experience_level.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <div className="flex flex-wrap gap-1">
+                              {app.languages.slice(0, 2).map((lang) => (
+                                <span key={lang} className="text-xs bg-blue-600/30 px-2 py-1 rounded">
+                                  {lang}
+                                </span>
+                              ))}
+                              {app.languages.length > 2 && (
+                                <span className="text-xs text-gray-400">+{app.languages.length - 2}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-4 pr-4">
+                            <span className={`px-2 py-1 rounded text-xs ${
+                              app.status === 'pending' ? 'bg-yellow-400/20 text-yellow-400' :
+                              app.status === 'reviewing' ? 'bg-blue-400/20 text-blue-400' :
+                              app.status === 'approved' ? 'bg-green-400/20 text-green-400' :
+                              'bg-red-400/20 text-red-400'
+                            }`}>
+                              {app.status}
+                            </span>
+                          </td>
+                          <td className="py-4 pr-4 text-sm text-gray-400">
+                            {formatDate(app.created_at)}
+                          </td>
+                          <td className="py-4">
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => setReviewingAdvertiserApplication(app)}
+                                className="text-xs bg-blue-600 hover:bg-blue-700 px-3 py-1 rounded"
+                              >
+                                Review
+                              </button>
+                              <button
+                                onClick={() => {
+                                  if (confirm('Delete this application? This cannot be undone.')) {
+                                    deleteAdvertiserApplicationMutation.mutate(app.id)
+                                  }
+                                }}
+                                disabled={deleteAdvertiserApplicationMutation.isPending}
+                                className="text-xs bg-red-600 hover:bg-red-700 px-3 py-1 rounded disabled:opacity-50"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {(!advertiserApplicationsData?.data || advertiserApplicationsData.data.length === 0) && (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-gray-400">
+                            No advertiser applications found
                           </td>
                         </tr>
                       )}
@@ -4107,6 +4285,138 @@ function AdminDashboard() {
                       data-action="approve"
                       className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded flex-1"
                       disabled={reviewApplicationMutation.isPending}
+                    >
+                      Approve
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Advertiser Application Review Modal */}
+        {reviewingAdvertiserApplication && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-wow-card rounded-lg p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+              <h2 className="text-xl font-bold mb-4">Review Advertiser Application</h2>
+
+              {/* Application Details */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div className="space-y-3">
+                  <div>
+                    <span className="text-gray-400 text-sm">Discord</span>
+                    <p className="font-medium">{reviewingAdvertiserApplication.discord_username}</p>
+                    <p className="text-xs text-gray-500">{reviewingAdvertiserApplication.discord_id}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Character</span>
+                    <p className="font-medium">{reviewingAdvertiserApplication.character_name}-{reviewingAdvertiserApplication.character_realm}</p>
+                    <p className="text-xs text-gray-500">{reviewingAdvertiserApplication.region}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Experience Level</span>
+                    <p className="font-medium capitalize">{reviewingAdvertiserApplication.experience_level.replace('_', ' ')}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Availability</span>
+                    <p className="font-medium">{reviewingAdvertiserApplication.availability} hours/week</p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <span className="text-gray-400 text-sm">Languages</span>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {reviewingAdvertiserApplication.languages.map((lang) => (
+                        <span key={lang} className="text-xs bg-blue-600/30 px-2 py-1 rounded">
+                          {lang}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {reviewingAdvertiserApplication.previous_communities && (
+                    <div>
+                      <span className="text-gray-400 text-sm">Previous Communities</span>
+                      <p className="text-sm text-gray-300">{reviewingAdvertiserApplication.previous_communities}</p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-gray-400 text-sm">Applied</span>
+                    <p className="font-medium">{formatDate(reviewingAdvertiserApplication.created_at)}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 text-sm">Status</span>
+                    <p className={`font-medium capitalize ${
+                      reviewingAdvertiserApplication.status === 'pending' ? 'text-yellow-400' :
+                      reviewingAdvertiserApplication.status === 'reviewing' ? 'text-blue-400' :
+                      reviewingAdvertiserApplication.status === 'approved' ? 'text-green-400' :
+                      'text-red-400'
+                    }`}>{reviewingAdvertiserApplication.status}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Why Join */}
+              <div className="mb-6">
+                <span className="text-gray-400 text-sm">Why do they want to join?</span>
+                <p className="mt-1 text-gray-300 bg-wow-dark p-3 rounded whitespace-pre-wrap">
+                  {reviewingAdvertiserApplication.why_join}
+                </p>
+              </div>
+
+              {/* Admin Notes Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const form = e.target as HTMLFormElement
+                  const formData = new FormData(form)
+                  const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action')
+                  reviewAdvertiserApplicationMutation.mutate({
+                    id: reviewingAdvertiserApplication.id,
+                    data: {
+                      approved: action === 'approve',
+                      admin_notes: formData.get('admin_notes') as string || undefined,
+                    },
+                  })
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-sm mb-1">Admin Notes (optional)</label>
+                  <textarea
+                    name="admin_notes"
+                    className="input w-full"
+                    rows={3}
+                    placeholder="Notes about this application..."
+                    defaultValue={reviewingAdvertiserApplication.admin_notes || ''}
+                  />
+                </div>
+
+                <div className="flex space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setReviewingAdvertiserApplication(null)}
+                    className="btn-secondary flex-1"
+                  >
+                    Cancel
+                  </button>
+                  {reviewingAdvertiserApplication.status !== 'rejected' && (
+                    <button
+                      type="submit"
+                      data-action="reject"
+                      className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded flex-1"
+                      disabled={reviewAdvertiserApplicationMutation.isPending}
+                    >
+                      Reject
+                    </button>
+                  )}
+                  {reviewingAdvertiserApplication.status !== 'approved' && (
+                    <button
+                      type="submit"
+                      data-action="approve"
+                      className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded flex-1"
+                      disabled={reviewAdvertiserApplicationMutation.isPending}
                     >
                       Approve
                     </button>

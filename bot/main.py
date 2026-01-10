@@ -551,6 +551,226 @@ async def handle_application_result(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_new_advertiser_application(request):
+    """Handle new advertiser application webhook from backend - posts to admin channel."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        application_id = data.get("application_id")
+        discord_id = data.get("discord_id")
+        discord_username = data.get("discord_username")
+        character_name = data.get("character_name")
+        character_realm = data.get("character_realm")
+        region = data.get("region")
+        experience_level = data.get("experience_level")
+        languages = data.get("languages", [])
+        availability = data.get("availability")
+
+        print(f"[Webhook] New advertiser application: {discord_username}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Post to advertiser applications channel
+        if Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
+            channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
+            if channel:
+                # Get member for avatar
+                member = guild.get_member(int(discord_id)) if discord_id else None
+
+                embed = discord.Embed(
+                    title="New Advertiser Application",
+                    description=f"**{discord_username}** has applied to become an advertiser.",
+                    color=discord.Color.purple()
+                )
+                if member:
+                    embed.set_thumbnail(url=member.display_avatar.url)
+
+                embed.add_field(name="Discord", value=f"<@{discord_id}>", inline=True)
+                embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
+                embed.add_field(name="Region", value=region.upper(), inline=True)
+                embed.add_field(name="Experience", value=experience_level.replace('_', ' ').title(), inline=True)
+                embed.add_field(name="Availability", value=f"{availability} hrs/week", inline=True)
+                embed.add_field(name="Languages", value=", ".join(languages) if languages else "Not specified", inline=True)
+
+                embed.set_footer(text=f"Application ID: {application_id}")
+                embed.timestamp = discord.utils.utcnow()
+
+                # Create view with approve/reject buttons if we want to handle from Discord
+                # For now just post the embed - admin can review from web dashboard
+                message = await channel.send(embed=embed)
+
+                # Save message ID for later deletion when reviewed
+                try:
+                    async with httpx.AsyncClient() as client:
+                        await client.patch(
+                            f"{Config.API_URL}/bot/advertiser-applications/{application_id}/message",
+                            json={"discord_message_id": str(message.id)},
+                            headers={"X-Bot-Key": Config.BOT_API_KEY},
+                            timeout=10.0
+                        )
+                    print(f"[Webhook] Saved message ID {message.id} for advertiser application {application_id}")
+                except Exception as e:
+                    print(f"[Webhook] Failed to save message ID: {e}")
+
+                print(f"[Webhook] Posted advertiser application to channel {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] New advertiser application error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_advertiser_application_result(request):
+    """Handle advertiser application approval/rejection webhook from backend."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        approved = data.get("approved", False)
+        admin_notes = data.get("admin_notes")
+        discord_message_id = data.get("discord_message_id")
+
+        print(f"[Webhook] Advertiser application result: {discord_id} - {'approved' if approved else 'rejected'}")
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        # Delete the Discord message from applications channel
+        if discord_message_id and Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
+            try:
+                channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
+                if channel:
+                    message = await channel.fetch_message(int(discord_message_id))
+                    await message.delete()
+                    print(f"[Webhook] Deleted advertiser application message {discord_message_id}")
+            except discord.NotFound:
+                print(f"[Webhook] Advertiser application message {discord_message_id} not found (already deleted)")
+            except Exception as e:
+                print(f"[Webhook] Failed to delete advertiser application message: {e}")
+
+        # Get the member
+        member = None
+        if discord_id:
+            try:
+                member = guild.get_member(int(discord_id))
+                if not member:
+                    member = await guild.fetch_member(int(discord_id))
+            except Exception as e:
+                print(f"[Webhook] Could not find member {discord_id}: {e}")
+
+        if approved and member:
+            # Assign advertiser role
+            if Config.ADVERTISER_ROLE_ID:
+                advertiser_role = guild.get_role(Config.ADVERTISER_ROLE_ID)
+                if advertiser_role:
+                    try:
+                        await member.add_roles(advertiser_role, reason="Advertiser application approved")
+                        print(f"[Webhook] Added advertiser role to {member}")
+                    except discord.Forbidden:
+                        print(f"[Webhook] Failed to add advertiser role - insufficient permissions")
+                    except Exception as e:
+                        print(f"[Webhook] Failed to add advertiser role: {e}")
+
+            # Send welcome DM
+            try:
+                welcome_embed = discord.Embed(
+                    title="Welcome to the Infinity Boost Advertiser Team!",
+                    description="Congratulations! Your advertiser application has been approved.",
+                    color=discord.Color.purple()
+                )
+                welcome_embed.add_field(
+                    name="Your Role",
+                    value=(
+                        "As an advertiser, you bring customers to our boosting service. "
+                        "You earn **30% commission** on all orders from customers you refer!"
+                    ),
+                    inline=False
+                )
+                welcome_embed.add_field(
+                    name="Getting Started",
+                    value=(
+                        "1. **Share your referral**: Give customers your Discord name as referral\n"
+                        "2. **Track orders**: Customers mention you when ordering\n"
+                        "3. **Get paid**: You earn 30% of the gold from referred orders"
+                    ),
+                    inline=False
+                )
+                welcome_embed.add_field(
+                    name="Useful Commands",
+                    value=(
+                        "`/advertiser myorders` - View orders from your referrals\n"
+                        "`/advertiser earnings` - Check your earnings"
+                    ),
+                    inline=False
+                )
+                welcome_embed.add_field(
+                    name="Need Help?",
+                    value="Use `/ticket` to open a support ticket if you have questions.",
+                    inline=False
+                )
+                welcome_embed.set_footer(text="Happy advertising!")
+
+                await member.send(embed=welcome_embed)
+                print(f"[Webhook] Sent advertiser welcome DM to {member}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM member {discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to send advertiser welcome DM: {e}")
+
+        elif not approved and discord_id:
+            # Send rejection DM
+            try:
+                user = await bot.fetch_user(int(discord_id))
+                if user:
+                    reject_embed = discord.Embed(
+                        title="Advertiser Application Update",
+                        description="Thank you for your interest in joining our advertiser team.",
+                        color=discord.Color.orange()
+                    )
+                    reject_embed.add_field(
+                        name="Status",
+                        value="Unfortunately, your application was not approved at this time.",
+                        inline=False
+                    )
+                    if admin_notes:
+                        reject_embed.add_field(name="Feedback", value=admin_notes, inline=False)
+                    reject_embed.add_field(
+                        name="Next Steps",
+                        value="You may reapply in the future. Feel free to try again!",
+                        inline=False
+                    )
+                    reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
+
+                    await user.send(embed=reject_embed)
+                    print(f"[Webhook] Sent advertiser rejection DM to {discord_id}")
+            except discord.Forbidden:
+                print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
+            except Exception as e:
+                print(f"[Webhook] Failed to send advertiser rejection DM: {e}")
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        import traceback
+        print(f"[Webhook] Advertiser application result error: {e}")
+        traceback.print_exc()
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def handle_new_review(request):
     """Handle new review webhook from backend - notifies booster of feedback."""
     try:
@@ -1546,6 +1766,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/notification", handle_notification)
     app.router.add_post("/webhook/new-application", handle_new_application)
     app.router.add_post("/webhook/application-result", handle_application_result)
+    app.router.add_post("/webhook/new-advertiser-application", handle_new_advertiser_application)
+    app.router.add_post("/webhook/advertiser-application-result", handle_advertiser_application_result)
     app.router.add_post("/webhook/new-review", handle_new_review)
     app.router.add_post("/webhook/screenshot-uploaded", handle_screenshot_uploaded)
     app.router.add_post("/webhook/tracking-update", handle_tracking_update)
