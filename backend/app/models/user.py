@@ -31,8 +31,14 @@ class User(Base):
     discord_avatar: Mapped[str | None] = mapped_column(String(255), nullable=True)
     battle_tag: Mapped[str | None] = mapped_column(String(50), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    role: Mapped[UserRole] = mapped_column(
-        Enum(UserRole), default=UserRole.CUSTOMER
+    role: Mapped[str] = mapped_column(
+        Enum(
+            UserRole,
+            values_callable=lambda x: [e.value for e in x],
+            name="userrole",
+            create_type=False
+        ),
+        default=UserRole.CUSTOMER.value
     )
     is_available: Mapped[bool] = mapped_column(default=False)  # For boosters
     is_banned: Mapped[bool] = mapped_column(default=False)
