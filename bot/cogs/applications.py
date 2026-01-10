@@ -602,5 +602,505 @@ class ApplicationsCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 
+# =============================================================================
+# ADVERTISER APPLICATION SYSTEM
+# =============================================================================
+
+class AdvertiserAPIClient:
+    """HTTP client for advertiser application API communication."""
+
+    def __init__(self):
+        self.base_url = Config.API_URL
+        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+
+    async def submit_application(self, data: dict) -> tuple[dict | None, str | None]:
+        """Submit an advertiser application. Returns (result, error_message)."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.post(
+                    f"{self.base_url}/bot/advertiser-applications",
+                    json=data,
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json(), None
+                    else:
+                        error_text = await resp.text()
+                        print(f"Advertiser Application API Error: {resp.status} - {error_text}")
+                        try:
+                            import json
+                            error_data = json.loads(error_text)
+                            if "detail" in error_data:
+                                if isinstance(error_data["detail"], list):
+                                    errors = [e.get("msg", str(e)) for e in error_data["detail"]]
+                                    return None, "\n".join(errors)
+                                else:
+                                    return None, error_data["detail"]
+                        except:
+                            pass
+                        return None, "Failed to submit application"
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None, f"Connection error: {e}"
+
+    async def check_application_status(self, discord_id: str) -> dict | None:
+        """Check if user has already applied as advertiser."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.get(
+                    f"{self.base_url}/advertiser-applications/check/{discord_id}",
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
+        """Review an advertiser application (admin)."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                data = {"approved": approved}
+                if admin_notes:
+                    data["admin_notes"] = admin_notes
+                async with session.patch(
+                    f"{self.base_url}/bot/advertiser-applications/{app_id}/review",
+                    json=data,
+                    params={"admin_discord_id": admin_discord_id},
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return await resp.json()
+                    else:
+                        error = await resp.text()
+                        print(f"Review API Error: {resp.status} - {error}")
+                        return None
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return None
+
+    async def update_message_id(self, app_id: str, message_id: str) -> bool:
+        """Update the Discord message ID for an advertiser application."""
+        async with aiohttp.ClientSession() as session:
+            try:
+                async with session.patch(
+                    f"{self.base_url}/bot/advertiser-applications/{app_id}/message",
+                    json={"discord_message_id": message_id},
+                    headers=self.headers
+                ) as resp:
+                    if resp.status == 200:
+                        return True
+                    else:
+                        error = await resp.text()
+                        print(f"Update message ID API Error: {resp.status} - {error}")
+                        return False
+            except Exception as e:
+                print(f"API Connection Error: {e}")
+                return False
+
+
+class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
+    """Modal for advertiser application form."""
+
+    character_name = ui.TextInput(
+        label="Main Character Name",
+        placeholder="e.g., Arthas",
+        max_length=50,
+        required=True
+    )
+
+    character_realm = ui.TextInput(
+        label="Realm",
+        placeholder="e.g., Illidan",
+        max_length=50,
+        required=True
+    )
+
+    previous_communities = ui.TextInput(
+        label="Previous Communities (optional)",
+        placeholder="Names of communities you've advertised for before",
+        max_length=300,
+        required=False
+    )
+
+    languages = ui.TextInput(
+        label="Languages You Speak",
+        placeholder="e.g., English, Spanish, German",
+        max_length=200,
+        required=True
+    )
+
+    why_join = ui.TextInput(
+        label="Why do you want to join? (min 20 chars)",
+        style=discord.TextStyle.paragraph,
+        placeholder="Tell us about yourself and why you'd be a great advertiser...",
+        min_length=20,
+        max_length=1000,
+        required=True
+    )
+
+    def __init__(self, api: AdvertiserAPIClient, region: str, experience_level: str, availability: str):
+        super().__init__()
+        self.api = api
+        self.region = region
+        self.experience_level = experience_level
+        self.availability = availability
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+
+        # Parse languages
+        languages = [lang.strip() for lang in self.languages.value.split(',') if lang.strip()]
+        if not languages:
+            languages = [self.languages.value.strip()]
+
+        # Submit application
+        data = {
+            "discord_id": str(interaction.user.id),
+            "discord_username": str(interaction.user),
+            "character_name": self.character_name.value,
+            "character_realm": self.character_realm.value,
+            "region": self.region,
+            "experience_level": self.experience_level,
+            "previous_communities": self.previous_communities.value if self.previous_communities.value else None,
+            "languages": languages,
+            "availability": self.availability,
+            "why_join": self.why_join.value
+        }
+
+        result, error = await self.api.submit_application(data)
+
+        if result:
+            embed = discord.Embed(
+                title="Application Submitted!",
+                description="Thank you for applying to become an advertiser!",
+                color=discord.Color.purple()
+            )
+            embed.add_field(name="What happens next?", value=(
+                "1. Our team will review your application\n"
+                "2. You'll receive a DM with the result\n"
+                "3. If approved, you'll get the Advertiser role"
+            ), inline=False)
+            await interaction.followup.send(embed=embed, ephemeral=True)
+
+            # Post to admin channel
+            await self.post_to_admin_channel(interaction, result)
+        else:
+            embed = discord.Embed(
+                title="Application Failed",
+                description=error or "Failed to submit application.",
+                color=discord.Color.red()
+            )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+
+    async def post_to_admin_channel(self, interaction: discord.Interaction, application: dict):
+        """Post advertiser application to admin review channel."""
+        print(f"[AdvertiserApplications] Posting to admin channel, ID: {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID}")
+        if not Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
+            print("[AdvertiserApplications] No ADVERTISER_APPLICATIONS_CHANNEL_ID configured")
+            return
+
+        channel = interaction.guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
+        if not channel:
+            print(f"[AdvertiserApplications] Channel {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID} not found in guild")
+            return
+
+        print(f"[AdvertiserApplications] Found channel: {channel.name}")
+
+        embed = discord.Embed(
+            title="New Advertiser Application",
+            description=f"**{interaction.user}** has applied to become an advertiser.",
+            color=discord.Color.purple()
+        )
+        embed.set_thumbnail(url=interaction.user.display_avatar.url)
+        embed.add_field(name="Discord", value=f"{interaction.user.name}\n`{interaction.user.id}`", inline=True)
+        embed.add_field(name="Character", value=f"{self.character_name.value}-{self.character_realm.value}", inline=True)
+        embed.add_field(name="Region", value=self.region, inline=True)
+        embed.add_field(name="Experience", value=self.experience_level.title(), inline=True)
+        embed.add_field(name="Availability", value=f"{self.availability} hrs/week", inline=True)
+        embed.add_field(name="Languages", value=self.languages.value[:100], inline=True)
+
+        if self.previous_communities.value:
+            embed.add_field(name="Previous Communities", value=self.previous_communities.value[:200], inline=False)
+
+        embed.add_field(name="Why Join?", value=self.why_join.value[:500] + ("..." if len(self.why_join.value) > 500 else ""), inline=False)
+
+        try:
+            view = AdvertiserApplicationReviewView(application["id"], self.api)
+            message = await channel.send(embed=embed, view=view)
+            print(f"[AdvertiserApplications] Successfully posted application to {channel.name}")
+
+            await self.api.update_message_id(application["id"], str(message.id))
+            print(f"[AdvertiserApplications] Saved message ID {message.id} for application {application['id']}")
+        except Exception as e:
+            print(f"[AdvertiserApplications] Error posting to channel: {e}")
+
+
+class AdvertiserApplicationReviewView(ui.View):
+    """View with Approve/Reject buttons for advertiser application review."""
+
+    def __init__(self, application_id: str, api: AdvertiserAPIClient):
+        super().__init__(timeout=None)
+        self.application_id = application_id
+        self.api = api
+
+    @ui.button(label="Approve", style=discord.ButtonStyle.success, custom_id="adv_app_approve")
+    async def approve_button(self, interaction: discord.Interaction, button: ui.Button):
+        if not interaction.user.guild_permissions.administrator:
+            if Config.ADMIN_ROLE_ID:
+                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
+                if not has_admin:
+                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+                    return
+
+        modal = AdvertiserReviewNotesModal(self.application_id, self.api, approved=True)
+        await interaction.response.send_modal(modal)
+
+    @ui.button(label="Reject", style=discord.ButtonStyle.danger, custom_id="adv_app_reject")
+    async def reject_button(self, interaction: discord.Interaction, button: ui.Button):
+        if not interaction.user.guild_permissions.administrator:
+            if Config.ADMIN_ROLE_ID:
+                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
+                if not has_admin:
+                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+                    return
+
+        modal = AdvertiserReviewNotesModal(self.application_id, self.api, approved=False)
+        await interaction.response.send_modal(modal)
+
+
+class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"):
+    """Modal for admin notes when reviewing advertiser application."""
+
+    admin_notes = ui.TextInput(
+        label="Admin Notes (optional)",
+        style=discord.TextStyle.paragraph,
+        placeholder="Add any notes about this review...",
+        max_length=500,
+        required=False
+    )
+
+    def __init__(self, application_id: str, api: AdvertiserAPIClient, approved: bool):
+        super().__init__()
+        self.application_id = application_id
+        self.api = api
+        self.approved = approved
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+
+        result = await self.api.review_application(
+            self.application_id,
+            self.approved,
+            str(interaction.user.id),
+            self.admin_notes.value if self.admin_notes.value else None
+        )
+
+        if result:
+            status = "approved" if self.approved else "rejected"
+
+            original_embed = interaction.message.embeds[0] if interaction.message.embeds else None
+            applicant_name = original_embed.description.split("**")[1] if original_embed else "Unknown"
+
+            applicant_discord_id = None
+            if original_embed:
+                for field in original_embed.fields:
+                    if field.name == "Discord" and field.value:
+                        lines = field.value.split('\n')
+                        if len(lines) > 1:
+                            applicant_discord_id = lines[1].strip('`')
+                        break
+
+            # If approved, assign advertiser role and send welcome DM
+            if self.approved and applicant_discord_id and interaction.guild:
+                try:
+                    member = interaction.guild.get_member(int(applicant_discord_id))
+                    if not member:
+                        member = await interaction.guild.fetch_member(int(applicant_discord_id))
+
+                    if member:
+                        # Assign advertiser role
+                        if Config.ADVERTISER_ROLE_ID:
+                            advertiser_role = interaction.guild.get_role(Config.ADVERTISER_ROLE_ID)
+                            if advertiser_role:
+                                await member.add_roles(advertiser_role, reason="Advertiser application approved")
+                                print(f"[AdvertiserApplications] Added advertiser role to {member}")
+
+                        # Send welcome DM
+                        try:
+                            welcome_embed = discord.Embed(
+                                title="Welcome to Infinity Boost Advertisers!",
+                                description="Congratulations! Your advertiser application has been approved.",
+                                color=discord.Color.purple()
+                            )
+                            welcome_embed.add_field(
+                                name="Getting Started",
+                                value=(
+                                    "1. **Find customers**: Advertise in Trade chat, Discord, forums\n"
+                                    "2. **Book orders**: Use `/book-order` to create orders\n"
+                                    "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
+                                    "4. **Get paid**: 30% commission on completed orders"
+                                ),
+                                inline=False
+                            )
+                            welcome_embed.add_field(
+                                name="Useful Commands",
+                                value=(
+                                    "`/book-order` - Book an order for a customer\n"
+                                    "`/my-ad-orders` - View orders you've booked\n"
+                                    "`/ad-earnings` - Check your earnings"
+                                ),
+                                inline=False
+                            )
+                            await member.send(embed=welcome_embed)
+                            print(f"[AdvertiserApplications] Sent welcome DM to {member}")
+                        except discord.Forbidden:
+                            print(f"[AdvertiserApplications] Could not DM {member} - DMs disabled")
+                except Exception as e:
+                    print(f"[AdvertiserApplications] Error assigning role/sending DM: {e}")
+
+            try:
+                await interaction.message.delete()
+            except discord.NotFound:
+                pass
+
+            await interaction.followup.send(
+                f"Advertiser application from **{applicant_name}** has been **{status.upper()}** by {interaction.user.mention}",
+                ephemeral=False
+            )
+        else:
+            await interaction.followup.send("Failed to process review.", ephemeral=True)
+
+
+class AdvertiserSelectView(ui.View):
+    """View for selecting options before showing the advertiser application form."""
+
+    def __init__(self, api: AdvertiserAPIClient):
+        super().__init__(timeout=300)
+        self.api = api
+        self.region = "EU"
+        self.experience_level = "none"
+        self.availability = "10-20"
+
+    @ui.select(
+        placeholder="Select your region",
+        options=[
+            discord.SelectOption(label="Europe (EU)", value="EU"),
+            discord.SelectOption(label="Americas (US)", value="US"),
+            discord.SelectOption(label="Korea (KR)", value="KR"),
+            discord.SelectOption(label="Taiwan (TW)", value="TW"),
+        ]
+    )
+    async def region_select(self, interaction: discord.Interaction, select: ui.Select):
+        self.region = select.values[0]
+        await interaction.response.defer()
+
+    @ui.select(
+        placeholder="Advertising experience",
+        options=[
+            discord.SelectOption(label="No prior experience", value="none", description="New to advertising"),
+            discord.SelectOption(label="Some experience (1-6 months)", value="some"),
+            discord.SelectOption(label="Experienced (6+ months)", value="experienced"),
+            discord.SelectOption(label="Veteran (2+ years)", value="veteran"),
+        ]
+    )
+    async def experience_select(self, interaction: discord.Interaction, select: ui.Select):
+        self.experience_level = select.values[0]
+        await interaction.response.defer()
+
+    @ui.select(
+        placeholder="Weekly availability",
+        options=[
+            discord.SelectOption(label="5-10 hours/week", value="5-10"),
+            discord.SelectOption(label="10-20 hours/week", value="10-20"),
+            discord.SelectOption(label="20-30 hours/week", value="20-30"),
+            discord.SelectOption(label="30+ hours/week", value="30+"),
+        ]
+    )
+    async def availability_select(self, interaction: discord.Interaction, select: ui.Select):
+        self.availability = select.values[0]
+        await interaction.response.defer()
+
+    @ui.button(label="Continue to Application", style=discord.ButtonStyle.primary)
+    async def continue_button(self, interaction: discord.Interaction, button: ui.Button):
+        modal = AdvertiserApplicationModal(self.api, self.region, self.experience_level, self.availability)
+        await interaction.response.send_modal(modal)
+
+
+class AdvertiserApplicationsCog(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self.api = AdvertiserAPIClient()
+
+    @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
+    async def apply_advertiser(self, interaction: discord.Interaction):
+        """Start the advertiser application process."""
+        # Check if already applied
+        status = await self.api.check_application_status(str(interaction.user.id))
+
+        if status and status.get("is_advertiser"):
+            embed = discord.Embed(
+                title="Already an Advertiser!",
+                description="You already have the Advertiser role. Start booking orders!",
+                color=discord.Color.green()
+            )
+            embed.add_field(name="Commands", value=(
+                "`/book-order` - Book an order for a customer\n"
+                "`/my-ad-orders` - View your orders\n"
+                "`/ad-earnings` - Check your earnings"
+            ), inline=False)
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if status and status.get("has_applied") and not status.get("can_reapply"):
+            current_status = status.get("status", "pending")
+            status_colors = {
+                "pending": discord.Color.yellow(),
+                "reviewing": discord.Color.blue(),
+                "approved": discord.Color.green(),
+                "rejected": discord.Color.red()
+            }
+
+            embed = discord.Embed(
+                title="Application Already Submitted",
+                description="You have already submitted an advertiser application.",
+                color=status_colors.get(current_status, discord.Color.gray())
+            )
+            embed.add_field(name="Current Status", value=current_status.upper(), inline=True)
+            if status.get("applied_at"):
+                embed.add_field(name="Applied On", value=status["applied_at"][:10], inline=True)
+
+            if current_status == "approved":
+                embed.add_field(name="Congratulations!", value="Check your DMs for next steps.", inline=False)
+            elif current_status == "rejected":
+                embed.add_field(name="Note", value="You may reapply in the future.", inline=False)
+            else:
+                embed.add_field(name="Note", value="Our team is reviewing your application.", inline=False)
+
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        # Show selection view
+        embed = discord.Embed(
+            title="Advertiser Application",
+            description=(
+                "Welcome! We're excited you want to become an advertiser.\n\n"
+                "**Benefits:**\n"
+                "- 30% commission on every order\n"
+                "- No boosting skills required\n"
+                "- Work whenever you want\n"
+                "- Top advertisers earn 200K+ gold/week\n\n"
+                "Please select your options below, then click Continue."
+            ),
+            color=discord.Color.purple()
+        )
+
+        view = AdvertiserSelectView(self.api)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+
 async def setup(bot):
     await bot.add_cog(ApplicationsCog(bot))
+    await bot.add_cog(AdvertiserApplicationsCog(bot))

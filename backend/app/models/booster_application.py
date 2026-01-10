@@ -27,8 +27,8 @@ class BoosterApplication(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
 
-    # Discord info
-    discord_id: Mapped[str] = mapped_column(String(50), unique=True)
+    # Discord info (not unique - users can reapply after rejection or role removal)
+    discord_id: Mapped[str] = mapped_column(String(50), index=True)
     discord_username: Mapped[str] = mapped_column(String(100))
     discord_message_id: Mapped[str | None] = mapped_column(String(50), nullable=True)  # Message ID in applications channel
 

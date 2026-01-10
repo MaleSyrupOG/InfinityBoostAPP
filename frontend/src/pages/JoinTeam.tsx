@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
@@ -11,6 +12,8 @@ const getDiscordRedirectUri = () => {
   }
   return `${window.location.origin}/auth/callback`
 }
+
+type RoleSelection = 'booster' | 'advertiser' | 'both' | null
 
 const specialtyOptions = [
   { value: 'mythic_plus', label: 'Mythic+ Dungeons' },
@@ -36,6 +39,7 @@ const paymentOptions = [
 function JoinTeam() {
   const { user, isAuthenticated } = useAuth()
   const [submitted, setSubmitted] = useState(false)
+  const [selectedRole, setSelectedRole] = useState<RoleSelection>(null)
   const [formData, setFormData] = useState<CreateBoosterApplication>({
     discord_id: '',
     discord_username: '',
@@ -61,11 +65,11 @@ function JoinTeam() {
     }
   }, [user])
 
-  // Check if user already applied
+  // Check if user already applied (for any role - the backend will tell us if they can reapply)
   const { data: statusCheck, isLoading: isCheckingStatus } = useQuery({
     queryKey: ['application-status', formData.discord_id],
     queryFn: () => boosterApplicationsApi.checkStatus(formData.discord_id),
-    enabled: !!formData.discord_id && user?.role === 'customer', // Only check if not already a booster
+    enabled: !!formData.discord_id && !!user?.is_guild_member,
   })
 
   const submitMutation = useMutation({
@@ -148,8 +152,8 @@ function JoinTeam() {
     )
   }
 
-  // Loading state while checking application status
-  if (isAuthenticated && user?.is_guild_member && isCheckingStatus) {
+  // Loading state while checking application status (only show for booster/both roles)
+  if ((selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && user?.is_guild_member && isCheckingStatus) {
     return (
       <div className="py-12 sm:py-20">
         <div className="container mx-auto px-4 max-w-2xl text-center">
@@ -162,9 +166,10 @@ function JoinTeam() {
     )
   }
 
-  // Already applied - show status
-  if (statusCheck?.data?.has_applied) {
-    const statusColors = {
+  // Already applied - show status (but allow reapply if rejected and not yet a booster)
+  // Only show for booster/both role selection
+  if ((selectedRole === 'booster' || selectedRole === 'both') && statusCheck?.data?.has_applied && !statusCheck?.data?.can_reapply) {
+    const statusColors: Record<string, string> = {
       pending: 'text-yellow-400',
       reviewing: 'text-blue-400',
       approved: 'text-green-400',
@@ -198,6 +203,11 @@ function JoinTeam() {
                 Our team is reviewing your application. You'll receive a Discord DM when there's an update.
               </p>
             )}
+            {status === 'reviewing' && (
+              <p className="text-blue-400">
+                Your application is being reviewed by our team. Hang tight!
+              </p>
+            )}
             {status === 'approved' && (
               <p className="text-green-400">
                 Congratulations! Check your Discord DMs for next steps.
@@ -205,7 +215,7 @@ function JoinTeam() {
             )}
             {status === 'rejected' && (
               <p className="text-gray-400">
-                Unfortunately, your application was not approved at this time. You may reapply in the future.
+                Unfortunately, your application was not approved at this time.
               </p>
             )}
           </div>
@@ -227,7 +237,7 @@ function JoinTeam() {
             <p className="text-gray-300 mb-6">
               Thank you for applying to join our boosting team!
             </p>
-            <div className="bg-wow-dark/50 rounded-lg p-4 text-left">
+            <div className="bg-wow-dark/50 rounded-lg p-4 text-left mb-6">
               <h3 className="font-semibold text-wow-gold mb-2">What happens next?</h3>
               <ul className="text-gray-400 space-y-2">
                 <li>1. Our team will review your application</li>
@@ -235,6 +245,23 @@ function JoinTeam() {
                 <li>3. If approved, you'll get the Booster role and a welcome guide</li>
               </ul>
             </div>
+
+            {/* Prompt to also apply as advertiser if they chose both */}
+            {selectedRole === 'both' && (
+              <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-4 text-left">
+                <h3 className="font-semibold text-purple-400 mb-2 flex items-center gap-2">
+                  <span>📣</span> Also interested in advertising?
+                </h3>
+                <p className="text-gray-400 text-sm mb-4">
+                  You selected both roles! While waiting for your booster application,
+                  you can also apply to become an advertiser.
+                </p>
+                <Link to="/become-advertiser" className="btn-secondary text-sm inline-flex items-center gap-2">
+                  Apply as Advertiser
+                  <span>→</span>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -244,9 +271,9 @@ function JoinTeam() {
   return (
     <>
       <SEO
-        title="Join Our Team | Become a WoW Booster - Earn Gold"
-        description="Join Infinity Boost as a booster and earn gold while helping players conquer World of Warcraft. Apply now to become part of our professional boosting team."
-        keywords="become WoW booster, join boosting team, earn WoW gold, booster application, WoW carry job, professional booster, M+ booster recruitment, raid booster wanted"
+        title="Join Our Team | Become a WoW Booster or Advertiser - Earn Gold"
+        description="Join Infinity Boost as a booster or advertiser and earn gold. Apply now to become part of our professional team. Boosters complete orders, advertisers find customers."
+        keywords="become WoW booster, join boosting team, earn WoW gold, booster application, WoW carry job, professional booster, M+ booster recruitment, advertiser job, WoW gold earning"
       />
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4 max-w-4xl">
@@ -256,30 +283,130 @@ function JoinTeam() {
             Join Our Team
           </h1>
           <p className="text-gray-300 text-lg max-w-2xl mx-auto">
-            Become a booster and earn gold while helping players achieve their goals in World of Warcraft.
+            Earn gold with Infinity Boost. Choose your path - become a booster, advertiser, or both!
           </p>
         </div>
 
-        {/* Benefits */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 sm:mb-12">
-          <div className="card p-4 text-center">
-            <div className="text-3xl mb-2">💰</div>
-            <h3 className="font-semibold text-wow-gold">Competitive Commission</h3>
-            <p className="text-gray-400 text-sm">Earn gold for every order you complete</p>
-          </div>
-          <div className="card p-4 text-center">
-            <div className="text-3xl mb-2">🕐</div>
-            <h3 className="font-semibold text-wow-gold">Flexible Hours</h3>
-            <p className="text-gray-400 text-sm">Work when you want, pick orders you like</p>
-          </div>
-          <div className="card p-4 text-center">
-            <div className="text-3xl mb-2">🏆</div>
-            <h3 className="font-semibold text-wow-gold">Grow Your Rep</h3>
-            <p className="text-gray-400 text-sm">Build ratings and become a top booster</p>
-          </div>
-        </div>
+        {/* Role Selection - Show if no role selected yet */}
+        {!selectedRole && (
+          <div className="mb-8 sm:mb-12">
+            <h2 className="text-xl font-bold text-center mb-6">How would you like to earn?</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Booster Card */}
+              <button
+                onClick={() => setSelectedRole('booster')}
+                className="card p-6 text-left border border-wow-gold/30 hover:border-wow-gold transition-all hover:-translate-y-1 group"
+              >
+                <div className="text-4xl mb-3">⚔️</div>
+                <h3 className="text-xl font-bold text-wow-gold mb-2 group-hover:text-white transition-colors">Booster</h3>
+                <p className="text-gray-400 text-sm mb-4">
+                  Complete M+, raids, PvP, and other content for customers.
+                </p>
+                <ul className="text-gray-500 text-xs space-y-1">
+                  <li>• High skill required</li>
+                  <li>• 70-80% of order value</li>
+                  <li>• Pick orders you like</li>
+                </ul>
+              </button>
 
-        {/* Steps Progress */}
+              {/* Advertiser Card */}
+              <button
+                onClick={() => setSelectedRole('advertiser')}
+                className="card p-6 text-left border border-purple-500/30 hover:border-purple-500 transition-all hover:-translate-y-1 group"
+              >
+                <div className="text-4xl mb-3">📣</div>
+                <h3 className="text-xl font-bold text-purple-400 mb-2 group-hover:text-white transition-colors">Advertiser</h3>
+                <p className="text-gray-400 text-sm mb-4">
+                  Find customers in Trade chat, Discord, forums - no boosting needed.
+                </p>
+                <ul className="text-gray-500 text-xs space-y-1">
+                  <li>• No skill required</li>
+                  <li>• 30% commission</li>
+                  <li>• Work from anywhere</li>
+                </ul>
+              </button>
+
+              {/* Both Card */}
+              <button
+                onClick={() => setSelectedRole('both')}
+                className="card p-6 text-left border border-green-500/30 hover:border-green-500 transition-all hover:-translate-y-1 group bg-gradient-to-br from-green-500/5 to-transparent"
+              >
+                <div className="text-4xl mb-3">🌟</div>
+                <h3 className="text-xl font-bold text-green-400 mb-2 group-hover:text-white transition-colors">Both Roles</h3>
+                <p className="text-gray-400 text-sm mb-4">
+                  Maximize earnings - boost orders AND find customers.
+                </p>
+                <ul className="text-gray-500 text-xs space-y-1">
+                  <li>• Double income streams</li>
+                  <li>• Top earner potential</li>
+                  <li>• Most flexibility</li>
+                </ul>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Role Selected - Show back button */}
+        {selectedRole && (
+          <div className="mb-6">
+            <button
+              onClick={() => setSelectedRole(null)}
+              className="text-gray-400 hover:text-white flex items-center gap-2 text-sm"
+            >
+              <span>←</span> Choose a different role
+            </button>
+          </div>
+        )}
+
+        {/* Advertiser Selected - Redirect to Advertiser Page */}
+        {selectedRole === 'advertiser' && (
+          <div className="card p-8 text-center">
+            <div className="text-5xl mb-4">📣</div>
+            <h2 className="text-2xl font-bold text-purple-400 mb-4">Become an Advertiser</h2>
+            <p className="text-gray-400 mb-6 max-w-lg mx-auto">
+              Great choice! As an advertiser, you'll earn gold commissions by finding customers
+              for our boosting services. No gaming skill required - just be social!
+            </p>
+            <Link to="/become-advertiser" className="btn-primary inline-flex items-center gap-2 px-8 py-3">
+              Continue to Advertiser Application
+              <span>→</span>
+            </Link>
+          </div>
+        )}
+
+        {/* Both Selected - Show info and booster form first */}
+        {selectedRole === 'both' && !submitted && (
+          <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4 mb-6">
+            <p className="text-green-400 text-sm">
+              <strong>Applying for both roles:</strong> Complete the booster application below first.
+              After approval, you can also apply as an advertiser to maximize your earnings!
+            </p>
+          </div>
+        )}
+
+        {/* Benefits - Show for booster or both */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && !submitted && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8 sm:mb-12">
+            <div className="card p-4 text-center">
+              <div className="text-3xl mb-2">💰</div>
+              <h3 className="font-semibold text-wow-gold">Competitive Commission</h3>
+              <p className="text-gray-400 text-sm">Earn gold for every order you complete</p>
+            </div>
+            <div className="card p-4 text-center">
+              <div className="text-3xl mb-2">🕐</div>
+              <h3 className="font-semibold text-wow-gold">Flexible Hours</h3>
+              <p className="text-gray-400 text-sm">Work when you want, pick orders you like</p>
+            </div>
+            <div className="card p-4 text-center">
+              <div className="text-3xl mb-2">🏆</div>
+              <h3 className="font-semibold text-wow-gold">Grow Your Rep</h3>
+              <p className="text-gray-400 text-sm">Build ratings and become a top booster</p>
+            </div>
+          </div>
+        )}
+
+        {/* Steps Progress - Show for booster or both */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && (
         <div className="flex items-center justify-center gap-2 sm:gap-4 mb-8">
           <div className={`flex items-center gap-2 ${isAuthenticated ? 'text-green-400' : 'text-wow-gold'}`}>
             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
@@ -309,9 +436,10 @@ function JoinTeam() {
             <span className="hidden sm:inline text-sm">Apply</span>
           </div>
         </div>
+        )}
 
-        {/* Step 1: Not logged in */}
-        {!isAuthenticated && (
+        {/* Step 1: Not logged in - Show for booster or both */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && !isAuthenticated && (
           <div className="card p-6 sm:p-8 text-center">
             <div className="text-5xl mb-4">👋</div>
             <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-4">
@@ -349,8 +477,8 @@ function JoinTeam() {
           </div>
         )}
 
-        {/* Step 2: Logged in but not guild member */}
-        {isAuthenticated && !user?.is_guild_member && (
+        {/* Step 2: Logged in but not guild member - Show for booster or both */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && !user?.is_guild_member && (
           <div className="card p-6 sm:p-8 text-center">
             <div className="text-5xl mb-4">🔗</div>
             <h2 className="text-xl sm:text-2xl font-bold text-wow-gold mb-4">
@@ -386,8 +514,8 @@ function JoinTeam() {
           </div>
         )}
 
-        {/* Step 3: Application Form (logged in + guild member) */}
-        {isAuthenticated && user?.is_guild_member && (
+        {/* Step 3: Application Form (logged in + guild member) - Show for booster or both */}
+        {(selectedRole === 'booster' || selectedRole === 'both') && isAuthenticated && user?.is_guild_member && (
           <div className="card p-6 sm:p-8">
             {/* Logged in user info */}
             <div className="flex items-center gap-4 mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">

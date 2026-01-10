@@ -4,6 +4,7 @@ from app.models.order import Order, OrderStatus, Faction, Region, BoostStep
 from app.models.transaction import Transaction, TransactionType
 from app.models.notification import Notification, NotificationType, PushSubscription
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus, PaymentPreference
+from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.models.marketing import (
     Bundle, BundleItem,
@@ -33,6 +34,7 @@ __all__ = [
     "Transaction", "TransactionType",
     "Notification", "NotificationType", "PushSubscription",
     "BoosterApplication", "BoosterApplicationStatus", "PaymentPreference",
+    "AdvertiserApplication", "AdvertiserApplicationStatus",
     "OrderFavorite", "OrderScreenshot",
     # Marketing
     "Bundle", "BundleItem",

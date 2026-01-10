@@ -32,6 +32,7 @@ from app.database import init_db
 from app.routers import auth_router, services_router, orders_router, admin_router, bot_router, transactions_router, notifications_router
 from app.routers.customer import router as customer_router
 from app.routers.booster_applications import router as booster_applications_router
+from app.routers.advertiser_applications import router as advertiser_applications_router
 from app.routers.customer_experience import router as customer_experience_router
 from app.routers.marketing import router as marketing_router
 from app.routers.analytics import router as analytics_router
@@ -447,6 +448,7 @@ app.include_router(customer_router)
 app.include_router(transactions_router)
 app.include_router(notifications_router)
 app.include_router(booster_applications_router)
+app.include_router(advertiser_applications_router)
 app.include_router(customer_experience_router)
 app.include_router(marketing_router)
 app.include_router(analytics_router)

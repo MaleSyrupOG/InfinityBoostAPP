@@ -140,3 +140,5 @@ class BoosterApplicationStatusCheck(BaseModel):
     has_applied: bool
     status: BoosterApplicationStatus | None = None
     applied_at: datetime | None = None
+    can_reapply: bool = True
+    is_booster: bool = False

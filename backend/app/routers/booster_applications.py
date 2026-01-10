@@ -44,14 +44,31 @@ async def submit_application(
     db: AsyncSession = Depends(get_db)
 ):
     """Submit a booster application (public endpoint)."""
-    # Check if already applied
+    # Check if user already has booster role
+    user_result = await db.execute(
+        select(User).where(User.discord_id == data.discord_id)
+    )
+    user = user_result.scalar_one_or_none()
+    if user and user.role == UserRole.BOOSTER:
+        raise HTTPException(
+            status_code=400,
+            detail="You are already a booster! No need to reapply."
+        )
+
+    # Check for pending/reviewing applications (block duplicates, but allow reapply after rejection)
     existing = await db.execute(
-        select(BoosterApplication).where(BoosterApplication.discord_id == data.discord_id)
+        select(BoosterApplication).where(
+            BoosterApplication.discord_id == data.discord_id,
+            BoosterApplication.status.in_([
+                BoosterApplicationStatus.PENDING,
+                BoosterApplicationStatus.REVIEWING
+            ])
+        )
     )
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=400,
-            detail="You have already submitted an application. Please wait for review."
+            detail="You already have a pending application. Please wait for review."
         )
 
     # Create application
@@ -105,19 +122,44 @@ async def check_application_status(
     discord_id: str,
     db: AsyncSession = Depends(get_db)
 ):
-    """Check if a user has already applied."""
-    result = await db.execute(
-        select(BoosterApplication).where(BoosterApplication.discord_id == discord_id)
+    """Check if a user has already applied and their current status."""
+    # Check if user already has booster role
+    user_result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
     )
-    application = result.scalar_one_or_none()
+    user = user_result.scalar_one_or_none()
+    is_booster = user and user.role == UserRole.BOOSTER
+
+    # Get the most recent application
+    result = await db.execute(
+        select(BoosterApplication)
+        .where(BoosterApplication.discord_id == discord_id)
+        .order_by(BoosterApplication.created_at.desc())
+    )
+    application = result.scalar_first()
 
     if not application:
-        return BoosterApplicationStatusCheck(has_applied=False)
+        return BoosterApplicationStatusCheck(
+            has_applied=False,
+            can_reapply=not is_booster,
+            is_booster=is_booster
+        )
+
+    # Check if there's a pending/reviewing application
+    has_pending = application.status in [
+        BoosterApplicationStatus.PENDING,
+        BoosterApplicationStatus.REVIEWING
+    ]
+
+    # Can reapply only if: not a booster AND no pending application
+    can_reapply = not is_booster and not has_pending
 
     return BoosterApplicationStatusCheck(
         has_applied=True,
         status=application.status,
-        applied_at=application.created_at
+        applied_at=application.created_at,
+        can_reapply=can_reapply,
+        is_booster=is_booster
     )
 
 
@@ -304,14 +346,31 @@ async def submit_bot_application(
     _: bool = Depends(verify_bot_key)
 ):
     """Submit a booster application from Discord bot."""
-    # Check if already applied
+    # Check if user already has booster role
+    user_result = await db.execute(
+        select(User).where(User.discord_id == data.discord_id)
+    )
+    user = user_result.scalar_one_or_none()
+    if user and user.role == UserRole.BOOSTER:
+        raise HTTPException(
+            status_code=400,
+            detail="You are already a booster! No need to reapply."
+        )
+
+    # Check for pending/reviewing applications (block duplicates, but allow reapply after rejection)
     existing = await db.execute(
-        select(BoosterApplication).where(BoosterApplication.discord_id == data.discord_id)
+        select(BoosterApplication).where(
+            BoosterApplication.discord_id == data.discord_id,
+            BoosterApplication.status.in_([
+                BoosterApplicationStatus.PENDING,
+                BoosterApplicationStatus.REVIEWING
+            ])
+        )
     )
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=400,
-            detail="You have already submitted an application. Please wait for review."
+            detail="You already have a pending application. Please wait for review."
         )
 
     # Create application
