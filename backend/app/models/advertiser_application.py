@@ -39,8 +39,14 @@ class AdvertiserApplication(Base):
     why_join: Mapped[str] = mapped_column(Text)
 
     # Status
-    status: Mapped[AdvertiserApplicationStatus] = mapped_column(
-        Enum(AdvertiserApplicationStatus), default=AdvertiserApplicationStatus.PENDING
+    status: Mapped[str] = mapped_column(
+        Enum(
+            AdvertiserApplicationStatus,
+            values_callable=lambda x: [e.value for e in x],
+            name="advertiserapplicationstatus",
+            create_type=False
+        ),
+        default=AdvertiserApplicationStatus.PENDING.value
     )
 
     # Admin review
