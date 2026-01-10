@@ -136,7 +136,7 @@ async def check_application_status(
         .where(BoosterApplication.discord_id == discord_id)
         .order_by(BoosterApplication.created_at.desc())
     )
-    application = result.scalar_first()
+    application = result.scalars().first()
 
     if not application:
         return BoosterApplicationStatusCheck(
