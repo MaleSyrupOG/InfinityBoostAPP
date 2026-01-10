@@ -298,12 +298,12 @@ async def review_application(
         user = user_result.scalar_one_or_none()
 
         if user:
-            user.role = UserRole.ADVERTISER
+            user.role = UserRole.ADVERTISER.value
         else:
             user = User(
                 discord_id=application.discord_id,
                 discord_username=application.discord_username,
-                role=UserRole.ADVERTISER
+                role=UserRole.ADVERTISER.value
             )
             db.add(user)
 
@@ -432,12 +432,12 @@ async def review_bot_application(
         user = user_result.scalar_one_or_none()
 
         if user:
-            user.role = UserRole.ADVERTISER
+            user.role = UserRole.ADVERTISER.value
         else:
             user = User(
                 discord_id=application.discord_id,
                 discord_username=application.discord_username,
-                role=UserRole.ADVERTISER
+                role=UserRole.ADVERTISER.value
             )
             db.add(user)
 
