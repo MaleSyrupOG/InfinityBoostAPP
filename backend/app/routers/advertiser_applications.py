@@ -60,8 +60,8 @@ async def submit_application(
         select(AdvertiserApplication).where(
             AdvertiserApplication.discord_id == data.discord_id,
             AdvertiserApplication.status.in_([
-                AdvertiserApplicationStatus.PENDING,
-                AdvertiserApplicationStatus.REVIEWING
+                AdvertiserApplicationStatus.PENDING.value,
+                AdvertiserApplicationStatus.REVIEWING.value
             ])
         )
     )
@@ -83,7 +83,7 @@ async def submit_application(
         languages=data.languages,
         availability=data.availability,
         why_join=data.why_join,
-        status=AdvertiserApplicationStatus.PENDING
+        status=AdvertiserApplicationStatus.PENDING.value
     )
 
     db.add(application)
@@ -145,8 +145,8 @@ async def check_application_status(
 
     # Check if there's a pending/reviewing application
     has_pending = application.status in [
-        AdvertiserApplicationStatus.PENDING,
-        AdvertiserApplicationStatus.REVIEWING
+        AdvertiserApplicationStatus.PENDING.value,
+        AdvertiserApplicationStatus.REVIEWING.value
     ]
 
     # Can reapply only if: not an advertiser AND no pending application
@@ -175,7 +175,7 @@ async def list_applications(
     query = select(AdvertiserApplication).order_by(AdvertiserApplication.created_at.desc())
 
     if status:
-        query = query.where(AdvertiserApplication.status == status)
+        query = query.where(AdvertiserApplication.status == status.value)
 
     result = await db.execute(query)
     applications = result.scalars().all()
@@ -191,28 +191,28 @@ async def get_application_stats(
     """Get advertiser application statistics (admin only)."""
     pending_result = await db.execute(
         select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.PENDING
+            AdvertiserApplication.status == AdvertiserApplicationStatus.PENDING.value
         )
     )
     pending = pending_result.scalar() or 0
 
     reviewing_result = await db.execute(
         select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.REVIEWING
+            AdvertiserApplication.status == AdvertiserApplicationStatus.REVIEWING.value
         )
     )
     reviewing = reviewing_result.scalar() or 0
 
     approved_result = await db.execute(
         select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.APPROVED
+            AdvertiserApplication.status == AdvertiserApplicationStatus.APPROVED.value
         )
     )
     approved = approved_result.scalar() or 0
 
     rejected_result = await db.execute(
         select(func.count()).select_from(AdvertiserApplication).where(
-            AdvertiserApplication.status == AdvertiserApplicationStatus.REJECTED
+            AdvertiserApplication.status == AdvertiserApplicationStatus.REJECTED.value
         )
     )
     rejected = rejected_result.scalar() or 0
@@ -281,11 +281,11 @@ async def review_application(
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    if application.status in [AdvertiserApplicationStatus.APPROVED, AdvertiserApplicationStatus.REJECTED]:
+    if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
 
     # Update application status
-    application.status = AdvertiserApplicationStatus.APPROVED if data.approved else AdvertiserApplicationStatus.REJECTED
+    application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
     application.reviewed_by = admin.id
     application.reviewed_at = datetime.utcnow()
     application.admin_notes = data.admin_notes
@@ -359,8 +359,8 @@ async def submit_bot_application(
         select(AdvertiserApplication).where(
             AdvertiserApplication.discord_id == data.discord_id,
             AdvertiserApplication.status.in_([
-                AdvertiserApplicationStatus.PENDING,
-                AdvertiserApplicationStatus.REVIEWING
+                AdvertiserApplicationStatus.PENDING.value,
+                AdvertiserApplicationStatus.REVIEWING.value
             ])
         )
     )
@@ -382,7 +382,7 @@ async def submit_bot_application(
         languages=data.languages,
         availability=data.availability,
         why_join=data.why_join,
-        status=AdvertiserApplicationStatus.PENDING
+        status=AdvertiserApplicationStatus.PENDING.value
     )
 
     db.add(application)
@@ -409,7 +409,7 @@ async def review_bot_application(
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
 
-    if application.status in [AdvertiserApplicationStatus.APPROVED, AdvertiserApplicationStatus.REJECTED]:
+    if application.status in [AdvertiserApplicationStatus.APPROVED.value, AdvertiserApplicationStatus.REJECTED.value]:
         raise HTTPException(status_code=400, detail="Application has already been reviewed")
 
     # Find admin user
@@ -419,7 +419,7 @@ async def review_bot_application(
     admin = admin_result.scalar_one_or_none()
 
     # Update application status
-    application.status = AdvertiserApplicationStatus.APPROVED if data.approved else AdvertiserApplicationStatus.REJECTED
+    application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
     application.reviewed_by = admin.id if admin else None
     application.reviewed_at = datetime.utcnow()
     application.admin_notes = data.admin_notes
