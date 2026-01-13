@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 import httpx
 import os
 
@@ -152,7 +152,7 @@ async def record_transaction(
         character_received=data.character_received,
         realm_received=data.realm_received,
         confirmed_by=admin.id,
-        confirmed_at=datetime.utcnow(),
+        confirmed_at=datetime.now(timezone.utc),
         notes=data.notes
     )
     db.add(transaction)

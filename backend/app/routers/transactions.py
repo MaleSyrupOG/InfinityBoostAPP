@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 import httpx
 import os
 import logging
@@ -197,7 +197,7 @@ async def create_transaction(
         screenshot_url=data.screenshot_url,
         confirmed_by=user.id,
         confirmed_by_discord_id=user.discord_id,
-        confirmed_at=datetime.utcnow(),
+        confirmed_at=datetime.now(timezone.utc),
         notes=data.notes
     )
 

@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 import secrets
 import httpx
@@ -287,7 +287,7 @@ async def review_application(
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
     application.reviewed_by = admin.id
-    application.reviewed_at = datetime.utcnow()
+    application.reviewed_at = datetime.now(timezone.utc)
     application.admin_notes = data.admin_notes
 
     # If approved, create or update user as advertiser
@@ -421,7 +421,7 @@ async def review_bot_application(
     # Update application status
     application.status = AdvertiserApplicationStatus.APPROVED.value if data.approved else AdvertiserApplicationStatus.REJECTED.value
     application.reviewed_by = admin.id if admin else None
-    application.reviewed_at = datetime.utcnow()
+    application.reviewed_at = datetime.now(timezone.utc)
     application.admin_notes = data.admin_notes
 
     # If approved, create or update user as advertiser

@@ -2,7 +2,7 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from config import Config
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import aiohttp
 import asyncio
 import io
@@ -77,7 +77,7 @@ class AuditLogger:
         embed = discord.Embed(
             title=f"Audit Log: {action}",
             color=color,
-            timestamp=datetime.utcnow()
+            timestamp=datetime.now(timezone.utc)
         )
         embed.add_field(name="Performed By", value=f"{user.mention} ({user})", inline=True)
         if target:
@@ -122,7 +122,7 @@ class TranscriptGenerator:
             messages.append(f"[{timestamp}] {message.author}: {content}")
 
         header = f"=== Ticket Transcript: #{channel.name} ===\n"
-        header += f"Generated: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
+        header += f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
         header += f"Total Messages: {len(messages)}\n"
         header += "=" * 50 + "\n\n"
 
@@ -226,14 +226,14 @@ class UtilitiesCog(commands.Cog):
         # Create file
         file = discord.File(
             io.BytesIO(transcript_text.encode('utf-8')),
-            filename=f"transcript-{channel.name}-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.txt"
+            filename=f"transcript-{channel.name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.txt"
         )
 
         # Create embed
         embed = discord.Embed(
             title=f"Ticket Transcript: #{channel.name}",
             color=discord.Color.blue(),
-            timestamp=datetime.utcnow()
+            timestamp=datetime.now(timezone.utc)
         )
         embed.add_field(name="Closed By", value=f"{closed_by.mention}", inline=True)
         embed.add_field(name="Channel", value=channel.name, inline=True)
@@ -276,7 +276,7 @@ class UtilitiesCog(commands.Cog):
                 title="Order Status Dashboard",
                 description="Live overview of all orders",
                 color=discord.Color.gold(),
-                timestamp=datetime.utcnow()
+                timestamp=datetime.now(timezone.utc)
             )
 
             # Pending orders
@@ -389,7 +389,7 @@ class UtilitiesCog(commands.Cog):
                 if not last_message:
                     continue
 
-                hours_inactive = (datetime.utcnow() - last_message.created_at.replace(tzinfo=None)).total_seconds() / 3600
+                hours_inactive = (datetime.now(timezone.utc) - last_message.created_at.replace(tzinfo=None)).total_seconds() / 3600
 
                 # Check if we already warned
                 warned = False
@@ -443,7 +443,7 @@ class UtilitiesCog(commands.Cog):
 
             for order in orders:
                 created_at = datetime.fromisoformat(order["created_at"].replace("Z", "+00:00"))
-                hours_old = (datetime.utcnow().replace(tzinfo=created_at.tzinfo) - created_at).total_seconds() / 3600
+                hours_old = (datetime.now(timezone.utc).replace(tzinfo=created_at.tzinfo) - created_at).total_seconds() / 3600
 
                 if hours_old >= deadline_hours:
                     # Cancel the order
@@ -499,7 +499,7 @@ class UtilitiesCog(commands.Cog):
         embed = discord.Embed(
             title="Performance Report",
             color=discord.Color.gold(),
-            timestamp=datetime.utcnow()
+            timestamp=datetime.now(timezone.utc)
         )
 
         embed.add_field(name="Total Orders", value=str(len(all_orders)), inline=True)

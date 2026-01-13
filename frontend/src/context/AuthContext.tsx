@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
 import { User, authApi } from '../services/api'
 
 interface AuthContextType {
@@ -16,16 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  useEffect(() => {
-    const token = localStorage.getItem('token')
-    if (token) {
-      refreshUser()
-    } else {
-      setIsLoading(false)
-    }
-  }, [])
-
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     try {
       const response = await authApi.getMe()
       setUser(response.data)
@@ -35,7 +26,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    const token = localStorage.getItem('token')
+    if (token) {
+      refreshUser()
+    } else {
+      setIsLoading(false)
+    }
+  }, [refreshUser])
 
   const login = (token: string, userData: User) => {
     localStorage.setItem('token', token)

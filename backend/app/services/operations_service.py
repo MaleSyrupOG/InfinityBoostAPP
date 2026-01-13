@@ -1,6 +1,6 @@
 """Operations service for scheduling, auto-assign, disputes, capacity, and SLA monitoring."""
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, update
@@ -199,7 +199,7 @@ class OperationsService:
         current_orders = workload_result.scalar() or 0
 
         # Get booster's shift (if on shift)
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         shift_result = await db.execute(
             select(BoosterShift).where(
                 and_(
@@ -286,7 +286,7 @@ class OperationsService:
             current_orders = workload_result.scalar() or 0
 
             # Check if booster is on shift
-            now = datetime.utcnow()
+            now = datetime.now(timezone.utc)
             shift_result = await db.execute(
                 select(BoosterShift).where(
                     and_(
@@ -453,7 +453,7 @@ class OperationsService:
         dispute.resolution_type = resolution_type
         dispute.resolution_notes = resolution_notes
         dispute.refund_amount = refund_amount
-        dispute.resolved_at = datetime.utcnow()
+        dispute.resolved_at = datetime.now(timezone.utc)
 
         await db.commit()
         await db.refresh(dispute)
@@ -589,7 +589,7 @@ class OperationsService:
         if not capacity:
             return {"available": True, "reason": None}
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         week_start = today_start - timedelta(days=today_start.weekday())
 
@@ -764,7 +764,7 @@ class OperationsService:
         if not config:
             return {"status": "no_sla", "breaches": []}
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         breaches = []
 
         # Check assignment SLA
@@ -877,8 +877,8 @@ class OperationsService:
             breach_type=breach_type,
             expected_by=expected_by,
             status=status,
-            actual_time=datetime.utcnow(),
-            time_over_minutes=int((datetime.utcnow() - expected_by).total_seconds() / 60)
+            actual_time=datetime.now(timezone.utc),
+            time_over_minutes=int((datetime.now(timezone.utc) - expected_by).total_seconds() / 60)
         )
         db.add(breach)
         await db.commit()
@@ -903,7 +903,7 @@ class OperationsService:
 
     async def get_sla_stats(self, db: AsyncSession, days: int = 30) -> dict:
         """Get SLA statistics."""
-        start_date = datetime.utcnow() - timedelta(days=days)
+        start_date = datetime.now(timezone.utc) - timedelta(days=days)
 
         # Total orders in period
         total_result = await db.execute(

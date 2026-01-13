@@ -1,6 +1,6 @@
 import uuid
 import enum
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import String, Text, Enum, DateTime, BigInteger, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -102,10 +102,10 @@ class Order(Base):
 
     # Timestamps (created_at indexed for sorting)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, index=True
+        DateTime, default=lambda: datetime.now(timezone.utc), index=True
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+        DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -168,7 +168,7 @@ class OrderRoll(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
     roll_value: Mapped[int] = mapped_column(BigInteger)  # Random roll value 1-100
-    rolled_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    rolled_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="rolls")

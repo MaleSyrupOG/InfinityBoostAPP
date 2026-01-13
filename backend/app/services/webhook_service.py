@@ -4,7 +4,7 @@ import hmac
 import hashlib
 import json
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -55,7 +55,7 @@ async def update_webhook(
         if hasattr(webhook, key):
             setattr(webhook, key, value)
 
-    webhook.updated_at = datetime.utcnow()
+    webhook.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(webhook)
     return webhook
@@ -170,7 +170,7 @@ async def deliver_webhook(
     # Build full payload with metadata
     full_payload = {
         "event": delivery.event_type,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "data": delivery.payload
     }
 
@@ -201,11 +201,11 @@ async def deliver_webhook(
 
             if 200 <= response.status_code < 300:
                 delivery.status = WebhookDeliveryStatus.SUCCESS
-                delivery.delivered_at = datetime.utcnow()
+                delivery.delivered_at = datetime.now(timezone.utc)
 
                 # Update webhook success tracking
-                webhook.last_triggered_at = datetime.utcnow()
-                webhook.last_success_at = datetime.utcnow()
+                webhook.last_triggered_at = datetime.now(timezone.utc)
+                webhook.last_success_at = datetime.now(timezone.utc)
                 webhook.failure_count = 0
 
                 await db.commit()
@@ -223,7 +223,7 @@ async def deliver_webhook(
             delivery.status = WebhookDeliveryStatus.RETRYING
             # Exponential backoff: 1min, 5min, 15min
             retry_delay = (delivery.attempt_count ** 2) * 60
-            delivery.next_retry_at = datetime.utcnow() + timedelta(seconds=retry_delay)
+            delivery.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=retry_delay)
 
             # Schedule retry
             asyncio.create_task(
@@ -233,8 +233,8 @@ async def deliver_webhook(
             delivery.status = WebhookDeliveryStatus.FAILED
 
             # Update webhook failure tracking
-            webhook.last_triggered_at = datetime.utcnow()
-            webhook.last_failure_at = datetime.utcnow()
+            webhook.last_triggered_at = datetime.now(timezone.utc)
+            webhook.last_failure_at = datetime.now(timezone.utc)
             webhook.failure_count += 1
 
         await db.commit()

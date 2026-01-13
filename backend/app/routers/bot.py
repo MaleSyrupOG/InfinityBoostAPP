@@ -3,13 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 
 from app.database import get_db
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
-from datetime import timedelta
 import random
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
@@ -392,7 +391,7 @@ async def update_bot_order(
         if data.status.lower() in status_map:
             order.status = status_map[data.status.lower()]
             if order.status == OrderStatus.COMPLETED:
-                order.completed_at = datetime.utcnow()
+                order.completed_at = datetime.now(timezone.utc)
 
     booster_name = None
     if data.booster_discord_id:
@@ -668,7 +667,7 @@ async def create_bot_transaction(
         screenshot_url=data.screenshot_url,
         confirmed_by=admin.id if admin else None,
         confirmed_by_discord_id=data.confirmed_by_discord_id,
-        confirmed_at=datetime.utcnow(),
+        confirmed_at=datetime.now(timezone.utc),
         notes=data.notes
     )
 
@@ -801,11 +800,11 @@ async def update_bot_order_tracking(
 
     # Update step
     order.current_step = BoostStep(data.step)
-    order.step_updated_at = datetime.utcnow()
+    order.step_updated_at = datetime.now(timezone.utc)
 
     # If step is "in_progress" and started_at is not set, set it
     if data.step == "in_progress" and not order.started_at:
-        order.started_at = datetime.utcnow()
+        order.started_at = datetime.now(timezone.utc)
 
     await db.commit()
 
@@ -1054,7 +1053,7 @@ async def bot_start_roll(
 
     # Set roll end time and change status
     order.status = OrderStatus.ROLLING
-    order.roll_ends_at = datetime.utcnow() + timedelta(minutes=data.roll_duration_minutes)
+    order.roll_ends_at = datetime.now(timezone.utc) + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
     await db.refresh(order)
@@ -1102,7 +1101,7 @@ async def bot_roll_on_order(
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
 
     # Check if roll period has ended
-    if order.roll_ends_at and datetime.utcnow() > order.roll_ends_at:
+    if order.roll_ends_at and datetime.now(timezone.utc) > order.roll_ends_at:
         raise HTTPException(status_code=400, detail="Roll period has ended")
 
     # Check if user already rolled
@@ -1246,7 +1245,7 @@ async def bot_end_roll(
     order.booster_id = winner.id
     order.roll_winner_id = winner.id
     order.status = OrderStatus.IN_PROGRESS
-    order.started_at = datetime.utcnow()
+    order.started_at = datetime.now(timezone.utc)
     order.roll_ends_at = None
 
     await db.commit()

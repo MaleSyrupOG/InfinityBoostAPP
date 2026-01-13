@@ -1,7 +1,7 @@
 """Marketing service for bundles, flash sales, affiliates, and seasonal events."""
 import uuid
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -23,7 +23,7 @@ class MarketingService:
 
     async def get_active_bundles(self, db: AsyncSession, region: str = "eu") -> list[Bundle]:
         """Get all currently active bundles."""
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         result = await db.execute(
             select(Bundle)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
@@ -183,7 +183,7 @@ class MarketingService:
 
     async def get_active_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
         """Get currently active flash sales."""
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         result = await db.execute(
             select(FlashSale)
             .where(
@@ -352,7 +352,7 @@ class MarketingService:
         # Update referral stats
         if not referral.has_purchased:
             referral.has_purchased = True
-            referral.first_purchase_at = datetime.utcnow()
+            referral.first_purchase_at = datetime.now(timezone.utc)
             affiliate.successful_referrals += 1
 
         referral.total_purchases += 1
@@ -394,7 +394,7 @@ class MarketingService:
                 affiliate.total_gold_generated >= tier_def["min_total_gold"]):
                 if tier.value > current_tier.value:
                     affiliate.tier = tier
-                    affiliate.tier_updated_at = datetime.utcnow()
+                    affiliate.tier_updated_at = datetime.now(timezone.utc)
                 break
 
     async def get_affiliate_dashboard(self, db: AsyncSession, user_id: uuid.UUID) -> dict:
@@ -515,7 +515,7 @@ class MarketingService:
         # Update referral stats
         if not referral.has_purchased:
             referral.has_purchased = True
-            referral.first_purchase_at = datetime.utcnow()
+            referral.first_purchase_at = datetime.now(timezone.utc)
             affiliate.successful_referrals += 1
 
         referral.total_purchases += 1
@@ -533,7 +533,7 @@ class MarketingService:
 
     async def get_active_events(self, db: AsyncSession) -> list[SeasonalEvent]:
         """Get currently active seasonal events."""
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         result = await db.execute(
             select(SeasonalEvent)
             .options(

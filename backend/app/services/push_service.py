@@ -6,7 +6,7 @@ Handles sending push notifications to subscribed users via Web Push API.
 
 import os
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,7 +67,7 @@ async def send_push_notification(
         "icon": icon or "/icons/icon-192x192.png",
         "badge": badge or "/icons/icon-72x72.png",
         "url": url or "/",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     if tag:
         payload["tag"] = tag
@@ -98,7 +98,7 @@ async def send_push_notification(
             sent_count += 1
 
             # Update last used timestamp
-            subscription.last_used_at = datetime.utcnow()
+            subscription.last_used_at = datetime.now(timezone.utc)
 
         except WebPushException as e:
             failed_count += 1

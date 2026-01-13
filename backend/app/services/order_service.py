@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.models.order import Order, OrderStatus
 from app.models.service import Service
@@ -91,7 +91,7 @@ async def get_order_stats(db: AsyncSession) -> dict:
     total_gold = gold_with_adv + gold_without_adv
 
     # Orders today (using date comparison)
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
     today_result = await db.execute(
         select(func.count()).select_from(Order).where(

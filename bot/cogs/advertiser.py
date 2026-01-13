@@ -2,7 +2,7 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
-from datetime import datetime
+from datetime import datetime, timezone
 import aiohttp
 from config import Config
 
@@ -204,7 +204,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             embed = discord.Embed(
                 title="Order Booked Successfully",
                 color=discord.Color.green(),
-                timestamp=datetime.utcnow()
+                timestamp=datetime.now(timezone.utc)
             )
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
             embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
@@ -280,7 +280,7 @@ class Advertiser(commands.Cog):
         embed = discord.Embed(
             title="Your Booked Orders",
             color=discord.Color.gold(),
-            timestamp=datetime.utcnow()
+            timestamp=datetime.now(timezone.utc)
         )
 
         for order in orders[:10]:  # Show last 10
@@ -329,7 +329,7 @@ class Advertiser(commands.Cog):
         embed = discord.Embed(
             title="Your Advertiser Earnings",
             color=discord.Color.green(),
-            timestamp=datetime.utcnow()
+            timestamp=datetime.now(timezone.utc)
         )
         embed.add_field(name="Total Orders", value=str(earnings.get("total_orders", 0)), inline=True)
         embed.add_field(name="Completed", value=str(earnings.get("completed_orders", 0)), inline=True)

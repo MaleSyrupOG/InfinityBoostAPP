@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel, field_validator
 from uuid import UUID
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import os
 import uuid as uuid_mod
 import aiofiles
@@ -298,7 +298,7 @@ async def reorder_from_favorite(
 
     # Update favorite usage stats
     favorite.times_used += 1
-    favorite.last_used_at = datetime.utcnow()
+    favorite.last_used_at = datetime.now(timezone.utc)
 
     await db.commit()
     await db.refresh(order)
@@ -385,11 +385,11 @@ async def update_order_tracking(
 
     # Update step
     order.current_step = BoostStep(data.step)
-    order.step_updated_at = datetime.utcnow()
+    order.step_updated_at = datetime.now(timezone.utc)
 
     # If step is "in_progress" and started_at is not set, set it
     if data.step == "in_progress" and not order.started_at:
-        order.started_at = datetime.utcnow()
+        order.started_at = datetime.now(timezone.utc)
 
     await db.commit()
 
@@ -477,7 +477,7 @@ async def get_order_eta(
 
     if order.started_at and estimated_minutes:
         estimated_completion = order.started_at + timedelta(minutes=estimated_minutes)
-        elapsed = datetime.utcnow() - order.started_at
+        elapsed = datetime.now(timezone.utc) - order.started_at
         elapsed_minutes = int(elapsed.total_seconds() / 60)
         remaining_minutes = max(0, estimated_minutes - elapsed_minutes)
         progress_percent = min(100, int((elapsed_minutes / estimated_minutes) * 100))

@@ -3,11 +3,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import httpx
 import os
-
-from datetime import timedelta
 import random
 
 from app.database import get_db
@@ -382,7 +380,7 @@ async def update_order(
     if data.status is not None:
         order.status = data.status
         if data.status == OrderStatus.COMPLETED:
-            order.completed_at = datetime.utcnow()
+            order.completed_at = datetime.now(timezone.utc)
             # Process affiliate commission
             if order.total_gold and order.total_gold > 0:
                 await marketing_service.process_affiliate_commission(
@@ -426,7 +424,7 @@ async def complete_order(
         raise HTTPException(status_code=403, detail="Not assigned to this order")
 
     order.status = OrderStatus.COMPLETED
-    order.completed_at = datetime.utcnow()
+    order.completed_at = datetime.now(timezone.utc)
 
     # Process affiliate commission if customer was referred
     if order.total_gold and order.total_gold > 0:
@@ -523,7 +521,7 @@ async def start_roll(
 
     # Set roll end time and change status
     order.status = OrderStatus.ROLLING
-    order.roll_ends_at = datetime.utcnow() + timedelta(minutes=data.roll_duration_minutes)
+    order.roll_ends_at = datetime.now(timezone.utc) + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
     await db.refresh(order)
@@ -562,7 +560,7 @@ async def roll_on_order(
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
 
     # Check if roll period has ended
-    if order.roll_ends_at and datetime.utcnow() > order.roll_ends_at:
+    if order.roll_ends_at and datetime.now(timezone.utc) > order.roll_ends_at:
         raise HTTPException(status_code=400, detail="Roll period has ended")
 
     # Check if user already rolled
@@ -690,7 +688,7 @@ async def end_roll(
     order.booster_id = winning_roll.booster_id
     order.roll_winner_id = winning_roll.booster_id
     order.status = OrderStatus.IN_PROGRESS
-    order.started_at = datetime.utcnow()
+    order.started_at = datetime.now(timezone.utc)
     order.roll_ends_at = None
 
     await db.commit()

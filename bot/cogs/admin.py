@@ -942,10 +942,10 @@ class AdminCog(commands.Cog):
         top_boosters = sorted(booster_counts.items(), key=lambda x: x[1], reverse=True)[:5]
 
         # Create embed
-        from datetime import datetime
+        from datetime import datetime, timezone
         embed = discord.Embed(
             title="Performance Summary",
-            description=f"Summary as of {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}",
+            description=f"Summary as of {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
             color=discord.Color.gold()
         )
 

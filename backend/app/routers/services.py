@@ -10,7 +10,7 @@ import os
 import uuid as uuid_lib
 import json
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.database import get_db
 
@@ -368,7 +368,7 @@ async def export_services(
     services = result.scalars().all()
 
     export_data = {
-        "export_date": datetime.utcnow().isoformat(),
+        "export_date": datetime.now(timezone.utc).isoformat(),
         "total_services": len(services),
         "services": []
     }
@@ -408,7 +408,7 @@ async def export_services(
     return JSONResponse(
         content=export_data,
         headers={
-            "Content-Disposition": f"attachment; filename=services_export_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json"
+            "Content-Disposition": f"attachment; filename=services_export_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json"
         }
     )
 

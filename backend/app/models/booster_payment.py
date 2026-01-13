@@ -2,7 +2,7 @@
 import uuid
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from sqlalchemy import Column, String, BigInteger, DateTime, ForeignKey, Enum as SQLEnum, Text
 from sqlalchemy.dialects.postgresql import UUID
@@ -50,7 +50,7 @@ class BoosterPayment(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # When admin marked as sent
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # When booster confirmed
     expires_at: Mapped[datetime] = mapped_column(DateTime)  # When the code expires
@@ -66,23 +66,23 @@ class BoosterPayment(Base):
         if 'payment_code' not in kwargs:
             kwargs['payment_code'] = generate_payment_code()
         if 'expires_at' not in kwargs:
-            kwargs['expires_at'] = datetime.utcnow() + timedelta(hours=24)
+            kwargs['expires_at'] = datetime.now(timezone.utc) + timedelta(hours=24)
         super().__init__(**kwargs)
 
     @property
     def is_expired(self) -> bool:
         """Check if the payment code has expired."""
-        return datetime.utcnow() > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED]
+        return datetime.now(timezone.utc) > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED]
 
     def mark_as_sent(self):
         """Mark payment as sent by admin."""
         self.status = PaymentStatus.AWAITING_CONFIRMATION
-        self.sent_at = datetime.utcnow()
+        self.sent_at = datetime.now(timezone.utc)
 
     def confirm(self):
         """Confirm payment received by booster."""
         self.status = PaymentStatus.CONFIRMED
-        self.confirmed_at = datetime.utcnow()
+        self.confirmed_at = datetime.now(timezone.utc)
 
     def cancel(self):
         """Cancel the payment."""
