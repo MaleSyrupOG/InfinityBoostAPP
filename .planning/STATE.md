@@ -10,27 +10,27 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 1 of 10 (Infrastructure Hardening)
-Plan: 2 of 3 in current phase
-Status: In progress
-Last activity: 2026-02-03 -- Completed 01-02-PLAN.md (Health Check, Graceful Shutdown, Access Log Filter)
+Plan: 3 of 3 in current phase
+Status: Phase complete
+Last activity: 2026-02-03 -- Completed 01-03-PLAN.md (Upload Validation Hardening)
 
-Progress: [██░░░░░░░░] ~7% (2 plans of ~30 estimated total)
+Progress: [███░░░░░░░] ~10% (3 plans of ~30 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 2
-- Average duration: ~1.75 min
-- Total execution time: ~0.06 hours
+- Total plans completed: 3
+- Average duration: ~2.2 min
+- Total execution time: ~0.11 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01 - Infrastructure Hardening | 2/3 | ~3.5 min | ~1.75 min |
+| 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (~1.5 min), 01-02 (~2 min)
+- Last 5 plans: 01-01 (~1.5 min), 01-02 (~2 min), 01-03 (~3 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -51,6 +51,9 @@ Recent decisions affecting current work:
 - [01-02-D1]: Health detail auth via manual JWT extraction, not Depends(get_admin_user) (conditional DI not supported)
 - [01-02-D2]: Return 401 (not 403) for non-admin on /health?detail=true (simpler for monitoring tools)
 - [01-02-D3]: Bot "reachable" if any HTTP response received (liveness signal, not endpoint correctness)
+- [01-03-D1]: Magic bytes over Content-Type/extension for file validation (headers/extensions trivially forged)
+- [01-03-D2]: Generic rejection message for all upload failures (prevents allowlist probing)
+- [01-03-D3]: Synchronous validation functions (CPU-only byte inspection, no I/O)
 
 ### Pending Todos
 
@@ -64,6 +67,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-02-03T21:07:58Z
-Stopped at: Completed 01-02-PLAN.md (Health Check, Graceful Shutdown, Access Log Filter)
+Last session: 2026-02-03T21:09:49Z
+Stopped at: Completed 01-03-PLAN.md (Upload Validation Hardening) -- Phase 1 complete
 Resume file: None
