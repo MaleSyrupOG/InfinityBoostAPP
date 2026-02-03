@@ -1,5 +1,6 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import RedirectResponse
@@ -10,6 +11,9 @@ import time
 import logging
 import asyncio
 from datetime import datetime
+
+import httpx
+from sqlalchemy import text
 
 from app.config import get_settings
 
@@ -28,6 +32,12 @@ audit_logger.setLevel(logging.INFO)
 audit_handler = logging.FileHandler(LOGS_DIR / "audit.log")
 audit_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
 audit_logger.addHandler(audit_handler)
+
+logger = logging.getLogger("app")
+
+# Uptime tracking for health endpoint
+_start_time = time.monotonic()
+
 from app.database import init_db
 from app.routers import auth_router, services_router, orders_router, admin_router, bot_router, transactions_router, notifications_router
 from app.routers.customer import router as customer_router
@@ -268,6 +278,48 @@ class LoginAttemptTracker:
 login_tracker = LoginAttemptTracker(max_attempts=5, lockout_minutes=15)
 
 
+async def _check_db() -> tuple[bool, str]:
+    """Probe database connectivity with a timeout."""
+    from app.database import async_session
+    try:
+        async with async_session() as session:
+            await asyncio.wait_for(
+                session.execute(text("SELECT 1")),
+                timeout=5.0,
+            )
+        return (True, "connected")
+    except asyncio.TimeoutError:
+        return (False, "timeout")
+    except Exception as e:
+        return (False, str(e))
+
+
+async def _check_bot() -> tuple[bool, str]:
+    """Probe bot process reachability."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.get(settings.bot_webhook_url, timeout=3.0)
+        return (True, "reachable")
+    except Exception:
+        return (False, "unreachable")
+
+
+class HealthCheckFilter(logging.Filter):
+    """Suppress successful /health requests from uvicorn access logs.
+
+    Uvicorn access log records pass request components as positional args.
+    args layout: (client_addr, method, path, http_version, status_code).
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.args and len(record.args) >= 5:
+            path = str(record.args[2])
+            status = str(record.args[4])
+            if "/health" in path and status == "200":
+                return False
+        return True
+
+
 async def sla_monitoring_task():
     """Background task that periodically checks SLA status for active orders."""
     import aiohttp
@@ -377,21 +429,42 @@ async def sla_monitoring_task():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Suppress successful health-check requests from uvicorn access logs
+    logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter())
+
     # Startup
     await init_db()
+    logger.info("DB connected")
 
     # Start SLA monitoring background task
     sla_task = asyncio.create_task(sla_monitoring_task())
-    audit_logger.info("[SLA] Background monitoring task started")
+    logger.info("SLA monitor started")
+
+    logger.info("Listening on port 8000")
 
     yield
 
     # Shutdown
+    logger.info("Shutdown initiated")
+
+    # 1. Close WebSocket connections
+    ws_count = await manager.close_all()
+    logger.info("Closed %d WebSocket connections", ws_count)
+
+    # 2. Cancel SLA monitor
     sla_task.cancel()
     try:
         await sla_task
     except asyncio.CancelledError:
         pass
+    logger.info("SLA monitor stopped")
+
+    # 3. Dispose database engine
+    from app.database import engine
+    await engine.dispose()
+    logger.info("DB connections closed")
+
+    logger.info("Shutdown complete")
 
 
 app = FastAPI(
@@ -469,8 +542,69 @@ async def root():
 
 
 @app.get("/health")
-async def health_check():
-    return {"status": "healthy"}
+async def health_check(request: Request, detail: bool = Query(False)):
+    """Production health check with optional detailed breakdown.
+
+    Simple mode (default): Returns 200/503 based on DB connectivity. No auth required.
+    Detail mode (?detail=true): Returns component-level breakdown. Requires admin JWT.
+
+    Status logic:
+        - DB down -> "unhealthy" (503)
+        - DB up + bot down -> "degraded" (200)
+        - DB up + bot up -> "healthy" (200)
+    """
+    db_ok, db_status = await _check_db()
+
+    if not detail:
+        status_code = 200 if db_ok else 503
+        status_label = "healthy" if db_ok else "unhealthy"
+        return JSONResponse({"status": status_label}, status_code=status_code)
+
+    # Detail mode requires admin authentication
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        return JSONResponse(
+            {"detail": "Authentication required"},
+            status_code=401,
+        )
+    token = auth_header[len("Bearer "):]
+    try:
+        payload = decode_token(token)
+    except Exception:
+        return JSONResponse(
+            {"detail": "Invalid authentication token"},
+            status_code=401,
+        )
+    user_role = payload.get("role")
+    if user_role != "admin":
+        return JSONResponse(
+            {"detail": "Admin access required"},
+            status_code=401,
+        )
+
+    bot_ok, bot_status = await _check_bot()
+
+    if not db_ok:
+        overall = "unhealthy"
+        status_code = 503
+    elif not bot_ok:
+        overall = "degraded"
+        status_code = 200
+    else:
+        overall = "healthy"
+        status_code = 200
+
+    uptime_seconds = int(time.monotonic() - _start_time)
+
+    return JSONResponse(
+        {
+            "status": overall,
+            "db": db_status,
+            "bot": bot_status,
+            "uptime": uptime_seconds,
+        },
+        status_code=status_code,
+    )
 
 
 @app.websocket("/ws/orders")
