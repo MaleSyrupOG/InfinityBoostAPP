@@ -9,12 +9,12 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Infrastructure
 
-- [ ] **INFRA-01**: Backend production Docker command runs without `--reload` flag
-- [ ] **INFRA-02**: Docker Compose file removes deprecated `version` key
-- [ ] **INFRA-03**: Python base Docker image upgraded from 3.11 to 3.12+
-- [ ] **INFRA-04**: Health endpoint verifies database connectivity and returns service status
-- [ ] **INFRA-05**: Backend gracefully shuts down background tasks (SLA monitor) and drains active connections on SIGTERM
-- [ ] **INFRA-06**: File uploads validated with MIME type checking beyond filename extension
+- [x] **INFRA-01**: Backend production Docker command runs without `--reload` flag
+- [x] **INFRA-02**: Docker Compose file removes deprecated `version` key
+- [x] **INFRA-03**: Python base Docker image upgraded from 3.11 to 3.12+
+- [x] **INFRA-04**: Health endpoint verifies database connectivity and returns service status
+- [x] **INFRA-05**: Backend gracefully shuts down background tasks (SLA monitor) and drains active connections on SIGTERM
+- [x] **INFRA-06**: File uploads validated with MIME type checking beyond filename extension
 
 ### Error Handling
 
@@ -121,12 +121,12 @@ Deferred to future release. Tracked but not in current roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| INFRA-01 | Phase 1 | Pending |
-| INFRA-02 | Phase 1 | Pending |
-| INFRA-03 | Phase 1 | Pending |
-| INFRA-04 | Phase 1 | Pending |
-| INFRA-05 | Phase 1 | Pending |
-| INFRA-06 | Phase 1 | Pending |
+| INFRA-01 | Phase 1 | Complete |
+| INFRA-02 | Phase 1 | Complete |
+| INFRA-03 | Phase 1 | Complete |
+| INFRA-04 | Phase 1 | Complete |
+| INFRA-05 | Phase 1 | Complete |
+| INFRA-06 | Phase 1 | Complete |
 | ERRH-01 | Phase 2 | Pending |
 | ERRH-02 | Phase 2 | Pending |
 | ERRH-03 | Phase 2 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-03 after roadmap creation*
+*Last updated: 2026-02-03 after Phase 1 completion*

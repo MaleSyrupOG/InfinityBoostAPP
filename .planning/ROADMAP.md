@@ -12,7 +12,7 @@ This roadmap modernizes a live WoW boosting platform (infinityboost.me) across t
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
+- [x] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
 - [ ] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
 - [ ] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
 - [ ] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
@@ -38,9 +38,9 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 3 plans
 
 Plans:
-- [ ] 01-01-PLAN.md -- Production Docker hardening (--reload removal, version key, Python 3.12 base image)
-- [ ] 01-02-PLAN.md -- Health checks and graceful shutdown with logged startup/shutdown
-- [ ] 01-03-PLAN.md -- File upload MIME validation via magic bytes (filetype library)
+- [x] 01-01-PLAN.md -- Production Docker hardening (--reload removal, version key, Python 3.12 base image)
+- [x] 01-02-PLAN.md -- Health checks and graceful shutdown with logged startup/shutdown
+- [x] 01-03-PLAN.md -- File upload MIME validation via magic bytes (filetype library)
 
 ### Phase 2: Error Handling & Resilience
 **Goal**: The system fails explicitly with actionable errors instead of silently swallowing failures
@@ -193,7 +193,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Infrastructure Hardening | 0/3 | Planned | - |
+| 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
 | 2. Error Handling & Resilience | 0/3 | Not started | - |
 | 3. Backend Dependencies (Safe) | 0/2 | Not started | - |
 | 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
@@ -206,4 +206,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-03*
+*Last updated: 2026-02-03 after Phase 1 execution*
