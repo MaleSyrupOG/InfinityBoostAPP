@@ -1,7 +1,7 @@
 # Requirements: Infinity Boost
 
 **Defined:** 2026-02-03
-**Core Value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid — reliably, with full visibility for admins.
+**Core Value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
 
 ## v1 Requirements
 
@@ -70,7 +70,7 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 - [ ] **MBOOST-01**: OrderBooster junction table with role (lead/member), status (invited/accepted/declined), and payout tracking
 - [ ] **MBOOST-02**: Service model includes `required_boosters` field derived from service type and options (dungeons=4, PvP 3v3=2, others=1)
-- [ ] **MBOOST-03**: Order tracks group assembly state: assembling (waiting for full group) → ready (all slots filled) → in_progress → completed
+- [ ] **MBOOST-03**: Order tracks group assembly state: assembling (waiting for full group) -> ready (all slots filled) -> in_progress -> completed
 - [ ] **MBOOST-04**: Lead booster (roll winner) can view available boosters and send invitations from the order ticket
 - [ ] **MBOOST-05**: Invited boosters can accept or decline invitations
 - [ ] **MBOOST-06**: Lead booster can replace declined/non-responsive boosters with new invitations
@@ -180,10 +180,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | MBOOST-13 | Phase 10 | Pending |
 
 **Coverage:**
-- v1 requirements: 52 total
-- Mapped to phases: 52
-- Unmapped: 0 ✓
+- v1 requirements: 57 total
+- Mapped to phases: 57
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-03 after initial definition*
+*Last updated: 2026-02-03 after roadmap creation*
