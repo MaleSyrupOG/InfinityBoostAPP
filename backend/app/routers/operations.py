@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
 
 from app.database import get_db
+from app.upload_validation import validate_evidence_upload
 from app.models.user import User
 from app.models.operations import (
     ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
@@ -688,27 +689,20 @@ async def add_dispute_evidence(
     current_user: User = Depends(get_current_user)
 ):
     """Upload evidence for a dispute."""
-    # Validate file
-    if file.size > 10 * 1024 * 1024:  # 10MB
-        raise HTTPException(status_code=400, detail="File too large (max 10MB)")
-
-    allowed = [".jpg", ".jpeg", ".png", ".gif", ".pdf", ".mp4", ".webm"]
-    ext = os.path.splitext(file.filename)[1].lower()
-    if ext not in allowed:
-        raise HTTPException(status_code=400, detail="File type not allowed")
-
-    # Determine file type
-    file_type = "image" if ext in [".jpg", ".jpeg", ".png", ".gif"] else \
-                "video" if ext in [".mp4", ".webm"] else "document"
+    # Read file content and validate via magic bytes
+    content = await file.read()
+    try:
+        ext, file_type = validate_evidence_upload(content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     # Save file
     upload_dir = "/app/uploads/disputes"
     os.makedirs(upload_dir, exist_ok=True)
-    filename = f"{uuid.uuid4()}{ext}"
+    filename = f"{uuid.uuid4()}.{ext}"
     filepath = os.path.join(upload_dir, filename)
 
     async with aiofiles.open(filepath, "wb") as f:
-        content = await file.read()
         await f.write(content)
 
     file_url = f"/uploads/disputes/{filename}"

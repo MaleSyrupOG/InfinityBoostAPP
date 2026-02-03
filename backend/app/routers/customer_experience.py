@@ -11,6 +11,7 @@ import aiofiles
 import httpx
 
 from app.database import get_db
+from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep
 from app.models.service import Service
@@ -554,14 +555,12 @@ async def upload_order_screenshot(
     if order.booster_id != user.id and user.role != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Only assigned booster or admin can upload screenshots")
 
-    # Validate file
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="File must be an image")
-
-    # Check file size (max 5MB)
+    # Validate file content via magic bytes
     content = await file.read()
-    if len(content) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File too large (max 5MB)")
+    try:
+        ext = validate_image_upload(content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     # Check screenshot limit per order (max 20)
     count_result = await db.execute(
@@ -573,7 +572,6 @@ async def upload_order_screenshot(
 
     # Save file
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    ext = file.filename.split(".")[-1] if file.filename and "." in file.filename else "png"
     filename = f"{uuid_mod.uuid4()}.{ext}"
     filepath = os.path.join(UPLOAD_DIR, filename)
 

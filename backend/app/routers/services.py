@@ -13,6 +13,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from app.database import get_db
+from app.upload_validation import validate_image_upload
 
 # Ensure uploads directory exists
 UPLOAD_DIR = Path("/app/uploads/services")
@@ -225,10 +226,6 @@ async def add_service_option(
     return ServiceOptionResponse.model_validate(option)
 
 
-# Maximum file size: 5MB
-MAX_FILE_SIZE = 5 * 1024 * 1024
-
-
 @router.post("/{service_id}/image")
 async def upload_service_image(
     service_id: UUID,
@@ -243,34 +240,15 @@ async def upload_service_image(
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
 
-    # Validate file type
-    allowed_types = ["image/jpeg", "image/png", "image/webp", "image/gif"]
-    if file.content_type not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid file type. Allowed: {', '.join(allowed_types)}"
-        )
-
-    # Read and validate file size
+    # Read file content and validate via magic bytes
     content = await file.read()
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File too large. Maximum size: {MAX_FILE_SIZE // (1024 * 1024)}MB"
-        )
+    try:
+        ext = validate_image_upload(content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
-    # Validate file extension matches content type
-    allowed_extensions = {"image/jpeg": ["jpg", "jpeg"], "image/png": ["png"], "image/webp": ["webp"], "image/gif": ["gif"]}
-    ext = file.filename.split(".")[-1].lower() if file.filename else ""
-    if ext not in allowed_extensions.get(file.content_type, []):
-        raise HTTPException(
-            status_code=400,
-            detail="File extension does not match content type"
-        )
-
-    # Generate unique filename with sanitized extension
-    safe_ext = ext if ext in ["jpg", "jpeg", "png", "webp", "gif"] else "jpg"
-    filename = f"{uuid_lib.uuid4()}.{safe_ext}"
+    # Generate unique filename using validated extension
+    filename = f"{uuid_lib.uuid4()}.{ext}"
     filepath = UPLOAD_DIR / filename
 
     # Save file
