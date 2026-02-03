@@ -52,12 +52,14 @@ Plans:
   3. Bot makes outbound HTTP requests through a shared aiohttp ClientSession instead of creating a new session per request
   4. Rate limiter memory usage stays bounded under sustained load (10,000+ unique IPs do not cause unbounded dictionary growth)
   5. Login attempt tracker automatically clears expired lockouts and does not grow beyond configured maximum entries
-**Plans**: TBD
+**Plans**: 5 plans
 
 Plans:
-- [ ] 02-01: Backend exception handler audit and structured logging
-- [ ] 02-02: Bot exception handlers and session management
-- [ ] 02-03: Bounded rate limiter and login attempt tracker
+- [ ] 02-01-PLAN.md -- Backend error infrastructure (errors.py, logging_config.py, global exception handlers)
+- [ ] 02-02-PLAN.md -- Bounded rate limiter and login attempt tracker (middleware.py extraction)
+- [ ] 02-03-PLAN.md -- Backend exception handler audit across all routers and services
+- [ ] 02-04-PLAN.md -- Bot shared aiohttp session (api_client.py, cog refactoring)
+- [ ] 02-05-PLAN.md -- Bot exception handler audit, logging, and admin alerts
 
 ### Phase 3: Backend Dependencies (Safe)
 **Goal**: Backend runs on current safe-upgrade dependencies without behavioral changes
@@ -194,7 +196,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
-| 2. Error Handling & Resilience | 0/3 | Not started | - |
+| 2. Error Handling & Resilience | 0/5 | Not started | - |
 | 3. Backend Dependencies (Safe) | 0/2 | Not started | - |
 | 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
 | 5. Frontend Dependencies (Safe) | 0/1 | Not started | - |
@@ -206,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-03 after Phase 1 execution*
+*Last updated: 2026-02-03 after Phase 2 planning*
