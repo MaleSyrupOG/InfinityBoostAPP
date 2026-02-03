@@ -35,12 +35,12 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Sending SIGTERM to the backend container completes in-flight requests and stops the SLA monitor before exiting
   4. Uploading a file with a mismatched MIME type (e.g., `.jpg` extension with `text/plain` content) is rejected with a clear error
   5. `docker compose config` produces no deprecation warnings
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 01-01: Production Docker hardening (--reload removal, version key, Python 3.12 base image)
-- [ ] 01-02: Health checks and graceful shutdown
-- [ ] 01-03: File upload MIME validation
+- [ ] 01-01-PLAN.md -- Production Docker hardening (--reload removal, version key, Python 3.12 base image)
+- [ ] 01-02-PLAN.md -- Health checks and graceful shutdown with logged startup/shutdown
+- [ ] 01-03-PLAN.md -- File upload MIME validation via magic bytes (filetype library)
 
 ### Phase 2: Error Handling & Resilience
 **Goal**: The system fails explicitly with actionable errors instead of silently swallowing failures
@@ -193,7 +193,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Infrastructure Hardening | 0/3 | Not started | - |
+| 1. Infrastructure Hardening | 0/3 | Planned | - |
 | 2. Error Handling & Resilience | 0/3 | Not started | - |
 | 3. Backend Dependencies (Safe) | 0/2 | Not started | - |
 | 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
