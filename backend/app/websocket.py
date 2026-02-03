@@ -68,6 +68,32 @@ class ConnectionManager:
         # Broadcast to admins
         await self.broadcast(message)
 
+    async def close_all(self) -> int:
+        """Close all WebSocket connections gracefully during shutdown.
+
+        Uses close code 1001 (Going Away) per WebSocket protocol spec.
+        Returns the total count of connections that were tracked (closed or already disconnected).
+        """
+        count = 0
+        for user_id, connections in self.active_connections.items():
+            for ws in connections:
+                count += 1
+                try:
+                    await ws.close(code=1001)
+                except Exception:
+                    pass
+        self.active_connections.clear()
+
+        for ws in self.broadcast_connections:
+            count += 1
+            try:
+                await ws.close(code=1001)
+            except Exception:
+                pass
+        self.broadcast_connections.clear()
+
+        return count
+
     async def notify_new_order(self, order_data: dict):
         """Broadcast new order to staff."""
         message = {

@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # Frontend
     frontend_url: str = "http://localhost:3000"
 
+    # Bot
+    bot_webhook_url: str = "http://bot:8080"
+
+    # VAPID (Web Push)
+    vapid_private_key: str = ""
+    vapid_public_key: str = ""
+    vapid_claims_email: str = "admin@infinityboost.me"
+
     # ngrok domain (for public access)
     ngrok_domain: str = ""
 
