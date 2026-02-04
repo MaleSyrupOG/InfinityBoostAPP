@@ -82,16 +82,16 @@ Plans:
 **Requirements**: BDEP-07, BDEP-08, BDEP-09, BDEP-10, BDEP-11, BDEP-12, BDEP-13, BDEP-14, BDEP-15
 **Success Criteria** (what must be TRUE):
   1. Discord OAuth login flow completes end-to-end: authorization redirect, callback, JWT issued, user session established
-  2. Existing JWT tokens issued before the upgrade remain valid (backward-compatible token validation)
+  2. Force re-login after upgrade is acceptable -- existing tokens are invalidated by library swap (user decision)
   3. All Pydantic request/response schemas validate correctly with no serialization regressions
   4. Backend runs with multiple uvicorn workers (--workers 4) without crashes or resource contention
   5. Push notifications (VAPID/webpush) send successfully after pywebpush upgrade
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 04-01: FastAPI, Pydantic, pydantic-settings, and uvicorn upgrade
-- [ ] 04-02: python-jose to PyJWT migration and httpx upgrade
-- [ ] 04-03: aiofiles, pywebpush, and python-multipart upgrades
+- [ ] 04-01-PLAN.md -- FastAPI/Pydantic/pydantic-settings/uvicorn upgrade with class Config to ConfigDict conversion and strict mode
+- [ ] 04-02-PLAN.md -- python-jose to PyJWT migration and httpx 0.28.1 upgrade
+- [ ] 04-03-PLAN.md -- aiofiles/pywebpush/python-multipart upgrades and Phase 4 verification script
 
 ### Phase 5: Frontend Dependencies (Safe)
 **Goal**: Frontend builds and runs on current safe-upgrade dependencies without behavioral changes
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 3 completion*
+*Last updated: 2026-02-04 after Phase 4 planning*
