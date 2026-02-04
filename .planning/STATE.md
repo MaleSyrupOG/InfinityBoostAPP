@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 4 of 10 (Backend Dependencies - Breaking)
-Plan: 1 of 3 in current phase
+Plan: 2 of 3 in current phase
 Status: In progress
-Last activity: 2026-02-04 -- Completed 04-01-PLAN.md (FastAPI/Pydantic/uvicorn Upgrade + ConfigDict Migration)
+Last activity: 2026-02-04 -- Completed 04-02-PLAN.md (PyJWT Migration + httpx Upgrade)
 
-Progress: [████████████░] ~41% (11 plans of ~27 estimated total)
+Progress: [█████████████░] ~44% (12 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 11
-- Average duration: ~4.3 min
-- Total execution time: ~0.78 hours
+- Total plans completed: 12
+- Average duration: ~4.1 min
+- Total execution time: ~0.81 hours
 
 **By Phase:**
 
@@ -30,11 +30,11 @@ Progress: [████████████░] ~41% (11 plans of ~27 estima
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
 | 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
 | 03 - Backend Dependencies (Safe) | 2/2 | ~6.5 min | ~3.3 min |
-| 04 - Backend Dependencies (Breaking) | 1/3 | ~8 min | ~8 min |
+| 04 - Backend Dependencies (Breaking) | 2/3 | ~10 min | ~5 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-05 (~9 min), 03-01 (~5.5 min), 03-02 (~1 min), 04-01 (~8 min)
-- Trend: 04-01 was large mechanical conversion across 16 files; expected duration for breaking changes
+- Last 5 plans: 03-01 (~5.5 min), 03-02 (~1 min), 04-01 (~8 min), 04-02 (~2 min)
+- Trend: 04-02 was fast -- only 2 files changed, API signatures identical between libraries
 
 *Updated after each plan completion*
 
@@ -82,6 +82,9 @@ Recent decisions affecting current work:
 - [04-01-D1]: Child response schemas inherit from_attributes from parent ConfigDict (no redundant declaration)
 - [04-01-D2]: OrderRollCreate gets strict=True even though it has no fields (consistent pattern)
 - [04-01-D3]: StatusCheck schemas not marked strict (read-only response helpers, not input models)
+- [04-02-D1]: Keep [cryptography] extra on PyJWT (maintains parity with python-jose; prevents breakage on algorithm change)
+- [04-02-D2]: InvalidTokenError as catch-all exception (PyJWT base exception equivalent to python-jose JWTError)
+- [04-02-D3]: Zero httpx code changes for 0.28.1 (no breaking changes affecting codebase usage patterns)
 
 ### Pending Todos
 
@@ -96,6 +99,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-04T18:10:50Z
-Stopped at: Completed 04-01-PLAN.md (FastAPI/Pydantic/uvicorn Upgrade + ConfigDict Migration)
+Last session: 2026-02-04T18:15:32Z
+Stopped at: Completed 04-02-PLAN.md (PyJWT Migration + httpx Upgrade)
 Resume file: None
