@@ -10,29 +10,29 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 2 of 10 (Error Handling & Resilience)
-Plan: 2 of 5 in current phase
+Plan: 4 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-04 -- Completed 02-02-PLAN.md (Bounded Rate Limiter & Login Tracker)
+Last activity: 2026-02-04 -- Completed 02-04-PLAN.md (Shared Bot HTTP Client)
 
-Progress: [████░░░░░░] ~17% (5 plans of ~30 estimated total)
+Progress: [██████░░░░] ~20% (6 plans of ~30 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 5
-- Average duration: ~3.5 min
-- Total execution time: ~0.29 hours
+- Total plans completed: 6
+- Average duration: ~3.2 min
+- Total execution time: ~0.32 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
-| 02 - Error Handling & Resilience | 2/5 | ~13 min | ~6.5 min |
+| 02 - Error Handling & Resilience | 3/5 | ~14.5 min | ~4.8 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-02 (~2 min), 01-03 (~3 min), 02-01 (~4.5 min), 02-02 (~8.5 min)
-- Trend: Slightly increasing (more complex middleware refactoring)
+- Last 5 plans: 01-03 (~3 min), 02-01 (~4.5 min), 02-02 (~8.5 min), 02-04 (~1.5 min)
+- Trend: Variable (02-04 was a continuation session completing remaining edits)
 
 *Updated after each plan completion*
 
@@ -61,6 +61,9 @@ Recent decisions affecting current work:
 - [02-02-D1]: Class-level _instance singleton for BoundedRateLimiter lifecycle management
 - [02-02-D2]: Force-build middleware stack in lifespan via app.build_middleware_stack()
 - [02-02-D3]: Rate limiter returns structured error with both error.type and detail fields
+- [02-04-D1]: Thin wrapper pattern -- cog-local APIClient classes kept for method logic, delegate HTTP to shared session
+- [02-04-D2]: Relative URL paths with aiohttp base_url instead of f-string absolute URLs
+- [02-04-D3]: Per-request headers merge with session default headers (aiohttp behavior)
 
 ### Pending Todos
 
@@ -74,6 +77,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-02-04T00:13:00Z
-Stopped at: Completed 02-02-PLAN.md (Bounded Rate Limiter & Login Tracker)
+Last session: 2026-02-04T00:15:47Z
+Stopped at: Completed 02-04-PLAN.md (Shared Bot HTTP Client)
 Resume file: None
