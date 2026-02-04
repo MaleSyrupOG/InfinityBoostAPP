@@ -1,7 +1,11 @@
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands, ui
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -25,7 +29,7 @@ class APIClient:
                     return await resp.json(), None
                 else:
                     error_text = await resp.text()
-                    print(f"Application API Error: {resp.status} - {error_text}")
+                    logger.error("Application API Error: %s - %s", resp.status, error_text)
                     # Try to extract a user-friendly error message
                     try:
                         import json
@@ -41,7 +45,7 @@ class APIClient:
                         pass
                     return None, "Failed to submit application"
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None, f"Connection error: {e}"
 
     async def check_application_status(self, discord_id: str) -> dict | None:
@@ -54,7 +58,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def list_applications(self, status: str = None) -> list:
@@ -71,7 +75,7 @@ class APIClient:
                     return await resp.json()
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
@@ -89,10 +93,10 @@ class APIClient:
                     return await resp.json()
                 else:
                     error = await resp.text()
-                    print(f"Review API Error: {resp.status} - {error}")
+                    logger.error("Review API Error: %s - %s", resp.status, error)
                     return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def update_message_id(self, app_id: str, message_id: str) -> bool:
@@ -106,10 +110,10 @@ class APIClient:
                     return True
                 else:
                     error = await resp.text()
-                    print(f"Update message ID API Error: {resp.status} - {error}")
+                    logger.error("Update message ID API Error: %s - %s", resp.status, error)
                     return False
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
 
@@ -224,17 +228,17 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
 
     async def post_to_admin_channel(self, interaction: discord.Interaction, application: dict):
         """Post application to admin review channel."""
-        print(f"[Applications] Posting to admin channel, ID: {Config.BOOSTER_APPLICATIONS_CHANNEL_ID}")
+        logger.info("[Applications] Posting to admin channel, ID: %s", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
         if not Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
-            print("[Applications] No BOOSTER_APPLICATIONS_CHANNEL_ID configured")
+            logger.warning("[Applications] No BOOSTER_APPLICATIONS_CHANNEL_ID configured")
             return
 
         channel = interaction.guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
         if not channel:
-            print(f"[Applications] Channel {Config.BOOSTER_APPLICATIONS_CHANNEL_ID} not found in guild")
+            logger.warning("[Applications] Channel %s not found in guild", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
             return
 
-        print(f"[Applications] Found channel: {channel.name}")
+        logger.info("[Applications] Found channel: %s", channel.name)
 
         embed = discord.Embed(
             title="New Booster Application",
@@ -257,13 +261,13 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
         try:
             view = ApplicationReviewView(application["id"], self.api)
             message = await channel.send(embed=embed, view=view)
-            print(f"[Applications] Successfully posted application to {channel.name}")
+            logger.info("[Applications] Successfully posted application to %s", channel.name)
 
             # Save the message ID for later deletion when reviewed
             await self.api.update_message_id(application["id"], str(message.id))
-            print(f"[Applications] Saved message ID {message.id} for application {application['id']}")
+            logger.info("[Applications] Saved message ID %s for application %s", message.id, application["id"])
         except Exception as e:
-            print(f"[Applications] Error posting to channel: {e}")
+            logger.error("[Applications] Error posting to channel: %s", e)
 
 
 class ApplicationReviewView(ui.View):
@@ -361,7 +365,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                             booster_role = interaction.guild.get_role(Config.BOOSTER_ROLE_ID)
                             if booster_role:
                                 await member.add_roles(booster_role, reason="Booster application approved")
-                                print(f"[Applications] Added booster role to {member}")
+                                logger.info("[Applications] Added booster role to %s", member)
 
                         # Send welcome DM
                         try:
@@ -391,11 +395,11 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                                 inline=False
                             )
                             await member.send(embed=welcome_embed)
-                            print(f"[Applications] Sent welcome DM to {member}")
+                            logger.info("[Applications] Sent welcome DM to %s", member)
                         except discord.Forbidden:
-                            print(f"[Applications] Could not DM {member} - DMs disabled")
+                            logger.warning("[Applications] Could not DM %s - DMs disabled", member)
                 except Exception as e:
-                    print(f"[Applications] Error assigning role/sending DM: {e}")
+                    logger.error("[Applications] Error assigning role/sending DM: %s", e)
 
             # Delete the application message
             try:
@@ -619,7 +623,7 @@ class AdvertiserAPIClient:
                     return await resp.json(), None
                 else:
                     error_text = await resp.text()
-                    print(f"Advertiser Application API Error: {resp.status} - {error_text}")
+                    logger.error("Advertiser Application API Error: %s - %s", resp.status, error_text)
                     try:
                         import json
                         error_data = json.loads(error_text)
@@ -633,7 +637,7 @@ class AdvertiserAPIClient:
                         pass
                     return None, "Failed to submit application"
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None, f"Connection error: {e}"
 
     async def check_application_status(self, discord_id: str) -> dict | None:
@@ -646,7 +650,7 @@ class AdvertiserAPIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
@@ -664,10 +668,10 @@ class AdvertiserAPIClient:
                     return await resp.json()
                 else:
                     error = await resp.text()
-                    print(f"Review API Error: {resp.status} - {error}")
+                    logger.error("Review API Error: %s - %s", resp.status, error)
                     return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def update_message_id(self, app_id: str, message_id: str) -> bool:
@@ -681,10 +685,10 @@ class AdvertiserAPIClient:
                     return True
                 else:
                     error = await resp.text()
-                    print(f"Update message ID API Error: {resp.status} - {error}")
+                    logger.error("Update message ID API Error: %s - %s", resp.status, error)
                     return False
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
 
@@ -784,17 +788,17 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
 
     async def post_to_admin_channel(self, interaction: discord.Interaction, application: dict):
         """Post advertiser application to admin review channel."""
-        print(f"[AdvertiserApplications] Posting to admin channel, ID: {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID}")
+        logger.info("[AdvertiserApplications] Posting to admin channel, ID: %s", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
         if not Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
-            print("[AdvertiserApplications] No ADVERTISER_APPLICATIONS_CHANNEL_ID configured")
+            logger.warning("[AdvertiserApplications] No ADVERTISER_APPLICATIONS_CHANNEL_ID configured")
             return
 
         channel = interaction.guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
         if not channel:
-            print(f"[AdvertiserApplications] Channel {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID} not found in guild")
+            logger.warning("[AdvertiserApplications] Channel %s not found in guild", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
             return
 
-        print(f"[AdvertiserApplications] Found channel: {channel.name}")
+        logger.info("[AdvertiserApplications] Found channel: %s", channel.name)
 
         embed = discord.Embed(
             title="New Advertiser Application",
@@ -817,12 +821,12 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
         try:
             view = AdvertiserApplicationReviewView(application["id"], self.api)
             message = await channel.send(embed=embed, view=view)
-            print(f"[AdvertiserApplications] Successfully posted application to {channel.name}")
+            logger.info("[AdvertiserApplications] Successfully posted application to %s", channel.name)
 
             await self.api.update_message_id(application["id"], str(message.id))
-            print(f"[AdvertiserApplications] Saved message ID {message.id} for application {application['id']}")
+            logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["id"])
         except Exception as e:
-            print(f"[AdvertiserApplications] Error posting to channel: {e}")
+            logger.error("[AdvertiserApplications] Error posting to channel: %s", e)
 
 
 class AdvertiserApplicationReviewView(ui.View):
@@ -913,7 +917,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                             advertiser_role = interaction.guild.get_role(Config.ADVERTISER_ROLE_ID)
                             if advertiser_role:
                                 await member.add_roles(advertiser_role, reason="Advertiser application approved")
-                                print(f"[AdvertiserApplications] Added advertiser role to {member}")
+                                logger.info("[AdvertiserApplications] Added advertiser role to %s", member)
 
                         # Send welcome DM
                         try:
@@ -942,11 +946,11 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                                 inline=False
                             )
                             await member.send(embed=welcome_embed)
-                            print(f"[AdvertiserApplications] Sent welcome DM to {member}")
+                            logger.info("[AdvertiserApplications] Sent welcome DM to %s", member)
                         except discord.Forbidden:
-                            print(f"[AdvertiserApplications] Could not DM {member} - DMs disabled")
+                            logger.warning("[AdvertiserApplications] Could not DM %s - DMs disabled", member)
                 except Exception as e:
-                    print(f"[AdvertiserApplications] Error assigning role/sending DM: {e}")
+                    logger.error("[AdvertiserApplications] Error assigning role/sending DM: %s", e)
 
             try:
                 await interaction.message.delete()

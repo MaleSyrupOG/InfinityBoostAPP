@@ -1,3 +1,5 @@
+import logging
+
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
@@ -5,6 +7,8 @@ from config import Config
 from datetime import datetime, timedelta, timezone
 import asyncio
 import io
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -31,7 +35,7 @@ class APIClient:
                     return data.get("orders", [])
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
@@ -42,7 +46,7 @@ class APIClient:
             ) as resp:
                 return resp.status == 200
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
 
@@ -87,7 +91,7 @@ class AuditLogger:
         try:
             await channel.send(embed=embed)
         except Exception as e:
-            print(f"[AuditLog] Error: {e}")
+            logger.error("[AuditLog] Error: %s", e)
 
 
 class TranscriptGenerator:
@@ -192,12 +196,12 @@ class UtilitiesCog(commands.Cog):
             embed.set_thumbnail(url=member.guild.icon.url if member.guild.icon else None)
 
             await member.send(embed=embed)
-            print(f"[Welcome] Sent welcome DM to {member}")
+            logger.info("[Welcome] Sent welcome DM to %s", member)
 
         except discord.Forbidden:
-            print(f"[Welcome] Could not DM {member} - DMs disabled")
-        except Exception as e:
-            print(f"[Welcome] Error sending DM to {member}: {e}")
+            logger.warning("[Welcome] Could not DM %s - DMs disabled", member)
+        except discord.HTTPException as e:
+            logger.error("[Welcome] Error sending DM to %s: %s", member, e)
 
     # ==================== AUDIT LOGGING ====================
 
@@ -240,7 +244,7 @@ class UtilitiesCog(commands.Cog):
             msg = await transcript_channel.send(embed=embed, file=file)
             return msg
         except Exception as e:
-            print(f"[Transcript] Error saving: {e}")
+            logger.error("[Transcript] Error saving: %s", e)
             return None
 
     # ==================== ORDER STATUS CHANNEL ====================
@@ -346,7 +350,7 @@ class UtilitiesCog(commands.Cog):
                 self.order_status_message_id = msg.id
 
         except Exception as e:
-            print(f"[OrderStatus] Error: {e}")
+            logger.error("[OrderStatus] Error: %s", e)
 
     @update_order_status_channel.before_loop
     async def before_order_status(self):
@@ -412,8 +416,10 @@ class UtilitiesCog(commands.Cog):
                     await asyncio.sleep(60)
                     try:
                         await channel.delete(reason="Auto-closed due to inactivity")
-                    except:
+                    except (discord.NotFound, discord.Forbidden):
                         pass
+                    except discord.HTTPException as e:
+                        logger.warning("[InactiveTickets] Failed to delete channel %s: %s", channel.name, e)
 
                 elif hours_inactive >= warning_hours and not warned:
                     # Send warning
@@ -424,7 +430,7 @@ class UtilitiesCog(commands.Cog):
                     )
 
         except Exception as e:
-            print(f"[InactiveTickets] Error: {e}")
+            logger.error("[InactiveTickets] Error: %s", e)
 
     @check_inactive_tickets.before_loop
     async def before_inactive_check(self):
@@ -451,7 +457,7 @@ class UtilitiesCog(commands.Cog):
                     })
 
                     if success:
-                        print(f"[PaymentDeadline] Auto-cancelled order {order['order_number']}")
+                        logger.info("[PaymentDeadline] Auto-cancelled order %s", order["order_number"])
 
                         # Notify customer
                         try:
@@ -467,11 +473,13 @@ class UtilitiesCog(commands.Cog):
                                 embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
                                 embed.set_footer(text="Feel free to create a new order when you're ready!")
                                 await customer.send(embed=embed)
-                        except:
-                            pass
+                        except discord.Forbidden:
+                            logger.warning("[PaymentDeadline] Cannot DM customer for %s - DMs disabled", order["order_number"])
+                        except discord.HTTPException as e:
+                            logger.error("[PaymentDeadline] Failed to DM customer for %s: %s", order["order_number"], e)
 
         except Exception as e:
-            print(f"[PaymentDeadline] Error: {e}")
+            logger.error("[PaymentDeadline] Error: %s", e)
 
     @check_payment_deadlines.before_loop
     async def before_payment_check(self):

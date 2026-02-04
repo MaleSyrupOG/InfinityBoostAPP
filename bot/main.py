@@ -46,22 +46,22 @@ class WoWBoostBot(commands.Bot):
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
-                print(f"Loaded cog: {cog}")
+                logger.info("Loaded cog: %s", cog)
             except Exception as e:
-                print(f"Failed to load cog {cog}: {e}")
+                logger.error("Failed to load cog %s: %s", cog, e, exc_info=True)
 
         # Sync slash commands
         if Config.GUILD_ID:
             guild = discord.Object(id=Config.GUILD_ID)
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
-            print(f"Synced commands to guild {Config.GUILD_ID}")
+            logger.info("Synced commands to guild %s", Config.GUILD_ID)
         else:
             await self.tree.sync()
-            print("Synced global commands")
+            logger.info("Synced global commands")
 
     async def on_ready(self):
-        print(f"Bot is ready! Logged in as {self.user}")
+        logger.info("Bot is ready! Logged in as %s", self.user)
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
@@ -109,7 +109,7 @@ async def handle_order_complete(request):
         discord_channel_id = data.get("discord_channel_id")
         frontend_url = data.get("frontend_url", "http://localhost:3000")
 
-        print(f"[Webhook] Order completed: {order_number}")
+        logger.info("[Webhook] Order completed: %s", order_number)
 
         # Send DM to customer with feedback button
         if customer_discord_id:
@@ -137,9 +137,11 @@ async def handle_order_complete(request):
                     # Create feedback button view
                     view = FeedbackView(order_number, frontend_url)
                     await customer.send(embed=embed, view=view)
-                    print(f"[Webhook] Sent completion DM with feedback button to customer {customer_discord_id}")
-            except Exception as e:
-                print(f"[Webhook] Failed to DM customer: {e}")
+                    logger.info("[Webhook] Sent completion DM with feedback button to customer %s", customer_discord_id)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM customer: %s", e)
 
         # Delete ticket channel after 60 seconds
         if discord_channel_id:
@@ -160,18 +162,18 @@ async def handle_order_complete(request):
                             await asyncio.sleep(60)
                             try:
                                 await channel.delete(reason=f"Order {order_number} completed")
-                                print(f"[Webhook] Deleted ticket channel for {order_number}")
+                                logger.info("[Webhook] Deleted ticket channel for %s", order_number)
                             except (discord.NotFound, discord.Forbidden) as e:
-                                print(f"[Webhook] Failed to delete channel: {e}")
+                                logger.warning("[Webhook] Failed to delete channel: %s", e)
 
                         asyncio.create_task(delete_channel())
-                    except Exception as e:
-                        print(f"[Webhook] Error handling ticket channel: {e}")
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Error handling ticket channel: %s", e)
                     break
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Error: {e}")
+        logger.error("[Webhook] Order complete error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -192,17 +194,17 @@ async def handle_order_created(request):
         character_realm = data.get("character_realm")
         region = data.get("region", "eu")
 
-        print(f"[Webhook] New order created: {order_number}")
+        logger.info("[Webhook] New order created: %s", order_number)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Get the orders cog to use its create_payment_ticket method
         orders_cog = bot.get_cog("OrdersCog")
         if not orders_cog:
-            print("[Webhook] OrdersCog not found")
+            logger.error("[Webhook] OrdersCog not found")
             return web.json_response({"error": "OrdersCog not found"}, status=500)
 
         # Get customer member
@@ -212,11 +214,11 @@ async def handle_order_created(request):
                 customer = guild.get_member(int(customer_discord_id))
                 if not customer:
                     customer = await guild.fetch_member(int(customer_discord_id))
-            except Exception as e:
-                print(f"[Webhook] Could not find customer {customer_discord_id}: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[Webhook] Could not find customer %s: %s", customer_discord_id, e)
 
         if not customer:
-            print(f"[Webhook] Customer not found in guild: {customer_discord_id}")
+            logger.warning("[Webhook] Customer not found in guild: %s", customer_discord_id)
             return web.json_response({"error": "Customer not in guild"}, status=400)
 
         # Create payment ticket
@@ -232,15 +234,13 @@ async def handle_order_created(request):
         )
 
         if payment_channel:
-            print(f"[Webhook] Created payment ticket for {order_number}: {payment_channel.id}")
+            logger.info("[Webhook] Created payment ticket for %s: %s", order_number, payment_channel.id)
             return web.json_response({"success": True, "channel_id": str(payment_channel.id)})
         else:
             return web.json_response({"error": "Failed to create payment ticket"}, status=500)
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Error creating payment ticket: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Error creating payment ticket: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -260,7 +260,7 @@ async def handle_booster_payout(request):
         realm_received = data.get("realm_received")
         service_name = data.get("service_name")
 
-        print(f"[Webhook] Booster payout: {order_number} - {gold_amount}g to {booster_discord_id}")
+        logger.info("[Webhook] Booster payout: %s - %sg to %s", order_number, gold_amount, booster_discord_id)
 
         # Send DM to booster
         if booster_discord_id:
@@ -278,13 +278,15 @@ async def handle_booster_payout(request):
                         embed.add_field(name="Service", value=service_name, inline=True)
                     embed.set_footer(text="Thank you for boosting with Infinity Boost!")
                     await booster.send(embed=embed)
-                    print(f"[Webhook] Sent payout DM to booster {booster_discord_id}")
-            except Exception as e:
-                print(f"[Webhook] Failed to DM booster: {e}")
+                    logger.info("[Webhook] Sent payout DM to booster %s", booster_discord_id)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM booster: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Error: {e}")
+        logger.error("[Webhook] Booster payout error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -304,7 +306,7 @@ async def handle_notification(request):
         status = data.get("status")
         service_name = data.get("service_name")
 
-        print(f"[Webhook] Notification for {discord_id}: {title}")
+        logger.info("[Webhook] Notification for %s: %s", discord_id, title)
 
         if not discord_id:
             return web.json_response({"error": "No discord_id provided"}, status=400)
@@ -348,15 +350,15 @@ async def handle_notification(request):
                 embed.set_footer(text="Infinity Boost | Check your order on our website")
 
                 await user.send(embed=embed)
-                print(f"[Webhook] Sent notification DM to {discord_id}")
+                logger.info("[Webhook] Sent notification DM to %s", discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to send notification DM: {e}")
+            logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to send notification DM: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Notification error: {e}")
+        logger.error("[Webhook] Notification error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -380,11 +382,11 @@ async def handle_new_application(request):
         raiderio_url = data.get("raiderio_url")
         warcraftlogs_url = data.get("warcraftlogs_url")
 
-        print(f"[Webhook] New application: {discord_username}")
+        logger.info("[Webhook] New application: %s", discord_username)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Post to applications channel
@@ -425,17 +427,15 @@ async def handle_new_application(request):
 
                     # Save message ID for later deletion when reviewed
                     await api_client.update_message_id(application_id, str(message.id))
-                    print(f"[Webhook] Saved message ID {message.id} for application {application_id}")
+                    logger.info("[Webhook] Saved message ID %s for application %s", message.id, application_id)
                 else:
                     await channel.send(embed=embed)
 
-                print(f"[Webhook] Posted application to channel {Config.BOOSTER_APPLICATIONS_CHANNEL_ID}")
+                logger.info("[Webhook] Posted application to channel %s", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] New application error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] New application error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -453,11 +453,11 @@ async def handle_application_result(request):
         admin_notes = data.get("admin_notes")
         discord_message_id = data.get("discord_message_id")
 
-        print(f"[Webhook] Application result: {discord_id} - {'approved' if approved else 'rejected'}")
+        logger.info("[Webhook] Application result: %s - %s", discord_id, "approved" if approved else "rejected")
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Delete the Discord message from applications channel
@@ -467,11 +467,11 @@ async def handle_application_result(request):
                 if channel:
                     message = await channel.fetch_message(int(discord_message_id))
                     await message.delete()
-                    print(f"[Webhook] Deleted application message {discord_message_id}")
+                    logger.info("[Webhook] Deleted application message %s", discord_message_id)
             except discord.NotFound:
-                print(f"[Webhook] Application message {discord_message_id} not found (already deleted)")
-            except Exception as e:
-                print(f"[Webhook] Failed to delete application message: {e}")
+                logger.info("[Webhook] Application message %s not found (already deleted)", discord_message_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to delete application message: %s", e)
 
         # Get the member
         member = None
@@ -480,8 +480,8 @@ async def handle_application_result(request):
                 member = guild.get_member(int(discord_id))
                 if not member:
                     member = await guild.fetch_member(int(discord_id))
-            except Exception as e:
-                print(f"[Webhook] Could not find member {discord_id}: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[Webhook] Could not find member %s: %s", discord_id, e)
 
         if approved and member:
             # Assign booster role
@@ -490,11 +490,11 @@ async def handle_application_result(request):
                 if booster_role:
                     try:
                         await member.add_roles(booster_role, reason="Booster application approved")
-                        print(f"[Webhook] Added booster role to {member}")
+                        logger.info("[Webhook] Added booster role to %s", member)
                     except discord.Forbidden:
-                        print(f"[Webhook] Failed to add booster role - insufficient permissions")
-                    except Exception as e:
-                        print(f"[Webhook] Failed to add booster role: {e}")
+                        logger.error("[Webhook] Failed to add booster role - insufficient permissions")
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to add booster role: %s", e)
 
             # Send welcome DM
             try:
@@ -531,11 +531,11 @@ async def handle_application_result(request):
                 welcome_embed.set_footer(text="Happy boosting!")
 
                 await member.send(embed=welcome_embed)
-                print(f"[Webhook] Sent welcome DM to {member}")
+                logger.info("[Webhook] Sent welcome DM to %s", member)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM member {discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to send welcome DM: {e}")
+                logger.warning("[Webhook] Cannot DM member %s - DMs disabled", discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to send welcome DM: %s", e)
 
         elif not approved and discord_id:
             # Send rejection DM
@@ -562,17 +562,15 @@ async def handle_application_result(request):
                     reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
 
                     await user.send(embed=reject_embed)
-                    print(f"[Webhook] Sent rejection DM to {discord_id}")
+                    logger.info("[Webhook] Sent rejection DM to %s", discord_id)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to send rejection DM: {e}")
+                logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to send rejection DM: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Application result error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Application result error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -595,11 +593,11 @@ async def handle_new_advertiser_application(request):
         languages = data.get("languages", [])
         availability = data.get("availability")
 
-        print(f"[Webhook] New advertiser application: {discord_username}")
+        logger.info("[Webhook] New advertiser application: %s", discord_username)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Post to advertiser applications channel
@@ -638,19 +636,17 @@ async def handle_new_advertiser_application(request):
                         json={"discord_message_id": str(message.id)},
                     ) as resp:
                         if resp.status == 200:
-                            print(f"[Webhook] Saved message ID {message.id} for advertiser application {application_id}")
+                            logger.info("[Webhook] Saved message ID %s for advertiser application %s", message.id, application_id)
                         else:
-                            print(f"[Webhook] Failed to save message ID: HTTP {resp.status}")
+                            logger.warning("[Webhook] Failed to save message ID: HTTP %s", resp.status)
                 except Exception as e:
-                    print(f"[Webhook] Failed to save message ID: {e}")
+                    logger.error("[Webhook] Failed to save message ID: %s", e)
 
-                print(f"[Webhook] Posted advertiser application to channel {Config.ADVERTISER_APPLICATIONS_CHANNEL_ID}")
+                logger.info("[Webhook] Posted advertiser application to channel %s", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] New advertiser application error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] New advertiser application error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -668,11 +664,11 @@ async def handle_advertiser_application_result(request):
         admin_notes = data.get("admin_notes")
         discord_message_id = data.get("discord_message_id")
 
-        print(f"[Webhook] Advertiser application result: {discord_id} - {'approved' if approved else 'rejected'}")
+        logger.info("[Webhook] Advertiser application result: %s - %s", discord_id, "approved" if approved else "rejected")
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Delete the Discord message from applications channel
@@ -682,11 +678,11 @@ async def handle_advertiser_application_result(request):
                 if channel:
                     message = await channel.fetch_message(int(discord_message_id))
                     await message.delete()
-                    print(f"[Webhook] Deleted advertiser application message {discord_message_id}")
+                    logger.info("[Webhook] Deleted advertiser application message %s", discord_message_id)
             except discord.NotFound:
-                print(f"[Webhook] Advertiser application message {discord_message_id} not found (already deleted)")
-            except Exception as e:
-                print(f"[Webhook] Failed to delete advertiser application message: {e}")
+                logger.info("[Webhook] Advertiser application message %s not found (already deleted)", discord_message_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to delete advertiser application message: %s", e)
 
         # Get the member
         member = None
@@ -695,8 +691,8 @@ async def handle_advertiser_application_result(request):
                 member = guild.get_member(int(discord_id))
                 if not member:
                     member = await guild.fetch_member(int(discord_id))
-            except Exception as e:
-                print(f"[Webhook] Could not find member {discord_id}: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[Webhook] Could not find member %s: %s", discord_id, e)
 
         if approved and member:
             # Assign advertiser role
@@ -705,11 +701,11 @@ async def handle_advertiser_application_result(request):
                 if advertiser_role:
                     try:
                         await member.add_roles(advertiser_role, reason="Advertiser application approved")
-                        print(f"[Webhook] Added advertiser role to {member}")
+                        logger.info("[Webhook] Added advertiser role to %s", member)
                     except discord.Forbidden:
-                        print(f"[Webhook] Failed to add advertiser role - insufficient permissions")
-                    except Exception as e:
-                        print(f"[Webhook] Failed to add advertiser role: {e}")
+                        logger.error("[Webhook] Failed to add advertiser role - insufficient permissions")
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to add advertiser role: %s", e)
 
             # Send welcome DM
             try:
@@ -751,11 +747,11 @@ async def handle_advertiser_application_result(request):
                 welcome_embed.set_footer(text="Happy advertising!")
 
                 await member.send(embed=welcome_embed)
-                print(f"[Webhook] Sent advertiser welcome DM to {member}")
+                logger.info("[Webhook] Sent advertiser welcome DM to %s", member)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM member {discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to send advertiser welcome DM: {e}")
+                logger.warning("[Webhook] Cannot DM member %s - DMs disabled", discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to send advertiser welcome DM: %s", e)
 
         elif not approved and discord_id:
             # Send rejection DM
@@ -782,17 +778,15 @@ async def handle_advertiser_application_result(request):
                     reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
 
                     await user.send(embed=reject_embed)
-                    print(f"[Webhook] Sent advertiser rejection DM to {discord_id}")
+                    logger.info("[Webhook] Sent advertiser rejection DM to %s", discord_id)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM user {discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to send advertiser rejection DM: {e}")
+                logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to send advertiser rejection DM: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Advertiser application result error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Advertiser application result error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -816,7 +810,7 @@ async def handle_new_review(request):
         comment = data.get("comment")
         customer_name = data.get("customer_name")
 
-        print(f"[Webhook] New review for booster {booster_discord_id}: {rating}/5 stars")
+        logger.info("[Webhook] New review for booster %s: %s/5 stars", booster_discord_id, rating)
 
         if not booster_discord_id:
             return web.json_response({"success": True, "message": "No booster to notify"})
@@ -859,15 +853,15 @@ async def handle_new_review(request):
 
                 embed.set_footer(text=f"From: {customer_name or 'Anonymous'}")
                 await booster.send(embed=embed)
-                print(f"[Webhook] Sent review notification to booster {booster_discord_id}")
+                logger.info("[Webhook] Sent review notification to booster %s", booster_discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to send review notification: {e}")
+            logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to send review notification: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] New review error: {e}")
+        logger.error("[Webhook] New review error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -889,7 +883,7 @@ async def handle_screenshot_uploaded(request):
         image_path = data.get("image_path")  # Full path from backend
         image_filename = data.get("image_filename")
 
-        print(f"[Webhook] Screenshot uploaded for order {order_number}, path: {image_path}")
+        logger.info("[Webhook] Screenshot uploaded for order %s, path: %s", order_number, image_path)
 
         if not customer_discord_id:
             return web.json_response({"success": True, "message": "No customer to notify"})
@@ -919,12 +913,12 @@ async def handle_screenshot_uploaded(request):
                         if os.path.exists(image_path):
                             file_to_send = discord.File(image_path, filename=image_filename)
                             embed.set_image(url=f"attachment://{image_filename}")
-                            print(f"[Webhook] Attaching screenshot from {image_path}")
+                            logger.info("[Webhook] Attaching screenshot from %s", image_path)
                         else:
-                            print(f"[Webhook] Screenshot file not found at {image_path}")
+                            logger.warning("[Webhook] Screenshot file not found at %s", image_path)
                             embed.set_footer(text="View screenshots on your order page!")
-                    except Exception as file_error:
-                        print(f"[Webhook] Error reading screenshot file: {file_error}")
+                    except OSError as file_error:
+                        logger.error("[Webhook] Error reading screenshot file: %s", file_error)
                         embed.set_footer(text="View screenshots on your order page!")
                 else:
                     embed.set_footer(text="View screenshots on your order page!")
@@ -933,15 +927,15 @@ async def handle_screenshot_uploaded(request):
                     await customer.send(embed=embed, file=file_to_send)
                 else:
                     await customer.send(embed=embed)
-                print(f"[Webhook] Sent screenshot notification to customer {customer_discord_id}")
+                logger.info("[Webhook] Sent screenshot notification to customer %s", customer_discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to send screenshot notification: {e}")
+            logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to send screenshot notification: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Screenshot upload error: {e}")
+        logger.error("[Webhook] Screenshot upload error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -963,7 +957,7 @@ async def handle_tracking_update(request):
         total_steps = data.get("total_steps", 6)
         booster_name = data.get("booster_name")
 
-        print(f"[Webhook] Tracking update for order {order_number}: {step_name}")
+        logger.info("[Webhook] Tracking update for order %s: %s", order_number, step_name)
 
         if not customer_discord_id:
             return web.json_response({"success": True, "message": "No customer to notify"})
@@ -997,15 +991,15 @@ async def handle_tracking_update(request):
 
                 embed.set_footer(text="Track live progress on your order page!")
                 await customer.send(embed=embed)
-                print(f"[Webhook] Sent tracking update to customer {customer_discord_id}")
+                logger.info("[Webhook] Sent tracking update to customer %s", customer_discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to send tracking update: {e}")
+            logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to send tracking update: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Tracking update error: {e}")
+        logger.error("[Webhook] Tracking update error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1029,11 +1023,11 @@ async def handle_dispute_created(request):
         description = data.get("description")
         priority = data.get("priority", 1)
 
-        print(f"[Webhook] Creating dispute ticket for {order_number}: {subject}")
+        logger.info("[Webhook] Creating dispute ticket for %s: %s", order_number, subject)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Get dispute category
@@ -1048,8 +1042,8 @@ async def handle_dispute_created(request):
                 customer = guild.get_member(int(customer_discord_id))
                 if not customer:
                     customer = await guild.fetch_member(int(customer_discord_id))
-            except Exception as e:
-                print(f"[Webhook] Could not find customer {customer_discord_id}: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[Webhook] Could not find customer %s: %s", customer_discord_id, e)
 
         # Get booster member
         booster = None
@@ -1058,8 +1052,8 @@ async def handle_dispute_created(request):
                 booster = guild.get_member(int(booster_discord_id))
                 if not booster:
                     booster = await guild.fetch_member(int(booster_discord_id))
-            except Exception as e:
-                print(f"[Webhook] Could not find booster {booster_discord_id}: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[Webhook] Could not find booster %s: %s", booster_discord_id, e)
 
         # Set up channel permissions
         overwrites = {
@@ -1153,20 +1147,18 @@ async def handle_dispute_created(request):
                     "Please provide any additional information or evidence that may help resolve this issue."
                 )
 
-            print(f"[Webhook] Created dispute ticket for {order_number}: {channel.id}")
+            logger.info("[Webhook] Created dispute ticket for %s: %s", order_number, channel.id)
             return web.json_response({"success": True, "channel_id": str(channel.id)})
 
         except discord.Forbidden:
-            print("[Webhook] Failed to create dispute channel - insufficient permissions")
+            logger.error("[Webhook] Failed to create dispute channel - insufficient permissions")
             return web.json_response({"error": "Insufficient permissions"}, status=500)
-        except Exception as e:
-            print(f"[Webhook] Error creating dispute channel: {e}")
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Error creating dispute channel: %s", e)
             return web.json_response({"error": str(e)}, status=500)
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Dispute creation error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Dispute creation error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1184,11 +1176,11 @@ async def handle_user_ban(request):
         ban = data.get("ban", True)  # True to ban, False to unban
         reason = data.get("reason", "Banned via web admin panel")
 
-        print(f"[Webhook] {'Ban' if ban else 'Unban'} user: {discord_username} ({discord_id})")
+        logger.info("[Webhook] %s user: %s (%s)", "Ban" if ban else "Unban", discord_username, discord_id)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         if ban:
@@ -1198,36 +1190,34 @@ async def handle_user_ban(request):
                 member = guild.get_member(int(discord_id))
                 if member:
                     await member.ban(reason=reason, delete_message_days=0)
-                    print(f"[Webhook] Banned member {discord_username} from server")
+                    logger.info("[Webhook] Banned member %s from server", discord_username)
                 else:
                     # User not in server, ban by ID anyway (prevents rejoin)
                     user = await bot.fetch_user(int(discord_id))
                     await guild.ban(user, reason=reason, delete_message_days=0)
-                    print(f"[Webhook] Banned user {discord_username} from server (was not a member)")
+                    logger.info("[Webhook] Banned user %s from server (was not a member)", discord_username)
             except discord.NotFound:
-                print(f"[Webhook] User {discord_id} not found")
+                logger.warning("[Webhook] User %s not found", discord_id)
                 return web.json_response({"success": True, "message": "User not found in Discord"})
             except discord.Forbidden:
-                print(f"[Webhook] Cannot ban {discord_username} - insufficient permissions")
+                logger.error("[Webhook] Cannot ban %s - insufficient permissions", discord_username)
                 return web.json_response({"error": "Insufficient permissions to ban"}, status=403)
         else:
             # Unban the user
             try:
                 user = await bot.fetch_user(int(discord_id))
                 await guild.unban(user, reason="Unbanned via web admin panel")
-                print(f"[Webhook] Unbanned user {discord_username}")
+                logger.info("[Webhook] Unbanned user %s", discord_username)
             except discord.NotFound:
-                print(f"[Webhook] User {discord_id} was not banned")
+                logger.info("[Webhook] User %s was not banned", discord_id)
                 return web.json_response({"success": True, "message": "User was not banned"})
             except discord.Forbidden:
-                print(f"[Webhook] Cannot unban {discord_username} - insufficient permissions")
+                logger.error("[Webhook] Cannot unban %s - insufficient permissions", discord_username)
                 return web.json_response({"error": "Insufficient permissions to unban"}, status=403)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] User ban error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] User ban error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1244,11 +1234,11 @@ async def handle_user_kick(request):
         discord_username = data.get("discord_username")
         reason = data.get("reason", "Removed via web admin panel")
 
-        print(f"[Webhook] Kick user: {discord_username} ({discord_id})")
+        logger.info("[Webhook] Kick user: %s (%s)", discord_username, discord_id)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         try:
@@ -1258,22 +1248,20 @@ async def handle_user_kick(request):
 
             if member:
                 await member.kick(reason=reason)
-                print(f"[Webhook] Kicked member {discord_username} from server")
+                logger.info("[Webhook] Kicked member %s from server", discord_username)
             else:
-                print(f"[Webhook] User {discord_id} is not a member of the server")
+                logger.info("[Webhook] User %s is not a member of the server", discord_id)
                 return web.json_response({"success": True, "message": "User not in server"})
         except discord.NotFound:
-            print(f"[Webhook] User {discord_id} not found in server")
+            logger.info("[Webhook] User %s not found in server", discord_id)
             return web.json_response({"success": True, "message": "User not in server"})
         except discord.Forbidden:
-            print(f"[Webhook] Cannot kick {discord_username} - insufficient permissions")
+            logger.error("[Webhook] Cannot kick %s - insufficient permissions", discord_username)
             return web.json_response({"error": "Insufficient permissions to kick"}, status=403)
 
         return web.json_response({"success": True})
     except Exception as e:
-        import traceback
-        print(f"[Webhook] User kick error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] User kick error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1294,11 +1282,11 @@ async def handle_dispute_resolved(request):
         resolution_notes = data.get("resolution_notes")
         refund_amount = data.get("refund_amount")
 
-        print(f"[Webhook] Resolving dispute for order {order_number}: {resolution_type}")
+        logger.info("[Webhook] Resolving dispute for order %s: %s", order_number, resolution_type)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Resolution type labels and colors
@@ -1334,11 +1322,11 @@ async def handle_dispute_resolved(request):
 
                     try:
                         await customer.send(embed=customer_embed)
-                        print(f"[Webhook] Sent resolution DM to customer {customer_discord_id}")
+                        logger.info("[Webhook] Sent resolution DM to customer %s", customer_discord_id)
                     except discord.Forbidden:
-                        print(f"[Webhook] Cannot DM customer {customer_discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Error DMing customer: {e}")
+                        logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Error DMing customer: %s", e)
 
         # DM the booster if there's a penalty
         if booster_discord_id and r_info["is_penalty"]:
@@ -1363,11 +1351,11 @@ async def handle_dispute_resolved(request):
 
                     try:
                         await booster.send(embed=booster_embed)
-                        print(f"[Webhook] Sent penalty DM to booster {booster_discord_id}")
+                        logger.info("[Webhook] Sent penalty DM to booster %s", booster_discord_id)
                     except discord.Forbidden:
-                        print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Error DMing booster: {e}")
+                        logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Error DMing booster: %s", e)
 
         # Handle the ticket channel
         if discord_channel_id:
@@ -1396,22 +1384,20 @@ async def handle_dispute_resolved(request):
                         await asyncio.sleep(60)
                         try:
                             await channel.delete(reason=f"Dispute resolved for order {order_number}")
-                            print(f"[Webhook] Deleted dispute channel {discord_channel_id}")
-                        except Exception as e:
-                            print(f"[Webhook] Error deleting channel: {e}")
+                            logger.info("[Webhook] Deleted dispute channel %s", discord_channel_id)
+                        except (discord.NotFound, discord.Forbidden) as e:
+                            logger.warning("[Webhook] Error deleting channel: %s", e)
 
                     asyncio.create_task(delete_channel_after_delay())
-                    print(f"[Webhook] Scheduled deletion of dispute channel {discord_channel_id}")
+                    logger.info("[Webhook] Scheduled deletion of dispute channel %s", discord_channel_id)
 
-            except Exception as e:
-                print(f"[Webhook] Error handling dispute channel: {e}")
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Error handling dispute channel: %s", e)
 
         return web.json_response({"success": True})
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Dispute resolution error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Dispute resolution error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1429,7 +1415,7 @@ async def handle_payment_confirmed(request):
         order_numbers = data.get("order_numbers", [])
         payment_code = data.get("payment_code")
 
-        print(f"[Webhook] Payment confirmed: {payment_code} - {amount}g for booster {booster_discord_id}")
+        logger.info("[Webhook] Payment confirmed: %s - %sg for booster %s", payment_code, amount, booster_discord_id)
 
         if not booster_discord_id:
             return web.json_response({"error": "No booster_discord_id provided"}, status=400)
@@ -1453,18 +1439,16 @@ async def handle_payment_confirmed(request):
                     )
                 embed.set_footer(text="Thank you for boosting with Infinity Boost!")
                 await booster.send(embed=embed)
-                print(f"[Webhook] Sent payment confirmation DM to booster {booster_discord_id}")
+                logger.info("[Webhook] Sent payment confirmation DM to booster %s", booster_discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM booster {booster_discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to DM booster: {e}")
+            logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to DM booster: %s", e)
 
         return web.json_response({"success": True})
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Payment confirmed error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Payment confirmed error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1484,7 +1468,7 @@ async def handle_advertiser_payout(request):
         realm_received = data.get("realm_received")
         service_name = data.get("service_name")
 
-        print(f"[Webhook] Advertiser payout: {order_number} - {gold_amount}g to {advertiser_discord_id}")
+        logger.info("[Webhook] Advertiser payout: %s - %sg to %s", order_number, gold_amount, advertiser_discord_id)
 
         # Send DM to advertiser
         if advertiser_discord_id:
@@ -1502,15 +1486,15 @@ async def handle_advertiser_payout(request):
                         embed.add_field(name="Service", value=service_name, inline=True)
                     embed.set_footer(text="Thank you for advertising with Infinity Boost!")
                     await advertiser.send(embed=embed)
-                    print(f"[Webhook] Sent payout DM to advertiser {advertiser_discord_id}")
+                    logger.info("[Webhook] Sent payout DM to advertiser %s", advertiser_discord_id)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM advertiser {advertiser_discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to DM advertiser: {e}")
+                logger.warning("[Webhook] Cannot DM advertiser %s - DMs disabled", advertiser_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM advertiser: %s", e)
 
         return web.json_response({"success": True})
     except Exception as e:
-        print(f"[Webhook] Advertiser payout error: {e}")
+        logger.error("[Webhook] Advertiser payout error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1528,7 +1512,7 @@ async def handle_advertiser_payment_confirmed(request):
         order_numbers = data.get("order_numbers", [])
         payment_code = data.get("payment_code")
 
-        print(f"[Webhook] Advertiser payment confirmed: {payment_code} - {amount}g for {advertiser_discord_id}")
+        logger.info("[Webhook] Advertiser payment confirmed: %s - %sg for %s", payment_code, amount, advertiser_discord_id)
 
         if not advertiser_discord_id:
             return web.json_response({"error": "No advertiser_discord_id provided"}, status=400)
@@ -1552,18 +1536,16 @@ async def handle_advertiser_payment_confirmed(request):
                     )
                 embed.set_footer(text="Thank you for advertising with Infinity Boost!")
                 await advertiser.send(embed=embed)
-                print(f"[Webhook] Sent payment confirmation DM to advertiser {advertiser_discord_id}")
+                logger.info("[Webhook] Sent payment confirmation DM to advertiser %s", advertiser_discord_id)
         except discord.Forbidden:
-            print(f"[Webhook] Cannot DM advertiser {advertiser_discord_id} - DMs disabled")
-        except Exception as e:
-            print(f"[Webhook] Failed to DM advertiser: {e}")
+            logger.warning("[Webhook] Cannot DM advertiser %s - DMs disabled", advertiser_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to DM advertiser: %s", e)
 
         return web.json_response({"success": True})
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Advertiser payment confirmed error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Advertiser payment confirmed error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1580,26 +1562,26 @@ async def handle_roll_winner(request):
         winner_discord_id = data.get("winner_discord_id")
         roll_value = data.get("roll_value", 0)
 
-        print(f"[Webhook] Roll winner: {order_number} - Winner: {winner_discord_id} with roll {roll_value}")
+        logger.info("[Webhook] Roll winner: %s - Winner: %s with roll %s", order_number, winner_discord_id, roll_value)
 
         if not order_number or not winner_discord_id:
             return web.json_response({"error": "Missing order_number or winner_discord_id"}, status=400)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
-            print(f"[Webhook] Guild not found: {Config.GUILD_ID}")
+            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
         # Get the booster cog for ticket creation
         booster_cog = bot.get_cog("BoosterCog")
         if not booster_cog:
-            print("[Webhook] BoosterCog not found")
+            logger.error("[Webhook] BoosterCog not found")
             return web.json_response({"error": "BoosterCog not found"}, status=500)
 
         # Get order details from API
         order = await booster_cog.api.get_order(order_number)
         if not order:
-            print(f"[Webhook] Order not found: {order_number}")
+            logger.error("[Webhook] Order not found: %s", order_number)
             return web.json_response({"error": "Order not found"}, status=404)
 
         # Get the winner member
@@ -1607,8 +1589,8 @@ async def handle_roll_winner(request):
             winner = guild.get_member(int(winner_discord_id))
             if not winner:
                 winner = await guild.fetch_member(int(winner_discord_id))
-        except Exception as e:
-            print(f"[Webhook] Could not find winner member {winner_discord_id}: {e}")
+        except discord.HTTPException as e:
+            logger.warning("[Webhook] Could not find winner member %s: %s", winner_discord_id, e)
             winner = None
 
         ticket_channel = None
@@ -1628,7 +1610,7 @@ async def handle_roll_winner(request):
                     await booster_cog.api.update_order(order_number, {
                         "discord_channel_id": str(ticket_channel.id)
                     })
-                    print(f"[Webhook] Created ticket channel {ticket_channel.id} for {order_number}")
+                    logger.info("[Webhook] Created ticket channel %s for %s", ticket_channel.id, order_number)
 
             # Calculate booster earnings (65% of gold)
             gold_paid = order.get("gold_paid", order.get("total_gold", 0))
@@ -1653,11 +1635,11 @@ async def handle_roll_winner(request):
                     winner_embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
                 winner_embed.set_footer(text="Good luck with the boost!")
                 await winner.send(embed=winner_embed)
-                print(f"[Webhook] Sent roll winner DM to {winner_discord_id}")
+                logger.info("[Webhook] Sent roll winner DM to %s", winner_discord_id)
             except discord.Forbidden:
-                print(f"[Webhook] Cannot DM winner {winner_discord_id} - DMs disabled")
-            except Exception as e:
-                print(f"[Webhook] Failed to DM winner: {e}")
+                logger.warning("[Webhook] Cannot DM winner %s - DMs disabled", winner_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM winner: %s", e)
 
         return web.json_response({
             "success": True,
@@ -1665,9 +1647,7 @@ async def handle_roll_winner(request):
         })
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] Roll winner error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] Roll winner error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1689,7 +1669,7 @@ async def handle_sla_alert(request):
         percentage = data.get("percentage")
         minutes_over = data.get("minutes_over")
 
-        print(f"[SLA] Alert for {order_number}: {breach_type} - {alert_status}")
+        logger.info("[SLA] Alert for %s: %s - %s", order_number, breach_type, alert_status)
 
         # Determine alert color and emoji
         if alert_status == "breached":
@@ -1741,9 +1721,11 @@ async def handle_sla_alert(request):
 
                     embed.set_footer(text="Please complete the order to maintain your rating")
                     await booster_user.send(embed=embed)
-                    print(f"[SLA] DM sent to booster {booster_name}")
-            except Exception as e:
-                print(f"[SLA] Failed to DM booster: {e}")
+                    logger.info("[SLA] DM sent to booster %s", booster_name)
+            except discord.Forbidden:
+                logger.warning("[SLA] Cannot DM booster %s - DMs disabled", booster_name)
+            except discord.HTTPException as e:
+                logger.error("[SLA] Failed to DM booster: %s", e)
 
         # Post to admin channel (1319349196163383356)
         SLA_ALERT_CHANNEL_ID = 1319349196163383356
@@ -1769,16 +1751,14 @@ async def handle_sla_alert(request):
                     embed.add_field(name="SLA Usage", value=f"{percentage:.0f}%", inline=True)
 
                 await channel.send(embed=embed)
-                print(f"[SLA] Alert posted to channel")
-        except Exception as e:
-            print(f"[SLA] Failed to post to channel: {e}")
+                logger.info("[SLA] Alert posted to channel")
+        except discord.HTTPException as e:
+            logger.error("[SLA] Failed to post to channel: %s", e)
 
         return web.json_response({"success": True})
 
     except Exception as e:
-        import traceback
-        print(f"[Webhook] SLA alert error: {e}")
-        traceback.print_exc()
+        logger.error("[Webhook] SLA alert error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1810,7 +1790,7 @@ async def start_webhook_server():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", 8080)
     await site.start()
-    print("[Webhook] Server started on port 8080")
+    logger.info("[Webhook] Server started on port 8080")
 
 
 @bot.tree.command(name="ping", description="Check if the bot is responsive")

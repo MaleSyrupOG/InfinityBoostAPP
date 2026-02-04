@@ -1,9 +1,13 @@
+import logging
+
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from config import Config
 import asyncio
 import random
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -33,7 +37,7 @@ class APIClient:
                     return data.get("orders", [])
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def get_order(self, order_number: str) -> dict | None:
@@ -45,7 +49,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
@@ -56,7 +60,7 @@ class APIClient:
             ) as resp:
                 return resp.status == 200
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
@@ -69,7 +73,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
@@ -83,7 +87,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def roll_on_order(self, order_number: str, discord_id: str) -> dict | None:
@@ -100,7 +104,7 @@ class APIClient:
                     return {"error": data.get("detail", "Roll failed")}
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_order_rolls(self, order_number: str) -> dict | None:
@@ -113,7 +117,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def end_roll(self, order_number: str) -> dict | None:
@@ -126,7 +130,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
@@ -137,7 +141,7 @@ class APIClient:
             ) as resp:
                 return resp.status == 200
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
 
@@ -324,7 +328,7 @@ class TicketsCog(commands.Cog):
                 if utilities_cog:
                     await utilities_cog.save_transcript(channel, closed_by)
         except Exception as e:
-            print(f"[Tickets] Error saving transcript: {e}")
+            logger.error("[Tickets] Error saving transcript: %s", e)
 
         # Send closing message
         embed = discord.Embed(
@@ -776,8 +780,10 @@ class OrderRollView(discord.ui.View):
                 if ticket_channel:
                     customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Failed to DM customer: %s", e)
 
         # Clean up: Delete all roll-related messages after 20 seconds to keep channel clean
         await asyncio.sleep(20)
@@ -790,8 +796,8 @@ class OrderRollView(discord.ui.View):
                 deleted_count += 1
         except (discord.NotFound, discord.Forbidden):
             pass
-        except Exception as e:
-            print(f"[OrderRoll] Error deleting main message: {e}")
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Error deleting main message: %s", e)
 
         # Delete all "X rolled!" announcement messages
         for msg in self.roll_messages:
@@ -800,10 +806,10 @@ class OrderRollView(discord.ui.View):
                 deleted_count += 1
             except (discord.NotFound, discord.Forbidden):
                 pass
-            except Exception as e:
-                print(f"[OrderRoll] Error deleting roll message: {e}")
+            except discord.HTTPException as e:
+                logger.warning("[OrderRoll] Error deleting roll message: %s", e)
 
-        print(f"[OrderRoll] Cleaned up {deleted_count} messages for order {self.order['order_number']}")
+        logger.info("[OrderRoll] Cleaned up %s messages for order %s", deleted_count, self.order["order_number"])
 
 
 # Booster commands (without claim)
@@ -826,12 +832,12 @@ class BoosterCog(commands.Cog):
         try:
             # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
-            print(f"[OrderCheck] Found {len(orders)} confirmed orders")
+            logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
 
             for order in orders:
                 guild = self.bot.get_guild(Config.GUILD_ID)
                 if not guild:
-                    print(f"[OrderCheck] Guild not found! GUILD_ID: {Config.GUILD_ID}")
+                    logger.warning("[OrderCheck] Guild not found! GUILD_ID: %s", Config.GUILD_ID)
                     continue
 
                 # Check if booster is pre-assigned
@@ -840,7 +846,7 @@ class BoosterCog(commands.Cog):
                     if order["order_number"] in self.posted_orders:
                         continue
 
-                    print(f"[OrderCheck] Order {order['order_number']} has pre-assigned booster - starting order...")
+                    logger.info("[OrderCheck] Order %s has pre-assigned booster - starting order...", order["order_number"])
 
                     # Delete payment ticket if exists
                     if order.get("discord_channel_id"):
@@ -857,7 +863,7 @@ class BoosterCog(commands.Cog):
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
                                 await self.api.update_order(order["order_number"], {"discord_channel_id": None})
                         except Exception as e:
-                            print(f"[OrderCheck] Error deleting payment ticket: {e}")
+                            logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
 
                     # Get booster member
                     booster = None
@@ -866,7 +872,7 @@ class BoosterCog(commands.Cog):
                             booster = guild.get_member(int(order["booster_discord_id"]))
                             if not booster:
                                 booster = await guild.fetch_member(int(order["booster_discord_id"]))
-                        except Exception:
+                        except discord.HTTPException:
                             pass
 
                     if booster:
@@ -914,23 +920,25 @@ class BoosterCog(commands.Cog):
                                 if ticket_channel:
                                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
                                 await customer.send(embed=customer_embed)
-                        except Exception:
+                        except discord.Forbidden:
                             pass
+                        except discord.HTTPException as e:
+                            logger.warning("[OrderCheck] Failed to DM customer for %s: %s", order["order_number"], e)
 
-                        print(f"[OrderCheck] Started pre-assigned order {order['order_number']} with booster {booster.display_name}")
+                        logger.info("[OrderCheck] Started pre-assigned order %s with booster %s", order["order_number"], booster.display_name)
                     else:
-                        print(f"[OrderCheck] Could not find booster for pre-assigned order {order['order_number']}")
+                        logger.warning("[OrderCheck] Could not find booster for pre-assigned order %s", order["order_number"])
 
                     self.posted_orders.add(order["order_number"])
                     continue
 
                 # No booster assigned - post for roll
                 if order["order_number"] in self.posted_orders:
-                    print(f"[OrderCheck] Skipping {order['order_number']} - already posted")
+                    logger.debug("[OrderCheck] Skipping %s - already posted", order["order_number"])
                     continue
 
-                print(f"[OrderCheck] Posting order {order['order_number']} for roll...")
-                print(f"[OrderCheck] Guild found: {guild.name}, Channel ID: {Config.ORDER_CHANNEL_ID}")
+                logger.info("[OrderCheck] Posting order %s for roll...", order["order_number"])
+                logger.debug("[OrderCheck] Guild found: %s, Channel ID: %s", guild.name, Config.ORDER_CHANNEL_ID)
 
                 # Delete payment ticket if exists (payment is now confirmed)
                 if order.get("discord_channel_id"):
@@ -948,20 +956,18 @@ class BoosterCog(commands.Cog):
                                 await payment_channel.send(embed=confirm_embed)
                                 await asyncio.sleep(5)
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
-                                print(f"[OrderCheck] Deleted payment ticket for {order['order_number']}")
+                                logger.info("[OrderCheck] Deleted payment ticket for %s", order["order_number"])
 
                                 # Clear the channel ID so the new ticket can be set
                                 await self.api.update_order(order["order_number"], {"discord_channel_id": None})
                     except Exception as e:
-                        print(f"[OrderCheck] Error deleting payment ticket: {e}")
+                        logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
 
                 await self.post_order_for_roll(guild, order)
                 self.posted_orders.add(order["order_number"])
-                print(f"[OrderCheck] Successfully posted order {order['order_number']} for roll")
+                logger.info("[OrderCheck] Successfully posted order %s for roll", order["order_number"])
         except Exception as e:
-            import traceback
-            print(f"[OrderCheck] Error: {e}")
-            traceback.print_exc()
+            logger.error("[OrderCheck] Error: %s", e, exc_info=True)
 
     @check_orders_task.before_loop
     async def before_check_orders(self):
@@ -973,7 +979,7 @@ class BoosterCog(commands.Cog):
         try:
             # Get all cancelled orders
             orders = await self.api.list_orders(status="cancelled")
-            print(f"[CancellationCheck] Found {len(orders)} cancelled orders")
+            logger.info("[CancellationCheck] Found %s cancelled orders", len(orders))
 
             for order in orders:
                 order_number = order["order_number"]
@@ -987,7 +993,7 @@ class BoosterCog(commands.Cog):
                 if order_number in self.processed_cancellations:
                     continue
 
-                print(f"[CancellationCheck] Processing cancellation for {order_number}")
+                logger.info("[CancellationCheck] Processing cancellation for %s", order_number)
 
                 guild = self.bot.get_guild(Config.GUILD_ID)
                 if not guild:
@@ -1020,11 +1026,11 @@ class BoosterCog(commands.Cog):
                             await asyncio.sleep(60)
                             try:
                                 await ticket_channel.delete(reason=f"Order {order_number} cancelled")
-                                print(f"[CancellationCheck] Deleted ticket channel for {order_number}")
+                                logger.info("[CancellationCheck] Deleted ticket channel for %s", order_number)
                             except (discord.NotFound, discord.Forbidden):
                                 pass
                     except Exception as e:
-                        print(f"[CancellationCheck] Error processing channel for {order_number}: {e}")
+                        logger.error("[CancellationCheck] Error processing channel for %s: %s", order_number, e)
 
                 # Notify customer via DM
                 try:
@@ -1044,9 +1050,11 @@ class BoosterCog(commands.Cog):
                             customer_embed.add_field(name="Reason", value=reason, inline=False)
                         customer_embed.set_footer(text="If you have any questions, please contact support.")
                         await customer.send(embed=customer_embed)
-                        print(f"[CancellationCheck] Notified customer for {order_number}")
-                except Exception as e:
-                    print(f"[CancellationCheck] Error notifying customer for {order_number}: {e}")
+                        logger.info("[CancellationCheck] Notified customer for %s", order_number)
+                except discord.Forbidden:
+                    logger.warning("[CancellationCheck] Cannot DM customer for %s - DMs disabled", order_number)
+                except discord.HTTPException as e:
+                    logger.error("[CancellationCheck] Error notifying customer for %s: %s", order_number, e)
 
                 # Notify booster via DM (if one was assigned)
                 if order.get("booster_discord_id"):
@@ -1066,19 +1074,19 @@ class BoosterCog(commands.Cog):
                             if reason:
                                 booster_embed.add_field(name="Reason", value=reason, inline=False)
                             await booster.send(embed=booster_embed)
-                            print(f"[CancellationCheck] Notified booster for {order_number}")
-                    except Exception as e:
-                        print(f"[CancellationCheck] Error notifying booster for {order_number}: {e}")
+                            logger.info("[CancellationCheck] Notified booster for %s", order_number)
+                    except discord.Forbidden:
+                        logger.warning("[CancellationCheck] Cannot DM booster for %s - DMs disabled", order_number)
+                    except discord.HTTPException as e:
+                        logger.error("[CancellationCheck] Error notifying booster for %s: %s", order_number, e)
 
                 # Mark in database that cancellation DM has been sent (persists across restarts)
                 if order_id:
                     await self.api.mark_cancellation_dm_sent(order_id)
-                    print(f"[CancellationCheck] Marked cancellation DM as sent for {order_number}")
+                    logger.info("[CancellationCheck] Marked cancellation DM as sent for %s", order_number)
 
         except Exception as e:
-            import traceback
-            print(f"[CancellationCheck] Error: {e}")
-            traceback.print_exc()
+            logger.error("[CancellationCheck] Error: %s", e, exc_info=True)
 
     @check_cancellations_task.before_loop
     async def before_check_cancellations(self):
@@ -1180,7 +1188,7 @@ class BoosterCog(commands.Cog):
         # Start the roll in the backend (changes status to ROLLING)
         roll_result = await self.api.start_roll(order['order_number'], duration_minutes=60)
         if not roll_result:
-            print(f"[OrderRoll] Failed to start roll for {order['order_number']}")
+            logger.warning("[OrderRoll] Failed to start roll for %s", order["order_number"])
             return None
 
         # Calculate booster earnings (65% of gold paid)
@@ -1349,11 +1357,11 @@ class BoosterCog(commands.Cog):
             ) as resp:
                 if resp.status != 200:
                     error_text = await resp.text()
-                    print(f"Tracking update failed: {error_text}")
+                    logger.error("Tracking update failed: %s", error_text)
                     await interaction.followup.send("Failed to update tracking.", ephemeral=True)
                     return
         except Exception as e:
-            print(f"Error updating tracking: {e}")
+            logger.error("Error updating tracking: %s", e)
             await interaction.followup.send("Failed to update tracking.", ephemeral=True)
             return
 
@@ -1384,7 +1392,7 @@ class BoosterCog(commands.Cog):
                     track_embed.set_footer(text=f"Updated by {interaction.user.display_name}")
                     await ticket_channel.send(embed=track_embed)
             except Exception as e:
-                print(f"Error sending to ticket channel: {e}")
+                logger.error("Error sending to ticket channel: %s", e)
 
         await interaction.followup.send(
             f"✅ Tracking updated for order **{order_number.upper()}**\n"
@@ -1442,7 +1450,7 @@ class BoosterCog(commands.Cog):
                     await interaction.followup.send("Failed to post progress update.", ephemeral=True)
                     return
         except Exception as e:
-            print(f"Error posting progress: {e}")
+            logger.error("Error posting progress: %s", e)
             await interaction.followup.send("Failed to post progress update.", ephemeral=True)
             return
 
@@ -1463,7 +1471,7 @@ class BoosterCog(commands.Cog):
                     progress_embed.set_footer(text=f"Posted by {interaction.user.display_name}")
                     await ticket_channel.send(embed=progress_embed)
             except Exception as e:
-                print(f"Error sending to ticket channel: {e}")
+                logger.error("Error sending to ticket channel: %s", e)
 
         # Notify customer via DM
         try:

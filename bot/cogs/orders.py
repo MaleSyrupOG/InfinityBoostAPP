@@ -1,8 +1,12 @@
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands
 from datetime import datetime
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -24,10 +28,10 @@ class APIClient:
                 if resp.status == 200:
                     return await resp.json()
                 else:
-                    print(f"API Error: {resp.status} - {await resp.text()}")
+                    logger.error("API Error: %s - %s", resp.status, await resp.text())
                     return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_order(self, order_number: str) -> dict | None:
@@ -39,7 +43,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def fetch_services(self) -> list:
@@ -53,7 +57,7 @@ class APIClient:
                     return await resp.json()
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def list_orders(self, customer_discord_id: str = None, status: str = None) -> list:
@@ -73,7 +77,7 @@ class APIClient:
                     return data.get("orders", [])
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
@@ -84,7 +88,7 @@ class APIClient:
             ) as resp:
                 return resp.status == 200
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
     async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict:
@@ -96,7 +100,7 @@ class APIClient:
             ) as resp:
                 return await resp.json()
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return {"success": False, "error": str(e)}
 
     async def get_pending_payments(self, discord_id: str) -> dict:
@@ -109,7 +113,7 @@ class APIClient:
                     return await resp.json()
                 return {"pending": []}
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return {"pending": []}
 
 
@@ -139,7 +143,7 @@ class OrdersCog(commands.Cog):
 
         category = guild.get_channel(Config.WFPAYMENT_CATEGORY_ID)
         if not category:
-            print(f"[PaymentTicket] WFPayment category not found: {Config.WFPAYMENT_CATEGORY_ID}")
+            logger.warning("[PaymentTicket] WFPayment category not found: %s", Config.WFPAYMENT_CATEGORY_ID)
             return None
 
         # Create channel permissions - only customer and admin
@@ -234,14 +238,14 @@ class OrdersCog(commands.Cog):
             # Update order with payment channel ID
             await self.api.update_order(order_number, {"discord_channel_id": str(channel.id)})
 
-            print(f"[PaymentTicket] Created payment ticket for {order_number}: {channel.id}")
+            logger.info("[PaymentTicket] Created payment ticket for %s: %s", order_number, channel.id)
             return channel
 
         except discord.Forbidden:
-            print(f"[PaymentTicket] Permission denied creating channel")
+            logger.warning("[PaymentTicket] Permission denied creating channel")
             return None
-        except Exception as e:
-            print(f"[PaymentTicket] Error creating ticket: {e}")
+        except discord.HTTPException as e:
+            logger.error("[PaymentTicket] Error creating ticket: %s", e)
             return None
 
     @commands.Cog.listener()
@@ -296,16 +300,16 @@ class OrdersCog(commands.Cog):
                 if existing_message:
                     try:
                         await existing_message.delete()
-                        print(f"[Orders] Deleted old Create Order message")
-                    except Exception as e:
-                        print(f"[Orders] Error deleting old message: {e}")
+                        logger.info("[Orders] Deleted old Create Order message")
+                    except discord.HTTPException as e:
+                        logger.warning("[Orders] Error deleting old message: %s", e)
 
                 # Send new message with fresh view
                 try:
                     await channel.send(embed=embed, view=view)
-                    print(f"[Orders] Sent Create Order embed to {channel.name}")
-                except Exception as e:
-                    print(f"[Orders] Error sending embed: {e}")
+                    logger.info("[Orders] Sent Create Order embed to %s", channel.name)
+                except discord.HTTPException as e:
+                    logger.error("[Orders] Error sending embed: %s", e)
                 break
 
     async def create_ticket_for_order(self, interaction: discord.Interaction, order_number: str, service: str) -> discord.TextChannel | None:
@@ -565,7 +569,7 @@ class OrdersCog(commands.Cog):
                 else:
                     await interaction.followup.send("Could not get your referral code. Please try again.", ephemeral=True)
         except Exception as e:
-            print(f"Error getting referral code: {e}")
+            logger.error("Error getting referral code: %s", e)
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
 
     @app_commands.command(name="apply-referral", description="Apply a referral code from a friend")
@@ -600,7 +604,7 @@ class OrdersCog(commands.Cog):
                 else:
                     await interaction.followup.send("Could not apply referral code. Please try again.", ephemeral=True)
         except Exception as e:
-            print(f"Error applying referral code: {e}")
+            logger.error("Error applying referral code: %s", e)
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
 
     @app_commands.command(name="confirm-payment", description="Confirm a booster payment with your payment code")
@@ -820,20 +824,18 @@ class CreateOrderView(discord.ui.View):
     async def custom_order_button(self, interaction: discord.Interaction, button: discord.ui.Button):
         """Open custom order modal for services not in the list."""
         try:
-            print(f"[CustomOrder] Button clicked by {interaction.user}")
+            logger.info("[CustomOrder] Button clicked by %s", interaction.user.id)
             modal = CustomOrderModal(self.cog)
             await interaction.response.send_modal(modal)
-            print(f"[CustomOrder] Modal sent to {interaction.user}")
+            logger.info("[CustomOrder] Modal sent to %s", interaction.user.id)
         except Exception as e:
-            print(f"[CustomOrder] Error: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.error("[CustomOrder] Error: %s", e, exc_info=True)
             try:
                 await interaction.response.send_message(
                     "An error occurred. Please try again.",
                     ephemeral=True
                 )
-            except:
+            except discord.HTTPException:
                 pass
 
 
@@ -968,7 +970,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
                     ephemeral=True
                 )
         except Exception as e:
-            print(f"[CustomOrderModal] Error creating payment ticket: {e}")
+            logger.error("[CustomOrderModal] Error creating payment ticket: %s", e)
 
 
 class ServiceSelectView(discord.ui.View):
@@ -1136,7 +1138,7 @@ class OrderModalWithService(discord.ui.Modal):
                     ephemeral=True
                 )
         except Exception as e:
-            print(f"[OrderModalWithService] Error creating payment ticket: {e}")
+            logger.error("[OrderModalWithService] Error creating payment ticket: %s", e)
 
 
 class ScheduleBoostView(discord.ui.View):
@@ -1276,7 +1278,7 @@ class ScheduleBoostModal(discord.ui.Modal, title="Schedule Your Boost"):
                         ephemeral=True
                     )
             except Exception as e:
-                print(f"[ScheduleBoostModal] Error creating payment ticket: {e}")
+                logger.error("[ScheduleBoostModal] Error creating payment ticket: %s", e)
         else:
             await interaction.followup.send("Failed to create scheduled boost. Please try again.", ephemeral=True)
 
@@ -1424,7 +1426,7 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
                     ephemeral=True
                 )
         except Exception as e:
-            print(f"[OrderModal] Error creating payment ticket: {e}")
+            logger.error("[OrderModal] Error creating payment ticket: %s", e)
 
 
 async def setup(bot):

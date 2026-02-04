@@ -11,7 +11,6 @@ Provides:
 
 import logging
 import time
-import traceback
 from datetime import datetime, timezone
 
 import discord

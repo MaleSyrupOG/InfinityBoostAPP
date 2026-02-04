@@ -1,7 +1,11 @@
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class ServicesCog(commands.Cog):
@@ -38,7 +42,7 @@ class ServicesCog(commands.Cog):
                     return await resp.json()
                 return []
         except Exception as e:
-            print(f"Error fetching services: {e}")
+            logger.error("Error fetching services: %s", e)
             return []
 
     async def fetch_bundles(self, region: str = "eu") -> list:
@@ -55,7 +59,7 @@ class ServicesCog(commands.Cog):
                     return [b for b in bundles if b.get("is_active", True)]
                 return []
         except Exception as e:
-            print(f"Error fetching bundles: {e}")
+            logger.error("Error fetching bundles: %s", e)
             return []
 
     def format_gold(self, amount: int) -> str:

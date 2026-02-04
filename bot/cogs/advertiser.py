@@ -1,9 +1,13 @@
 """Advertiser cog for order booking and earnings management."""
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class AdvertiserAPIClient:
@@ -27,10 +31,10 @@ class AdvertiserAPIClient:
                     return await resp.json()
                 else:
                     error_text = await resp.text()
-                    print(f"API Error: {resp.status} - {error_text}")
+                    logger.error("API Error: %s - %s", resp.status, error_text)
                     return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_advertiser_orders(self, discord_id: str) -> list:
@@ -44,7 +48,7 @@ class AdvertiserAPIClient:
                     return data.get("orders", [])
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def get_advertiser_earnings(self, discord_id: str) -> dict | None:
@@ -57,7 +61,7 @@ class AdvertiserAPIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
 
@@ -193,9 +197,9 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                             character_realm=character_realm,
                             region=region
                         )
-                        print(f"[Advertiser] Created payment ticket for {result['order_number']}")
+                        logger.info("[Advertiser] Created payment ticket for %s", result["order_number"])
             except Exception as e:
-                print(f"[Advertiser] Could not create payment ticket: {e}")
+                logger.error("[Advertiser] Could not create payment ticket: %s", e)
 
             embed = discord.Embed(
                 title="Order Booked Successfully",

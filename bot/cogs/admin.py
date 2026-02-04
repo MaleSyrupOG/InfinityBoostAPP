@@ -1,7 +1,11 @@
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class APIClient:
@@ -29,7 +33,7 @@ class APIClient:
                     return data.get("orders", [])
                 return []
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return []
 
     async def get_order(self, order_number: str) -> dict | None:
@@ -41,7 +45,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
@@ -52,7 +56,7 @@ class APIClient:
             ) as resp:
                 return resp.status == 200
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return False
 
     async def create_transaction(self, data: dict) -> dict | None:
@@ -66,10 +70,10 @@ class APIClient:
                     return await resp.json()
                 else:
                     error = await resp.text()
-                    print(f"Transaction API Error: {error}")
+                    logger.error("Transaction API Error: %s", error)
                     return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_transactions(self, order_number: str) -> dict | None:
@@ -82,7 +86,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
@@ -95,7 +99,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_booster_info(self, discord_id: str) -> dict | None:
@@ -108,7 +112,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
     async def get_booster_orders(self, discord_id: str, status: str = None) -> dict | None:
@@ -125,7 +129,7 @@ class APIClient:
                     return await resp.json()
                 return None
         except Exception as e:
-            print(f"API Connection Error: {e}")
+            logger.error("API connection error: %s", e)
             return None
 
 
@@ -384,8 +388,10 @@ class AdminCog(commands.Cog):
                 if ticket_channel:
                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM customer for assignment %s: %s", order_number, e)
 
     @admin_group.command(name="confirm", description="Confirm payment received for an order")
     @is_admin()
@@ -475,8 +481,10 @@ class AdminCog(commands.Cog):
                 customer_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
                 customer_embed.add_field(name="Status", value=result["order_status"].replace("_", " ").title(), inline=True)
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM customer for payment confirmation %s: %s", order_number, e)
 
     @admin_group.command(name="payments", description="View payment history for an order")
     @is_admin()
@@ -612,7 +620,7 @@ class AdminCog(commands.Cog):
                     except (discord.NotFound, discord.Forbidden):
                         pass
             except Exception as e:
-                print(f"Error deleting ticket channel: {e}")
+                logger.error("Error deleting ticket channel: %s", e)
 
         # Notify customer via DM
         try:
@@ -628,8 +636,10 @@ class AdminCog(commands.Cog):
                     customer_embed.add_field(name="Reason", value=reason, inline=False)
                 customer_embed.set_footer(text="If you have any questions, please contact support.")
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM customer for cancellation %s: %s", order_number, e)
 
         # Notify booster via DM (if one was assigned)
         if order.get("booster_discord_id"):
@@ -645,8 +655,10 @@ class AdminCog(commands.Cog):
                     if reason:
                         booster_embed.add_field(name="Reason", value=reason, inline=False)
                     await booster.send(embed=booster_embed)
-            except Exception:
+            except discord.Forbidden:
                 pass
+            except discord.HTTPException as e:
+                logger.warning("Failed to DM booster for cancellation %s: %s", order_number, e)
 
     @admin_group.command(name="complete", description="Mark an order as completed")
     @is_admin()
@@ -705,8 +717,10 @@ class AdminCog(commands.Cog):
                     inline=False
                 )
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM customer for completion %s: %s", order_number, e)
 
         # Delete the ticket channel after 60 seconds
         if order.get("discord_channel_id"):
@@ -728,7 +742,7 @@ class AdminCog(commands.Cog):
                     except (discord.NotFound, discord.Forbidden):
                         pass
             except Exception as e:
-                print(f"Error deleting ticket channel: {e}")
+                logger.error("Error deleting ticket channel: %s", e)
 
     @admin_group.command(name="setprice", description="Set the price for a custom order")
     @is_admin()
@@ -803,7 +817,7 @@ class AdminCog(commands.Cog):
                     if customer_id:
                         await ticket_channel.send(f"<@{customer_id}> The price has been set! Please proceed with payment.")
             except Exception as e:
-                print(f"Error updating ticket channel: {e}")
+                logger.error("Error updating ticket channel: %s", e)
 
         # Notify customer via DM
         try:
@@ -822,8 +836,10 @@ class AdminCog(commands.Cog):
                     inline=False
                 )
                 await customer.send(embed=customer_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM customer for price set %s: %s", order_number, e)
 
     @admin_group.command(name="payout", description="Record a payout to a booster for an order")
     @is_admin()
@@ -894,9 +910,10 @@ class AdminCog(commands.Cog):
                 booster_embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
                 booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
                 await booster.send(embed=booster_embed)
-        except Exception:
+        except discord.Forbidden:
             pass
-
+        except discord.HTTPException as e:
+            logger.warning("Failed to DM booster for payout %s: %s", order_number, e)
 
     @admin_group.command(name="summary", description="View weekly performance summary")
     @is_admin()
@@ -960,7 +977,7 @@ class AdminCog(commands.Cog):
                 try:
                     user = await self.bot.fetch_user(int(booster_id))
                     leaderboard.append(f"{medal} **{user.display_name}** - {count} orders ({gold:,}g)")
-                except:
+                except (discord.NotFound, discord.HTTPException):
                     leaderboard.append(f"{medal} Unknown - {count} orders ({gold:,}g)")
 
             embed.add_field(name="Top Boosters", value="\n".join(leaderboard), inline=False)
