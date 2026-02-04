@@ -7,7 +7,6 @@ settings = get_settings()
 engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
-    future=True,
     # Connection pooling for high-traffic production
     pool_size=50,           # Keep 50 connections in pool
     max_overflow=20,        # Allow 20 more connections on demand
