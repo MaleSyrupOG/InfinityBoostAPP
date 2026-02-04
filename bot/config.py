@@ -30,6 +30,11 @@ class Config:
     BOOSTER_ROLE_ID = int(os.getenv("BOOSTER_ROLE_ID", "0"))
     ADVERTISER_ROLE_ID = int(os.getenv("ADVERTISER_ROLE_ID", "0"))
 
+    # Error alerting -- defaults to AUDIT_LOG_CHANNEL_ID if not set separately
+    ERROR_ALERT_CHANNEL_ID = int(
+        os.getenv("ERROR_ALERT_CHANNEL_ID", "0")
+    ) or int(os.getenv("AUDIT_LOG_CHANNEL_ID", "0"))
+
     # Settings
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))
     PAYMENT_DEADLINE_HOURS = int(os.getenv("PAYMENT_DEADLINE_HOURS", "24"))

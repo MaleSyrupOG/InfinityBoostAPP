@@ -1,10 +1,18 @@
 import discord
 from discord.ext import commands
 import asyncio
+import logging
 import os
 from aiohttp import web
 from config import Config
 from api_client import BackendAPIClient
+from error_handler import setup_error_handler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 # Bot setup with intents
 intents = discord.Intents.default()
@@ -29,6 +37,9 @@ class WoWBoostBot(commands.Bot):
             bot_api_key=Config.BOT_API_KEY,
         )
         await self.api_client.start()
+
+        # Register global tree error handler (responds to every interaction)
+        setup_error_handler(self)
 
         # Load cogs
         cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser"]
