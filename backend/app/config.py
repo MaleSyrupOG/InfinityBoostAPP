@@ -1,8 +1,10 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
     app_name: str = "Infinity Boost"
     debug: bool = False
 
@@ -44,10 +46,6 @@ class Settings(BaseSettings):
 
     # ngrok domain (for public access)
     ngrok_domain: str = ""
-
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
 
 
 @lru_cache()
