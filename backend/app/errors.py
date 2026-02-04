@@ -1,0 +1,155 @@
+"""Global exception handlers, error type taxonomy, and validation helpers.
+
+Provides structured JSON error responses for all unhandled exceptions.
+Every error response includes both the new ``error`` envelope and a
+top-level ``detail`` field for backward compatibility with the existing
+frontend error handling (``error.response?.data?.detail``).
+"""
+
+import logging
+from enum import Enum
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+
+logger = logging.getLogger(__name__)
+
+
+class ErrorType(str, Enum):
+    """Canonical error type taxonomy used in structured error responses."""
+
+    VALIDATION_ERROR = "validation_error"
+    AUTHENTICATION_ERROR = "authentication_error"
+    AUTHORIZATION_ERROR = "authorization_error"
+    NOT_FOUND = "not_found"
+    RATE_LIMITED = "rate_limited"
+    CONFLICT = "conflict"
+    BAD_REQUEST = "bad_request"
+    INTERNAL_ERROR = "internal_error"
+    SERVICE_UNAVAILABLE = "service_unavailable"
+
+
+STATUS_TO_TYPE: dict[int, str] = {
+    400: ErrorType.BAD_REQUEST,
+    401: ErrorType.AUTHENTICATION_ERROR,
+    403: ErrorType.AUTHORIZATION_ERROR,
+    404: ErrorType.NOT_FOUND,
+    409: ErrorType.CONFLICT,
+    422: ErrorType.VALIDATION_ERROR,
+    429: ErrorType.RATE_LIMITED,
+    500: ErrorType.INTERNAL_ERROR,
+    503: ErrorType.SERVICE_UNAVAILABLE,
+}
+
+
+def _build_error_body(
+    error_type: str,
+    message: str,
+    fields: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Build the standard error response body.
+
+    Returns a dict with both the ``error`` envelope (new format) and a
+    top-level ``detail`` field (legacy format) so the frontend continues
+    working without changes.
+    """
+    error_obj: dict[str, Any] = {
+        "type": error_type,
+        "message": message,
+    }
+    if fields is not None:
+        error_obj["fields"] = fields
+
+    return {
+        "error": error_obj,
+        "detail": message,
+    }
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    """Register global exception handlers on the FastAPI application.
+
+    Handlers:
+        * ``HTTPException`` -- maps status code to error type via
+          :data:`STATUS_TO_TYPE` and returns a structured JSON body.
+        * ``RequestValidationError`` -- returns 422 with per-field error
+          details.
+        * ``Exception`` (catch-all) -- logs the full traceback and returns
+          a generic 500 with no internal details exposed.
+    """
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(
+        request: Request, exc: HTTPException
+    ) -> JSONResponse:
+        error_type = STATUS_TO_TYPE.get(exc.status_code, ErrorType.INTERNAL_ERROR)
+        detail_msg = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        body = _build_error_body(error_type, detail_msg)
+        # Preserve original detail for complex (non-string) details used by
+        # validation-style HTTPExceptions raised manually in routers.
+        body["detail"] = exc.detail
+        return JSONResponse(status_code=exc.status_code, content=body)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        fields: list[dict[str, str]] = []
+        for err in exc.errors():
+            loc = err.get("loc", ())
+            # Build a dot-separated field path, skipping the first element
+            # (which is usually "body", "query", or "path").
+            field_path = ".".join(str(part) for part in loc[1:]) if len(loc) > 1 else ".".join(str(part) for part in loc)
+            fields.append({
+                "field": field_path,
+                "message": err.get("msg", "Invalid value"),
+            })
+
+        body = _build_error_body(
+            ErrorType.VALIDATION_ERROR,
+            "Validation failed",
+            fields=fields,
+        )
+        # Legacy detail: full error list for backward compatibility
+        body["detail"] = exc.errors()
+        return JSONResponse(status_code=422, content=body)
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        logger.error(
+            "Unhandled exception on %s %s",
+            request.method,
+            request.url.path,
+            exc_info=True,
+        )
+        body = _build_error_body(
+            ErrorType.INTERNAL_ERROR,
+            "Internal server error",
+        )
+        return JSONResponse(status_code=500, content=body)
+
+
+def validate_enum(value: str, enum_class: type, field_name: str) -> Any:
+    """Validate that *value* is a valid member of *enum_class*.
+
+    Returns the enum member on success.  Raises :class:`HTTPException`
+    with status 422 and a descriptive message listing valid values on
+    failure.
+
+    Usage::
+
+        status = validate_enum(raw_status, OrderStatus, "status")
+    """
+    try:
+        return enum_class(value)
+    except (ValueError, KeyError):
+        valid = ", ".join(e.value for e in enum_class)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid {field_name} '{value}'. Valid values: {valid}",
+        )
