@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 3 in progress - Backend Dependencies (Safe).
+**Current focus:** Phase 3 complete - Backend Dependencies (Safe). Ready for Phase 4.
 
 ## Current Position
 
 Phase: 3 of 10 (Backend Dependencies - Safe)
-Plan: 1 of 1 in current phase
-Status: In progress
-Last activity: 2026-02-04 -- Completed 03-01-PLAN.md (DB Stack Upgrade & Alembic Bootstrap)
+Plan: 2 of 2 in current phase
+Status: Phase complete
+Last activity: 2026-02-04 -- Completed 03-02-PLAN.md (Network Stack Upgrade)
 
-Progress: [█████████░] ~30% (9 plans of ~30 estimated total)
+Progress: [███████████░] ~37% (10 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 9
-- Average duration: ~4.2 min
-- Total execution time: ~0.62 hours
+- Total plans completed: 10
+- Average duration: ~3.9 min
+- Total execution time: ~0.65 hours
 
 **By Phase:**
 
@@ -29,11 +29,11 @@ Progress: [█████████░] ~30% (9 plans of ~30 estimated total)
 |-------|-------|-------|----------|
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
 | 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
-| 03 - Backend Dependencies (Safe) | 1/? | ~5.5 min | ~5.5 min |
+| 03 - Backend Dependencies (Safe) | 2/2 | ~6.5 min | ~3.3 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-04 (~1.5 min), 02-03 (~8 min), 02-05 (~9 min), 03-01 (~5.5 min)
-- Trend: Steady execution pace; 03-01 included 42-table baseline migration generation
+- Last 5 plans: 02-03 (~8 min), 02-05 (~9 min), 03-01 (~5.5 min), 03-02 (~1 min)
+- Trend: Phase 3 completed efficiently; network upgrade required zero code changes
 
 *Updated after each plan completion*
 
@@ -74,6 +74,10 @@ Recent decisions affecting current work:
 - [03-01-D1]: Remove future=True from create_async_engine (no-op in SA 2.0+, deprecation warning in future)
 - [03-01-D2]: Manual baseline migration instead of autogenerate (DB on VPS, not locally accessible)
 - [03-01-D3]: Baseline uses alembic stamp for production (tables already exist, stamp without DDL)
+- [03-02-D1]: aiohttp 3.11.11 not 3.13.x (limits blast radius; avoids timeout + SSL default changes)
+- [03-02-D2]: websockets 14.2 not 16.0 (avoids proxy detection change in 15.0; uvicorn compatible)
+- [03-02-D3]: discord.py 2.6.4 latest 2.x (no breaking changes; same aiohttp constraint)
+- [03-02-D4]: Zero code changes for network upgrades (headers dict, leading-slash URLs all compatible)
 
 ### Pending Todos
 
@@ -82,11 +86,11 @@ Recent decisions affecting current work:
 ### Blockers/Concerns
 
 - Production database schema baseline must be verified against model definitions during deployment (potential drift since create_all)
-- discord.py DynamicItem pattern needs verification against v2.6.4 during Phase 9 planning
+- discord.py DynamicItem not used in codebase (verified 03-02); if adopted in Phase 9, use 2.6.4 API
 - react-helmet-async React 19 compatibility unconfirmed (Phase 6 risk)
 
 ## Session Continuity
 
-Last session: 2026-02-04T16:24:40Z
-Stopped at: Completed 03-01-PLAN.md (DB Stack Upgrade & Alembic Bootstrap)
+Last session: 2026-02-04T17:19:33Z
+Stopped at: Completed 03-02-PLAN.md (Network Stack Upgrade) -- Phase 3 complete
 Resume file: None
