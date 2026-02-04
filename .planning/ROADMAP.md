@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
 - [x] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
-- [ ] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
+- [x] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
 - [ ] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
 - [ ] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
 - [ ] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
@@ -73,8 +73,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 03-01-PLAN.md -- DB stack upgrade (SQLAlchemy 2.0.46, asyncpg 0.31.0, Alembic 1.18.3 bootstrap) and verification script
-- [ ] 03-02-PLAN.md -- Network stack upgrade (discord.py 2.6.4, aiohttp 3.11.11, websockets 14.2) and full verification
+- [x] 03-01-PLAN.md -- DB stack upgrade (SQLAlchemy 2.0.46, asyncpg 0.31.0, Alembic 1.18.3 bootstrap) and verification script
+- [x] 03-02-PLAN.md -- Network stack upgrade (discord.py 2.6.4, aiohttp 3.11.11, websockets 14.2) and full verification
 
 ### Phase 4: Backend Dependencies (Breaking)
 **Goal**: Backend runs on latest FastAPI/Pydantic/uvicorn stack with python-jose replaced by PyJWT
@@ -197,7 +197,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 |-------|----------------|--------|-----------|
 | 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
 | 2. Error Handling & Resilience | 5/5 | Complete | 2026-02-04 |
-| 3. Backend Dependencies (Safe) | 0/2 | Not started | - |
+| 3. Backend Dependencies (Safe) | 2/2 | Complete | 2026-02-04 |
 | 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
 | 5. Frontend Dependencies (Safe) | 0/1 | Not started | - |
 | 6. React 19 Migration | 0/2 | Not started | - |
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 3 planning*
+*Last updated: 2026-02-04 after Phase 3 completion*

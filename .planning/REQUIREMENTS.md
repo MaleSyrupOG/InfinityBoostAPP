@@ -28,12 +28,12 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Backend Dependencies
 
-- [ ] **BDEP-01**: SQLAlchemy upgraded from 2.0.25 to 2.0.46
-- [ ] **BDEP-02**: asyncpg upgraded from 0.29.0 to 0.31.0
-- [ ] **BDEP-03**: Alembic upgraded from 1.13.1 to 1.18.3
-- [ ] **BDEP-04**: discord.py upgraded from 2.3.2 to 2.6.4
-- [ ] **BDEP-05**: aiohttp upgraded to latest stable
-- [ ] **BDEP-06**: websockets upgraded to latest stable
+- [x] **BDEP-01**: SQLAlchemy upgraded from 2.0.25 to 2.0.46
+- [x] **BDEP-02**: asyncpg upgraded from 0.29.0 to 0.31.0
+- [x] **BDEP-03**: Alembic upgraded from 1.13.1 to 1.18.3
+- [x] **BDEP-04**: discord.py upgraded from 2.3.2 to 2.6.4
+- [x] **BDEP-05**: aiohttp upgraded to latest stable
+- [x] **BDEP-06**: websockets upgraded to latest stable
 - [ ] **BDEP-07**: FastAPI upgraded from 0.109.0 to 0.128.0
 - [ ] **BDEP-08**: Pydantic upgraded from 2.5.3 to 2.12.5
 - [ ] **BDEP-09**: pydantic-settings upgraded to latest compatible version
@@ -134,12 +134,12 @@ Deferred to future release. Tracked but not in current roadmap.
 | ERRH-05 | Phase 2 | Complete |
 | ERRH-06 | Phase 2 | Complete |
 | ERRH-07 | Phase 2 | Complete |
-| BDEP-01 | Phase 3 | Pending |
-| BDEP-02 | Phase 3 | Pending |
-| BDEP-03 | Phase 3 | Pending |
-| BDEP-04 | Phase 3 | Pending |
-| BDEP-05 | Phase 3 | Pending |
-| BDEP-06 | Phase 3 | Pending |
+| BDEP-01 | Phase 3 | Complete |
+| BDEP-02 | Phase 3 | Complete |
+| BDEP-03 | Phase 3 | Complete |
+| BDEP-04 | Phase 3 | Complete |
+| BDEP-05 | Phase 3 | Complete |
+| BDEP-06 | Phase 3 | Complete |
 | BDEP-07 | Phase 4 | Pending |
 | BDEP-08 | Phase 4 | Pending |
 | BDEP-09 | Phase 4 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 2 completion*
+*Last updated: 2026-02-04 after Phase 3 completion*
