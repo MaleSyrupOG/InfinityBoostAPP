@@ -4,6 +4,7 @@ import asyncio
 import os
 from aiohttp import web
 from config import Config
+from api_client import BackendAPIClient
 
 # Bot setup with intents
 intents = discord.Intents.default()
@@ -19,8 +20,16 @@ class WoWBoostBot(commands.Bot):
             intents=intents,
             help_command=None
         )
+        self.api_client: BackendAPIClient | None = None
 
     async def setup_hook(self):
+        # Create and start the shared HTTP client for backend communication
+        self.api_client = BackendAPIClient(
+            base_url=Config.API_URL,
+            bot_api_key=Config.BOT_API_KEY,
+        )
+        await self.api_client.start()
+
         # Load cogs
         cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser"]
         for cog in cog_files:
@@ -48,6 +57,11 @@ class WoWBoostBot(commands.Bot):
                 name="for /services"
             )
         )
+
+    async def close(self):
+        if self.api_client is not None:
+            await self.api_client.close()
+        await super().close()
 
 
 bot = WoWBoostBot()
@@ -608,14 +622,14 @@ async def handle_new_advertiser_application(request):
 
                 # Save message ID for later deletion when reviewed
                 try:
-                    async with httpx.AsyncClient() as client:
-                        await client.patch(
-                            f"{Config.API_URL}/bot/advertiser-applications/{application_id}/message",
-                            json={"discord_message_id": str(message.id)},
-                            headers={"X-Bot-Key": Config.BOT_API_KEY},
-                            timeout=10.0
-                        )
-                    print(f"[Webhook] Saved message ID {message.id} for advertiser application {application_id}")
+                    async with bot.api_client.session.patch(
+                        f"/bot/advertiser-applications/{application_id}/message",
+                        json={"discord_message_id": str(message.id)},
+                    ) as resp:
+                        if resp.status == 200:
+                            print(f"[Webhook] Saved message ID {message.id} for advertiser application {application_id}")
+                        else:
+                            print(f"[Webhook] Failed to save message ID: HTTP {resp.status}")
                 except Exception as e:
                     print(f"[Webhook] Failed to save message ID: {e}")
 
