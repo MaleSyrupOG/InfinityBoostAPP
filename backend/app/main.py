@@ -60,41 +60,6 @@ from app.websocket import manager
 from app.services.auth import decode_token
 
 
-# Rate limiting middleware
-class RateLimitMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app, requests_per_minute: int = 60):
-        super().__init__(app)
-        self.requests_per_minute = requests_per_minute
-        self.requests = defaultdict(list)
-
-    async def dispatch(self, request: Request, call_next):
-        # Get client IP
-        client_ip = request.client.host if request.client else "unknown"
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            client_ip = forwarded.split(",")[0].strip()
-
-        now = time.time()
-        minute_ago = now - 60
-
-        # Clean old requests
-        self.requests[client_ip] = [
-            req_time for req_time in self.requests[client_ip]
-            if req_time > minute_ago
-        ]
-
-        # Check rate limit
-        if len(self.requests[client_ip]) >= self.requests_per_minute:
-            return Response(
-                content='{"detail": "Rate limit exceeded. Please try again later."}',
-                status_code=429,
-                media_type="application/json"
-            )
-
-        self.requests[client_ip].append(now)
-        return await call_next(request)
-
-
 # Security headers middleware
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -231,53 +196,8 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
         return response
 
 
-# Failed login attempt tracking
-class LoginAttemptTracker:
-    def __init__(self, max_attempts: int = 5, lockout_minutes: int = 15):
-        self.max_attempts = max_attempts
-        self.lockout_minutes = lockout_minutes
-        self.attempts = defaultdict(list)  # IP -> list of timestamps
-        self.lockouts = {}  # IP -> lockout expiry timestamp
-
-    def is_locked_out(self, ip: str) -> bool:
-        if ip in self.lockouts:
-            if time.time() < self.lockouts[ip]:
-                return True
-            else:
-                del self.lockouts[ip]
-        return False
-
-    def record_attempt(self, ip: str, success: bool):
-        now = time.time()
-
-        if success:
-            # Clear attempts on successful login
-            self.attempts[ip] = []
-            if ip in self.lockouts:
-                del self.lockouts[ip]
-            return
-
-        # Record failed attempt
-        self.attempts[ip].append(now)
-
-        # Clean old attempts (older than lockout period)
-        cutoff = now - (self.lockout_minutes * 60)
-        self.attempts[ip] = [t for t in self.attempts[ip] if t > cutoff]
-
-        # Check if should be locked out
-        if len(self.attempts[ip]) >= self.max_attempts:
-            self.lockouts[ip] = now + (self.lockout_minutes * 60)
-            audit_logger.warning(f"[SECURITY] IP {ip} locked out after {self.max_attempts} failed login attempts")
-
-    def get_remaining_attempts(self, ip: str) -> int:
-        now = time.time()
-        cutoff = now - (self.lockout_minutes * 60)
-        recent_attempts = [t for t in self.attempts.get(ip, []) if t > cutoff]
-        return max(0, self.max_attempts - len(recent_attempts))
-
-
-# Global login tracker instance
-login_tracker = LoginAttemptTracker(max_attempts=5, lockout_minutes=15)
+# Global login tracker instance (imported by routers/auth.py)
+login_tracker = BoundedLoginTracker(max_attempts=5, lockout_minutes=15, max_entries=10_000)
 
 
 async def _check_db() -> tuple[bool, str]:
@@ -438,6 +358,18 @@ async def lifespan(app: FastAPI):
     await init_db()
     logger.info("DB connected")
 
+    # Force-build the middleware stack so BoundedRateLimiter is instantiated
+    # and its singleton reference is available for lifecycle management.
+    app.build_middleware_stack()
+    rate_limiter = BoundedRateLimiter.get_instance()
+    if rate_limiter is not None:
+        rate_limiter.start_cleanup()
+    else:
+        logger.warning("BoundedRateLimiter instance not found; cleanup task not started")
+
+    # Start login tracker cleanup task
+    login_tracker.start_cleanup()
+
     # Start SLA monitoring background task
     sla_task = asyncio.create_task(sla_monitoring_task())
     logger.info("SLA monitor started")
@@ -453,7 +385,12 @@ async def lifespan(app: FastAPI):
     ws_count = await manager.close_all()
     logger.info("Closed %d WebSocket connections", ws_count)
 
-    # 2. Cancel SLA monitor
+    # 2. Stop bounded rate limiter and login tracker cleanup tasks
+    if rate_limiter is not None:
+        await rate_limiter.stop_cleanup()
+    await login_tracker.stop_cleanup()
+
+    # 3. Cancel SLA monitor
     sla_task.cancel()
     try:
         await sla_task
@@ -461,7 +398,7 @@ async def lifespan(app: FastAPI):
         pass
     logger.info("SLA monitor stopped")
 
-    # 3. Dispose database engine
+    # 4. Dispose database engine
     from app.database import engine
     await engine.dispose()
     logger.info("DB connections closed")
@@ -513,8 +450,8 @@ app.add_middleware(HTTPSRedirectMiddleware)
 # Add audit logging middleware
 app.add_middleware(AuditLogMiddleware)
 
-# Add rate limiting middleware (120 requests per minute per IP)
-app.add_middleware(RateLimitMiddleware, requests_per_minute=120)
+# Add rate limiting middleware (120 requests per minute per IP, 50K entry cap)
+app.add_middleware(BoundedRateLimiter, requests_per_minute=120, max_entries=50_000)
 
 # Include routers
 app.include_router(auth_router)

@@ -41,6 +41,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
     _WINDOW_SECONDS: float = 60.0
     _SWEEP_INTERVAL: float = 60.0
+    _instance: BoundedRateLimiter | None = None
 
     def __init__(
         self,
@@ -53,6 +54,15 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         self.max_entries = max_entries
         self.requests: dict[str, list[float]] = {}
         self._cleanup_task: asyncio.Task[None] | None = None
+        BoundedRateLimiter._instance = self
+
+    @classmethod
+    def get_instance(cls) -> BoundedRateLimiter | None:
+        """Return the singleton instance created by ``add_middleware``.
+
+        Returns ``None`` if the middleware stack has not been built yet.
+        """
+        return cls._instance
 
     # -- lifecycle -----------------------------------------------------------
 
