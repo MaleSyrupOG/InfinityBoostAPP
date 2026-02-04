@@ -10,29 +10,29 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 2 of 10 (Error Handling & Resilience)
-Plan: 1 of 5 in current phase
+Plan: 2 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-04 -- Completed 02-01-PLAN.md (Error Handling Foundation)
+Last activity: 2026-02-04 -- Completed 02-02-PLAN.md (Bounded Rate Limiter & Login Tracker)
 
-Progress: [████░░░░░░] ~13% (4 plans of ~30 estimated total)
+Progress: [████░░░░░░] ~17% (5 plans of ~30 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 4
-- Average duration: ~2.8 min
-- Total execution time: ~0.19 hours
+- Total plans completed: 5
+- Average duration: ~3.5 min
+- Total execution time: ~0.29 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
-| 02 - Error Handling & Resilience | 1/5 | ~4.5 min | ~4.5 min |
+| 02 - Error Handling & Resilience | 2/5 | ~13 min | ~6.5 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (~1.5 min), 01-02 (~2 min), 01-03 (~3 min), 02-01 (~4.5 min)
-- Trend: Consistent
+- Last 5 plans: 01-02 (~2 min), 01-03 (~3 min), 02-01 (~4.5 min), 02-02 (~8.5 min)
+- Trend: Slightly increasing (more complex middleware refactoring)
 
 *Updated after each plan completion*
 
@@ -58,6 +58,9 @@ Recent decisions affecting current work:
 - [02-01-D1]: Dual error format (error envelope + legacy detail) for backward compatibility with 16+ frontend locations
 - [02-01-D2]: PII redaction on both record.msg and record.args to catch %-format logging patterns
 - [02-01-D3]: settings = get_settings() moved before logging setup for debug flag access
+- [02-02-D1]: Class-level _instance singleton for BoundedRateLimiter lifecycle management
+- [02-02-D2]: Force-build middleware stack in lifespan via app.build_middleware_stack()
+- [02-02-D3]: Rate limiter returns structured error with both error.type and detail fields
 
 ### Pending Todos
 
@@ -71,6 +74,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-02-04T00:07:57Z
-Stopped at: Completed 02-01-PLAN.md (Error Handling Foundation)
+Last session: 2026-02-04T00:13:00Z
+Stopped at: Completed 02-02-PLAN.md (Bounded Rate Limiter & Login Tracker)
 Resume file: None
