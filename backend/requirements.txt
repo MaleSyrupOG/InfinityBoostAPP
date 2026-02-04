@@ -6,10 +6,10 @@ pydantic==2.12.5
 pydantic-settings==2.12.0
 PyJWT[cryptography]==2.11.0
 httpx==0.28.1
-python-multipart==0.0.6
+python-multipart==0.0.22
 alembic==1.18.3
 websockets==14.2
-aiofiles==23.2.1
-pywebpush==1.14.0
+aiofiles==25.1.0
+pywebpush==2.2.0
 aiohttp==3.11.11
 filetype==1.2.0
