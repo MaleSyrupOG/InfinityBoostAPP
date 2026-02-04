@@ -1,0 +1,328 @@
+"""Bounded rate limiting and login attempt tracking middleware.
+
+Replaces the unbounded defaultdict-based implementations with capped
+dictionaries, TTL-based eviction, and periodic cleanup tasks.  All
+timestamps use ``time.monotonic()`` to avoid clock-skew from NTP
+adjustments.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Callable
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+logger = logging.getLogger("app")
+
+# ---------------------------------------------------------------------------
+# BoundedRateLimiter
+# ---------------------------------------------------------------------------
+
+
+class BoundedRateLimiter(BaseHTTPMiddleware):
+    """Per-IP rate limiter with bounded memory and periodic eviction.
+
+    Parameters
+    ----------
+    app:
+        The ASGI application.
+    requests_per_minute:
+        Maximum allowed requests per 60-second sliding window.
+    max_entries:
+        Hard cap on the number of tracked IPs.  When the cap is reached
+        an eager eviction sweep runs; if no entries can be evicted the
+        request is rejected with 429.
+    """
+
+    _WINDOW_SECONDS: float = 60.0
+    _SWEEP_INTERVAL: float = 60.0
+
+    def __init__(
+        self,
+        app: object,
+        requests_per_minute: int = 60,
+        max_entries: int = 50_000,
+    ) -> None:
+        super().__init__(app)
+        self.requests_per_minute = requests_per_minute
+        self.max_entries = max_entries
+        self.requests: dict[str, list[float]] = {}
+        self._cleanup_task: asyncio.Task[None] | None = None
+
+    # -- lifecycle -----------------------------------------------------------
+
+    def start_cleanup(self) -> None:
+        """Start the periodic eviction background task.
+
+        Must be called during application startup (inside the lifespan
+        context manager).
+        """
+        self._cleanup_task = asyncio.create_task(self._periodic_cleanup())
+        logger.info(
+            "BoundedRateLimiter cleanup task started "
+            "(sweep every %.0fs, max_entries=%d)",
+            self._SWEEP_INTERVAL,
+            self.max_entries,
+        )
+
+    async def stop_cleanup(self) -> None:
+        """Cancel the periodic eviction task.
+
+        Must be awaited during application shutdown.
+        """
+        if self._cleanup_task is not None:
+            self._cleanup_task.cancel()
+            try:
+                await self._cleanup_task
+            except asyncio.CancelledError:
+                pass
+            self._cleanup_task = None
+            logger.info("BoundedRateLimiter cleanup task stopped")
+
+    # -- eviction ------------------------------------------------------------
+
+    async def _periodic_cleanup(self) -> None:
+        """Run ``_evict_expired`` every ``_SWEEP_INTERVAL`` seconds."""
+        while True:
+            await asyncio.sleep(self._SWEEP_INTERVAL)
+            self._evict_expired()
+
+    def _evict_expired(self) -> None:
+        """Remove entries whose timestamps are all older than the window.
+
+        Key collection and deletion happen in the same synchronous call
+        to avoid ``RuntimeError: dictionary changed size during iteration``.
+        """
+        cutoff = time.monotonic() - self._WINDOW_SECONDS
+        stale_keys = [
+            ip
+            for ip, timestamps in self.requests.items()
+            if all(t <= cutoff for t in timestamps)
+        ]
+        for ip in stale_keys:
+            del self.requests[ip]
+        if stale_keys:
+            logger.debug(
+                "BoundedRateLimiter evicted %d stale entries", len(stale_keys)
+            )
+
+    # -- dispatch ------------------------------------------------------------
+
+    async def dispatch(
+        self, request: Request, call_next: Callable
+    ) -> Response:
+        client_ip = self._extract_ip(request)
+        now = time.monotonic()
+        cutoff = now - self._WINDOW_SECONDS
+
+        # If this is a new IP and we are at capacity, try to evict first.
+        if client_ip not in self.requests and len(self.requests) >= self.max_entries:
+            self._evict_expired()
+            if len(self.requests) >= self.max_entries:
+                return Response(
+                    content=(
+                        '{"error":{"type":"rate_limited",'
+                        '"message":"Rate limit exceeded. Please try again later."},'
+                        '"detail":"Rate limit exceeded. Please try again later."}'
+                    ),
+                    status_code=429,
+                    media_type="application/json",
+                )
+
+        # Filter to recent timestamps for this IP.
+        recent = [t for t in self.requests.get(client_ip, []) if t > cutoff]
+
+        if len(recent) >= self.requests_per_minute:
+            return Response(
+                content=(
+                    '{"error":{"type":"rate_limited",'
+                    '"message":"Rate limit exceeded. Please try again later."},'
+                    '"detail":"Rate limit exceeded. Please try again later."}'
+                ),
+                status_code=429,
+                media_type="application/json",
+            )
+
+        recent.append(now)
+        self.requests[client_ip] = recent
+        return await call_next(request)
+
+    # -- helpers -------------------------------------------------------------
+
+    @staticmethod
+    def _extract_ip(request: Request) -> str:
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+        return request.client.host if request.client else "unknown"
+
+
+# ---------------------------------------------------------------------------
+# BoundedLoginTracker
+# ---------------------------------------------------------------------------
+
+
+class BoundedLoginTracker:
+    """Per-IP failed-login tracker with bounded memory and automatic cleanup.
+
+    Parameters
+    ----------
+    max_attempts:
+        Number of failed attempts within ``lockout_minutes`` before lockout.
+    lockout_minutes:
+        Duration of the lockout window **and** the sliding window for
+        counting failed attempts.
+    max_entries:
+        Hard cap on the number of tracked IPs (attempts + lockouts combined).
+    """
+
+    _SWEEP_INTERVAL: float = 60.0
+
+    def __init__(
+        self,
+        max_attempts: int = 5,
+        lockout_minutes: int = 15,
+        max_entries: int = 10_000,
+    ) -> None:
+        self.max_attempts = max_attempts
+        self.lockout_minutes = lockout_minutes
+        self.lockout_seconds: float = lockout_minutes * 60.0
+        self.max_entries = max_entries
+        self.attempts: dict[str, list[float]] = {}
+        self.lockouts: dict[str, float] = {}
+        self._cleanup_task: asyncio.Task[None] | None = None
+
+    # -- lifecycle -----------------------------------------------------------
+
+    def start_cleanup(self) -> None:
+        """Start the periodic eviction background task."""
+        self._cleanup_task = asyncio.create_task(self._periodic_cleanup())
+        logger.info(
+            "BoundedLoginTracker cleanup task started "
+            "(sweep every %.0fs, max_entries=%d)",
+            self._SWEEP_INTERVAL,
+            self.max_entries,
+        )
+
+    async def stop_cleanup(self) -> None:
+        """Cancel the periodic eviction task."""
+        if self._cleanup_task is not None:
+            self._cleanup_task.cancel()
+            try:
+                await self._cleanup_task
+            except asyncio.CancelledError:
+                pass
+            self._cleanup_task = None
+            logger.info("BoundedLoginTracker cleanup task stopped")
+
+    # -- eviction ------------------------------------------------------------
+
+    async def _periodic_cleanup(self) -> None:
+        while True:
+            await asyncio.sleep(self._SWEEP_INTERVAL)
+            self._evict_stale()
+
+    def _evict_stale(self) -> None:
+        """Remove expired lockouts (full reset) and stale attempt records.
+
+        Expired lockout means the IP gets a *full reset*: both the lockout
+        and the attempt history are deleted so the user starts fresh.
+        """
+        now = time.monotonic()
+
+        # Phase 1: collect expired lockouts and fully reset them.
+        expired_lockout_ips = [
+            ip for ip, expiry in self.lockouts.items() if expiry <= now
+        ]
+        for ip in expired_lockout_ips:
+            del self.lockouts[ip]
+            self.attempts.pop(ip, None)
+
+        # Phase 2: collect attempt entries with all timestamps beyond window.
+        cutoff = now - self.lockout_seconds
+        stale_attempt_ips = [
+            ip
+            for ip, timestamps in self.attempts.items()
+            if all(t <= cutoff for t in timestamps)
+        ]
+        for ip in stale_attempt_ips:
+            del self.attempts[ip]
+
+        evicted = len(expired_lockout_ips) + len(stale_attempt_ips)
+        if evicted:
+            logger.debug(
+                "BoundedLoginTracker evicted %d entries "
+                "(%d expired lockouts, %d stale attempts)",
+                evicted,
+                len(expired_lockout_ips),
+                len(stale_attempt_ips),
+            )
+
+    # -- public API ----------------------------------------------------------
+
+    def is_locked_out(self, ip: str) -> bool:
+        """Return ``True`` if *ip* is currently locked out.
+
+        If the lockout has expired, the IP is fully reset (lockout **and**
+        attempt history deleted) and ``False`` is returned.
+        """
+        if ip not in self.lockouts:
+            return False
+        if time.monotonic() < self.lockouts[ip]:
+            return True
+        # Expired -- full reset.
+        del self.lockouts[ip]
+        self.attempts.pop(ip, None)
+        return False
+
+    def record_attempt(self, ip: str, success: bool) -> None:
+        """Record a login attempt for *ip*.
+
+        On success the IP's history is fully cleared.  On failure the
+        attempt is appended, and if the threshold is reached a lockout
+        is set.
+        """
+        if success:
+            self.attempts.pop(ip, None)
+            self.lockouts.pop(ip, None)
+            return
+
+        now = time.monotonic()
+
+        # Capacity check for new IPs.
+        if ip not in self.attempts and len(self.attempts) >= self.max_entries:
+            self._evict_stale()
+            if len(self.attempts) >= self.max_entries:
+                logger.warning(
+                    "BoundedLoginTracker at capacity (%d); "
+                    "dropping attempt for IP %s",
+                    self.max_entries,
+                    ip,
+                )
+                return
+
+        self.attempts.setdefault(ip, []).append(now)
+
+        # Keep only timestamps within the lockout window.
+        cutoff = now - self.lockout_seconds
+        self.attempts[ip] = [t for t in self.attempts[ip] if t > cutoff]
+
+        if len(self.attempts[ip]) >= self.max_attempts:
+            self.lockouts[ip] = now + self.lockout_seconds
+            logger.warning(
+                "[SECURITY] IP %s locked out after %d failed login attempts",
+                ip,
+                self.max_attempts,
+            )
+
+    def get_remaining_attempts(self, ip: str) -> int:
+        """Return how many failed attempts remain before lockout."""
+        now = time.monotonic()
+        cutoff = now - self.lockout_seconds
+        recent = [t for t in self.attempts.get(ip, []) if t > cutoff]
+        return max(0, self.max_attempts - len(recent))
