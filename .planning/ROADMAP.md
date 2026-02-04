@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
 - [x] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
 - [x] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
-- [ ] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
+- [x] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
 - [ ] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
 - [ ] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
 - [ ] **Phase 8: Multi-Booster Data Model** - Junction table, required_boosters field, group assembly state machine
@@ -105,7 +105,7 @@ Plans:
 **Plans**: 1 plan
 
 Plans:
-- [ ] 05-01-PLAN.md -- Full npm outdated audit, safe dependency upgrades (plugin-react v5, TanStack Query, axios, autoprefixer), build and route verification
+- [x] 05-01-PLAN.md -- Full npm outdated audit, safe dependency upgrades (plugin-react v5, TanStack Query, axios, autoprefixer), build and route verification
 
 ### Phase 6: React 19 Migration
 **Goal**: Frontend runs on React 19 with updated router and all pages functional
@@ -199,7 +199,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 2. Error Handling & Resilience | 5/5 | Complete | 2026-02-04 |
 | 3. Backend Dependencies (Safe) | 2/2 | Complete | 2026-02-04 |
 | 4. Backend Dependencies (Breaking) | 3/3 | Complete | 2026-02-04 |
-| 5. Frontend Dependencies (Safe) | 0/1 | Not started | - |
+| 5. Frontend Dependencies (Safe) | 1/1 | Complete | 2026-02-04 |
 | 6. React 19 Migration | 0/2 | Not started | - |
 | 7. Code Quality & Testing | 0/5 | Not started | - |
 | 8. Multi-Booster Data Model | 0/2 | Not started | - |
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 4 completion*
+*Last updated: 2026-02-04 after Phase 5 completion*

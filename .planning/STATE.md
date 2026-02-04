@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 4 complete - Backend Dependencies (Breaking). Ready for Phase 5.
+**Current focus:** Phase 5 complete - Frontend Dependencies (Safe). Ready for Phase 6.
 
 ## Current Position
 
-Phase: 4 of 10 (Backend Dependencies - Breaking)
-Plan: 3 of 3 in current phase
+Phase: 5 of 10 (Frontend Dependencies - Safe)
+Plan: 1 of 1 in current phase
 Status: Phase complete
-Last activity: 2026-02-04 -- Completed 04-03-PLAN.md (Remaining Upgrades + Verification Script)
+Last activity: 2026-02-04 -- Completed 05-01-PLAN.md (Safe Frontend Dependency Upgrades)
 
-Progress: [██████████████░] ~48% (13 plans of ~27 estimated total)
+Progress: [███████████████░] ~52% (14 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 13
-- Average duration: ~3.9 min
-- Total execution time: ~0.84 hours
+- Total plans completed: 14
+- Average duration: ~4.0 min
+- Total execution time: ~0.93 hours
 
 **By Phase:**
 
@@ -31,10 +31,11 @@ Progress: [██████████████░] ~48% (13 plans of ~27 
 | 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
 | 03 - Backend Dependencies (Safe) | 2/2 | ~6.5 min | ~3.3 min |
 | 04 - Backend Dependencies (Breaking) | 3/3 | ~12 min | ~4 min |
+| 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 
 **Recent Trend:**
-- Last 5 plans: 03-02 (~1 min), 04-01 (~8 min), 04-02 (~2 min), 04-03 (~2 min)
-- Trend: 04-03 fast -- zero code changes needed, just version pins and verification script updates
+- Last 5 plans: 04-01 (~8 min), 04-02 (~2 min), 04-03 (~2 min), 05-01 (~6 min)
+- Trend: 05-01 moderate -- plugin-react major version upgrade + Docker build + route smoke test
 
 *Updated after each plan completion*
 
@@ -88,6 +89,11 @@ Recent decisions affecting current work:
 - [04-03-D1]: Zero code changes for aiofiles, pywebpush, python-multipart upgrades (API compatibility confirmed)
 - [04-03-D2]: Auth endpoint check accepts 401/403/405/200 as success (proves endpoint routing works)
 - [04-03-D3]: Schema serialization check accepts 401 as success (auth-gated endpoint still validates routing)
+- [05-01-D1]: Caret ranges updated to reflect installed versions for readability
+- [05-01-D2]: No resolve.dedupe needed after plugin-react v5 (single react instance in flat dep tree)
+- [05-01-D3]: react-router-dom 6.30.3 patch included as safe (v7 excluded as Phase 6)
+- [05-01-D4]: esbuild CVE accepted -- dev-only, fix requires vite v7 (deferred to v2)
+- [05-01-D5]: Curl smoke test over Playwright (SPA serves same HTML for all routes)
 
 ### Pending Todos
 
@@ -99,9 +105,10 @@ Recent decisions affecting current work:
 - discord.py DynamicItem not used in codebase (verified 03-02); if adopted in Phase 9, use 2.6.4 API
 - react-helmet-async React 19 compatibility unconfirmed (Phase 6 risk)
 - websockets was upgraded to 16.0 by uvicorn 0.40.0 dependency resolver (overrides 14.2 pin from 03-02; monitor for proxy detection issues)
+- esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server -- requires vite v7 to fix (deferred to v2)
 
 ## Session Continuity
 
-Last session: 2026-02-04T19:00:00Z
-Stopped at: Phase 4 verified and deployed to production -- all human verification items approved
+Last session: 2026-02-04T20:57:00Z
+Stopped at: Completed 05-01-PLAN.md -- Phase 5 complete
 Resume file: None
