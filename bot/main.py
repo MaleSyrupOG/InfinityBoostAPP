@@ -408,7 +408,7 @@ async def handle_new_application(request):
                 applications_cog = bot.get_cog("ApplicationsCog")
                 if applications_cog:
                     from cogs.applications import ApplicationReviewView, APIClient
-                    api_client = APIClient()
+                    api_client = APIClient(bot)
                     view = ApplicationReviewView(application_id, api_client)
                     message = await channel.send(embed=embed, view=view)
 

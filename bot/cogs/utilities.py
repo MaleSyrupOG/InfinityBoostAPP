@@ -3,49 +3,47 @@ from discord.ext import commands, tasks
 from discord import app_commands
 from config import Config
 from datetime import datetime, timedelta, timezone
-import aiohttp
 import asyncio
 import io
 
 
 class APIClient:
-    """HTTP client for backend API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def list_orders(self, status: str = None, limit: int = 100) -> list:
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {"limit": limit}
-                if status:
-                    params["status"] = status
-                async with session.get(
-                    f"{self.base_url}/bot/orders",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get("orders", [])
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            params = {"limit": limit}
+            if status:
+                params["status"] = status
+            async with self._session.get(
+                "/bot/orders",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    json=update_data,
-                    headers=self.headers
-                ) as resp:
-                    return resp.status == 200
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}",
+                json=update_data,
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
 
 class AuditLogger:
@@ -134,7 +132,7 @@ class UtilitiesCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient()
+        self.api = APIClient(bot)
         self.audit_logger = AuditLogger(bot)
         self.order_status_message_id = None
 

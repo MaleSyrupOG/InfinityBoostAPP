@@ -1,14 +1,12 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
-import aiohttp
 from config import Config
 
 
 class ServicesCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api_url = Config.API_URL
         # Backend uses uppercase enum values
         self.category_emojis = {
             "MYTHIC_PLUS": "🔑",
@@ -32,14 +30,13 @@ class ServicesCog(commands.Cog):
             if category:
                 params["category"] = category
 
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self.api_url}/services",
-                    params=params
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return []
+            async with self.bot.api_client.session.get(
+                "/services",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return []
         except Exception as e:
             print(f"Error fetching services: {e}")
             return []
@@ -47,17 +44,16 @@ class ServicesCog(commands.Cog):
     async def fetch_bundles(self, region: str = "eu") -> list:
         """Fetch bundles from the API."""
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self.api_url}/marketing/bundles",
-                    params={"region": region}
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        bundles = data.get("bundles", [])
-                        # Filter to only active bundles
-                        return [b for b in bundles if b.get("is_active", True)]
-                    return []
+            async with self.bot.api_client.session.get(
+                "/marketing/bundles",
+                params={"region": region},
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    bundles = data.get("bundles", [])
+                    # Filter to only active bundles
+                    return [b for b in bundles if b.get("is_active", True)]
+                return []
         except Exception as e:
             print(f"Error fetching bundles: {e}")
             return []

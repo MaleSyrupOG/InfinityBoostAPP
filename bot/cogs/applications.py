@@ -2,123 +2,115 @@ import discord
 from discord.ext import commands
 from discord import app_commands, ui
 from config import Config
-import aiohttp
 
 
 class APIClient:
-    """HTTP client for backend API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def submit_application(self, data: dict) -> tuple[dict | None, str | None]:
         """Submit a booster application. Returns (result, error_message)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/booster-applications",
-                    json=data,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json(), None
-                    else:
-                        error_text = await resp.text()
-                        print(f"Application API Error: {resp.status} - {error_text}")
-                        # Try to extract a user-friendly error message
-                        try:
-                            import json
-                            error_data = json.loads(error_text)
-                            if "detail" in error_data:
-                                if isinstance(error_data["detail"], list):
-                                    # Validation errors
-                                    errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                    return None, "\n".join(errors)
-                                else:
-                                    return None, error_data["detail"]
-                        except:
-                            pass
-                        return None, "Failed to submit application"
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None, f"Connection error: {e}"
+        try:
+            async with self._session.post(
+                "/bot/booster-applications",
+                json=data,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json(), None
+                else:
+                    error_text = await resp.text()
+                    print(f"Application API Error: {resp.status} - {error_text}")
+                    # Try to extract a user-friendly error message
+                    try:
+                        import json
+                        error_data = json.loads(error_text)
+                        if "detail" in error_data:
+                            if isinstance(error_data["detail"], list):
+                                # Validation errors
+                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
+                                return None, "\n".join(errors)
+                            else:
+                                return None, error_data["detail"]
+                    except Exception:
+                        pass
+                    return None, "Failed to submit application"
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None, f"Connection error: {e}"
 
     async def check_application_status(self, discord_id: str) -> dict | None:
         """Check if user has already applied."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/booster-applications/check/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/booster-applications/check/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def list_applications(self, status: str = None) -> list:
         """List all applications (admin)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {}
-                if status:
-                    params["status"] = status
-                async with session.get(
-                    f"{self.base_url}/admin/booster-applications",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            params = {}
+            if status:
+                params["status"] = status
+            async with self._session.get(
+                "/admin/booster-applications",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
         """Review an application (admin)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                data = {"approved": approved}
-                if admin_notes:
-                    data["admin_notes"] = admin_notes
-                async with session.patch(
-                    f"{self.base_url}/bot/booster-applications/{app_id}/review",
-                    json=data,
-                    params={"admin_discord_id": admin_discord_id},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    else:
-                        error = await resp.text()
-                        print(f"Review API Error: {resp.status} - {error}")
-                        return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None
+        try:
+            data = {"approved": approved}
+            if admin_notes:
+                data["admin_notes"] = admin_notes
+            async with self._session.patch(
+                f"/bot/booster-applications/{app_id}/review",
+                json=data,
+                params={"admin_discord_id": admin_discord_id},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    error = await resp.text()
+                    print(f"Review API Error: {resp.status} - {error}")
+                    return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def update_message_id(self, app_id: str, message_id: str) -> bool:
         """Update the Discord message ID for an application."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/booster-applications/{app_id}/message",
-                    json={"discord_message_id": message_id},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return True
-                    else:
-                        error = await resp.text()
-                        print(f"Update message ID API Error: {resp.status} - {error}")
-                        return False
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/booster-applications/{app_id}/message",
+                json={"discord_message_id": message_id},
+            ) as resp:
+                if resp.status == 200:
+                    return True
+                else:
+                    error = await resp.text()
+                    print(f"Update message ID API Error: {resp.status} - {error}")
+                    return False
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
@@ -499,7 +491,7 @@ def is_admin():
 class ApplicationsCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient()
+        self.api = APIClient(bot)
 
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
     async def apply_booster(self, interaction: discord.Interaction):
@@ -607,98 +599,93 @@ class ApplicationsCog(commands.Cog):
 # =============================================================================
 
 class AdvertiserAPIClient:
-    """HTTP client for advertiser application API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def submit_application(self, data: dict) -> tuple[dict | None, str | None]:
         """Submit an advertiser application. Returns (result, error_message)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/advertiser-applications",
-                    json=data,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json(), None
-                    else:
-                        error_text = await resp.text()
-                        print(f"Advertiser Application API Error: {resp.status} - {error_text}")
-                        try:
-                            import json
-                            error_data = json.loads(error_text)
-                            if "detail" in error_data:
-                                if isinstance(error_data["detail"], list):
-                                    errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                    return None, "\n".join(errors)
-                                else:
-                                    return None, error_data["detail"]
-                        except:
-                            pass
-                        return None, "Failed to submit application"
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None, f"Connection error: {e}"
+        try:
+            async with self._session.post(
+                "/bot/advertiser-applications",
+                json=data,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json(), None
+                else:
+                    error_text = await resp.text()
+                    print(f"Advertiser Application API Error: {resp.status} - {error_text}")
+                    try:
+                        import json
+                        error_data = json.loads(error_text)
+                        if "detail" in error_data:
+                            if isinstance(error_data["detail"], list):
+                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
+                                return None, "\n".join(errors)
+                            else:
+                                return None, error_data["detail"]
+                    except Exception:
+                        pass
+                    return None, "Failed to submit application"
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None, f"Connection error: {e}"
 
     async def check_application_status(self, discord_id: str) -> dict | None:
         """Check if user has already applied as advertiser."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/advertiser-applications/check/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/advertiser-applications/check/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
         """Review an advertiser application (admin)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                data = {"approved": approved}
-                if admin_notes:
-                    data["admin_notes"] = admin_notes
-                async with session.patch(
-                    f"{self.base_url}/bot/advertiser-applications/{app_id}/review",
-                    json=data,
-                    params={"admin_discord_id": admin_discord_id},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    else:
-                        error = await resp.text()
-                        print(f"Review API Error: {resp.status} - {error}")
-                        return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None
+        try:
+            data = {"approved": approved}
+            if admin_notes:
+                data["admin_notes"] = admin_notes
+            async with self._session.patch(
+                f"/bot/advertiser-applications/{app_id}/review",
+                json=data,
+                params={"admin_discord_id": admin_discord_id},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    error = await resp.text()
+                    print(f"Review API Error: {resp.status} - {error}")
+                    return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def update_message_id(self, app_id: str, message_id: str) -> bool:
         """Update the Discord message ID for an advertiser application."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/advertiser-applications/{app_id}/message",
-                    json={"discord_message_id": message_id},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return True
-                    else:
-                        error = await resp.text()
-                        print(f"Update message ID API Error: {resp.status} - {error}")
-                        return False
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/advertiser-applications/{app_id}/message",
+                json={"discord_message_id": message_id},
+            ) as resp:
+                if resp.status == 200:
+                    return True
+                else:
+                    error = await resp.text()
+                    print(f"Update message ID API Error: {resp.status} - {error}")
+                    return False
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
 
 class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
@@ -1032,7 +1019,7 @@ class AdvertiserSelectView(ui.View):
 class AdvertiserApplicationsCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = AdvertiserAPIClient()
+        self.api = AdvertiserAPIClient(bot)
 
     @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
     async def apply_advertiser(self, interaction: discord.Interaction):

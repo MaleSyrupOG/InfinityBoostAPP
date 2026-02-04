@@ -2,145 +2,131 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 from config import Config
-import aiohttp
 
 
 class APIClient:
-    """HTTP client for backend API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def list_orders(self, status: str = None, limit: int = 50) -> list:
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {"limit": limit}
-                if status:
-                    params["status"] = status
+        try:
+            params = {"limit": limit}
+            if status:
+                params["status"] = status
 
-                async with session.get(
-                    f"{self.base_url}/bot/orders",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get("orders", [])
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+            async with self._session.get(
+                "/bot/orders",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def get_order(self, order_number: str) -> dict | None:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    json=update_data,
-                    headers=self.headers
-                ) as resp:
-                    return resp.status == 200
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}",
+                json=update_data,
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
     async def create_transaction(self, data: dict) -> dict | None:
         """Create a payment transaction record."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/transactions",
-                    json=data,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    else:
-                        error = await resp.text()
-                        print(f"Transaction API Error: {error}")
-                        return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None
+        try:
+            async with self._session.post(
+                "/bot/transactions",
+                json=data,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    error = await resp.text()
+                    print(f"Transaction API Error: {error}")
+                    return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_transactions(self, order_number: str) -> dict | None:
         """Get transactions for an order."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/transactions/{order_number}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/transactions/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
         """Toggle booster availability status."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/boosters/{discord_id}/toggle-availability",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.post(
+                f"/bot/boosters/{discord_id}/toggle-availability",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_booster_info(self, discord_id: str) -> dict | None:
         """Get booster information."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/boosters/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/boosters/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_booster_orders(self, discord_id: str, status: str = None) -> dict | None:
         """Get orders assigned to a booster."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {}
-                if status:
-                    params["status"] = status
-                async with session.get(
-                    f"{self.base_url}/bot/boosters/{discord_id}/orders",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            params = {}
+            if status:
+                params["status"] = status
+            async with self._session.get(
+                f"/bot/boosters/{discord_id}/orders",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
 
 def is_admin():
@@ -176,7 +162,7 @@ def is_staff():
 class AdminCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient()
+        self.api = APIClient(bot)
 
     admin_group = app_commands.Group(
         name="admin",

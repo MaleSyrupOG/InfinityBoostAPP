@@ -2,132 +2,121 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 from datetime import datetime
-import aiohttp
 from config import Config
 
 
 class APIClient:
-    """HTTP client for backend API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def create_order(self, order_data: dict) -> dict | None:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders",
-                    json=order_data,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    else:
-                        print(f"API Error: {resp.status} - {await resp.text()}")
-                        return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None
+        try:
+            async with self._session.post(
+                "/bot/orders",
+                json=order_data,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    print(f"API Error: {resp.status} - {await resp.text()}")
+                    return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_order(self, order_number: str) -> dict | None:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def fetch_services(self) -> list:
         """Fetch all active services from the API."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url.replace('/bot', '')}/services",
-                    params={"active_only": "true"}
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                "/services",
+                params={"active_only": "true"},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def list_orders(self, customer_discord_id: str = None, status: str = None) -> list:
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {}
-                if customer_discord_id:
-                    params["customer_discord_id"] = customer_discord_id
-                if status:
-                    params["status"] = status
+        try:
+            params = {}
+            if customer_discord_id:
+                params["customer_discord_id"] = customer_discord_id
+            if status:
+                params["status"] = status
 
-                async with session.get(
-                    f"{self.base_url}/bot/orders",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get("orders", [])
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+            async with self._session.get(
+                "/bot/orders",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    json=update_data,
-                    headers=self.headers
-                ) as resp:
-                    return resp.status == 200
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}",
+                json=update_data,
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
     async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict:
         """Confirm a booster payment using the payment code."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/booster-payments/bot/confirm",
-                    params={"discord_id": discord_id, "payment_code": payment_code},
-                    headers=self.headers
-                ) as resp:
-                    return await resp.json()
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return {"success": False, "error": str(e)}
+        try:
+            async with self._session.post(
+                "/booster-payments/bot/confirm",
+                params={"discord_id": discord_id, "payment_code": payment_code},
+            ) as resp:
+                return await resp.json()
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return {"success": False, "error": str(e)}
 
     async def get_pending_payments(self, discord_id: str) -> dict:
         """Get pending payments for a booster."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/booster-payments/bot/pending/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return {"pending": []}
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/booster-payments/bot/pending/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return {"pending": []}
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return {"pending": []}
 
 
 class OrdersCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient()
+        self.api = APIClient(bot)
         # Local cache for quick lookups (synced with API)
         self.orders_cache = {}
         # Register persistent view
@@ -549,34 +538,32 @@ class OrdersCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self.api.base_url}/bot/users/{interaction.user.id}/referral",
-                    headers=self.api.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        referral_code = data.get("referral_code")
+            async with self.bot.api_client.session.get(
+                f"/bot/users/{interaction.user.id}/referral",
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    referral_code = data.get("referral_code")
 
-                        embed = discord.Embed(
-                            title="🎁 Your Referral Code",
-                            description="Share this code with friends to earn rewards!",
-                            color=discord.Color.gold()
-                        )
-                        embed.add_field(name="Your Code", value=f"**`{referral_code}`**", inline=False)
-                        embed.add_field(
-                            name="How It Works",
-                            value=(
-                                "1. Share your code with a friend\n"
-                                "2. They use `/referral apply <code>` before their first order\n"
-                                "3. You both get **50,000g** bonus when they complete their first order!"
-                            ),
-                            inline=False
-                        )
-                        embed.set_footer(text="Thank you for spreading the word!")
-                        await interaction.followup.send(embed=embed, ephemeral=True)
-                    else:
-                        await interaction.followup.send("Could not get your referral code. Please try again.", ephemeral=True)
+                    embed = discord.Embed(
+                        title="🎁 Your Referral Code",
+                        description="Share this code with friends to earn rewards!",
+                        color=discord.Color.gold()
+                    )
+                    embed.add_field(name="Your Code", value=f"**`{referral_code}`**", inline=False)
+                    embed.add_field(
+                        name="How It Works",
+                        value=(
+                            "1. Share your code with a friend\n"
+                            "2. They use `/referral apply <code>` before their first order\n"
+                            "3. You both get **50,000g** bonus when they complete their first order!"
+                        ),
+                        inline=False
+                    )
+                    embed.set_footer(text="Thank you for spreading the word!")
+                    await interaction.followup.send(embed=embed, ephemeral=True)
+                else:
+                    await interaction.followup.send("Could not get your referral code. Please try again.", ephemeral=True)
         except Exception as e:
             print(f"Error getting referral code: {e}")
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
@@ -588,34 +575,30 @@ class OrdersCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.api.base_url}/customer/referral/apply",
-                    params={"code": code.upper()},
-                    headers={
-                        **self.api.headers,
-                        "Authorization": f"Bearer discord:{interaction.user.id}"
-                    }
-                ) as resp:
-                    if resp.status == 200:
-                        embed = discord.Embed(
-                            title="✅ Referral Code Applied!",
-                            description="The referral code has been applied to your account.",
-                            color=discord.Color.green()
-                        )
-                        embed.add_field(
-                            name="Bonus",
-                            value="You and the referrer will both receive **50,000g** when you complete your first order!",
-                            inline=False
-                        )
-                        await interaction.followup.send(embed=embed, ephemeral=True)
-                    elif resp.status == 400:
-                        error_data = await resp.json()
-                        await interaction.followup.send(f"Could not apply code: {error_data.get('detail', 'Unknown error')}", ephemeral=True)
-                    elif resp.status == 404:
-                        await interaction.followup.send("Invalid referral code. Please check and try again.", ephemeral=True)
-                    else:
-                        await interaction.followup.send("Could not apply referral code. Please try again.", ephemeral=True)
+            async with self.bot.api_client.session.post(
+                "/customer/referral/apply",
+                params={"code": code.upper()},
+                headers={"Authorization": f"Bearer discord:{interaction.user.id}"},
+            ) as resp:
+                if resp.status == 200:
+                    embed = discord.Embed(
+                        title="✅ Referral Code Applied!",
+                        description="The referral code has been applied to your account.",
+                        color=discord.Color.green()
+                    )
+                    embed.add_field(
+                        name="Bonus",
+                        value="You and the referrer will both receive **50,000g** when you complete your first order!",
+                        inline=False
+                    )
+                    await interaction.followup.send(embed=embed, ephemeral=True)
+                elif resp.status == 400:
+                    error_data = await resp.json()
+                    await interaction.followup.send(f"Could not apply code: {error_data.get('detail', 'Unknown error')}", ephemeral=True)
+                elif resp.status == 404:
+                    await interaction.followup.send("Invalid referral code. Please check and try again.", ephemeral=True)
+                else:
+                    await interaction.followup.send("Could not apply referral code. Please try again.", ephemeral=True)
         except Exception as e:
             print(f"Error applying referral code: {e}")
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)

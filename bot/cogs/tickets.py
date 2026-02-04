@@ -2,159 +2,143 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from config import Config
-import aiohttp
 import asyncio
 import random
 
 
 class APIClient:
-    """HTTP client for backend API communication."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def list_orders(self, customer_discord_id: str = None, status: str = None) -> list:
-        async with aiohttp.ClientSession() as session:
-            try:
-                params = {}
-                if customer_discord_id:
-                    params["customer_discord_id"] = customer_discord_id
-                if status:
-                    params["status"] = status
+        try:
+            params = {}
+            if customer_discord_id:
+                params["customer_discord_id"] = customer_discord_id
+            if status:
+                params["status"] = status
 
-                async with session.get(
-                    f"{self.base_url}/bot/orders",
-                    params=params,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get("orders", [])
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+            async with self._session.get(
+                "/bot/orders",
+                params=params,
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def get_order(self, order_number: str) -> dict | None:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def update_order(self, order_number: str, update_data: dict) -> bool:
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.patch(
-                    f"{self.base_url}/bot/orders/{order_number}",
-                    json=update_data,
-                    headers=self.headers
-                ) as resp:
-                    return resp.status == 200
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}",
+                json=update_data,
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
     async def toggle_booster_availability(self, discord_id: str) -> dict | None:
         """Toggle booster availability status."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/boosters/{discord_id}/toggle-availability",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.post(
+                f"/bot/boosters/{discord_id}/toggle-availability",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
         """Start roll period for an order."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders/{order_number}/start-roll",
-                    json={"roll_duration_minutes": duration_minutes},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/start-roll",
+                json={"roll_duration_minutes": duration_minutes},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def roll_on_order(self, order_number: str, discord_id: str) -> dict | None:
         """Booster rolls on an order. Returns roll value and all current rolls."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders/{order_number}/roll",
-                    json={"discord_id": discord_id},
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    elif resp.status == 400:
-                        data = await resp.json()
-                        return {"error": data.get("detail", "Roll failed")}
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/roll",
+                json={"discord_id": discord_id},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                elif resp.status == 400:
+                    data = await resp.json()
+                    return {"error": data.get("detail", "Roll failed")}
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_order_rolls(self, order_number: str) -> dict | None:
         """Get all rolls for an order."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/orders/{order_number}/rolls",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}/rolls",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def end_roll(self, order_number: str) -> dict | None:
         """End roll period and determine winner (highest roll wins)."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders/{order_number}/end-roll",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/end-roll",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
         """Mark that cancellation DM has been sent for an order."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders/{order_id}/mark-cancellation-dm-sent",
-                    headers=self.headers
-                ) as resp:
-                    return resp.status == 200
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return False
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_id}/mark-cancellation-dm-sent",
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return False
 
 
 def is_booster_or_admin():
@@ -560,7 +544,7 @@ class OrderRollView(discord.ui.View):
         self.bot = bot
         self.order = order
         self.cog = cog
-        self.api = APIClient()
+        self.api = APIClient(bot)
         self.rolls: list[dict] = []  # Stores roll data from API {discord_id, username, roll_value}
         self.rolled_discord_ids: set[str] = set()  # Track who has rolled locally for quick checks
         self.roll_started = False
@@ -826,7 +810,7 @@ class OrderRollView(discord.ui.View):
 class BoosterCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient()
+        self.api = APIClient(bot)
         self.posted_orders: set[str] = set()  # Track orders already posted for roll
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
         self.check_orders_task.start()
@@ -1359,17 +1343,15 @@ class BoosterCog(commands.Cog):
 
         # Update tracking via API
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.patch(
-                    f"{self.api.base_url}/bot/orders/{order_number.upper()}/tracking",
-                    json={"step": step.value},
-                    headers=self.api.headers
-                ) as resp:
-                    if resp.status != 200:
-                        error_text = await resp.text()
-                        print(f"Tracking update failed: {error_text}")
-                        await interaction.followup.send("Failed to update tracking.", ephemeral=True)
-                        return
+            async with self.bot.api_client.session.patch(
+                f"/bot/orders/{order_number.upper()}/tracking",
+                json={"step": step.value},
+            ) as resp:
+                if resp.status != 200:
+                    error_text = await resp.text()
+                    print(f"Tracking update failed: {error_text}")
+                    await interaction.followup.send("Failed to update tracking.", ephemeral=True)
+                    return
         except Exception as e:
             print(f"Error updating tracking: {e}")
             await interaction.followup.send("Failed to update tracking.", ephemeral=True)
@@ -1448,19 +1430,17 @@ class BoosterCog(commands.Cog):
 
         # Post progress via API
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.api.base_url}/bot/orders/{order_number.upper()}/progress",
-                    json={
-                        "booster_discord_id": str(interaction.user.id),
-                        "message": message,
-                        "progress_percent": percent
-                    },
-                    headers=self.api.headers
-                ) as resp:
-                    if resp.status != 200:
-                        await interaction.followup.send("Failed to post progress update.", ephemeral=True)
-                        return
+            async with self.bot.api_client.session.post(
+                f"/bot/orders/{order_number.upper()}/progress",
+                json={
+                    "booster_discord_id": str(interaction.user.id),
+                    "message": message,
+                    "progress_percent": percent
+                },
+            ) as resp:
+                if resp.status != 200:
+                    await interaction.followup.send("Failed to post progress update.", ephemeral=True)
+                    return
         except Exception as e:
             print(f"Error posting progress: {e}")
             await interaction.followup.send("Failed to post progress update.", ephemeral=True)

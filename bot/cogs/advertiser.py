@@ -3,66 +3,62 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 from datetime import datetime, timezone
-import aiohttp
 from config import Config
 
 
 class AdvertiserAPIClient:
-    """HTTP client for advertiser-specific API calls."""
+    """Thin wrapper delegating HTTP to the shared bot session."""
 
-    def __init__(self):
-        self.base_url = Config.API_URL
-        self.headers = {"X-Bot-Key": Config.BOT_API_KEY}
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
 
     async def create_order(self, order_data: dict) -> dict | None:
         """Create an order with advertiser_id set."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.post(
-                    f"{self.base_url}/bot/orders",
-                    json=order_data,
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    else:
-                        error_text = await resp.text()
-                        print(f"API Error: {resp.status} - {error_text}")
-                        return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
-                return None
+        try:
+            async with self._session.post(
+                "/bot/orders",
+                json=order_data,
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    error_text = await resp.text()
+                    print(f"API Error: {resp.status} - {error_text}")
+                    return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
     async def get_advertiser_orders(self, discord_id: str) -> list:
         """Get orders created by this advertiser."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/advertiser/orders/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        return data.get("orders", [])
-                    return []
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/advertiser/orders/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
                 return []
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return []
 
     async def get_advertiser_earnings(self, discord_id: str) -> dict | None:
         """Get earnings summary for advertiser."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{self.base_url}/bot/advertiser/earnings/{discord_id}",
-                    headers=self.headers
-                ) as resp:
-                    if resp.status == 200:
-                        return await resp.json()
-                    return None
-            except Exception as e:
-                print(f"API Connection Error: {e}")
+        try:
+            async with self._session.get(
+                f"/bot/advertiser/earnings/{discord_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
                 return None
+        except Exception as e:
+            print(f"API Connection Error: {e}")
+            return None
 
 
 class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
@@ -232,7 +228,7 @@ class Advertiser(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
-        self.api = AdvertiserAPIClient()
+        self.api = AdvertiserAPIClient(bot)
 
     def is_advertiser(self, member: discord.Member) -> bool:
         """Check if member has the Advertiser role."""
