@@ -102,10 +102,10 @@ Plans:
   2. All pages render correctly in the browser (navigation, forms, dashboards)
   3. API calls from the frontend succeed with correct request/response handling (no axios regression)
   4. TypeScript compilation reports zero type errors
-**Plans**: TBD
+**Plans**: 1 plan
 
 Plans:
-- [ ] 05-01: TanStack Query, TypeScript, Vite plugin, axios, and PostCSS upgrades
+- [ ] 05-01-PLAN.md -- Full npm outdated audit, safe dependency upgrades (plugin-react v5, TanStack Query, axios, autoprefixer), build and route verification
 
 ### Phase 6: React 19 Migration
 **Goal**: Frontend runs on React 19 with updated router and all pages functional
