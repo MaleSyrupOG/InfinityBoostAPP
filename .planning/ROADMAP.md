@@ -132,14 +132,14 @@ Plans:
   3. `pytest` discovers and runs test suites against a real PostgreSQL test database with async fixtures
   4. Auth tests cover: Discord OAuth token exchange, JWT creation, JWT validation (valid/expired/malformed), role-based endpoint access
   5. Order lifecycle tests cover: creation, status transitions (pending to confirmed to in_progress to completed), assignment, cancellation
-**Plans**: TBD
+**Plans**: 5 plans
 
 Plans:
-- [ ] 07-01: AdminDashboard.tsx tab extraction
-- [ ] 07-02: api.ts module split with barrel exports
-- [ ] 07-03: Test infrastructure (pytest-asyncio, fixtures, test database)
-- [ ] 07-04: Auth and payment flow tests
-- [ ] 07-05: Order lifecycle and SLA monitoring tests
+- [ ] 07-01-PLAN.md -- AdminDashboard.tsx tab extraction (14 tabs to pages/admin/tabs/)
+- [ ] 07-02-PLAN.md -- api.ts module split with barrel exports (14 domain modules to services/api/)
+- [ ] 07-03-PLAN.md -- Test infrastructure (pytest-asyncio, conftest.py, async DB fixtures, JWT factories)
+- [ ] 07-04-PLAN.md -- Auth security edge case tests and payment flow tests
+- [ ] 07-05-PLAN.md -- Order lifecycle tests and SLA monitoring tests
 
 ### Phase 8: Multi-Booster Data Model
 **Goal**: Database schema supports multi-booster orders with backward-compatible dual-write for existing single-booster flows
@@ -201,7 +201,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 4. Backend Dependencies (Breaking) | 3/3 | Complete | 2026-02-04 |
 | 5. Frontend Dependencies (Safe) | 1/1 | Complete | 2026-02-04 |
 | 6. React 19 Migration | 2/2 | Complete | 2026-02-04 |
-| 7. Code Quality & Testing | 0/5 | Not started | - |
+| 7. Code Quality & Testing | 0/5 | Planned | - |
 | 8. Multi-Booster Data Model | 0/2 | Not started | - |
 | 9. Multi-Booster Recruitment & Discord | 0/3 | Not started | - |
 | 10. Multi-Booster Payouts & Completion | 0/3 | Not started | - |
