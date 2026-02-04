@@ -34,15 +34,15 @@ Requirements for this milestone. Each maps to roadmap phases.
 - [x] **BDEP-04**: discord.py upgraded from 2.3.2 to 2.6.4
 - [x] **BDEP-05**: aiohttp upgraded to latest stable
 - [x] **BDEP-06**: websockets upgraded to latest stable
-- [ ] **BDEP-07**: FastAPI upgraded from 0.109.0 to 0.128.0
-- [ ] **BDEP-08**: Pydantic upgraded from 2.5.3 to 2.12.5
-- [ ] **BDEP-09**: pydantic-settings upgraded to latest compatible version
-- [ ] **BDEP-10**: uvicorn upgraded from 0.27.0 to 0.40.0
-- [ ] **BDEP-11**: httpx upgraded from 0.26.0 to 0.28.1
-- [ ] **BDEP-12**: python-jose upgraded from 3.3.0 to 3.5.0 (or migrated to PyJWT if research recommends)
-- [ ] **BDEP-13**: aiofiles upgraded to latest stable
-- [ ] **BDEP-14**: pywebpush upgraded to latest stable
-- [ ] **BDEP-15**: python-multipart upgraded to latest stable
+- [x] **BDEP-07**: FastAPI upgraded from 0.109.0 to 0.128.0
+- [x] **BDEP-08**: Pydantic upgraded from 2.5.3 to 2.12.5
+- [x] **BDEP-09**: pydantic-settings upgraded to latest compatible version
+- [x] **BDEP-10**: uvicorn upgraded from 0.27.0 to 0.40.0
+- [x] **BDEP-11**: httpx upgraded from 0.26.0 to 0.28.1
+- [x] **BDEP-12**: python-jose replaced with PyJWT 2.11.0
+- [x] **BDEP-13**: aiofiles upgraded to latest stable
+- [x] **BDEP-14**: pywebpush upgraded to latest stable
+- [x] **BDEP-15**: python-multipart upgraded to latest stable
 
 ### Frontend Dependencies
 
@@ -140,15 +140,15 @@ Deferred to future release. Tracked but not in current roadmap.
 | BDEP-04 | Phase 3 | Complete |
 | BDEP-05 | Phase 3 | Complete |
 | BDEP-06 | Phase 3 | Complete |
-| BDEP-07 | Phase 4 | Pending |
-| BDEP-08 | Phase 4 | Pending |
-| BDEP-09 | Phase 4 | Pending |
-| BDEP-10 | Phase 4 | Pending |
-| BDEP-11 | Phase 4 | Pending |
-| BDEP-12 | Phase 4 | Pending |
-| BDEP-13 | Phase 4 | Pending |
-| BDEP-14 | Phase 4 | Pending |
-| BDEP-15 | Phase 4 | Pending |
+| BDEP-07 | Phase 4 | Complete |
+| BDEP-08 | Phase 4 | Complete |
+| BDEP-09 | Phase 4 | Complete |
+| BDEP-10 | Phase 4 | Complete |
+| BDEP-11 | Phase 4 | Complete |
+| BDEP-12 | Phase 4 | Complete |
+| BDEP-13 | Phase 4 | Complete |
+| BDEP-14 | Phase 4 | Complete |
+| BDEP-15 | Phase 4 | Complete |
 | FDEP-01 | Phase 5 | Pending |
 | FDEP-02 | Phase 5 | Pending |
 | FDEP-03 | Phase 5 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 3 completion*
+*Last updated: 2026-02-04 after Phase 4 completion*
