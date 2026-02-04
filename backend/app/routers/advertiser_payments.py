@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.database import get_db
 from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
@@ -26,6 +26,8 @@ router = APIRouter(prefix="/advertiser-payments", tags=["Advertiser Payments"])
 # === Schemas ===
 
 class InitiatePaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     advertiser_id: UUID
     amount: int
     notes: str | None = None
@@ -33,6 +35,8 @@ class InitiatePaymentRequest(BaseModel):
 
 
 class InitiatePaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     advertiser_id: UUID
     advertiser_name: str
@@ -42,11 +46,10 @@ class InitiatePaymentResponse(BaseModel):
     expires_at: datetime
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class PaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     advertiser_id: UUID
     advertiser_name: str
@@ -60,11 +63,10 @@ class PaymentResponse(BaseModel):
     expires_at: datetime
     notes: str | None
 
-    class Config:
-        from_attributes = True
-
 
 class AdvertiserPaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     amount: int
     status: str
@@ -75,11 +77,10 @@ class AdvertiserPaymentResponse(BaseModel):
     expires_at: datetime
     is_expired: bool
 
-    class Config:
-        from_attributes = True
-
 
 class ConfirmPaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     payment_code: str
 
 

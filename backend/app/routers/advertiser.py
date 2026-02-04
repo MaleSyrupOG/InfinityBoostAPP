@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,8 @@ router = APIRouter(prefix="/advertiser", tags=["Advertiser"])
 # === Schemas ===
 
 class AdvertiserOrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     order_number: str
     service_name: str | None
@@ -43,9 +45,6 @@ class AdvertiserOrderResponse(BaseModel):
     faction: str
     created_at: datetime
     completed_at: datetime | None
-
-    class Config:
-        from_attributes = True
 
 
 class AdvertiserOrderListResponse(BaseModel):
@@ -66,6 +65,8 @@ class AdvertiserEarningsResponse(BaseModel):
 
 
 class CreateOrderRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     customer_discord_id: str = Field(..., description="Customer's Discord ID")
     service_id: UUID | None = Field(None, description="Service ID (optional for custom orders)")
     service_name: str | None = Field(None, description="Custom service name if no service_id")

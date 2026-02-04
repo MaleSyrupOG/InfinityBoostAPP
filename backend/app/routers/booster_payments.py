@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,8 @@ router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
 # === Schemas ===
 
 class InitiatePaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     booster_id: UUID
     amount: int
     notes: str | None = None
@@ -37,6 +39,8 @@ class InitiatePaymentRequest(BaseModel):
 
 class InitiatePaymentResponse(BaseModel):
     """Response when admin initiates a payment - includes the secret code."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     booster_id: UUID
     booster_name: str
@@ -46,12 +50,11 @@ class InitiatePaymentResponse(BaseModel):
     expires_at: datetime
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class PaymentResponse(BaseModel):
     """Public payment response - code is hidden."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     booster_id: UUID
     booster_name: str
@@ -65,12 +68,11 @@ class PaymentResponse(BaseModel):
     expires_at: datetime
     notes: str | None
 
-    class Config:
-        from_attributes = True
-
 
 class BoosterPaymentResponse(BaseModel):
     """Payment response for boosters - no code, shows their payments."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     amount: int
     status: str
@@ -81,11 +83,10 @@ class BoosterPaymentResponse(BaseModel):
     expires_at: datetime
     is_expired: bool
 
-    class Config:
-        from_attributes = True
-
 
 class ConfirmPaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     payment_code: str
 
 

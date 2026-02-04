@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import datetime
 from app.models.user import UserRole
@@ -11,11 +11,15 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
+    model_config = ConfigDict(strict=True)
+
     discord_id: str
     discord_avatar: str | None = None
 
 
 class UserUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     battle_tag: str | None = None
     email: str | None = None
     role: UserRole | None = None
@@ -27,6 +31,8 @@ class UserUpdate(BaseModel):
 
 
 class UserResponse(UserBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     discord_id: str
     discord_avatar: str | None
@@ -43,9 +49,6 @@ class UserResponse(UserBase):
     email_marketing: bool = False
     created_at: datetime
     updated_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class TokenResponse(BaseModel):

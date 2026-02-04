@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import datetime
 from app.models.transaction import TransactionType, PaymentMethod
@@ -12,6 +12,8 @@ class TransactionBase(BaseModel):
 
 
 class TransactionCreate(TransactionBase):
+    model_config = ConfigDict(strict=True)
+
     order_id: UUID | None = None
     order_number: str | None = None  # Alternative to order_id
     type: TransactionType = TransactionType.PAYMENT
@@ -24,6 +26,8 @@ class TransactionCreate(TransactionBase):
 
 
 class TransactionResponse(TransactionBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     order_id: UUID
     type: TransactionType
@@ -37,18 +41,12 @@ class TransactionResponse(TransactionBase):
     confirmed_at: datetime | None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class TransactionWithOrderResponse(TransactionResponse):
     order_number: str | None = None
     service_name: str | None = None
     customer_discord_id: str | None = None
     confirmed_by_discord_username: str | None = None
-
-    class Config:
-        from_attributes = True
 
 
 class TransactionListResponse(BaseModel):

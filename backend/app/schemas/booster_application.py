@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from datetime import datetime
 from uuid import UUID
 import html
@@ -14,6 +14,8 @@ def sanitize_string(value: str, max_length: int = 500) -> str:
 
 
 class BoosterApplicationCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_id: str
     discord_username: str
     character_name: str
@@ -96,6 +98,8 @@ class BoosterApplicationCreate(BaseModel):
 
 
 class BoosterApplicationReview(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     approved: bool
     admin_notes: str | None = None
 
@@ -108,6 +112,8 @@ class BoosterApplicationReview(BaseModel):
 
 
 class BoosterApplicationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     discord_id: str
     discord_username: str
@@ -128,11 +134,10 @@ class BoosterApplicationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class BoosterApplicationMessageUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_message_id: str
 
 

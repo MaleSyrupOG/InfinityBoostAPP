@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
 import os
@@ -34,6 +34,8 @@ UPLOAD_DIR = "/app/uploads/screenshots"
 # ==================== SCHEMAS ====================
 
 class OrderFavoriteCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: str
     service_id: UUID
     character_name: str
@@ -45,6 +47,8 @@ class OrderFavoriteCreate(BaseModel):
 
 
 class OrderFavoriteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     name: str
     service_id: UUID
@@ -59,16 +63,17 @@ class OrderFavoriteResponse(BaseModel):
     last_used_at: datetime | None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class ReorderFromFavoriteRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     favorite_id: UUID
     notes: str | None = None
 
 
 class LiveTrackingUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     step: str
 
     @field_validator('step')
@@ -81,6 +86,8 @@ class LiveTrackingUpdate(BaseModel):
 
 
 class LiveTrackingResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     order_id: UUID
     order_number: str
     current_step: str | None
@@ -93,20 +100,16 @@ class LiveTrackingResponse(BaseModel):
     estimated_completion: datetime | None
     service_name: str
 
-    class Config:
-        from_attributes = True
-
 
 class OrderScreenshotResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     order_id: UUID
     image_url: str
     caption: str | None
     booster_name: str
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class ETAResponse(BaseModel):

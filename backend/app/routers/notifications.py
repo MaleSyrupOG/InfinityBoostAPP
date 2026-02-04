@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
 from uuid import UUID
 from datetime import datetime, timezone
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.database import get_db
 from app.models.notification import Notification
@@ -16,6 +16,8 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
 class NotificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     type: str
     title: str
@@ -23,9 +25,6 @@ class NotificationResponse(BaseModel):
     is_read: bool
     order_number: str | None
     created_at: datetime
-
-    class Config:
-        from_attributes = True
 
 
 class NotificationListResponse(BaseModel):

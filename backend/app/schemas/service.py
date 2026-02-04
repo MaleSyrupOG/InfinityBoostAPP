@@ -1,10 +1,12 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import datetime
 from app.models.service import ServiceCategory, OptionType
 
 
 class ServiceOptionCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: str
     option_type: OptionType
     choices: dict | None = None
@@ -17,11 +19,10 @@ class ServiceOptionCreate(BaseModel):
 
 
 class ServiceOptionResponse(ServiceOptionCreate):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     service_id: UUID
-
-    class Config:
-        from_attributes = True
 
 
 class ServiceBase(BaseModel):
@@ -38,10 +39,14 @@ class ServiceBase(BaseModel):
 
 
 class ServiceCreate(ServiceBase):
+    model_config = ConfigDict(strict=True)
+
     options: list[ServiceOptionCreate] | None = None
 
 
 class ServiceUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: str | None = None
     category: ServiceCategory | None = None
     description: str | None = None
@@ -55,9 +60,8 @@ class ServiceUpdate(BaseModel):
 
 
 class ServiceResponse(ServiceBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     created_at: datetime
     options: list[ServiceOptionResponse] = []
-
-    class Config:
-        from_attributes = True

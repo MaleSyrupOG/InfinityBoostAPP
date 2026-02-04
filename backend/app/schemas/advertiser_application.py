@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from datetime import datetime
 from uuid import UUID
 import html
@@ -14,6 +14,8 @@ def sanitize_string(value: str, max_length: int = 500) -> str:
 
 
 class AdvertiserApplicationCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_id: str
     discord_username: str
     character_name: str
@@ -93,6 +95,8 @@ class AdvertiserApplicationCreate(BaseModel):
 
 
 class AdvertiserApplicationReview(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     approved: bool
     admin_notes: str | None = None
 
@@ -105,6 +109,8 @@ class AdvertiserApplicationReview(BaseModel):
 
 
 class AdvertiserApplicationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     discord_id: str
     discord_username: str
@@ -124,11 +130,10 @@ class AdvertiserApplicationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class AdvertiserApplicationMessageUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_message_id: str
 
 

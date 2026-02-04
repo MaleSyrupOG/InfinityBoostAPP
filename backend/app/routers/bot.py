@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from datetime import datetime, timedelta, timezone
 import os
 import secrets
@@ -39,6 +39,8 @@ def verify_bot_key(x_bot_key: str = Header(...)):
 
 
 class BotOrderCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_id: str
     discord_username: str
     discord_avatar: str | None = None
@@ -71,6 +73,8 @@ class BotOrderResponse(BaseModel):
 
 
 class BotOrderUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     status: str | None = None
     booster_discord_id: str | None = None
     booster_discord_username: str | None = None
@@ -480,6 +484,8 @@ async def get_or_create_user(
 
 
 class BotProgressCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     booster_discord_id: str
     message: str
     progress_percent: int | None = None
@@ -589,6 +595,8 @@ async def get_user_referral_code(
 
 
 class BotTransactionCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     order_number: str
     gold_amount: int
     type: str = "payment"  # payment, payout, refund
@@ -737,6 +745,8 @@ async def get_bot_order_transactions(
 
 
 class BotTrackingUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     step: str
 
 
@@ -988,10 +998,14 @@ async def get_booster_orders(
 # ==================== ROLL SYSTEM BOT ENDPOINTS ====================
 
 class StartRollBotRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     roll_duration_minutes: int = 5
 
 
 class RollBotRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     discord_id: str
 
 

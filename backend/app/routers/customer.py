@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from uuid import UUID
 from datetime import datetime
 import re
@@ -49,6 +49,8 @@ def validate_wow_name(value: str) -> str:
 # ==================== SCHEMAS ====================
 
 class ReviewCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     order_id: UUID
     rating: int  # 1-5 overall
     comment: str | None = None
@@ -77,6 +79,8 @@ class ReviewCreate(BaseModel):
 
 
 class ReviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     order_id: UUID
     rating: int
@@ -92,11 +96,10 @@ class ReviewResponse(BaseModel):
     skill_rating: int | None = None
     would_recommend: bool | None = None
 
-    class Config:
-        from_attributes = True
-
 
 class SavedCharacterCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: str
     realm: str
     region: str
@@ -134,6 +137,8 @@ class SavedCharacterCreate(BaseModel):
 
 
 class SavedCharacterResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     name: str
     realm: str
@@ -141,9 +146,6 @@ class SavedCharacterResponse(BaseModel):
     faction: str
     character_class: str | None
     is_default: bool
-
-    class Config:
-        from_attributes = True
 
 
 class ReferralResponse(BaseModel):
@@ -154,23 +156,26 @@ class ReferralResponse(BaseModel):
 
 
 class OrderProgressCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     order_id: UUID
     message: str
     progress_percent: int | None = None
 
 
 class OrderProgressResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     message: str
     progress_percent: int | None
     booster_name: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class BoosterProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     discord_username: str
     discord_avatar: str | None
@@ -179,9 +184,6 @@ class BoosterProfileResponse(BaseModel):
     total_completed: int
     average_rating: float | None
     is_available: bool
-
-    class Config:
-        from_attributes = True
 
 
 # ==================== REVIEWS ====================

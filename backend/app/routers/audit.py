@@ -3,7 +3,7 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, ConfigDict, HttpUrl
 from typing import Optional
 from datetime import datetime, timezone
 from uuid import UUID
@@ -26,6 +26,8 @@ router = APIRouter(prefix="/admin", tags=["Admin - Audit & Webhooks"])
 # ==================== Schemas ====================
 
 class AuditLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     user_id: Optional[str]
     user_name: Optional[str]
@@ -38,11 +40,10 @@ class AuditLogResponse(BaseModel):
     ip_address: Optional[str]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class WebhookCreate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: str
     url: str
     events: list[str]
@@ -51,6 +52,8 @@ class WebhookCreate(BaseModel):
 
 
 class WebhookUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     name: Optional[str] = None
     url: Optional[str] = None
     events: Optional[list[str]] = None
@@ -60,6 +63,8 @@ class WebhookUpdate(BaseModel):
 
 
 class WebhookResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     name: str
     url: str
@@ -73,11 +78,10 @@ class WebhookResponse(BaseModel):
     last_failure_at: Optional[datetime]
     failure_count: int
 
-    class Config:
-        from_attributes = True
-
 
 class WebhookDeliveryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     webhook_id: str
     event_type: str
@@ -88,9 +92,6 @@ class WebhookDeliveryResponse(BaseModel):
     attempt_count: int
     created_at: datetime
     delivered_at: Optional[datetime]
-
-    class Config:
-        from_attributes = True
 
 
 class BulkImportResult(BaseModel):

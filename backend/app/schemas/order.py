@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from uuid import UUID
 from datetime import datetime
 import re
@@ -63,6 +63,8 @@ class OrderBase(BaseModel):
 
 
 class OrderCreate(OrderBase):
+    model_config = ConfigDict(strict=True)
+
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
     affiliate_balance_amount: int | None = None  # Specific amount to use (optional, defaults to max available)
@@ -77,6 +79,8 @@ class OrderCreate(OrderBase):
 
 
 class OrderUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
     status: OrderStatus | None = None
     booster_id: UUID | None = None
     advertiser_id: UUID | None = None
@@ -85,17 +89,18 @@ class OrderUpdate(BaseModel):
 
 
 class OrderRollResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     booster_id: UUID
     booster_username: str | None = None
     roll_value: int
     rolled_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class OrderResponse(OrderBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     order_number: str
     service_id: UUID | None  # Override to allow NULL (deleted services)
@@ -116,17 +121,13 @@ class OrderResponse(OrderBase):
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
 
-    class Config:
-        from_attributes = True
-
 
 class OrderDetailResponse(OrderResponse):
+    model_config = ConfigDict(from_attributes=True)
+
     customer: UserResponse
     booster: UserResponse | None
     service: ServiceResponse
-
-    class Config:
-        from_attributes = True
 
 
 class OrderListResponse(BaseModel):
@@ -138,7 +139,7 @@ class OrderListResponse(BaseModel):
 
 class OrderRollCreate(BaseModel):
     """Request to roll on an order."""
-    pass  # No extra fields needed, roll value is generated server-side
+    model_config = ConfigDict(strict=True)
 
 
 class OrderRollResult(BaseModel):
@@ -152,6 +153,8 @@ class OrderRollResult(BaseModel):
 
 class StartRollRequest(BaseModel):
     """Request to start rolling for an order (admin only)."""
+    model_config = ConfigDict(strict=True)
+
     roll_duration_minutes: int = 5  # Default 5 minutes
 
 

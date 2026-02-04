@@ -8,7 +8,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 
 from app.database import get_db
@@ -21,6 +21,8 @@ router = APIRouter(prefix="/push", tags=["Push Notifications"])
 
 class PushSubscriptionCreate(BaseModel):
     """Schema for creating a push subscription."""
+    model_config = ConfigDict(strict=True)
+
     endpoint: str
     p256dh_key: str
     auth_key: str
@@ -30,6 +32,8 @@ class PushSubscriptionCreate(BaseModel):
 
 class PushSubscriptionUpdate(BaseModel):
     """Schema for updating subscription preferences."""
+    model_config = ConfigDict(strict=True)
+
     notify_orders: bool | None = None
     notify_messages: bool | None = None
     notify_promotions: bool | None = None
@@ -38,6 +42,8 @@ class PushSubscriptionUpdate(BaseModel):
 
 class PushSubscriptionResponse(BaseModel):
     """Response schema for push subscription."""
+    model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     endpoint: str
     device_name: str | None
@@ -45,9 +51,6 @@ class PushSubscriptionResponse(BaseModel):
     notify_messages: bool
     notify_promotions: bool
     created_at: str
-
-    class Config:
-        from_attributes = True
 
 
 @router.get("/vapid-public-key")
