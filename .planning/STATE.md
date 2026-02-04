@@ -5,34 +5,34 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 2 - Error Handling & Resilience
+**Current focus:** Phase 2 complete. Ready for Phase 3 - Dependency Upgrades.
 
 ## Current Position
 
-Phase: 2 of 10 (Error Handling & Resilience)
-Plan: 4 of 5 in current phase (02-03 complete, 02-05 in progress)
-Status: In progress
-Last activity: 2026-02-04 -- Completed 02-03-PLAN.md (Exception Handler & Print Audit)
+Phase: 2 of 10 (Error Handling & Resilience) -- COMPLETE
+Plan: 5 of 5 in current phase
+Status: Phase complete
+Last activity: 2026-02-04 -- Completed 02-05-PLAN.md (Bot Error Handling Audit)
 
-Progress: [███████░░░] ~23% (7 plans of ~30 estimated total)
+Progress: [████████░░] ~27% (8 plans of ~30 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 7
-- Average duration: ~3.6 min
-- Total execution time: ~0.42 hours
+- Total plans completed: 8
+- Average duration: ~4.0 min
+- Total execution time: ~0.53 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
-| 02 - Error Handling & Resilience | 4/5 | ~22.5 min | ~5.6 min |
+| 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-01 (~4.5 min), 02-02 (~8.5 min), 02-04 (~1.5 min), 02-03 (~8 min)
-- Trend: Variable (02-03 large audit required 2 sessions due to context limits)
+- Last 5 plans: 02-02 (~8.5 min), 02-04 (~1.5 min), 02-03 (~8 min), 02-05 (~9 min)
+- Trend: Phase 02 plans larger than Phase 01 due to codebase-wide audits
 
 *Updated after each plan completion*
 
@@ -67,6 +67,9 @@ Recent decisions affecting current work:
 - [02-03-D1]: 15 intentionally-broad except Exception handlers documented with inline comments (dynamic imports, retry logic, dead connections, rollback)
 - [02-03-D2]: Webhook/notification failures log WARNING and never raise HTTPException (side effects of successful primary ops)
 - [02-03-D3]: Logger calls use %s formatting, not f-strings (lazy evaluation best practice)
+- [02-05-D1]: ErrorAlertTracker uses time.monotonic() for all timestamps (immune to wall-clock drift)
+- [02-05-D2]: Global tree error handler catches CheckFailure/CommandOnCooldown/MissingPermissions specifically
+- [02-05-D3]: DM failures split into discord.Forbidden (silent pass) and discord.HTTPException (logged warning)
 
 ### Pending Todos
 
@@ -80,6 +83,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-02-04
-Stopped at: Completed 02-03-PLAN.md (Exception Handler & Print Audit)
+Last session: 2026-02-04T00:40:29Z
+Stopped at: Completed 02-05-PLAN.md (Bot Error Handling Audit) -- Phase 02 complete
 Resume file: None
