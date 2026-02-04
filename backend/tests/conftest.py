@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -23,6 +23,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.database import Base, get_db
 from app.models import User, UserRole, Service, ServiceCategory  # noqa: F401 -- import triggers all model registration
 from app.services.auth import create_access_token
+
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime.
+
+    The model defaults use ``datetime.now(timezone.utc)`` which produces
+    timezone-aware datetimes, but the DB columns are ``TIMESTAMP WITHOUT
+    TIME ZONE``.  asyncpg rejects the mismatch, so test fixtures must
+    supply naive UTC values explicitly.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 # ---------------------------------------------------------------------------
 # Database engine (session-scoped: created once, shared across all tests)
@@ -98,7 +109,7 @@ async def test_app(db_session):
 async def client(test_app):
     """Async HTTP client bound to the test app (no auth headers)."""
     transport = httpx.ASGITransport(app=test_app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as c:
         yield c
 
 
@@ -110,12 +121,15 @@ async def client(test_app):
 @pytest_asyncio.fixture(loop_scope="session")
 async def customer_user(db_session):
     """Create and return a customer user."""
+    now = _utc_now_naive()
     user = User(
         id=uuid.uuid4(),
         discord_id="test_customer_100001",
         discord_username="TestCustomer",
         role=UserRole.CUSTOMER,
         is_guild_member=True,
+        created_at=now,
+        updated_at=now,
     )
     db_session.add(user)
     await db_session.flush()
@@ -125,6 +139,7 @@ async def customer_user(db_session):
 @pytest_asyncio.fixture(loop_scope="session")
 async def booster_user(db_session):
     """Create and return a booster user."""
+    now = _utc_now_naive()
     user = User(
         id=uuid.uuid4(),
         discord_id="test_booster_100002",
@@ -132,6 +147,8 @@ async def booster_user(db_session):
         role=UserRole.BOOSTER,
         is_guild_member=True,
         is_available=True,
+        created_at=now,
+        updated_at=now,
     )
     db_session.add(user)
     await db_session.flush()
@@ -141,12 +158,15 @@ async def booster_user(db_session):
 @pytest_asyncio.fixture(loop_scope="session")
 async def admin_user(db_session):
     """Create and return an admin user."""
+    now = _utc_now_naive()
     user = User(
         id=uuid.uuid4(),
         discord_id="test_admin_100003",
         discord_username="TestAdmin",
         role=UserRole.ADMIN,
         is_guild_member=True,
+        created_at=now,
+        updated_at=now,
     )
     db_session.add(user)
     await db_session.flush()
@@ -192,7 +212,7 @@ async def customer_client(test_app, customer_token):
     transport = httpx.ASGITransport(app=test_app)
     headers = {"Authorization": f"Bearer {customer_token}"}
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://test", headers=headers
+        transport=transport, base_url="http://localhost", headers=headers
     ) as c:
         yield c
 
@@ -203,7 +223,7 @@ async def booster_client(test_app, booster_token):
     transport = httpx.ASGITransport(app=test_app)
     headers = {"Authorization": f"Bearer {booster_token}"}
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://test", headers=headers
+        transport=transport, base_url="http://localhost", headers=headers
     ) as c:
         yield c
 
@@ -214,7 +234,7 @@ async def admin_client(test_app, admin_token):
     transport = httpx.ASGITransport(app=test_app)
     headers = {"Authorization": f"Bearer {admin_token}"}
     async with httpx.AsyncClient(
-        transport=transport, base_url="http://test", headers=headers
+        transport=transport, base_url="http://localhost", headers=headers
     ) as c:
         yield c
 
@@ -237,6 +257,7 @@ async def test_service(db_session):
         is_active=True,
         sort_order=1,
         estimated_minutes=30,
+        created_at=_utc_now_naive(),
     )
     db_session.add(service)
     await db_session.flush()
