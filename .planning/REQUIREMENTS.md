@@ -46,11 +46,11 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Frontend Dependencies
 
-- [ ] **FDEP-01**: @tanstack/react-query upgraded to latest v5
-- [ ] **FDEP-02**: TypeScript upgraded to latest stable
-- [ ] **FDEP-03**: @vitejs/plugin-react upgraded to latest compatible with Vite 5
-- [ ] **FDEP-04**: axios upgraded to latest stable
-- [ ] **FDEP-05**: autoprefixer and postcss upgraded to latest stable
+- [x] **FDEP-01**: @tanstack/react-query upgraded to latest v5
+- [x] **FDEP-02**: TypeScript upgraded to latest stable
+- [x] **FDEP-03**: @vitejs/plugin-react upgraded to latest compatible with Vite 5
+- [x] **FDEP-04**: axios upgraded to latest stable
+- [x] **FDEP-05**: autoprefixer and postcss upgraded to latest stable
 - [ ] **FDEP-06**: React upgraded from 18.2.0 to 19.x (with react-dom)
 - [ ] **FDEP-07**: @types/react and @types/react-dom upgraded to match React 19
 - [ ] **FDEP-08**: react-router-dom upgraded to latest (v7 or react-router)
@@ -149,11 +149,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | BDEP-13 | Phase 4 | Complete |
 | BDEP-14 | Phase 4 | Complete |
 | BDEP-15 | Phase 4 | Complete |
-| FDEP-01 | Phase 5 | Pending |
-| FDEP-02 | Phase 5 | Pending |
-| FDEP-03 | Phase 5 | Pending |
-| FDEP-04 | Phase 5 | Pending |
-| FDEP-05 | Phase 5 | Pending |
+| FDEP-01 | Phase 5 | Complete |
+| FDEP-02 | Phase 5 | Complete |
+| FDEP-03 | Phase 5 | Complete |
+| FDEP-04 | Phase 5 | Complete |
+| FDEP-05 | Phase 5 | Complete |
 | FDEP-06 | Phase 6 | Pending |
 | FDEP-07 | Phase 6 | Pending |
 | FDEP-08 | Phase 6 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 4 completion*
+*Last updated: 2026-02-04 after Phase 5 completion*
