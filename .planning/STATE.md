@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 2 complete. Ready for Phase 3 - Dependency Upgrades.
+**Current focus:** Phase 3 in progress - Backend Dependencies (Safe).
 
 ## Current Position
 
-Phase: 2 of 10 (Error Handling & Resilience) -- COMPLETE
-Plan: 5 of 5 in current phase
-Status: Phase complete
-Last activity: 2026-02-04 -- Completed 02-05-PLAN.md (Bot Error Handling Audit)
+Phase: 3 of 10 (Backend Dependencies - Safe)
+Plan: 1 of 1 in current phase
+Status: In progress
+Last activity: 2026-02-04 -- Completed 03-01-PLAN.md (DB Stack Upgrade & Alembic Bootstrap)
 
-Progress: [████████░░] ~27% (8 plans of ~30 estimated total)
+Progress: [█████████░] ~30% (9 plans of ~30 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 8
-- Average duration: ~4.0 min
-- Total execution time: ~0.53 hours
+- Total plans completed: 9
+- Average duration: ~4.2 min
+- Total execution time: ~0.62 hours
 
 **By Phase:**
 
@@ -29,10 +29,11 @@ Progress: [████████░░] ~27% (8 plans of ~30 estimated total)
 |-------|-------|-------|----------|
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
 | 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
+| 03 - Backend Dependencies (Safe) | 1/? | ~5.5 min | ~5.5 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-02 (~8.5 min), 02-04 (~1.5 min), 02-03 (~8 min), 02-05 (~9 min)
-- Trend: Phase 02 plans larger than Phase 01 due to codebase-wide audits
+- Last 5 plans: 02-04 (~1.5 min), 02-03 (~8 min), 02-05 (~9 min), 03-01 (~5.5 min)
+- Trend: Steady execution pace; 03-01 included 42-table baseline migration generation
 
 *Updated after each plan completion*
 
@@ -70,19 +71,22 @@ Recent decisions affecting current work:
 - [02-05-D1]: ErrorAlertTracker uses time.monotonic() for all timestamps (immune to wall-clock drift)
 - [02-05-D2]: Global tree error handler catches CheckFailure/CommandOnCooldown/MissingPermissions specifically
 - [02-05-D3]: DM failures split into discord.Forbidden (silent pass) and discord.HTTPException (logged warning)
+- [03-01-D1]: Remove future=True from create_async_engine (no-op in SA 2.0+, deprecation warning in future)
+- [03-01-D2]: Manual baseline migration instead of autogenerate (DB on VPS, not locally accessible)
+- [03-01-D3]: Baseline uses alembic stamp for production (tables already exist, stamp without DDL)
 
 ### Pending Todos
 
-None yet.
+- Stamp Alembic baseline on production: `alembic stamp 001_baseline` inside backend container
 
 ### Blockers/Concerns
 
-- Production database schema baseline must be verified against model definitions during Phase 1 (potential drift)
+- Production database schema baseline must be verified against model definitions during deployment (potential drift since create_all)
 - discord.py DynamicItem pattern needs verification against v2.6.4 during Phase 9 planning
 - react-helmet-async React 19 compatibility unconfirmed (Phase 6 risk)
 
 ## Session Continuity
 
-Last session: 2026-02-04T00:40:29Z
-Stopped at: Completed 02-05-PLAN.md (Bot Error Handling Audit) -- Phase 02 complete
+Last session: 2026-02-04T16:24:40Z
+Stopped at: Completed 03-01-PLAN.md (DB Stack Upgrade & Alembic Bootstrap)
 Resume file: None
