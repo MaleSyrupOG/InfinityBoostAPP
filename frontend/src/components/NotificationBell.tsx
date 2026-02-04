@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 
 const notificationConfig: Record<string, { color: string; icon: string }> = {
   order_created: { color: 'text-blue-400', icon: '📦' },

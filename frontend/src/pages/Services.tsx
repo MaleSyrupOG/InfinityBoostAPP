@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import { SEO } from '../components/SEO'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 
 // Available games - image path relative to public folder
 // To use a local image: save it to frontend/public/ and use path like '/yourimage.jpg'

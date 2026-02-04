@@ -2,7 +2,7 @@ import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi, adminApi, servicesApi, boosterApplicationsApi, advertiserApplicationsApi, marketingApi, analyticsApi, operationsApi, boosterPaymentsApi, advertiserPaymentsApi, Order, User, Service, CreateServiceData, BoosterApplication, AdvertiserApplication, AdminReview, BoosterShift, Dispute, SLAConfig, SLABreach, AdvertiserPayment } from '../services/api'
-import { Navigate } from 'react-router-dom'
+import { Navigate } from 'react-router'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 

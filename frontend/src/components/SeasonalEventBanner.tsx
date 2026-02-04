@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { marketingApi, SeasonalEvent } from '../services/api'
 
 function CountdownTimer({ endTime }: { endTime: string }) {

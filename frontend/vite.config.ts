@@ -20,7 +20,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           // Vendor chunks - split large dependencies
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-react': ['react', 'react-dom', 'react-router'],
           'vendor-utils': ['axios', '@tanstack/react-query'],
           // Feature chunks - split by feature area
           'admin': [

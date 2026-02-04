@@ -2,7 +2,7 @@
  * Referral tracking hook - captures and stores referral codes from URL parameters
  */
 import { useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router'
 
 const REFERRAL_STORAGE_KEY = 'infinity_referral_code'
 const REFERRAL_EXPIRY_KEY = 'infinity_referral_expiry'

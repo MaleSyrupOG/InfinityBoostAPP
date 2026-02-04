@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router'
 import { ordersApi, customerApi, Order } from '../services/api'
 import OrderTimeline from '../components/OrderTimeline'
 import LiveTracker from '../components/LiveTracker'

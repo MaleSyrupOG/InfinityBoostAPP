@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Link, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import NotificationBell from './NotificationBell'
 import { InstallPrompt } from './InstallPrompt'
