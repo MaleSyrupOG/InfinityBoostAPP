@@ -13,7 +13,7 @@ This roadmap modernizes a live WoW boosting platform (infinityboost.me) across t
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
-- [ ] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
+- [x] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
 - [ ] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
 - [ ] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
 - [ ] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
@@ -55,11 +55,11 @@ Plans:
 **Plans**: 5 plans
 
 Plans:
-- [ ] 02-01-PLAN.md -- Backend error infrastructure (errors.py, logging_config.py, global exception handlers)
-- [ ] 02-02-PLAN.md -- Bounded rate limiter and login attempt tracker (middleware.py extraction)
-- [ ] 02-03-PLAN.md -- Backend exception handler audit across all routers and services
-- [ ] 02-04-PLAN.md -- Bot shared aiohttp session (api_client.py, cog refactoring)
-- [ ] 02-05-PLAN.md -- Bot exception handler audit, logging, and admin alerts
+- [x] 02-01-PLAN.md -- Backend error infrastructure (errors.py, logging_config.py, global exception handlers)
+- [x] 02-02-PLAN.md -- Bounded rate limiter and login attempt tracker (middleware.py extraction)
+- [x] 02-03-PLAN.md -- Backend exception handler audit across all routers and services
+- [x] 02-04-PLAN.md -- Bot shared aiohttp session (api_client.py, cog refactoring)
+- [x] 02-05-PLAN.md -- Bot exception handler audit, logging, and admin alerts
 
 ### Phase 3: Backend Dependencies (Safe)
 **Goal**: Backend runs on current safe-upgrade dependencies without behavioral changes
@@ -196,7 +196,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
-| 2. Error Handling & Resilience | 0/5 | Not started | - |
+| 2. Error Handling & Resilience | 5/5 | Complete | 2026-02-04 |
 | 3. Backend Dependencies (Safe) | 0/2 | Not started | - |
 | 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
 | 5. Frontend Dependencies (Safe) | 0/1 | Not started | - |
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-03 after Phase 2 planning*
+*Last updated: 2026-02-04 after Phase 2 completion*

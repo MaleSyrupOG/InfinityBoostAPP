@@ -18,13 +18,13 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Error Handling
 
-- [ ] **ERRH-01**: All bare `except Exception:` / `except:` handlers in backend replaced with specific exception types and structured logging
-- [ ] **ERRH-02**: All bare `except Exception:` / `except:` handlers in bot replaced with specific exception types and structured logging
-- [ ] **ERRH-03**: Empty `pass` exception handlers in database and audit modules replaced with proper error paths
-- [ ] **ERRH-04**: Enum value conversions fail explicitly with HTTPException listing valid values instead of silently returning None
-- [ ] **ERRH-05**: Bot aiohttp ClientSession reused via singleton instead of creating per-request
-- [ ] **ERRH-06**: Rate limiter uses bounded data structure with max size and automatic eviction of expired entries
-- [ ] **ERRH-07**: Login attempt tracker uses bounded data structure with automatic cleanup of expired lockouts
+- [x] **ERRH-01**: All bare `except Exception:` / `except:` handlers in backend replaced with specific exception types and structured logging
+- [x] **ERRH-02**: All bare `except Exception:` / `except:` handlers in bot replaced with specific exception types and structured logging
+- [x] **ERRH-03**: Empty `pass` exception handlers in database and audit modules replaced with proper error paths
+- [x] **ERRH-04**: Enum value conversions fail explicitly with HTTPException listing valid values instead of silently returning None
+- [x] **ERRH-05**: Bot aiohttp ClientSession reused via singleton instead of creating per-request
+- [x] **ERRH-06**: Rate limiter uses bounded data structure with max size and automatic eviction of expired entries
+- [x] **ERRH-07**: Login attempt tracker uses bounded data structure with automatic cleanup of expired lockouts
 
 ### Backend Dependencies
 
@@ -127,13 +127,13 @@ Deferred to future release. Tracked but not in current roadmap.
 | INFRA-04 | Phase 1 | Complete |
 | INFRA-05 | Phase 1 | Complete |
 | INFRA-06 | Phase 1 | Complete |
-| ERRH-01 | Phase 2 | Pending |
-| ERRH-02 | Phase 2 | Pending |
-| ERRH-03 | Phase 2 | Pending |
-| ERRH-04 | Phase 2 | Pending |
-| ERRH-05 | Phase 2 | Pending |
-| ERRH-06 | Phase 2 | Pending |
-| ERRH-07 | Phase 2 | Pending |
+| ERRH-01 | Phase 2 | Complete |
+| ERRH-02 | Phase 2 | Complete |
+| ERRH-03 | Phase 2 | Complete |
+| ERRH-04 | Phase 2 | Complete |
+| ERRH-05 | Phase 2 | Complete |
+| ERRH-06 | Phase 2 | Complete |
+| ERRH-07 | Phase 2 | Complete |
 | BDEP-01 | Phase 3 | Pending |
 | BDEP-02 | Phase 3 | Pending |
 | BDEP-03 | Phase 3 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-03 after Phase 1 completion*
+*Last updated: 2026-02-04 after Phase 2 completion*
