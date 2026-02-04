@@ -6,7 +6,6 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import RedirectResponse
 from contextlib import asynccontextmanager
 from pathlib import Path
-from collections import defaultdict
 import time
 import logging
 import asyncio
@@ -16,6 +15,11 @@ import httpx
 from sqlalchemy import text
 
 from app.config import get_settings
+from app.logging_config import setup_logging
+from app.errors import register_exception_handlers
+from app.middleware import BoundedRateLimiter, BoundedLoginTracker
+
+settings = get_settings()
 
 # Ensure directories exist
 UPLOAD_DIR = Path("/app/uploads")
@@ -23,8 +27,8 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 LOGS_DIR = Path("/app/logs")
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Configure logging for audit trail
-logging.basicConfig(level=logging.INFO)
+# Configure centralized logging with PII redaction (replaces logging.basicConfig)
+setup_logging(debug=settings.debug)
 audit_logger = logging.getLogger("audit")
 audit_logger.setLevel(logging.INFO)
 
@@ -54,8 +58,6 @@ from app.routers.advertiser import router as advertiser_router
 from app.routers.advertiser_payments import router as advertiser_payments_router
 from app.websocket import manager
 from app.services.auth import decode_token
-
-settings = get_settings()
 
 
 # Rate limiting middleware
@@ -472,6 +474,9 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
+# Register global exception handlers (structured JSON error responses)
+register_exception_handlers(app)
 
 # Build allowed origins list
 allowed_origins = [
