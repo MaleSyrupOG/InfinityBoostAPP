@@ -1,0 +1,103 @@
+import { api } from './client'
+
+export interface SavedCharacter {
+  id: string
+  name: string
+  realm: string
+  region: string
+  faction: string
+  character_class: string | null
+  is_default: boolean
+}
+
+export interface CreateCharacterData {
+  name: string
+  realm: string
+  region: string
+  faction: string
+  character_class?: string
+  is_default?: boolean
+}
+
+export interface Review {
+  id: string
+  order_id: string
+  rating: number
+  comment: string | null
+  is_public: boolean
+  customer_name: string
+  booster_name: string | null
+  service_name: string
+  created_at: string
+  // Detailed feedback fields
+  communication_rating: number | null
+  speed_rating: number | null
+  skill_rating: number | null
+  would_recommend: boolean | null
+}
+
+export interface CreateReviewData {
+  order_id: string
+  rating: number
+  comment?: string
+  is_public?: boolean
+  // Detailed feedback (survey)
+  communication_rating?: number
+  speed_rating?: number
+  skill_rating?: number
+  would_recommend?: boolean
+}
+
+export interface ReferralInfo {
+  referral_code: string
+  total_referrals: number
+  total_reward: number
+  referrals: Array<{
+    username: string
+    joined_at: string
+    reward: number
+  }>
+}
+
+export interface OrderProgress {
+  id: string
+  message: string
+  progress_percent: number | null
+  booster_name: string
+  created_at: string
+}
+
+export interface BoosterProfile {
+  id: string
+  discord_username: string
+  discord_avatar: string | null
+  booster_bio: string | null
+  booster_specialties: string[]
+  total_completed: number
+  average_rating: number | null
+  is_available: boolean
+}
+
+export const customerApi = {
+  // Saved Characters
+  getCharacters: () => api.get('/customer/characters'),
+  createCharacter: (data: CreateCharacterData) => api.post('/customer/characters', data),
+  deleteCharacter: (id: string) => api.delete(`/customer/characters/${id}`),
+
+  // Reviews
+  getPublicReviews: (limit?: number) => api.get('/customer/reviews', { params: { limit } }),
+  createReview: (data: CreateReviewData) => api.post('/customer/reviews', data),
+  checkHasReview: (orderId: string) => api.get(`/customer/orders/${orderId}/has-review`),
+
+  // Referrals
+  getReferralInfo: () => api.get('/customer/referral'),
+  applyReferralCode: (code: string) => api.post('/customer/referral/apply', null, { params: { code } }),
+
+  // Order Progress
+  getOrderProgress: (orderId: string) => api.get(`/customer/orders/${orderId}/progress`),
+
+  // Boosters
+  getBoosters: (availableOnly?: boolean) =>
+    api.get('/customer/boosters', { params: { available_only: availableOnly } }),
+  getBooster: (id: string) => api.get(`/customer/boosters/${id}`),
+}

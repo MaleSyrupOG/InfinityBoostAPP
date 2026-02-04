@@ -1,0 +1,70 @@
+import { api } from './client'
+
+export interface Order {
+  id: string
+  order_number: string
+  customer_id: string
+  booster_id: string | null
+  advertiser_id: string | null
+  service_id: string
+  status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
+  total_gold: number
+  gold_paid: number
+  selected_options: Record<string, unknown> | null
+  character_name: string
+  character_realm: string
+  character_class: string | null
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  notes: string | null
+  discord_channel_id: string | null
+  created_at: string
+  updated_at: string
+  completed_at: string | null
+  // Roll system fields
+  roll_ends_at: string | null
+  roll_count: number
+  service_name?: string
+  // Customer Discord info
+  customer_discord_username?: string | null
+  customer_discord_avatar?: string | null
+}
+
+export interface CreateOrderData {
+  service_id?: string  // Optional for bundle orders
+  bundle_id?: string   // For bundle orders
+  character_name: string
+  character_realm: string
+  character_class?: string
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  selected_options?: Record<string, unknown>
+  notes?: string
+  referral_code?: string
+  use_affiliate_balance?: boolean  // Apply affiliate balance as discount
+  affiliate_balance_amount?: number  // Specific amount to use (optional)
+}
+
+export interface UpdateOrderData {
+  status?: string
+  booster_id?: string
+  notes?: string
+  discord_channel_id?: string
+}
+
+export const ordersApi = {
+  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean }) =>
+    api.get('/orders', { params }),
+  get: (id: string) => api.get(`/orders/${id}`),
+  lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),
+  create: (data: CreateOrderData) => api.post('/orders', data),
+  update: (id: string, data: UpdateOrderData) => api.patch(`/orders/${id}`, data),
+  complete: (id: string) => api.post(`/orders/${id}/complete`),
+  // Roll system
+  getActiveRolls: () => api.get('/orders/rolling/active'),
+  roll: (id: string) => api.post(`/orders/${id}/roll`),
+  getRolls: (id: string) => api.get(`/orders/${id}/rolls`),
+  startRoll: (id: string, durationMinutes: number = 5) =>
+    api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
+  endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
+}

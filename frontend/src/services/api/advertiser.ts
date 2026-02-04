@@ -1,0 +1,52 @@
+import { api } from './client'
+
+export interface AdvertiserOrder {
+  id: string
+  order_number: string
+  service_name: string | null
+  customer_name: string
+  booster_name: string | null
+  status: string
+  total_gold: number
+  gold_paid: number
+  advertiser_cut: number
+  character_name: string
+  character_realm: string
+  region: string
+  faction: string
+  created_at: string
+  completed_at: string | null
+}
+
+export interface AdvertiserEarnings {
+  total_orders: number
+  completed_orders: number
+  total_gold_generated: number
+  total_earnings: number
+  pending_earnings: number
+  paid_out: number
+  unpaid: number
+}
+
+export interface CreateAdvertiserOrderData {
+  customer_discord_id: string
+  service_id?: string
+  service_name?: string
+  character_name: string
+  character_realm: string
+  character_class?: string
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  total_gold: number
+  notes?: string
+}
+
+export const advertiserApi = {
+  // Orders
+  getMyOrders: (params?: { status?: string; page?: number; page_size?: number }) =>
+    api.get<{ orders: AdvertiserOrder[]; total: number; page: number; page_size: number }>('/advertiser/orders', { params }),
+  getEarnings: () =>
+    api.get<AdvertiserEarnings>('/advertiser/earnings'),
+  createOrder: (data: CreateAdvertiserOrderData) =>
+    api.post<{ id: string; order_number: string; status: string; total_gold: number; message: string }>('/advertiser/orders', data),
+}

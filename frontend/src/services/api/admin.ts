@@ -1,0 +1,104 @@
+import { api } from './client'
+
+export interface CreateTransactionData {
+  order_id: string
+  type: 'payment' | 'refund' | 'payout'
+  gold_amount: number
+  character_received: string
+  realm_received: string
+  notes?: string
+  total_gold?: number  // Override order total (for price negotiations)
+}
+
+export interface AdminReview {
+  id: string
+  order_id: string
+  order_number: string | null
+  customer_id: string
+  customer_name: string
+  customer_avatar: string | null
+  booster_id: string | null
+  booster_name: string | null
+  booster_avatar: string | null
+  service_name: string
+  rating: number
+  communication_rating: number | null
+  speed_rating: number | null
+  skill_rating: number | null
+  would_recommend: boolean | null
+  comment: string | null
+  is_public: boolean
+  created_at: string
+}
+
+export interface AdminReviewStats {
+  total_reviews: number
+  average_rating: number
+  average_communication: number
+  average_speed: number
+  average_skill: number
+  recommend_rate: number
+  rating_distribution: Record<number, number>
+}
+
+export const adminApi = {
+  getStats: () => api.get('/admin/stats'),
+  listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
+  updateUser: (id: string, data: { role?: string; is_available?: boolean; is_banned?: boolean; ban_reason?: string }) =>
+    api.patch(`/admin/users/${id}`, data),
+  banUser: (id: string, ban: boolean, reason?: string) =>
+    api.post(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
+  deleteUser: (id: string) =>
+    api.delete(`/admin/users/${id}`),
+  listBoosters: (availableOnly?: boolean) =>
+    api.get('/admin/boosters', { params: { available_only: availableOnly } }),
+  assignBooster: (orderId: string, boosterId: string) =>
+    api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId } }),
+  recordTransaction: (data: CreateTransactionData) =>
+    api.post('/transactions', data),
+  listTransactions: (params?: { order_id?: string; page?: number; page_size?: number }) =>
+    api.get('/transactions', { params }),
+  getTransactionStats: () =>
+    api.get('/transactions/stats/summary'),
+  getBoosterEarnings: () =>
+    api.get('/admin/booster-earnings'),
+  getAdvertiserEarnings: () =>
+    api.get('/admin/advertiser-earnings'),
+  getReviews: () =>
+    api.get('/admin/reviews'),
+
+  // Audit Logs
+  getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>
+    api.get('/admin/audit-logs', { params }),
+  getAuditActions: () =>
+    api.get('/admin/audit-logs/actions'),
+  getResourceTypes: () =>
+    api.get('/admin/audit-logs/resource-types'),
+
+  // Webhooks
+  getWebhooks: (activeOnly?: boolean) =>
+    api.get('/admin/webhooks', { params: { active_only: activeOnly } }),
+  createWebhook: (data: { name: string; url: string; events: string[]; secret?: string; description?: string }) =>
+    api.post('/admin/webhooks', data),
+  updateWebhook: (id: string, data: { name?: string; url?: string; events?: string[]; secret?: string; description?: string; is_active?: boolean }) =>
+    api.patch(`/admin/webhooks/${id}`, data),
+  deleteWebhook: (id: string) =>
+    api.delete(`/admin/webhooks/${id}`),
+  getWebhookEventTypes: () =>
+    api.get('/admin/webhooks/event-types'),
+  getWebhookDeliveries: (webhookId: string, params?: { status?: string; limit?: number; offset?: number }) =>
+    api.get(`/admin/webhooks/${webhookId}/deliveries`, { params }),
+  testWebhook: (webhookId: string) =>
+    api.post(`/admin/webhooks/${webhookId}/test`),
+
+  // Bulk Import
+  bulkImportOrders: (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/admin/bulk-import/orders', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  getBulkImportTemplate: () =>
+    api.get('/admin/bulk-import/template'),
+}

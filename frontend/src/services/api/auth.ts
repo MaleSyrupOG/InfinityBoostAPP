@@ -1,0 +1,31 @@
+import { api } from './client'
+
+export const authApi = {
+  discordCallback: (code: string, redirectUri: string) =>
+    api.post('/auth/discord', null, { params: { code, redirect_uri: redirectUri } }),
+  getMe: () => api.get('/auth/me'),
+  updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean }) =>
+    api.patch('/auth/me', data),
+}
+
+export interface User {
+  id: string
+  discord_id: string
+  discord_username: string
+  discord_avatar: string | null
+  battle_tag: string | null
+  email: string | null
+  role: 'customer' | 'booster' | 'advertiser' | 'admin'
+  is_available: boolean
+  is_banned: boolean
+  ban_reason: string | null
+  is_guild_member: boolean
+  discord_roles: string | null  // JSON array of Discord role IDs for multi-role access
+  referral_code: string | null
+  total_completed: number
+  average_rating: number | null
+  email_order_updates?: boolean
+  email_marketing?: boolean
+  created_at: string
+  updated_at: string
+}

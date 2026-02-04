@@ -1,0 +1,217 @@
+import { api } from './client'
+
+// Shift types
+export interface BoosterShift {
+  id: string
+  booster_id: string
+  booster_name: string | null
+  start_time: string
+  end_time: string
+  status: 'available' | 'booked' | 'completed' | 'cancelled'
+  specialties: string[]
+  max_orders: number
+  orders_taken: number
+  notes: string | null
+}
+
+// Dispute types
+export interface Dispute {
+  id: string
+  order_id: string
+  order_number: string | null
+  customer_id: string
+  customer_name: string | null
+  booster_id: string | null
+  booster_name: string | null
+  category: string
+  subject: string
+  status: string
+  priority: number
+  assigned_to: string | null
+  assigned_name: string | null
+  resolution_type: string | null
+  created_at: string
+  resolved_at: string | null
+  evidence_count: number
+  message_count: number
+}
+
+export interface DisputeStats {
+  total: number
+  open: number
+  resolved: number
+  resolution_rate: number
+  by_category: Record<string, number>
+}
+
+// Capacity types
+export interface ServiceCapacity {
+  has_limits: boolean
+  max_daily_orders: number | null
+  max_weekly_orders: number | null
+  max_concurrent_orders: number | null
+  current_daily: number
+  current_weekly: number
+  current_concurrent: number
+}
+
+// SLA types
+export interface SLAConfig {
+  id: string
+  service_id: string | null
+  category: string | null
+  is_global: boolean
+  max_assignment_time: number
+  max_start_time: number
+  max_completion_time: number | null
+  warning_threshold: number
+  critical_threshold: number
+  auto_reassign_on_breach: boolean
+  notify_admin_on_warning: boolean
+  notify_admin_on_breach: boolean
+}
+
+export interface SLABreach {
+  id: string
+  order_id: string
+  order_number: string | null
+  breach_type: string
+  status: string
+  expected_by: string
+  actual_time: string | null
+  time_over_minutes: number | null
+  admin_notified: boolean
+  created_at: string
+}
+
+export interface SLAStats {
+  period_days: number
+  total_orders: number
+  total_breaches: number
+  breach_rate: number
+  by_type: Record<string, number>
+}
+
+export interface AutoAssignConfig {
+  is_enabled: boolean
+  weights: {
+    specialty: number
+    rating: number
+    workload: number
+    availability: number
+    response_time: number
+  }
+  min_rating: number
+  max_concurrent_orders: number
+  fallback_to_roll: boolean
+  updated_at: string | null
+}
+
+export interface BoosterRecommendation {
+  booster_id: string
+  booster_name: string
+  booster_avatar: string | null
+  score: number
+  rating: number | null
+  total_orders: number
+  current_orders: number
+  max_concurrent: number
+  is_on_shift: boolean
+  has_specialty: boolean
+  specialties: string[]
+  at_capacity: boolean
+  below_min_rating: boolean
+  is_eligible: boolean
+  flags: {
+    recommended: boolean
+    top_choice: boolean
+    capacity_warning: boolean
+  }
+}
+
+export interface BoosterRecommendationsResponse {
+  order_id: string
+  order_number: string
+  service_name: string | null
+  service_category: string | null
+  recommendations: BoosterRecommendation[]
+  total_available: number
+}
+
+export const operationsApi = {
+  // Shifts
+  getShifts: (params?: { booster_id?: string; start_date?: string; end_date?: string; status?: string }) =>
+    api.get<{ shifts: BoosterShift[] }>('/operations/shifts', { params }),
+  getMyShifts: (params?: { start_date?: string; end_date?: string }) =>
+    api.get<{ shifts: BoosterShift[] }>('/operations/shifts/my', { params }),
+  createShift: (data: { start_time: string; end_time: string; specialties?: string[]; max_orders?: number; notes?: string }, boosterId?: string) =>
+    api.post('/operations/shifts', data, { params: boosterId ? { booster_id: boosterId } : undefined }),
+  updateShift: (shiftId: string, data: Partial<{ start_time: string; end_time: string; status: string; specialties: string[]; max_orders: number; notes: string }>) =>
+    api.patch(`/operations/shifts/${shiftId}`, data),
+  deleteShift: (shiftId: string) =>
+    api.delete(`/operations/shifts/${shiftId}`),
+  getAvailableBoosters: (startTime: string, specialty?: string) =>
+    api.get('/operations/shifts/available', { params: { start_time: startTime, specialty } }),
+
+  // Booster Recommendation Algorithm
+  getAutoAssignConfig: () =>
+    api.get<AutoAssignConfig>('/operations/auto-assign/config'),
+  updateAutoAssignConfig: (data: Partial<{ is_enabled: boolean; weight_specialty: number; weight_rating: number; weight_workload: number; weight_availability: number; weight_response_time: number; min_rating: number; max_concurrent_orders: number; fallback_to_roll: boolean }>) =>
+    api.patch('/operations/auto-assign/config', data),
+  getBoosterRecommendations: (orderId: string, limit?: number) =>
+    api.get<BoosterRecommendationsResponse>(`/operations/booster-recommendations/${orderId}`, { params: { limit } }),
+
+  // Disputes
+  getDisputes: (params?: { status?: string; category?: string; assigned_to?: string; limit?: number }) =>
+    api.get<{ disputes: Dispute[] }>('/operations/disputes', { params }),
+  getMyDisputes: (status?: string) =>
+    api.get<{ disputes: Dispute[] }>('/operations/disputes/my', { params: { status } }),
+  getDispute: (disputeId: string) =>
+    api.get(`/operations/disputes/${disputeId}`),
+  getDisputeStats: () =>
+    api.get<DisputeStats>('/operations/disputes/stats'),
+  createDispute: (data: { order_id: string; category: string; subject: string; description: string; priority?: number }) =>
+    api.post('/operations/disputes', data),
+  updateDisputeStatus: (disputeId: string, data: { status: string; assigned_to?: string }) =>
+    api.patch(`/operations/disputes/${disputeId}/status`, data),
+  resolveDispute: (disputeId: string, data: { resolution_type: string; resolution_notes: string; refund_amount?: number }) =>
+    api.post(`/operations/disputes/${disputeId}/resolve`, data),
+  addDisputeMessage: (disputeId: string, data: { message: string; is_internal?: boolean }) =>
+    api.post(`/operations/disputes/${disputeId}/messages`, data),
+  uploadDisputeEvidence: (disputeId: string, file: File, description?: string) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (description) formData.append('description', description)
+    return api.post(`/operations/disputes/${disputeId}/evidence`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+
+  // Capacity
+  getServiceCapacity: (serviceId: string) =>
+    api.get<ServiceCapacity>(`/operations/capacity/service/${serviceId}`),
+  setServiceCapacity: (serviceId: string, data: { max_daily_orders?: number; max_weekly_orders?: number; max_concurrent_orders?: number }) =>
+    api.put(`/operations/capacity/service/${serviceId}`, data),
+  checkServiceCapacity: (serviceId: string) =>
+    api.get(`/operations/capacity/service/${serviceId}/check`),
+  getBoosterCapacity: (boosterId: string) =>
+    api.get(`/operations/capacity/booster/${boosterId}`),
+  setBoosterCapacity: (boosterId: string, data: { max_concurrent_orders: number; max_daily_orders?: number }) =>
+    api.put(`/operations/capacity/booster/${boosterId}`, data),
+
+  // SLA
+  getSLAConfigs: () =>
+    api.get<{ configs: SLAConfig[] }>('/operations/sla/config'),
+  createSLAConfig: (data: { service_id?: string; category?: string; max_assignment_time: number; max_start_time: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
+    api.post('/operations/sla/config', data),
+  updateSLAConfig: (configId: string, data: { max_assignment_time?: number; max_start_time?: number; max_completion_time?: number; warning_threshold?: number; critical_threshold?: number; auto_reassign_on_breach?: boolean; notify_admin_on_warning?: boolean; notify_admin_on_breach?: boolean }) =>
+    api.put(`/operations/sla/config/${configId}`, data),
+  deleteSLAConfig: (configId: string) =>
+    api.delete(`/operations/sla/config/${configId}`),
+  checkOrderSLA: (orderId: string) =>
+    api.get(`/operations/sla/check/${orderId}`),
+  getSLABreaches: (params?: { status?: string; limit?: number }) =>
+    api.get<{ breaches: SLABreach[] }>('/operations/sla/breaches', { params }),
+  getSLAStats: (days?: number) =>
+    api.get<SLAStats>('/operations/sla/stats', { params: { days } }),
+}
