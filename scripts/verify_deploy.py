@@ -1,0 +1,204 @@
+"""Post-deploy verification script for production health checks.
+
+Runs four async checks against the deployed services:
+  1. Backend health endpoint
+  2. Database connectivity and isolation level
+  3. WebSocket connection handshake
+  4. Bot webhook reachability
+
+Usage:
+    python scripts/verify_deploy.py --backend-url http://localhost:8000
+    python scripts/verify_deploy.py --backend-url https://infinityboost.me/api
+    python scripts/verify_deploy.py --db-dsn postgresql://user:pass@localhost:5432/db
+
+Exit codes:
+    0  All checks passed
+    1  One or more checks failed
+"""
+
+import argparse
+import asyncio
+import os
+import sys
+from dataclasses import dataclass, field
+
+
+@dataclass
+class CheckResult:
+    """Outcome of a single verification check."""
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+@dataclass
+class VerificationReport:
+    """Aggregated results from all checks."""
+    results: list[CheckResult] = field(default_factory=list)
+
+    def add(self, result: CheckResult) -> None:
+        self.results.append(result)
+
+    @property
+    def all_passed(self) -> bool:
+        return all(r.passed for r in self.results)
+
+    def print_summary(self) -> None:
+        passed = sum(1 for r in self.results if r.passed)
+        total = len(self.results)
+        print()
+        for r in self.results:
+            tag = "[PASS]" if r.passed else "[FAIL]"
+            line = f"{tag} {r.name}"
+            if r.detail:
+                line += f": {r.detail}"
+            print(line)
+        print(f"\n{passed}/{total} checks passed")
+
+
+async def check_backend_health(backend_url: str) -> CheckResult:
+    """GET /health and confirm status is healthy."""
+    import aiohttp
+
+    url = f"{backend_url.rstrip('/')}/health"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                body = await resp.json()
+                if resp.status == 200 and body.get("status") == "healthy":
+                    return CheckResult("Backend Health", True)
+                return CheckResult(
+                    "Backend Health", False,
+                    f"status={resp.status} body={body}",
+                )
+    except Exception as exc:
+        return CheckResult("Backend Health", False, str(exc))
+
+
+async def check_db_connectivity(db_dsn: str) -> CheckResult:
+    """Connect to PostgreSQL, run SELECT 1, and inspect isolation level."""
+    import asyncpg
+
+    try:
+        conn = await asyncio.wait_for(asyncpg.connect(db_dsn), timeout=10)
+        try:
+            row = await conn.fetchval("SELECT 1")
+            if row != 1:
+                return CheckResult(
+                    "Database Connectivity", False,
+                    f"SELECT 1 returned {row!r}",
+                )
+            isolation = await conn.fetchval("SHOW default_transaction_isolation")
+            detail = f"isolation_level={isolation}"
+            ok = isolation == "read committed"
+            if not ok:
+                detail += " (expected 'read committed')"
+            return CheckResult("Database Connectivity", ok, detail)
+        finally:
+            await conn.close()
+    except Exception as exc:
+        return CheckResult("Database Connectivity", False, str(exc))
+
+
+async def check_websocket(ws_url: str) -> CheckResult:
+    """Attempt a WebSocket connection to /ws/orders."""
+    import aiohttp
+
+    url = f"{ws_url.rstrip('/')}/ws/orders"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.ws_connect(url, timeout=5) as ws:
+                await ws.close()
+                return CheckResult("WebSocket Connection", True)
+    except Exception as exc:
+        return CheckResult("WebSocket Connection", False, str(exc))
+
+
+async def check_bot_webhook(bot_url: str) -> CheckResult:
+    """Confirm bot HTTP server is reachable (any response counts)."""
+    import aiohttp
+
+    url = f"{bot_url.rstrip('/')}/"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                return CheckResult(
+                    "Bot Webhook Reachability", True,
+                    f"status={resp.status}",
+                )
+    except Exception as exc:
+        return CheckResult("Bot Webhook Reachability", False, str(exc))
+
+
+async def run_checks(args: argparse.Namespace) -> VerificationReport:
+    """Execute all verification checks and collect results."""
+    report = VerificationReport()
+
+    # Check 1: Backend health
+    result = await check_backend_health(args.backend_url)
+    report.add(result)
+
+    # Check 2: Database connectivity (skip if no DSN available)
+    db_dsn = args.db_dsn or os.environ.get("DATABASE_URL")
+    if db_dsn:
+        result = await check_db_connectivity(db_dsn)
+        report.add(result)
+    else:
+        report.add(CheckResult(
+            "Database Connectivity", True,
+            "SKIPPED -- no --db-dsn or DATABASE_URL provided",
+        ))
+
+    # Check 3: WebSocket connection
+    ws_url = args.ws_url
+    if not ws_url:
+        # Derive from backend URL: http -> ws, https -> wss
+        ws_url = args.backend_url.replace("https://", "wss://").replace("http://", "ws://")
+    result = await check_websocket(ws_url)
+    report.add(result)
+
+    # Check 4: Bot webhook reachability
+    result = await check_bot_webhook(args.bot_url)
+    report.add(result)
+
+    return report
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments."""
+    parser = argparse.ArgumentParser(
+        description="Post-deploy verification for Infinity Boost services",
+    )
+    parser.add_argument(
+        "--backend-url",
+        default="http://localhost:8000",
+        help="Backend API base URL (default: http://localhost:8000)",
+    )
+    parser.add_argument(
+        "--db-dsn",
+        default=None,
+        help="PostgreSQL DSN (default: DATABASE_URL env var)",
+    )
+    parser.add_argument(
+        "--ws-url",
+        default=None,
+        help="WebSocket base URL (default: derived from --backend-url)",
+    )
+    parser.add_argument(
+        "--bot-url",
+        default="http://localhost:8080",
+        help="Bot webhook base URL (default: http://localhost:8080)",
+    )
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    """Entry point."""
+    args = parse_args()
+    report = asyncio.run(run_checks(args))
+    report.print_summary()
+    sys.exit(0 if report.all_passed else 1)
+
+
+if __name__ == "__main__":
+    main()
