@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 3 complete - Backend Dependencies (Safe). Ready for Phase 4.
+**Current focus:** Phase 4 in progress - Backend Dependencies (Breaking).
 
 ## Current Position
 
-Phase: 3 of 10 (Backend Dependencies - Safe)
-Plan: 2 of 2 in current phase
-Status: Phase complete
-Last activity: 2026-02-04 -- Completed 03-02-PLAN.md (Network Stack Upgrade)
+Phase: 4 of 10 (Backend Dependencies - Breaking)
+Plan: 1 of 3 in current phase
+Status: In progress
+Last activity: 2026-02-04 -- Completed 04-01-PLAN.md (FastAPI/Pydantic/uvicorn Upgrade + ConfigDict Migration)
 
-Progress: [███████████░] ~37% (10 plans of ~27 estimated total)
+Progress: [████████████░] ~41% (11 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 10
-- Average duration: ~3.9 min
-- Total execution time: ~0.65 hours
+- Total plans completed: 11
+- Average duration: ~4.3 min
+- Total execution time: ~0.78 hours
 
 **By Phase:**
 
@@ -30,10 +30,11 @@ Progress: [███████████░] ~37% (10 plans of ~27 estimated
 | 01 - Infrastructure Hardening | 3/3 | ~6.5 min | ~2.2 min |
 | 02 - Error Handling & Resilience | 5/5 | ~31.5 min | ~6.3 min |
 | 03 - Backend Dependencies (Safe) | 2/2 | ~6.5 min | ~3.3 min |
+| 04 - Backend Dependencies (Breaking) | 1/3 | ~8 min | ~8 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-03 (~8 min), 02-05 (~9 min), 03-01 (~5.5 min), 03-02 (~1 min)
-- Trend: Phase 3 completed efficiently; network upgrade required zero code changes
+- Last 5 plans: 02-05 (~9 min), 03-01 (~5.5 min), 03-02 (~1 min), 04-01 (~8 min)
+- Trend: 04-01 was large mechanical conversion across 16 files; expected duration for breaking changes
 
 *Updated after each plan completion*
 
@@ -78,6 +79,9 @@ Recent decisions affecting current work:
 - [03-02-D2]: websockets 14.2 not 16.0 (avoids proxy detection change in 15.0; uvicorn compatible)
 - [03-02-D3]: discord.py 2.6.4 latest 2.x (no breaking changes; same aiohttp constraint)
 - [03-02-D4]: Zero code changes for network upgrades (headers dict, leading-slash URLs all compatible)
+- [04-01-D1]: Child response schemas inherit from_attributes from parent ConfigDict (no redundant declaration)
+- [04-01-D2]: OrderRollCreate gets strict=True even though it has no fields (consistent pattern)
+- [04-01-D3]: StatusCheck schemas not marked strict (read-only response helpers, not input models)
 
 ### Pending Todos
 
@@ -88,9 +92,10 @@ Recent decisions affecting current work:
 - Production database schema baseline must be verified against model definitions during deployment (potential drift since create_all)
 - discord.py DynamicItem not used in codebase (verified 03-02); if adopted in Phase 9, use 2.6.4 API
 - react-helmet-async React 19 compatibility unconfirmed (Phase 6 risk)
+- websockets was upgraded to 16.0 by uvicorn 0.40.0 dependency resolver (overrides 14.2 pin from 03-02; monitor for proxy detection issues)
 
 ## Session Continuity
 
-Last session: 2026-02-04T17:19:33Z
-Stopped at: Completed 03-02-PLAN.md (Network Stack Upgrade) -- Phase 3 complete
+Last session: 2026-02-04T18:10:50Z
+Stopped at: Completed 04-01-PLAN.md (FastAPI/Pydantic/uvicorn Upgrade + ConfigDict Migration)
 Resume file: None
