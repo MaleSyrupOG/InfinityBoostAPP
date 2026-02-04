@@ -70,11 +70,11 @@ Plans:
   2. Discord bot connects to gateway, syncs slash commands, and responds to a test command
   3. WebSocket connections establish and receive real-time order update events
   4. Database migrations run without errors on a fresh database and against the existing schema
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 03-01: SQLAlchemy, asyncpg, and Alembic upgrades
-- [ ] 03-02: discord.py, aiohttp, and websockets upgrades
+- [ ] 03-01-PLAN.md -- DB stack upgrade (SQLAlchemy 2.0.46, asyncpg 0.31.0, Alembic 1.18.3 bootstrap) and verification script
+- [ ] 03-02-PLAN.md -- Network stack upgrade (discord.py 2.6.4, aiohttp 3.11.11, websockets 14.2) and full verification
 
 ### Phase 4: Backend Dependencies (Breaking)
 **Goal**: Backend runs on latest FastAPI/Pydantic/uvicorn stack with python-jose replaced by PyJWT
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 2 completion*
+*Last updated: 2026-02-04 after Phase 3 planning*
