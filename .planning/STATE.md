@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 5 complete - Frontend Dependencies (Safe). Ready for Phase 6.
+**Current focus:** Phase 6 in progress - React 19 Migration. Plan 1 complete.
 
 ## Current Position
 
-Phase: 5 of 10 (Frontend Dependencies - Safe)
-Plan: 1 of 1 in current phase
-Status: Phase complete
-Last activity: 2026-02-04 -- Completed 05-01-PLAN.md (Safe Frontend Dependency Upgrades)
+Phase: 6 of 10 (React 19 Migration)
+Plan: 1 of 2 in current phase
+Status: In progress
+Last activity: 2026-02-04 -- Completed 06-01-PLAN.md (React 19 Migration)
 
-Progress: [███████████████░] ~52% (14 plans of ~27 estimated total)
+Progress: [████████████████░] ~56% (15 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 14
-- Average duration: ~4.0 min
-- Total execution time: ~0.93 hours
+- Total plans completed: 15
+- Average duration: ~4.1 min
+- Total execution time: ~1.03 hours
 
 **By Phase:**
 
@@ -32,10 +32,11 @@ Progress: [███████████████░] ~52% (14 plans of ~
 | 03 - Backend Dependencies (Safe) | 2/2 | ~6.5 min | ~3.3 min |
 | 04 - Backend Dependencies (Breaking) | 3/3 | ~12 min | ~4 min |
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
+| 06 - React 19 Migration | 1/2 | ~6 min | ~6 min |
 
 **Recent Trend:**
-- Last 5 plans: 04-01 (~8 min), 04-02 (~2 min), 04-03 (~2 min), 05-01 (~6 min)
-- Trend: 05-01 moderate -- plugin-react major version upgrade + Docker build + route smoke test
+- Last 5 plans: 04-02 (~2 min), 04-03 (~2 min), 05-01 (~6 min), 06-01 (~6 min)
+- Trend: 06-01 moderate -- 3 package swaps + 18 file import updates + codemod + build verification
 
 *Updated after each plan completion*
 
@@ -94,6 +95,9 @@ Recent decisions affecting current work:
 - [05-01-D3]: react-router-dom 6.30.3 patch included as safe (v7 excluded as Phase 6)
 - [05-01-D4]: esbuild CVE accepted -- dev-only, fix requires vite v7 (deferred to v2)
 - [05-01-D5]: Curl smoke test over Playwright (SPA serves same HTML for all routes)
+- [06-01-D1]: Remove react-helmet-async before React 19 install (peer dependency excludes React 19)
+- [06-01-D2]: types-react-codemod handled useRef-required-initial automatically (1 file changed)
+- [06-01-D3]: React 19 migration-recipe codemod skipped (Node 24 incompatible; no deprecated patterns in codebase)
 
 ### Pending Todos
 
@@ -103,12 +107,11 @@ Recent decisions affecting current work:
 
 - Production database schema baseline must be verified against model definitions during deployment (potential drift since create_all)
 - discord.py DynamicItem not used in codebase (verified 03-02); if adopted in Phase 9, use 2.6.4 API
-- react-helmet-async React 19 compatibility unconfirmed (Phase 6 risk)
 - websockets was upgraded to 16.0 by uvicorn 0.40.0 dependency resolver (overrides 14.2 pin from 03-02; monitor for proxy detection issues)
 - esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server -- requires vite v7 to fix (deferred to v2)
 
 ## Session Continuity
 
-Last session: 2026-02-04T20:57:00Z
-Stopped at: Completed 05-01-PLAN.md -- Phase 5 complete
+Last session: 2026-02-04T22:07:00Z
+Stopped at: Completed 06-01-PLAN.md -- React 19 Migration
 Resume file: None
