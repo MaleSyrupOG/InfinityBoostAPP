@@ -51,10 +51,10 @@ Requirements for this milestone. Each maps to roadmap phases.
 - [x] **FDEP-03**: @vitejs/plugin-react upgraded to latest compatible with Vite 5
 - [x] **FDEP-04**: axios upgraded to latest stable
 - [x] **FDEP-05**: autoprefixer and postcss upgraded to latest stable
-- [ ] **FDEP-06**: React upgraded from 18.2.0 to 19.x (with react-dom)
-- [ ] **FDEP-07**: @types/react and @types/react-dom upgraded to match React 19
-- [ ] **FDEP-08**: react-router-dom upgraded to latest (v7 or react-router)
-- [ ] **FDEP-09**: react-helmet-async verified compatible with React 19 (or replaced)
+- [x] **FDEP-06**: React upgraded from 18.2.0 to 19.x (with react-dom)
+- [x] **FDEP-07**: @types/react and @types/react-dom upgraded to match React 19
+- [x] **FDEP-08**: react-router-dom upgraded to latest (v7 or react-router)
+- [x] **FDEP-09**: react-helmet-async verified compatible with React 19 (or replaced)
 
 ### Code Quality
 
@@ -154,10 +154,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | FDEP-03 | Phase 5 | Complete |
 | FDEP-04 | Phase 5 | Complete |
 | FDEP-05 | Phase 5 | Complete |
-| FDEP-06 | Phase 6 | Pending |
-| FDEP-07 | Phase 6 | Pending |
-| FDEP-08 | Phase 6 | Pending |
-| FDEP-09 | Phase 6 | Pending |
+| FDEP-06 | Phase 6 | Complete |
+| FDEP-07 | Phase 6 | Complete |
+| FDEP-08 | Phase 6 | Complete |
+| FDEP-09 | Phase 6 | Complete |
 | QUAL-01 | Phase 7 | Pending |
 | QUAL-02 | Phase 7 | Pending |
 | QUAL-03 | Phase 7 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 5 completion*
+*Last updated: 2026-02-04 after Phase 6 completion*
