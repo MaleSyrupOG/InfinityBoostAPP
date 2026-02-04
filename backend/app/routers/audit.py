@@ -1,5 +1,6 @@
 """API endpoints for audit logs and webhooks management."""
 
+import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, HttpUrl
@@ -10,11 +11,14 @@ import csv
 import io
 
 from app.database import get_db
+from app.errors import validate_enum
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
 from app.services.auth import get_admin_user
 from app.services.audit_service import get_audit_logs, log_audit_event
 from app.services import webhook_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin - Audit & Webhooks"])
 
@@ -123,10 +127,7 @@ async def list_audit_logs(
     """
     action_enum = None
     if action:
-        try:
-            action_enum = AuditAction(action)
-        except ValueError:
-            pass
+        action_enum = validate_enum(action, AuditAction, "action")
 
     logs, total = await get_audit_logs(
         db=db,
@@ -395,10 +396,7 @@ async def get_webhook_deliveries(
     """Get delivery logs for a specific webhook."""
     status_enum = None
     if status:
-        try:
-            status_enum = WebhookDeliveryStatus(status)
-        except ValueError:
-            pass
+        status_enum = validate_enum(status, WebhookDeliveryStatus, "status")
 
     deliveries, total = await webhook_service.get_webhook_deliveries(
         db=db,
@@ -592,13 +590,14 @@ async def bulk_import_orders(
 
             results["successful"] += 1
 
-        except Exception as e:
+        except (ValueError, KeyError, TypeError) as e:
             results["failed"] += 1
             results["errors"].append({
                 "row": row_num,
                 "error": str(e),
                 "data": dict(row)
             })
+            logger.warning("Bulk import row %d failed: %s", row_num, e)
 
     # Commit all successful orders
     if results["successful"] > 0:

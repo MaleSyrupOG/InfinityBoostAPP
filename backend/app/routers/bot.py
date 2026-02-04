@@ -1,4 +1,6 @@
 """Bot-specific API endpoints for Discord bot integration."""
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -8,6 +10,7 @@ import os
 import secrets
 
 from app.database import get_db
+from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
 import random
 from app.models.user import User, UserRole
@@ -16,6 +19,8 @@ from app.models.customer import OrderProgress
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 import httpx
+
+logger = logging.getLogger(__name__)
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 
@@ -124,15 +129,17 @@ async def create_bot_order(
 
     if not is_custom_order:
         if data.service_id:
-            # Use provided service ID
-            from uuid import UUID
+            # Use provided service ID. Invalid UUIDs fall through to the
+            # name-based lookup below -- this is intentional since callers
+            # may pass a service name where a UUID is expected.
+            from uuid import UUID as _UUID
             try:
                 result = await db.execute(
-                    select(Service).where(Service.id == UUID(data.service_id))
+                    select(Service).where(Service.id == _UUID(data.service_id))
                 )
                 service = result.scalar_one_or_none()
             except ValueError:
-                pass  # Invalid UUID
+                logger.debug("service_id %s is not a valid UUID, falling back to name lookup", data.service_id)
 
         if not service:
             # Fallback: try to find by name
@@ -152,12 +159,10 @@ async def create_bot_order(
     count = count_result.scalar() or 0
     order_number = f"WOW-{count + 1:04d}"
 
-    # Map region and faction
-    region_map = {"eu": Region.EU, "us": Region.US, "kr": Region.KR, "tw": Region.TW}
-    faction_map = {"horde": Faction.HORDE, "alliance": Faction.ALLIANCE}
-
-    region = region_map.get(data.region.lower(), Region.EU)
-    faction = faction_map.get(data.faction.lower(), Faction.HORDE)
+    # Validate region and faction -- reject invalid values instead of silently
+    # defaulting to EU/Horde which would place orders in the wrong region.
+    region = validate_enum(data.region.lower(), Region, "region")
+    faction = validate_enum(data.faction.lower(), Faction, "faction")
 
     # For custom orders, include the service description in notes
     notes = data.notes
@@ -280,15 +285,8 @@ async def list_bot_orders(
     query = select(Order)
 
     if status:
-        status_map = {
-            "pending": OrderStatus.PENDING,
-            "confirmed": OrderStatus.CONFIRMED,
-            "in_progress": OrderStatus.IN_PROGRESS,
-            "completed": OrderStatus.COMPLETED,
-            "cancelled": OrderStatus.CANCELLED
-        }
-        if status.lower() in status_map:
-            query = query.where(Order.status == status_map[status.lower()])
+        status_enum = validate_enum(status.lower(), OrderStatus, "status")
+        query = query.where(Order.status == status_enum)
 
     if customer_discord_id:
         user_result = await db.execute(
@@ -381,16 +379,8 @@ async def update_bot_order(
     old_booster_id = order.booster_id
 
     if data.status:
-        status_map = {
-            "pending": OrderStatus.PENDING,
-            "confirmed": OrderStatus.CONFIRMED,
-            "in_progress": OrderStatus.IN_PROGRESS,
-            "completed": OrderStatus.COMPLETED,
-            "cancelled": OrderStatus.CANCELLED
-        }
-        if data.status.lower() in status_map:
-            order.status = status_map[data.status.lower()]
-            if order.status == OrderStatus.COMPLETED:
+        order.status = validate_enum(data.status.lower(), OrderStatus, "status")
+        if order.status == OrderStatus.COMPLETED:
                 order.completed_at = datetime.now(timezone.utc)
 
     booster_name = None
@@ -636,22 +626,10 @@ async def create_bot_transaction(
     )
     admin = admin_result.scalar_one_or_none()
 
-    # Map payment method
-    method_map = {
-        "trade": PaymentMethod.TRADE,
-        "mail": PaymentMethod.MAIL,
-        "auction": PaymentMethod.AUCTION,
-        "other": PaymentMethod.OTHER
-    }
-    payment_method = method_map.get(data.payment_method.lower(), PaymentMethod.TRADE)
-
-    # Map transaction type
-    type_map = {
-        "payment": TransactionType.PAYMENT,
-        "payout": TransactionType.PAYOUT,
-        "refund": TransactionType.REFUND
-    }
-    transaction_type = type_map.get(data.type.lower(), TransactionType.PAYMENT)
+    # Validate payment method and transaction type -- reject invalid values
+    # instead of silently defaulting to TRADE/PAYMENT.
+    payment_method = validate_enum(data.payment_method.lower(), PaymentMethod, "payment_method")
+    transaction_type = validate_enum(data.type.lower(), TransactionType, "type")
 
     # Create transaction
     transaction = Transaction(
@@ -849,8 +827,8 @@ async def update_bot_order_tracking(
                     headers={"X-Bot-Key": BOT_API_KEY},
                     timeout=10.0
                 )
-    except Exception as e:
-        print(f"Failed to send tracking webhook: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send tracking webhook for order %s: %s", order.order_number, e)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
@@ -862,7 +840,7 @@ async def update_bot_order_tracking(
                 service_name=service_name
             )
         except Exception as e:
-            print(f"Failed to notify admins of order ready for completion: {e}")
+            logger.warning("Failed to notify admins of order %s ready for completion: %s", order.order_number, e)
 
     return {"success": True, "current_step": data.step}
 
@@ -966,15 +944,8 @@ async def get_booster_orders(
     query = select(Order).where(Order.booster_id == user.id)
 
     if status:
-        status_map = {
-            "pending": OrderStatus.PENDING,
-            "confirmed": OrderStatus.CONFIRMED,
-            "in_progress": OrderStatus.IN_PROGRESS,
-            "completed": OrderStatus.COMPLETED,
-            "cancelled": OrderStatus.CANCELLED
-        }
-        if status.lower() in status_map:
-            query = query.where(Order.status == status_map[status.lower()])
+        status_enum = validate_enum(status.lower(), OrderStatus, "status")
+        query = query.where(Order.status == status_enum)
 
     query = query.order_by(Order.created_at.desc()).limit(20)
     result = await db.execute(query)
