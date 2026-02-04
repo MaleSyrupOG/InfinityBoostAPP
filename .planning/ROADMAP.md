@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
 - [x] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
 - [x] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
-- [ ] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
+- [x] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
 - [ ] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
 - [ ] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
 - [ ] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
@@ -89,9 +89,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 04-01-PLAN.md -- FastAPI/Pydantic/pydantic-settings/uvicorn upgrade with class Config to ConfigDict conversion and strict mode
-- [ ] 04-02-PLAN.md -- python-jose to PyJWT migration and httpx 0.28.1 upgrade
-- [ ] 04-03-PLAN.md -- aiofiles/pywebpush/python-multipart upgrades and Phase 4 verification script
+- [x] 04-01-PLAN.md -- FastAPI/Pydantic/pydantic-settings/uvicorn upgrade with class Config to ConfigDict conversion and strict mode
+- [x] 04-02-PLAN.md -- python-jose to PyJWT migration and httpx 0.28.1 upgrade
+- [x] 04-03-PLAN.md -- aiofiles/pywebpush/python-multipart upgrades and Phase 4 verification script
 
 ### Phase 5: Frontend Dependencies (Safe)
 **Goal**: Frontend builds and runs on current safe-upgrade dependencies without behavioral changes
@@ -198,7 +198,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
 | 2. Error Handling & Resilience | 5/5 | Complete | 2026-02-04 |
 | 3. Backend Dependencies (Safe) | 2/2 | Complete | 2026-02-04 |
-| 4. Backend Dependencies (Breaking) | 0/3 | Not started | - |
+| 4. Backend Dependencies (Breaking) | 3/3 | Complete | 2026-02-04 |
 | 5. Frontend Dependencies (Safe) | 0/1 | Not started | - |
 | 6. React 19 Migration | 0/2 | Not started | - |
 | 7. Code Quality & Testing | 0/5 | Not started | - |
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 4 planning*
+*Last updated: 2026-02-04 after Phase 4 completion*
