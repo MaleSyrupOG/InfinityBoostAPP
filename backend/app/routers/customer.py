@@ -1,4 +1,6 @@
 """Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress."""
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -9,6 +11,8 @@ import re
 import html
 import httpx
 import os
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.models.user import User
@@ -289,8 +293,8 @@ async def create_review(
                         headers={"X-Bot-Key": BOT_API_KEY},
                         timeout=10.0
                     )
-        except Exception as e:
-            print(f"Failed to send review webhook: {e}")
+        except httpx.HTTPError as e:
+            logger.warning("Failed to send review webhook: %s", e)
 
     return ReviewResponse(
         id=review.id,

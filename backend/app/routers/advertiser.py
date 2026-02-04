@@ -1,4 +1,5 @@
 """Advertiser endpoints for order management and earnings."""
+import logging
 from uuid import UUID
 from datetime import datetime
 import os
@@ -8,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.services.auth import get_current_user, get_advertiser_or_admin
@@ -272,9 +275,9 @@ async def create_order_for_customer(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[Advertiser] Notified bot of new order: {order.order_number}, status: {response.status_code}")
-    except Exception as e:
-        print(f"[Advertiser] Failed to notify bot of new order: {e}")
+            logger.info("Notified bot of advertiser order: %s, status: %s", order.order_number, response.status_code)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of advertiser order %s: %s", order.order_number, e)
 
     return CreateOrderResponse(
         id=order.id,

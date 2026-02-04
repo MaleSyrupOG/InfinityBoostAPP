@@ -839,7 +839,7 @@ async def update_bot_order_tracking(
                 booster_name=booster_name,
                 service_name=service_name
             )
-        except Exception as e:
+        except Exception as e:  # Intentionally broad: notification failures must not block order update
             logger.warning("Failed to notify admins of order %s ready for completion: %s", order.order_number, e)
 
     return {"success": True, "current_step": data.step}

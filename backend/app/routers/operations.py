@@ -1,4 +1,5 @@
 """Operations API endpoints for scheduling, disputes, capacity, and SLA."""
+import logging
 import uuid
 import os
 import aiofiles
@@ -7,6 +8,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.upload_validation import validate_evidence_upload
@@ -553,8 +556,8 @@ async def create_dispute(
                     # Update dispute with discord channel ID
                     dispute.discord_channel_id = channel_id
                     await db.commit()
-    except Exception as e:
-        print(f"Failed to create Discord dispute ticket: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to create Discord dispute ticket: %s", e)
         # Don't fail the request if Discord webhook fails
 
     return {
@@ -648,8 +651,8 @@ async def resolve_dispute(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[Disputes] Error sending resolution webhook: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Error sending dispute resolution webhook: %s", e)
 
     return {
         "message": "Dispute resolved",

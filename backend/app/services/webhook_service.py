@@ -1,5 +1,6 @@
 """Webhook service for external integrations."""
 
+import logging
 import hmac
 import hashlib
 import json
@@ -9,6 +10,8 @@ from typing import Optional, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from app.models.audit import (
     Webhook, WebhookEventType, WebhookDelivery, WebhookDeliveryStatus
@@ -213,7 +216,8 @@ async def deliver_webhook(
             else:
                 raise Exception(f"HTTP {response.status_code}")
 
-    except Exception as e:
+    except Exception as e:  # Intentionally broad: catches HTTP errors, timeouts, DNS, and non-2xx re-raises for retry logic
+        logger.warning("Webhook delivery %s to %s failed (attempt %d): %s", delivery.id, webhook.url, delivery.attempt_count + 1, e)
         # Update delivery record with failure
         delivery.attempt_count += 1
         delivery.error_message = str(e)[:500]

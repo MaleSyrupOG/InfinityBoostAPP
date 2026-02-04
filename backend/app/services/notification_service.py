@@ -1,10 +1,14 @@
 """Notification service for creating and sending notifications."""
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID
 from datetime import datetime
 import httpx
 import os
+
+logger = logging.getLogger(__name__)
 
 from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
@@ -132,8 +136,8 @@ async def notify_order_status_change(
             tag=f"order-{order.order_number}",
             data={"type": "order_update", "order_number": order.order_number, "status": new_status.value}
         )
-    except Exception as e:
-        print(f"[Notification] Failed to send push notification: {e}")
+    except Exception as e:  # Intentionally broad: dynamic import + push API errors must not crash primary operation
+        logger.warning("Failed to send push notification: %s", e)
 
     # Send email notification
     if customer.email and customer.email_order_updates:
@@ -146,8 +150,8 @@ async def notify_order_status_change(
                 service_name=service_name or "Boost Service",
                 new_status=new_status.value
             )
-        except Exception as e:
-            print(f"[Notification] Failed to send email notification: {e}")
+        except Exception as e:  # Intentionally broad: dynamic import + SMTP errors must not crash primary operation
+            logger.warning("Failed to send email notification: %s", e)
 
     # Send Discord DM via bot webhook
     if customer.discord_id:
@@ -222,8 +226,8 @@ async def notify_price_set(
             tag=f"price-set-{order.order_number}",
             data={"type": "price_set", "order_number": order.order_number}
         )
-    except Exception as e:
-        print(f"[Notification] Failed to send push notification: {e}")
+    except Exception as e:  # Intentionally broad: dynamic import + push API errors must not crash primary operation
+        logger.warning("Failed to send push notification: %s", e)
 
     # Send email notification
     if customer.email and customer.email_order_updates:
@@ -236,8 +240,8 @@ async def notify_price_set(
                 service_name="Boost Service",
                 total_gold=new_price
             )
-        except Exception as e:
-            print(f"[Notification] Failed to send email notification: {e}")
+        except Exception as e:  # Intentionally broad: dynamic import + SMTP errors must not crash primary operation
+            logger.warning("Failed to send email notification: %s", e)
 
     # Send Discord DM
     if customer.discord_id:
@@ -302,8 +306,8 @@ async def notify_booster_assigned(
             tag=f"booster-assigned-{order.order_number}",
             data={"type": "booster_assigned", "order_number": order.order_number}
         )
-    except Exception as e:
-        print(f"[Notification] Failed to send push notification: {e}")
+    except Exception as e:  # Intentionally broad: dynamic import + push API errors must not crash primary operation
+        logger.warning("Failed to send push notification: %s", e)
 
     # Send email notification
     if customer.email and customer.email_order_updates:
@@ -316,8 +320,8 @@ async def notify_booster_assigned(
                 service_name="Boost Service",
                 booster_name=booster_name
             )
-        except Exception as e:
-            print(f"[Notification] Failed to send email notification: {e}")
+        except Exception as e:  # Intentionally broad: dynamic import + SMTP errors must not crash primary operation
+            logger.warning("Failed to send email notification: %s", e)
 
     # Send Discord DM
     if customer.discord_id:
@@ -354,8 +358,8 @@ async def send_discord_notification(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[Notification] Failed to send Discord notification: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send Discord notification: %s", e)
 
 
 async def send_order_complete_notification(
@@ -379,8 +383,8 @@ async def send_order_complete_notification(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[Notification] Failed to send order complete notification: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send order complete notification: %s", e)
 
 
 async def notify_gift_card_delivered(
@@ -461,8 +465,8 @@ async def send_discord_gift_card_notification(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[Notification] Failed to send gift card Discord notification: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send gift card Discord notification: %s", e)
 
 
 async def notify_admins_order_ready_for_completion(
@@ -477,7 +481,7 @@ async def notify_admins_order_ready_for_completion(
     admins = result.scalars().all()
 
     if not admins:
-        print("[Notification] No admins found to notify")
+        logger.warning("No admins found to notify of order ready for completion")
         return
 
     title = "Order Ready for Completion"
@@ -523,5 +527,5 @@ async def notify_admins_order_ready_for_completion(
                 tag=f"order-ready-{order.order_number}",
                 data={"type": "order_ready_for_completion", "order_number": order.order_number}
             )
-        except Exception as e:
-            print(f"[Notification] Failed to send push notification to admin: {e}")
+        except Exception as e:  # Intentionally broad: dynamic import + push API errors must not crash primary operation
+            logger.warning("Failed to send push notification to admin: %s", e)

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
@@ -6,6 +8,8 @@ from uuid import UUID
 from datetime import datetime, timezone
 import httpx
 import os
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.models.user import User, UserRole
@@ -172,7 +176,7 @@ async def record_transaction(
                     gift_card_created = gift_card
                     # The fulfill function already marks order as completed
                 else:
-                    print(f"[Admin] Failed to fulfill gift card order {order.order_number}: {error}")
+                    logger.warning("Failed to fulfill gift card order %s: %s", order.order_number, error)
 
     elif data.type == TransactionType.REFUND:
         order.gold_paid -= data.gold_amount
@@ -220,9 +224,9 @@ async def record_transaction(
                         headers={"X-Bot-Key": BOT_API_KEY},
                         timeout=10.0
                     )
-        except Exception as e:
+        except httpx.HTTPError as e:
             # Don't fail the transaction if webhook fails
-            print(f"Failed to send payout webhook: {e}")
+            logger.warning("Failed to send payout webhook: %s", e)
 
     return TransactionResponse.model_validate(transaction)
 
@@ -535,9 +539,9 @@ async def ban_user(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
+    except httpx.HTTPError as e:
         # Don't fail the operation if webhook fails
-        print(f"Failed to send ban webhook to Discord: {e}")
+        logger.warning("Failed to send ban webhook to Discord: %s", e)
 
     action = "banned" if ban else "unbanned"
     return {"message": f"User {user.discord_username} has been {action} (webapp + Discord)"}
@@ -594,8 +598,8 @@ async def delete_user(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
+    except httpx.HTTPError as e:
         # Don't fail the operation if webhook fails
-        print(f"Failed to send kick webhook to Discord: {e}")
+        logger.warning("Failed to send kick webhook to Discord: %s", e)
 
     return {"message": f"User {discord_username} has been deleted and kicked from Discord"}

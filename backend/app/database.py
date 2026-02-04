@@ -32,7 +32,7 @@ async def get_db():
         try:
             yield session
             await session.commit()
-        except Exception:
+        except Exception:  # Intentionally broad: rollback any DB error then re-raise
             await session.rollback()
             raise
         finally:

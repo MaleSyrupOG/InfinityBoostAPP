@@ -1,6 +1,9 @@
+import logging
 from fastapi import WebSocket, WebSocketDisconnect
 from typing import Dict, Set
 import json
+
+logger = logging.getLogger(__name__)
 
 
 class ConnectionManager:
@@ -36,7 +39,7 @@ class ConnectionManager:
             for connection in self.active_connections[user_id]:
                 try:
                     await connection.send_json(message)
-                except Exception:
+                except Exception:  # Intentionally broad: any send failure means dead connection
                     dead_connections.add(connection)
             # Clean up dead connections
             self.active_connections[user_id] -= dead_connections
@@ -47,7 +50,7 @@ class ConnectionManager:
         for connection in self.broadcast_connections:
             try:
                 await connection.send_json(message)
-            except Exception:
+            except Exception:  # Intentionally broad: any send failure means dead connection
                 dead_connections.add(connection)
         self.broadcast_connections -= dead_connections
 
@@ -80,7 +83,7 @@ class ConnectionManager:
                 count += 1
                 try:
                     await ws.close(code=1001)
-                except Exception:
+                except Exception:  # Intentionally broad: connection may already be dead during shutdown
                     pass
         self.active_connections.clear()
 
@@ -88,7 +91,7 @@ class ConnectionManager:
             count += 1
             try:
                 await ws.close(code=1001)
-            except Exception:
+            except Exception:  # Intentionally broad: connection may already be dead during shutdown
                 pass
         self.broadcast_connections.clear()
 

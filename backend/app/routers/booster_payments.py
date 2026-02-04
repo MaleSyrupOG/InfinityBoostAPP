@@ -1,4 +1,5 @@
 """Booster payment endpoints with secure code verification."""
+import logging
 import os
 import json
 import httpx
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.services.auth import get_current_user, get_admin_user
@@ -394,9 +397,9 @@ async def notify_bot_payment_confirmed(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[BoosterPayments] Notified bot of payment confirmation: {payment_code}")
-    except Exception as e:
-        print(f"[BoosterPayments] Failed to notify bot: {e}")
+            logger.info("Notified bot of payment confirmation: %s", payment_code)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of payment confirmation %s: %s", payment_code, e)
 
 
 @router.post("/confirm", response_model=dict)
@@ -474,7 +477,7 @@ async def confirm_payment(
                         )
                         db.add(transaction)
         except (json.JSONDecodeError, ValueError) as e:
-            print(f"[BoosterPayments] Error parsing order_ids: {e}")
+            logger.warning("Error parsing order_ids for payment: %s", e)
 
     await db.commit()
 
@@ -573,7 +576,7 @@ async def bot_confirm_payment(
                         )
                         db.add(transaction)
         except (json.JSONDecodeError, ValueError) as e:
-            print(f"[BoosterPayments] Error parsing order_ids: {e}")
+            logger.warning("Error parsing order_ids for payment: %s", e)
 
     await db.commit()
 

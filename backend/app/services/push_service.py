@@ -4,6 +4,7 @@ Web Push Notification Service
 Handles sending push notifications to subscribed users via Web Push API.
 """
 
+import logging
 import os
 import json
 from datetime import datetime, timezone
@@ -12,6 +13,8 @@ from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.models.notification import PushSubscription
+
+logger = logging.getLogger(__name__)
 
 # VAPID configuration
 VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
@@ -48,7 +51,7 @@ async def send_push_notification(
         dict with sent, failed counts and any errors
     """
     if not VAPID_PRIVATE_KEY or not VAPID_PUBLIC_KEY:
-        print("[Push] VAPID keys not configured")
+        logger.debug("VAPID keys not configured, skipping push notification")
         return {"sent": 0, "failed": 0, "error": "VAPID keys not configured"}
 
     # Get all push subscriptions for this user
@@ -108,9 +111,9 @@ async def send_push_notification(
             # If subscription is expired/invalid (410 Gone, 404 Not Found), mark for deletion
             if e.response and e.response.status_code in [404, 410]:
                 subscriptions_to_delete.append(subscription)
-                print(f"[Push] Subscription expired/invalid, will delete: {subscription.id}")
+                logger.info("Push subscription expired/invalid, deleting: %s", subscription.id)
             else:
-                print(f"[Push] Failed to send notification: {error_msg}")
+                logger.warning("Failed to send push notification: %s", error_msg)
 
     # Delete expired subscriptions
     for sub in subscriptions_to_delete:

@@ -5,6 +5,7 @@ Handles sending transactional emails via SMTP.
 Supports HTML templates for order confirmations, status updates, and disputes.
 """
 
+import logging
 import os
 import smtplib
 import ssl
@@ -12,6 +13,8 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 # SMTP Configuration
 SMTP_HOST = os.getenv("SMTP_HOST", "")
@@ -40,11 +43,11 @@ def send_email(
     Returns True if successful, False otherwise.
     """
     if not is_email_configured():
-        print("[Email] SMTP not configured, skipping email")
+        logger.debug("SMTP not configured, skipping email")
         return False
 
     if not to_email:
-        print("[Email] No recipient email provided")
+        logger.debug("No recipient email provided, skipping email")
         return False
 
     try:
@@ -70,11 +73,11 @@ def send_email(
             server.login(SMTP_USER, SMTP_PASSWORD)
             server.sendmail(EMAIL_FROM_ADDRESS, to_email, message.as_string())
 
-        print(f"[Email] Sent to {to_email}: {subject}")
+        logger.info("Email sent to %s: %s", to_email, subject)
         return True
 
-    except Exception as e:
-        print(f"[Email] Failed to send to {to_email}: {e}")
+    except smtplib.SMTPException as e:
+        logger.warning("Failed to send email to %s: %s", to_email, e)
         return False
 
 

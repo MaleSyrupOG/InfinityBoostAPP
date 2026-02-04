@@ -1,4 +1,6 @@
 """Advertiser application endpoints."""
+import logging
+
 from fastapi import APIRouter, HTTPException, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -7,6 +9,8 @@ from datetime import datetime, timezone
 import os
 import secrets
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
@@ -109,8 +113,8 @@ async def submit_application(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[AdvertiserApplications] Failed to notify bot: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of advertiser application event: %s", e)
 
     return AdvertiserApplicationResponse.model_validate(application)
 
@@ -326,8 +330,8 @@ async def review_application(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-    except Exception as e:
-        print(f"[AdvertiserApplications] Failed to notify bot: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of advertiser application event: %s", e)
 
     return AdvertiserApplicationResponse.model_validate(application)
 

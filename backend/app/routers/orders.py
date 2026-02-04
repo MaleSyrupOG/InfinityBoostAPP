@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
@@ -9,6 +11,8 @@ import os
 import random
 
 from app.database import get_db
+
+logger = logging.getLogger(__name__)
 from app.models.order import Order, OrderStatus, OrderRoll
 from app.models.service import Service
 from app.models.user import User, UserRole
@@ -44,9 +48,9 @@ async def notify_bot_order_complete(order_number: str, customer_discord_id: str,
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[Orders] Notified bot of order completion: {order_number}")
-    except Exception as e:
-        print(f"[Orders] Failed to notify bot: {e}")
+            logger.info("Notified bot of order completion: %s", order_number)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of order completion %s: %s", order_number, e)
 
 
 async def notify_bot_order_created(
@@ -75,9 +79,9 @@ async def notify_bot_order_created(
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[Orders] Notified bot of new order: {order_number}, status: {response.status_code}")
-    except Exception as e:
-        print(f"[Orders] Failed to notify bot of new order: {e}")
+            logger.info("Notified bot of new order: %s, status: %s", order_number, response.status_code)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of new order %s: %s", order_number, e)
 
 
 @router.get("", response_model=OrderListResponse)
@@ -473,9 +477,9 @@ async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, tot
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[Orders] Notified bot of roll start: {order_number}")
-    except Exception as e:
-        print(f"[Orders] Failed to notify bot of roll start: {e}")
+            logger.info("Notified bot of roll start: %s", order_number)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of roll start %s: %s", order_number, e)
 
 
 async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll_value: int):
@@ -492,9 +496,9 @@ async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
             )
-            print(f"[Orders] Notified bot of roll winner: {order_number}")
-    except Exception as e:
-        print(f"[Orders] Failed to notify bot of roll winner: {e}")
+            logger.info("Notified bot of roll winner: %s", order_number)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of roll winner %s: %s", order_number, e)
 
 
 @router.post("/{order_id}/start-roll", response_model=OrderResponse)

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +13,8 @@ import uuid as uuid_lib
 import json
 from pathlib import Path
 from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.upload_validation import validate_image_upload
@@ -433,7 +437,7 @@ async def import_services(
         data = json.loads(content.decode('utf-8'))
     except json.JSONDecodeError as e:
         raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")
-    except Exception as e:
+    except (UnicodeDecodeError, ValueError) as e:
         raise HTTPException(status_code=400, detail=f"Error reading file: {str(e)}")
 
     # Validate structure
@@ -563,7 +567,8 @@ async def import_services(
                 existing_services[service_name_lower] = service
                 results["created"] += 1
 
-        except Exception as e:
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning("Service import row %d failed: %s", idx, e)
             results["errors"].append({
                 "index": idx,
                 "name": service_data.get("name", "Unknown"),

@@ -1,4 +1,6 @@
 """Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -9,6 +11,8 @@ import os
 import uuid as uuid_mod
 import aiofiles
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from app.database import get_db
 from app.upload_validation import validate_image_upload
@@ -427,8 +431,8 @@ async def update_order_tracking(
                     headers={"X-Bot-Key": BOT_API_KEY},
                     timeout=10.0
                 )
-    except Exception as e:
-        print(f"Failed to send tracking webhook: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send tracking webhook: %s", e)
 
     # If step is "waiting_completion", notify all admins
     if data.step == "waiting_completion":
@@ -439,8 +443,8 @@ async def update_order_tracking(
                 booster_name=user.discord_username or "Unknown",
                 service_name=service_name
             )
-        except Exception as e:
-            print(f"Failed to notify admins of order ready for completion: {e}")
+        except Exception as e:  # Intentionally broad: notification failures must not block tracking update
+            logger.warning("Failed to notify admins of order ready for completion: %s", e)
 
     return {"success": True, "current_step": data.step}
 
@@ -624,8 +628,8 @@ async def upload_order_screenshot(
                     headers={"X-Bot-Key": BOT_API_KEY},
                     timeout=10.0
                 )
-    except Exception as e:
-        print(f"Failed to send screenshot webhook: {e}")
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send screenshot webhook: %s", e)
 
     return OrderScreenshotResponse(
         id=screenshot.id,

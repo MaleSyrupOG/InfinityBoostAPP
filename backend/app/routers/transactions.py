@@ -221,9 +221,9 @@ async def create_transaction(
     await db.refresh(transaction)
 
     # For payout transactions, notify booster via Discord webhook
-    logger.info(f"Transaction type: {data.type}, Order booster_id: {order.booster_id}")
+    logger.info("Transaction type: %s, Order booster_id: %s", data.type, order.booster_id)
     if data.type == TransactionType.PAYOUT and order.booster_id:
-        logger.info(f"Payout detected for order {order.order_number}, sending webhook...")
+        logger.info("Payout detected for order %s, sending webhook", order.order_number)
         try:
             # Get booster info
             booster_result = await db.execute(select(User).where(User.id == order.booster_id))
@@ -233,7 +233,7 @@ async def create_transaction(
             service_result = await db.execute(select(Service).where(Service.id == order.service_id))
             service = service_result.scalar_one_or_none()
 
-            logger.info(f"Booster: {booster.discord_username if booster else 'None'}, Discord ID: {booster.discord_id if booster else 'None'}")
+            logger.info("Booster: %s, Discord ID: %s", booster.discord_username if booster else "None", booster.discord_id if booster else "None")
 
             if booster and booster.discord_id:
                 async with httpx.AsyncClient() as client:
@@ -250,10 +250,10 @@ async def create_transaction(
                         headers={"X-Bot-Key": BOT_API_KEY},
                         timeout=10.0
                     )
-                    logger.info(f"Webhook response: {response.status_code} - {response.text}")
-        except Exception as e:
+                    logger.info("Webhook response: %s - %s", response.status_code, response.text)
+        except httpx.HTTPError as e:
             # Don't fail the transaction if webhook fails
-            logger.error(f"Failed to send payout notification: {e}")
+            logger.warning("Failed to send payout notification: %s", e)
 
     return TransactionResponse.model_validate(transaction)
 
