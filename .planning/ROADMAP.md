@@ -114,13 +114,13 @@ Plans:
 **Success Criteria** (what must be TRUE):
   1. React 19 renders all pages without console errors or deprecation warnings
   2. Client-side routing works for all routes including the Discord OAuth callback
-  3. Page metadata (titles, descriptions via react-helmet-async or replacement) renders correctly
+  3. Page metadata (titles, descriptions via native React 19 metadata) renders correctly
   4. Admin dashboard with all tabs loads and functions without React-level errors
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 06-01: React 18.3 intermediate upgrade and deprecation audit
-- [ ] 06-02: React 19, types, react-router v7, and helmet-async migration
+- [ ] 06-01-PLAN.md -- React 19 core migration (helmet-async removal, React 19 upgrade, react-router v7, TypeScript types)
+- [ ] 06-02-PLAN.md -- Playwright route verification tests and human verification
 
 ### Phase 7: Code Quality & Testing
 **Goal**: Monolithic components are split into maintainable modules and critical business logic has test coverage
@@ -208,4 +208,4 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 5 completion*
+*Last updated: 2026-02-04 after Phase 6 planning*
