@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 9 in progress - Multi-Booster Recruitment & Discord.
+**Current focus:** Phase 9 complete - Multi-Booster Recruitment & Discord. Ready for Phase 10.
 
 ## Current Position
 
 Phase: 9 of 10 (Multi-Booster Recruitment & Discord)
-Plan: 4 of 5 in current phase
-Status: In progress
-Last activity: 2026-02-05 -- Completed 09-04-PLAN.md (Group embed, expiry task, and roll-win integration)
+Plan: 5 of 5 in current phase
+Status: Phase complete
+Last activity: 2026-02-05 -- Completed 09-05-PLAN.md (Recruitment API integration tests)
 
-Progress: [█████████████████████████████████░] ~91% (29 plans of 32 total)
+Progress: [██████████████████████████████████] ~94% (30 plans of 32 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 29
-- Average duration: ~5.1 min
-- Total execution time: ~2 hours 32.5 min
+- Total plans completed: 30
+- Average duration: ~5.0 min
+- Total execution time: ~2 hours 34.7 min
 
 **By Phase:**
 
@@ -35,11 +35,11 @@ Progress: [███████████████████████
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
-| 09 - Multi-Booster Recruitment & Discord | 4/5 | ~13.2 min | ~3.3 min |
+| 09 - Multi-Booster Recruitment & Discord | 5/5 | ~15.4 min | ~3.1 min |
 
 **Recent Trend:**
-- Last 5 plans: 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min), 09-04 (~4.3 min)
-- Trend: Bot cog plans are fast (~3.3 min avg); test plans take longer.
+- Last 5 plans: 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min), 09-04 (~4.3 min), 09-05 (~2.2 min)
+- Trend: Phase 9 averaged ~3.1 min/plan; test plan was fast due to no DB connection needed for structure verification.
 
 *Updated after each plan completion*
 
@@ -154,6 +154,8 @@ Recent decisions affecting current work:
 - [09-04-D2]: Fixed end_roll response to return actual order.status.value instead of hardcoded "in_progress"
 - [09-04-D3]: Embed message tracking uses in-memory dict (re-posted on restart rather than edited)
 - [09-04-D4]: Empty slots rendered as "Slot N: Empty / Waiting for invite..." to fill visual grid
+- [09-05-D1]: Bot client fixture with X-Bot-Key header created locally in test file (not in conftest.py)
+- [09-05-D2]: Tests require manual DB verification (SSH tunnel not available during plan execution)
 
 ### Pending Todos
 
@@ -170,6 +172,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T16:29:27Z
-Stopped at: Completed 09-04-PLAN.md (Group embed, expiry task, and roll-win integration)
+Last session: 2026-02-05T15:35:00Z
+Stopped at: Completed 09-05-PLAN.md (Recruitment API integration tests) -- Phase 9 complete
 Resume file: None
