@@ -8,7 +8,7 @@ import re
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from config import Config
 
@@ -270,6 +270,11 @@ class InvitationButton(
             )
             await ticket_channel.send(embed=ready_embed)
 
+        # Refresh the group embed after acceptance
+        order_number = result.get("order_number")
+        if order_number:
+            await cog.update_group_embed(order_number)
+
     # -- decline flow ---------------------------------------------------------
 
     async def _handle_decline(
@@ -321,6 +326,9 @@ class InvitationButton(
                 except (discord.Forbidden, discord.HTTPException):
                     pass
                 break
+
+        # Refresh the group embed after decline
+        await cog.update_group_embed(order_number)
 
 
 class InvitationView(discord.ui.View):
@@ -445,6 +453,186 @@ class RecruitmentCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.api = APIClient(bot)
+        self.group_embed_messages: dict[str, int] = {}  # order_number -> message_id
+        self.check_expired_task.start()
+
+    def cog_unload(self) -> None:
+        self.check_expired_task.cancel()
+
+    # -- group embed ----------------------------------------------------------
+
+    async def build_group_embed(self, order_number: str) -> discord.Embed | None:
+        """Build the group composition embed for a multi-booster order."""
+        group = await self.api.get_group(order_number)
+        if not group:
+            return None
+
+        required = group["required_boosters"]
+        filled = group["filled_slots"]
+        assembly_status = group.get("assembly_status", "ASSEMBLING")
+
+        # Status color
+        if assembly_status == "READY":
+            color = discord.Color.green()
+        elif assembly_status == "IN_PROGRESS":
+            color = discord.Color.blue()
+        else:
+            color = discord.Color.gold()
+
+        status_display = assembly_status.replace("_", " ").title()
+        embed = discord.Embed(
+            title=f"Group Assembly - {order_number}",
+            description=f"Status: **{status_display}**",
+            color=color,
+        )
+
+        # Add a field for each booster slot
+        for i, booster in enumerate(group.get("boosters", []), 1):
+            role_label = booster["role"].title()
+            status = booster["status"]
+            discord_username = booster.get("discord_username", "Unknown")
+            discord_id = booster.get("discord_id")
+
+            status_indicators = {
+                "ACCEPTED": "Accepted",
+                "ACTIVE": "Active",
+                "INVITED": "Invited (pending)",
+                "DECLINED": "Declined",
+                "COMPLETED": "Completed",
+            }
+            status_text = status_indicators.get(status, status)
+
+            if status in ("ACCEPTED", "ACTIVE") and discord_id:
+                name_display = f"<@{discord_id}>"
+            else:
+                name_display = discord_username
+
+            embed.add_field(
+                name=f"Slot {i}: {role_label}",
+                value=f"{name_display}\n{status_text}",
+                inline=True,
+            )
+
+        # Add empty slots for remaining capacity
+        current_count = len(group.get("boosters", []))
+        for i in range(current_count + 1, required + 1):
+            embed.add_field(
+                name=f"Slot {i}: Empty",
+                value="Waiting for invite...",
+                inline=True,
+            )
+
+        if assembly_status == "READY":
+            embed.set_footer(text=f"{filled}/{required} slots filled | Lead: use /start to begin")
+        else:
+            embed.set_footer(text=f"{filled}/{required} slots filled")
+
+        return embed
+
+    async def update_group_embed(
+        self,
+        order_number: str,
+        channel: discord.TextChannel | None = None,
+    ) -> None:
+        """Update or post the group composition embed in the ticket channel."""
+        embed = await self.build_group_embed(order_number)
+        if not embed:
+            return
+
+        if channel is None:
+            guild = self.bot.get_guild(Config.GUILD_ID)
+            if not guild:
+                return
+            channel_name = f"order-{order_number.lower()}"
+            channel = discord.utils.get(guild.text_channels, name=channel_name)
+            if not channel:
+                return
+
+        message_id = self.group_embed_messages.get(order_number)
+        if message_id:
+            try:
+                message = await channel.fetch_message(message_id)
+                await message.edit(embed=embed)
+                return
+            except (discord.NotFound, discord.HTTPException):
+                del self.group_embed_messages[order_number]
+
+        message = await channel.send(embed=embed)
+        self.group_embed_messages[order_number] = message.id
+
+    # -- expiry background task -----------------------------------------------
+
+    @tasks.loop(seconds=30)
+    async def check_expired_task(self) -> None:
+        """Poll for expired invitations and auto-decline them."""
+        try:
+            result = await self.api.get_expired()
+            if not result:
+                return
+
+            for item in result.get("expired", []):
+                ob_id = item["order_booster_id"]
+                order_number = item["order_number"]
+                booster_discord_id = item.get("booster_discord_id")
+                booster_username = item.get("booster_discord_username", "Unknown")
+
+                expire_result = await self.api.expire_invitation(ob_id)
+                if not expire_result:
+                    continue
+
+                logger.info(
+                    "[Recruitment] Auto-declined expired invitation for %s on order %s",
+                    booster_username, order_number,
+                )
+
+                guild = self.bot.get_guild(Config.GUILD_ID)
+                if not guild:
+                    continue
+
+                channel_name = f"order-{order_number.lower()}"
+                ticket_channel = discord.utils.get(
+                    guild.text_channels, name=channel_name,
+                )
+                if ticket_channel:
+                    await ticket_channel.send(
+                        f"Invitation to **{booster_username}** has expired."
+                    )
+                    await self.update_group_embed(order_number, ticket_channel)
+
+                # DM the lead booster so they can invite a replacement
+                group = await self.api.get_group(order_number)
+                if group:
+                    for b in group.get("boosters", []):
+                        if b.get("role") == "LEAD":
+                            try:
+                                lead_member = guild.get_member(int(b["discord_id"]))
+                                if lead_member:
+                                    await lead_member.send(
+                                        f"Invitation to **{booster_username}** for order "
+                                        f"**{order_number}** has expired. "
+                                        f"Use `/invite` to invite a replacement."
+                                    )
+                            except (discord.Forbidden, discord.HTTPException):
+                                pass
+                            break
+
+                # Notify the expired booster
+                if booster_discord_id:
+                    try:
+                        booster_member = guild.get_member(int(booster_discord_id))
+                        if booster_member:
+                            await booster_member.send(
+                                f"Your invitation to order **{order_number}** has expired."
+                            )
+                    except (discord.Forbidden, discord.HTTPException):
+                        pass
+
+        except Exception as e:
+            logger.error("[Recruitment] Error checking expired invitations: %s", e, exc_info=True)
+
+    @check_expired_task.before_loop
+    async def before_check_expired(self) -> None:
+        await self.bot.wait_until_ready()
 
     # -- /invite --------------------------------------------------------------
 
@@ -586,6 +774,7 @@ class RecruitmentCog(commands.Cog):
             await interaction.channel.send(
                 f"Invitations sent to: {names}. Waiting for responses..."
             )
+            await self.update_group_embed(order_number, interaction.channel)
 
     # -- /start ---------------------------------------------------------------
 
@@ -640,6 +829,7 @@ class RecruitmentCog(commands.Cog):
             color=discord.Color.green(),
         )
         await interaction.channel.send(embed=start_embed)
+        await self.update_group_embed(order_number, interaction.channel)
 
     # -- /leave ---------------------------------------------------------------
 
@@ -711,6 +901,8 @@ class RecruitmentCog(commands.Cog):
                     )
             except (discord.Forbidden, discord.HTTPException):
                 pass
+
+        await self.update_group_embed(order_number)
 
 
 async def setup(bot: commands.Bot) -> None:
