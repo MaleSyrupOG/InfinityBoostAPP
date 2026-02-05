@@ -147,13 +147,13 @@ Plans:
   3. Successful mutations (confirm payment, approve application) show a toast notification with success/error feedback instead of silent completion or `alert()`
   4. SlidePanel opens from the right edge with smooth animation for complex entity detail views (order detail, user profile) and closes on Escape or backdrop click
   5. Date range picker allows selecting a start and end date for filtering time-based data (transactions, analytics)
-**Plans**: ~4 plans
+**Plans**: 4 plans
 
 Plans:
-- [ ] 12-01-PLAN.md -- DataTable component (sorting, pagination, search, skeleton loading, CSV export)
-- [ ] 12-02-PLAN.md -- ConfirmAction component and useToast hook (replace window.confirm and alert)
-- [ ] 12-03-PLAN.md -- SlidePanel component with keyboard dismiss and backdrop
-- [ ] 12-04-PLAN.md -- DateRangePicker component and shared utility extraction (formatDate, formatGold, statusConfig)
+- [ ] 12-01-PLAN.md -- DataTable generic component (sort, pagination, search, skeleton, CSV export) + shared utils extraction (formatDate, formatGold, statusConfig)
+- [ ] 12-02-PLAN.md -- ToastProvider + useToast hook + ConfirmAction modal + all CSS animations + AdminLayout ToastProvider wrapping
+- [ ] 12-03-PLAN.md -- SlidePanel component with sticky header/footer, keyboard dismiss, backdrop, shared scroll lock
+- [ ] 12-04-PLAN.md -- DateRangePicker component with presets + barrel index + build verification checkpoint
 
 ### Phase 13: Page Refactoring
 **Goal**: All admin pages use shared components with consistent UX patterns, orders have a split-view with detail panel, and payment pages share a unified workflow
