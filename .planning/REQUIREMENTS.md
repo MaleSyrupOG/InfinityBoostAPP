@@ -68,9 +68,9 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Multi-Booster Orders
 
-- [ ] **MBOOST-01**: OrderBooster junction table with role (lead/member), status (invited/accepted/declined), and payout tracking
-- [ ] **MBOOST-02**: Service model includes `required_boosters` field derived from service type and options (dungeons=4, PvP 3v3=2, others=1)
-- [ ] **MBOOST-03**: Order tracks group assembly state: assembling (waiting for full group) -> ready (all slots filled) -> in_progress -> completed
+- [x] **MBOOST-01**: OrderBooster junction table with role (lead/member), status (invited/accepted/declined), and payout tracking
+- [x] **MBOOST-02**: Service model includes `required_boosters` field derived from service type and options (dungeons=4, PvP 3v3=2, others=1)
+- [x] **MBOOST-03**: Order tracks group assembly state: assembling (waiting for full group) -> ready (all slots filled) -> in_progress -> completed
 - [ ] **MBOOST-04**: Lead booster (roll winner) can view available boosters and send invitations from the order ticket
 - [ ] **MBOOST-05**: Invited boosters can accept or decline invitations
 - [ ] **MBOOST-06**: Lead booster can replace declined/non-responsive boosters with new invitations
@@ -165,9 +165,9 @@ Deferred to future release. Tracked but not in current roadmap.
 | QUAL-05 | Phase 7 | Complete |
 | QUAL-06 | Phase 7 | Complete |
 | QUAL-07 | Phase 7 | Complete |
-| MBOOST-01 | Phase 8 | Pending |
-| MBOOST-02 | Phase 8 | Pending |
-| MBOOST-03 | Phase 8 | Pending |
+| MBOOST-01 | Phase 8 | Complete |
+| MBOOST-02 | Phase 8 | Complete |
+| MBOOST-03 | Phase 8 | Complete |
 | MBOOST-04 | Phase 9 | Pending |
 | MBOOST-05 | Phase 9 | Pending |
 | MBOOST-06 | Phase 9 | Pending |
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 6 completion*
+*Last updated: 2026-02-05 after Phase 8 completion*
