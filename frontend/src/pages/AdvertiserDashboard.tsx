@@ -71,7 +71,8 @@ export default function AdvertiserDashboard() {
   const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
     queryKey: ['advertiser-payments'],
     queryFn: () => advertiserPaymentsApi.getMyPayments(),
-    enabled: isAuthenticated && hasAdvertiserAccess
+    enabled: isAuthenticated && hasAdvertiserAccess,
+    refetchInterval: 10000, // Poll every 10s so Discord confirmations show up quickly
   })
 
   const { data: servicesData } = useQuery({

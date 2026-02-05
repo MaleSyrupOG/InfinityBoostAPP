@@ -84,6 +84,7 @@ export default function BoosterDashboard() {
     queryKey: ['my-payments'],
     queryFn: () => boosterPaymentsApi.getMyPayments(),
     enabled: isAuthenticated && (user?.role === 'booster' || user?.role === 'admin') && activeTab === 'earnings',
+    refetchInterval: 10000, // Poll every 10s so Discord confirmations show up quickly
   })
 
   // Confirm payment mutation
