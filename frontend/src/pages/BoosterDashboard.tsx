@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
-import { ordersApi, customerExperienceApi, boosterPaymentsApi, Order, LiveTracking } from '../services/api'
+import { ordersApi, customerExperienceApi, boosterPaymentsApi, Order, OrderBooster, LiveTracking } from '../services/api'
+import GroupComposition from '../components/GroupComposition'
 
 const BOOST_STEPS = [
   { value: 'waiting', label: 'Waiting to Start', icon: '⏳', description: 'Order received, preparing to begin' },
@@ -556,11 +557,19 @@ export default function BoosterDashboard() {
                     <div className="font-medium text-wow-gold">{formatGold(selectedOrder.total_gold)}</div>
                   </div>
                   <div>
-                    <span className="text-gray-500">Your Cut (70%):</span>
+                    <span className="text-gray-500">Your Cut (65%):</span>
                     <div className="font-medium text-green-400">
-                      {selectedOrder.total_gold > 0
-                        ? formatGold(Math.floor(selectedOrder.total_gold * 0.7))
-                        : 'TBD'}
+                      {(() => {
+                        const myBoosterRecord = selectedOrder.order_boosters?.find(
+                          (ob: OrderBooster) => ob.booster_id === user?.id
+                        )
+                        if (myBoosterRecord?.payout_amount != null) {
+                          return formatGold(myBoosterRecord.payout_amount)
+                        }
+                        return selectedOrder.total_gold > 0
+                          ? formatGold(Math.floor(selectedOrder.total_gold * 0.65))
+                          : 'TBD'
+                      })()}
                     </div>
                   </div>
                   {selectedOrder.roll_ends_at && selectedOrder.status === 'rolling' && (
@@ -583,6 +592,17 @@ export default function BoosterDashboard() {
                       </div>
                     </div>
                   )}
+                </div>
+
+                {/* Group Composition */}
+                <div className="mt-6 pt-4 border-t border-gray-700">
+                  <GroupComposition
+                    orderBoosters={selectedOrder.order_boosters || []}
+                    requiredBoosters={selectedOrder.required_boosters || 1}
+                    assemblyStatus={selectedOrder.assembly_status}
+                    fallbackBoosterName={selectedOrder.booster_id ? 'You' : null}
+                    showPayouts={false}
+                  />
                 </div>
 
                 {/* Roll Info for Rolling Orders */}

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ordersApi, customerApi, Order } from '../services/api'
+import GroupComposition from '../components/GroupComposition'
 import OrderTimeline from '../components/OrderTimeline'
 import LiveTracker from '../components/LiveTracker'
 import ScreenshotGallery from '../components/ScreenshotGallery'
@@ -285,6 +286,17 @@ function OrderLookup() {
                   </div>
                 </dl>
               </div>
+            </div>
+
+            {/* Group Composition */}
+            <div className="mt-6 pt-6 border-t border-gray-700">
+              <GroupComposition
+                orderBoosters={order.order_boosters || []}
+                requiredBoosters={order.required_boosters || 1}
+                assemblyStatus={order.assembly_status}
+                fallbackBoosterName={order.booster_id ? 'Assigned Booster' : null}
+                showPayouts={false}
+              />
             </div>
 
             {order.notes && (
