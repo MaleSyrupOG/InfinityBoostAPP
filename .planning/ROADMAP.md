@@ -19,7 +19,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
 - [x] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
 - [x] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
-- [ ] **Phase 8: Multi-Booster Data Model** - Junction table, required_boosters field, group assembly state machine
+- [x] **Phase 8: Multi-Booster Data Model** - Junction table, required_boosters field, group assembly state machine
 - [ ] **Phase 9: Multi-Booster Recruitment & Discord** - Lead booster recruitment, invitation flow, Discord integration
 - [ ] **Phase 10: Multi-Booster Payouts & Completion** - Payout calculations, admin dashboard, backward compatibility, frontend display
 
@@ -153,9 +153,9 @@ Plans:
 
 Plans:
 - [x] 08-01-PLAN.md -- Alembic migration and ORM models (enums, OrderBooster table, new columns on orders/services/users, backfill)
-- [ ] 08-02-PLAN.md -- Pydantic schemas for multi-booster fields and AssemblyService state machine
-- [ ] 08-03-PLAN.md -- Dual-write in bot end-roll, admin assign, orders update, and assembly API endpoints
-- [ ] 08-04-PLAN.md -- Multi-booster integration tests (models, assembly service, dual-write API)
+- [x] 08-02-PLAN.md -- Pydantic schemas for multi-booster fields and AssemblyService state machine
+- [x] 08-03-PLAN.md -- Dual-write in bot end-roll, admin assign, orders update, and assembly API endpoints
+- [x] 08-04-PLAN.md -- Multi-booster integration tests (models, assembly service, dual-write API)
 
 ### Phase 9: Multi-Booster Recruitment & Discord
 **Goal**: Lead booster can recruit a full group through Discord and the order cannot start until all slots are filled
@@ -167,12 +167,14 @@ Plans:
   3. Lead booster can replace a booster who declined or did not respond with a new invitation
   4. Order status cannot transition to in_progress until all required booster slots show "accepted" status
   5. Discord ticket channel shows current group composition with filled and open slots, and all accepted boosters have channel access
-**Plans**: TBD
+**Plans**: 5 plans
 
 Plans:
-- [ ] 09-01: Recruitment API endpoints (invite, accept, decline, replace)
-- [ ] 09-02: Discord bot invitation flow with DM buttons (DynamicItem)
-- [ ] 09-03: Group readiness gate and ticket channel permissions
+- [x] 09-01-PLAN.md -- Migration, model/schema extensions, and AssemblyService recruitment methods
+- [x] 09-02-PLAN.md -- Recruitment API endpoints (invite, accept, decline, leave, start, group, expire)
+- [x] 09-03-PLAN.md -- Discord bot recruitment cog with slash commands and DynamicItem DM buttons
+- [x] 09-04-PLAN.md -- Group embed, expiry background task, and roll-win integration
+- [x] 09-05-PLAN.md -- Recruitment API integration tests
 
 ### Phase 10: Multi-Booster Payouts & Completion
 **Goal**: Multi-booster orders complete with equal payout splits and full visibility in admin dashboard and frontend
@@ -205,9 +207,9 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 6. React 19 Migration | 2/2 | Complete | 2026-02-04 |
 | 7. Code Quality & Testing | 5/5 | Complete | 2026-02-05 |
 | 8. Multi-Booster Data Model | 4/4 | Complete | 2026-02-05 |
-| 9. Multi-Booster Recruitment & Discord | 0/3 | Not started | - |
+| 9. Multi-Booster Recruitment & Discord | 5/5 | Complete | 2026-02-05 |
 | 10. Multi-Booster Payouts & Completion | 0/3 | Not started | - |
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-05 after Phase 8 completion*
+*Last updated: 2026-02-05 after Phase 9 execution*
