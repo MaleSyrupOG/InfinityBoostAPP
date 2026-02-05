@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service, ServiceCategory
@@ -26,7 +26,7 @@ from app.services.auth import get_admin_user
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
-from app.services.assembly_service import AssemblyService
+from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
@@ -275,83 +275,161 @@ async def get_booster_earnings(
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get booster earnings for in_progress and completed orders."""
-    # Get all orders with boosters assigned - EAGER LOAD booster and service to avoid N+1
-    query = select(Order).options(
-        selectinload(Order.booster),
-        selectinload(Order.service)
-    ).where(
-        Order.booster_id.isnot(None),
-        Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED])
-    ).order_by(Order.created_at.desc())
+    """Get booster earnings for in_progress and completed orders.
 
-    result = await db.execute(query)
-    orders = result.scalars().all()
-
-    # Get all payouts for these orders in one query
-    payout_query = select(Transaction).where(
-        Transaction.type == TransactionType.PAYOUT
+    Aggregates earnings from OrderBooster records (multi-booster support).
+    Falls back to legacy order.booster_id calculation for historical orders
+    that predate the OrderBooster table.
+    """
+    # Query OrderBooster records for multi-booster support
+    ob_query = (
+        select(OrderBooster)
+        .options(
+            selectinload(OrderBooster.booster),
+            selectinload(OrderBooster.order).selectinload(Order.service),
+        )
+        .where(
+            OrderBooster.status.in_([
+                OrderBoosterStatus.ACTIVE,
+                OrderBoosterStatus.COMPLETED,
+            ])
+        )
+        .join(Order, OrderBooster.order_id == Order.id)
+        .where(
+            Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED])
+        )
     )
+    ob_result = await db.execute(ob_query)
+    order_boosters = ob_result.scalars().all()
+
+    # Collect order IDs covered by OrderBooster records so we can find
+    # legacy orders that have no OrderBooster rows
+    covered_order_ids = {ob.order_id for ob in order_boosters}
+
+    # Legacy fallback: orders with booster_id but no OrderBooster records
+    legacy_query = (
+        select(Order)
+        .options(selectinload(Order.booster), selectinload(Order.service))
+        .where(
+            Order.booster_id.isnot(None),
+            Order.status.in_([OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED]),
+            Order.id.notin_(covered_order_ids) if covered_order_ids else Order.id.isnot(None),
+        )
+        .order_by(Order.created_at.desc())
+    )
+    legacy_result = await db.execute(legacy_query)
+    legacy_orders = legacy_result.scalars().all()
+
+    # Build payout map from Transaction table
+    payout_query = select(Transaction).where(Transaction.type == TransactionType.PAYOUT)
     payout_result = await db.execute(payout_query)
     payouts = payout_result.scalars().all()
-
-    # Create a map of order_id -> total paid out
-    payout_map = {}
+    payout_map: dict[object, int] = {}
     for payout in payouts:
         if payout.order_id not in payout_map:
             payout_map[payout.order_id] = 0
         payout_map[payout.order_id] += payout.gold_amount
 
-    # Build response with booster earnings (no additional queries needed!)
     earnings = []
-    booster_totals = {}  # Track totals by booster
+    booster_totals: dict[str, dict] = {}
 
-    for order in orders:
-        booster = order.booster  # Already loaded via selectinload
-        if not booster:
+    # Process OrderBooster records (multi-booster path)
+    for ob in order_boosters:
+        booster = ob.booster
+        order = ob.order
+        if not booster or not order:
             continue
 
-        service = order.service  # Already loaded via selectinload
-
-        # Calculate earnings (65% of gold_paid)
-        booster_earnings = int(order.gold_paid * 0.65)
+        service = order.service
+        # Use stored payout_amount, fall back to calculation
+        booster_earnings = ob.payout_amount or calculate_payout_per_booster(
+            order.total_gold, order.required_boosters
+        )
         paid_out = payout_map.get(order.id, 0)
-        unpaid = booster_earnings - paid_out
+        # Split payout proportionally among boosters on this order
+        unpaid = max(0, booster_earnings - (paid_out // max(order.required_boosters, 1)))
 
-        # Track totals by booster
-        if str(booster.id) not in booster_totals:
-            booster_totals[str(booster.id)] = {
-                "booster_id": str(booster.id),
+        booster_id_str = str(booster.id)
+        if booster_id_str not in booster_totals:
+            booster_totals[booster_id_str] = {
+                "booster_id": booster_id_str,
                 "booster_name": booster.discord_username,
                 "booster_avatar": booster.discord_avatar,
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
                 "order_count": 0,
-                "unpaid_order_ids": []  # Track order IDs with unpaid amounts
+                "unpaid_order_ids": [],
             }
-        booster_totals[str(booster.id)]["total_earnings"] += booster_earnings
-        booster_totals[str(booster.id)]["total_paid"] += paid_out
-        booster_totals[str(booster.id)]["total_unpaid"] += unpaid
-        booster_totals[str(booster.id)]["order_count"] += 1
-        # Track orders with unpaid balances
+        booster_totals[booster_id_str]["total_earnings"] += booster_earnings
+        booster_totals[booster_id_str]["total_paid"] += booster_earnings - unpaid
+        booster_totals[booster_id_str]["total_unpaid"] += unpaid
+        booster_totals[booster_id_str]["order_count"] += 1
         if unpaid > 0:
-            booster_totals[str(booster.id)]["unpaid_order_ids"].append(str(order.id))
+            booster_totals[booster_id_str]["unpaid_order_ids"].append(str(order.id))
 
         earnings.append({
             "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
             "service_name": service.name if service else "Unknown",
-            "booster_id": str(booster.id),
+            "booster_id": booster_id_str,
+            "booster_name": booster.discord_username,
+            "booster_avatar": booster.discord_avatar,
+            "gold_paid": order.gold_paid,
+            "booster_earnings": booster_earnings,
+            "paid_out": booster_earnings - unpaid,
+            "unpaid": unpaid,
+            "payment_status": ob.payment_status.value,
+            "created_at": order.created_at.isoformat(),
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None,
+        })
+
+    # Process legacy orders (single-booster, no OrderBooster records)
+    for order in legacy_orders:
+        booster = order.booster
+        if not booster:
+            continue
+
+        service = order.service
+        booster_earnings = int(order.gold_paid * BOOSTER_EARNINGS_RATE)
+        paid_out = payout_map.get(order.id, 0)
+        unpaid = booster_earnings - paid_out
+
+        booster_id_str = str(booster.id)
+        if booster_id_str not in booster_totals:
+            booster_totals[booster_id_str] = {
+                "booster_id": booster_id_str,
+                "booster_name": booster.discord_username,
+                "booster_avatar": booster.discord_avatar,
+                "total_earnings": 0,
+                "total_paid": 0,
+                "total_unpaid": 0,
+                "order_count": 0,
+                "unpaid_order_ids": [],
+            }
+        booster_totals[booster_id_str]["total_earnings"] += booster_earnings
+        booster_totals[booster_id_str]["total_paid"] += paid_out
+        booster_totals[booster_id_str]["total_unpaid"] += unpaid
+        booster_totals[booster_id_str]["order_count"] += 1
+        if unpaid > 0:
+            booster_totals[booster_id_str]["unpaid_order_ids"].append(str(order.id))
+
+        earnings.append({
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "service_name": service.name if service else "Unknown",
+            "booster_id": booster_id_str,
             "booster_name": booster.discord_username,
             "booster_avatar": booster.discord_avatar,
             "gold_paid": order.gold_paid,
             "booster_earnings": booster_earnings,
             "paid_out": paid_out,
             "unpaid": unpaid,
+            "payment_status": "unpaid",
             "created_at": order.created_at.isoformat(),
-            "completed_at": order.completed_at.isoformat() if order.completed_at else None
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
 
     return {
