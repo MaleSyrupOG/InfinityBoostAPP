@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 9 of 10 (Multi-Booster Recruitment & Discord)
-Plan: 3 of 5 in current phase
+Plan: 4 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 09-03-PLAN.md (Discord recruitment cog with slash commands and DynamicItem DM buttons)
+Last activity: 2026-02-05 -- Completed 09-04-PLAN.md (Group embed, expiry task, and roll-win integration)
 
-Progress: [████████████████████████████████░] ~88% (28 plans of 32 total)
+Progress: [█████████████████████████████████░] ~91% (29 plans of 32 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 28
-- Average duration: ~5.2 min
-- Total execution time: ~2 hours 28.2 min
+- Total plans completed: 29
+- Average duration: ~5.1 min
+- Total execution time: ~2 hours 32.5 min
 
 **By Phase:**
 
@@ -35,11 +35,11 @@ Progress: [███████████████████████
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
-| 09 - Multi-Booster Recruitment & Discord | 3/5 | ~8.9 min | ~3.0 min |
+| 09 - Multi-Booster Recruitment & Discord | 4/5 | ~13.2 min | ~3.3 min |
 
 **Recent Trend:**
-- Last 5 plans: 08-04 (~7 min), 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min)
-- Trend: Bot cog plans are fast (~3 min); test plans take longer.
+- Last 5 plans: 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min), 09-04 (~4.3 min)
+- Trend: Bot cog plans are fast (~3.3 min avg); test plans take longer.
 
 *Updated after each plan completion*
 
@@ -150,6 +150,10 @@ Recent decisions affecting current work:
 - [09-03-D3]: DynamicItem registered in setup_hook BEFORE cog loading to ensure button callbacks work on restart
 - [09-03-D4]: Channel permission revocation on /leave uses overwrite=None to fully remove the override
 - [09-03-D5]: Module-level helper functions extracted for reuse (resolve_order_number, _is_admin, etc.)
+- [09-04-D1]: UPPERCASE enum values in embed status indicators matching production database
+- [09-04-D2]: Fixed end_roll response to return actual order.status.value instead of hardcoded "in_progress"
+- [09-04-D3]: Embed message tracking uses in-memory dict (re-posted on restart rather than edited)
+- [09-04-D4]: Empty slots rendered as "Slot N: Empty / Waiting for invite..." to fill visual grid
 
 ### Pending Todos
 
@@ -166,6 +170,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T15:21:00Z
-Stopped at: Completed 09-03-PLAN.md (Discord recruitment cog with slash commands and DynamicItem DM buttons)
+Last session: 2026-02-05T16:29:27Z
+Stopped at: Completed 09-04-PLAN.md (Group embed, expiry task, and roll-win integration)
 Resume file: None
