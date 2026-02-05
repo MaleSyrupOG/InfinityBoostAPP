@@ -225,6 +225,7 @@ class OrderBooster(Base):
     invited_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    invitation_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="order_boosters")

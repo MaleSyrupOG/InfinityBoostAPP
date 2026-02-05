@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Boolean, ForeignKey
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -49,6 +49,7 @@ class Service(Base):
     # Multi-booster configuration
     default_boosters_required: Mapped[int] = mapped_column(default=1, server_default="1")
     role_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    invitation_timeout_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
