@@ -14,7 +14,9 @@ from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.services.assembly_service import AssemblyService
+from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES
+from sqlalchemy.orm import selectinload, joinedload
+from uuid import UUID
 import random
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
@@ -1466,4 +1468,209 @@ async def bot_get_advertiser_earnings(
         "total_earnings": total_earnings,
         "pending_earnings": pending_earnings,
         "unpaid": unpaid
+    }
+
+
+# ==================== MULTI-BOOSTER RECRUITMENT ENDPOINTS ====================
+
+
+class InviteBoostersBody(BaseModel):
+    model_config = ConfigDict()
+
+    booster_discord_ids: list[str]
+
+
+class StartOrderBody(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    lead_discord_id: str
+
+
+@router.post("/orders/{order_number}/invite")
+async def bot_invite_boosters(
+    order_number: str,
+    data: InviteBoostersBody,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Invite one or more boosters to a multi-booster order by Discord ID.
+
+    Creates OrderBooster records with INVITED status for each valid booster.
+    Returns per-booster results so the bot can report individual outcomes.
+    """
+    # Lock the order row to prevent concurrent invite races
+    result = await db.execute(
+        select(Order)
+        .where(Order.order_number == order_number.upper())
+        .with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.assembly_status is not AssemblyStatus.ASSEMBLING:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order is not assembling (current: {order.assembly_status.value if order.assembly_status else 'none'})",
+        )
+
+    # Determine invitation timeout from service config or default
+    timeout_minutes = INVITATION_TIMEOUT_MINUTES
+    if order.service_id:
+        svc_result = await db.execute(
+            select(Service).where(Service.id == order.service_id)
+        )
+        svc = svc_result.scalar_one_or_none()
+        if svc and svc.invitation_timeout_minutes is not None:
+            timeout_minutes = svc.invitation_timeout_minutes
+
+    invited: list[dict] = []
+    errors: list[dict] = []
+
+    for discord_id in data.booster_discord_ids:
+        # Look up user by discord_id
+        user_result = await db.execute(
+            select(User).where(User.discord_id == discord_id)
+        )
+        booster_user = user_result.scalar_one_or_none()
+
+        if not booster_user:
+            errors.append({"discord_id": discord_id, "error": "User not found"})
+            continue
+
+        if booster_user.role not in (UserRole.BOOSTER, UserRole.ADMIN):
+            errors.append({"discord_id": discord_id, "error": "User is not a booster"})
+            continue
+
+        try:
+            ob = await assembly_service.invite_booster(
+                db, order, booster_user, timeout_minutes=timeout_minutes,
+            )
+            await db.flush()  # Populate defaults (id, invited_at)
+            invited.append({
+                "order_booster_id": str(ob.id),
+                "booster_id": str(ob.booster_id),
+                "discord_id": discord_id,
+                "status": ob.status.value,
+                "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
+            })
+        except ValueError as exc:
+            errors.append({"discord_id": discord_id, "error": str(exc)})
+
+    await db.commit()
+    return {"invited": invited, "errors": errors}
+
+
+@router.post("/assembly/accept/{order_booster_id}")
+async def bot_accept_invitation(
+    order_booster_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Accept a booster invitation. Triggers auto-ready check on the order."""
+    # Lock the OrderBooster and its parent Order
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.id == order_booster_id)
+        .with_for_update()
+    )
+    ob = ob_result.scalar_one_or_none()
+    if not ob:
+        raise HTTPException(status_code=404, detail="OrderBooster not found")
+
+    # Lock the order row too
+    order_result = await db.execute(
+        select(Order).where(Order.id == ob.order_id).with_for_update()
+    )
+    order = order_result.scalar_one()
+
+    try:
+        await assembly_service.accept_invitation(db, ob)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    # Reload order to see if auto_transition_to_ready changed assembly_status
+    await db.refresh(order)
+    ready = order.assembly_status is AssemblyStatus.READY
+
+    await db.commit()
+
+    return {
+        "order_booster_id": str(ob.id),
+        "status": ob.status.value,
+        "group_ready": ready,
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
+        "order_number": order.order_number,
+    }
+
+
+@router.post("/assembly/decline/{order_booster_id}")
+async def bot_decline_invitation(
+    order_booster_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Decline a booster invitation."""
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.id == order_booster_id)
+        .with_for_update()
+    )
+    ob = ob_result.scalar_one_or_none()
+    if not ob:
+        raise HTTPException(status_code=404, detail="OrderBooster not found")
+
+    # Load order for response
+    order_result = await db.execute(
+        select(Order).where(Order.id == ob.order_id)
+    )
+    order = order_result.scalar_one()
+
+    try:
+        await assembly_service.decline_invitation(db, ob)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    await db.commit()
+
+    return {
+        "order_booster_id": str(ob.id),
+        "status": "declined",
+        "order_number": order.order_number,
+    }
+
+
+@router.post("/assembly/leave/{order_booster_id}")
+async def bot_leave_group(
+    order_booster_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Allow a booster to leave a group before the order starts."""
+    # Lock both OrderBooster and Order for safe mutation
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.id == order_booster_id)
+        .with_for_update()
+    )
+    ob = ob_result.scalar_one_or_none()
+    if not ob:
+        raise HTTPException(status_code=404, detail="OrderBooster not found")
+
+    order_result = await db.execute(
+        select(Order).where(Order.id == ob.order_id).with_for_update()
+    )
+    order = order_result.scalar_one()
+
+    try:
+        await assembly_service.leave_group(db, order, ob.booster_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    await db.commit()
+
+    return {
+        "order_number": order.order_number,
+        "booster_id": str(ob.booster_id),
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
     }
