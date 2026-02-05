@@ -1674,3 +1674,161 @@ async def bot_leave_group(
         "booster_id": str(ob.booster_id),
         "assembly_status": order.assembly_status.value if order.assembly_status else None,
     }
+
+
+@router.post("/orders/{order_number}/start")
+async def bot_start_order(
+    order_number: str,
+    data: StartOrderBody,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Start a multi-booster order. Only the lead booster may trigger this."""
+    # Lock order row
+    order_result = await db.execute(
+        select(Order)
+        .where(Order.order_number == order_number.upper())
+        .with_for_update()
+    )
+    order = order_result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Resolve lead by discord_id
+    lead_result = await db.execute(
+        select(User).where(User.discord_id == data.lead_discord_id)
+    )
+    lead_user = lead_result.scalar_one_or_none()
+    if not lead_user:
+        raise HTTPException(status_code=404, detail="Lead booster not found")
+
+    try:
+        await assembly_service.start_order(db, order, lead_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    await db.commit()
+
+    return {
+        "order_number": order.order_number,
+        "status": order.status.value,
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
+    }
+
+
+@router.get("/orders/{order_number}/group")
+async def bot_get_group_status(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Get full group composition for a multi-booster order including Discord info."""
+    # Load order with order_boosters and their booster User records
+    result = await db.execute(
+        select(Order)
+        .where(Order.order_number == order_number.upper())
+        .options(
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster)
+        )
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Count filled (ACCEPTED + ACTIVE) slots
+    filled = sum(
+        1 for ob in order.order_boosters
+        if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+    )
+    remaining = max(0, order.required_boosters - filled)
+    is_ready = await assembly_service.check_group_ready(db, order)
+
+    return {
+        "order_number": order.order_number,
+        "required_boosters": order.required_boosters,
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
+        "filled_slots": filled,
+        "remaining_slots": remaining,
+        "is_ready": is_ready,
+        "boosters": [
+            {
+                "id": str(ob.id),
+                "booster_id": str(ob.booster_id),
+                "discord_id": ob.booster.discord_id if ob.booster else None,
+                "discord_username": ob.booster.discord_username if ob.booster else None,
+                "role": ob.role.value,
+                "status": ob.status.value,
+                "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
+            }
+            for ob in order.order_boosters
+        ],
+    }
+
+
+@router.get("/assembly/expired")
+async def bot_get_expired_invitations(
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """List all expired (but still INVITED) invitations for background cleanup."""
+    now = _utc_now_naive()
+    result = await db.execute(
+        select(OrderBooster)
+        .where(
+            OrderBooster.status == OrderBoosterStatus.INVITED,
+            OrderBooster.invitation_expires_at < now,
+        )
+        .options(
+            joinedload(OrderBooster.order),
+            joinedload(OrderBooster.booster),
+        )
+    )
+    expired_list = result.unique().scalars().all()
+
+    return {
+        "expired": [
+            {
+                "order_booster_id": str(ob.id),
+                "order_number": ob.order.order_number,
+                "booster_discord_id": ob.booster.discord_id if ob.booster else None,
+                "booster_discord_username": ob.booster.discord_username if ob.booster else None,
+                "expired_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
+            }
+            for ob in expired_list
+        ]
+    }
+
+
+@router.post("/assembly/expire/{order_booster_id}")
+async def bot_expire_invitation(
+    order_booster_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Expire a stale invitation (set to DECLINED to free the slot)."""
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.id == order_booster_id)
+        .with_for_update()
+        .options(
+            joinedload(OrderBooster.order),
+            joinedload(OrderBooster.booster),
+        )
+    )
+    ob = ob_result.unique().scalar_one_or_none()
+    if not ob:
+        raise HTTPException(status_code=404, detail="OrderBooster not found")
+
+    try:
+        await assembly_service.expire_invitation(db, ob)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    await db.commit()
+
+    return {
+        "order_booster_id": str(ob.id),
+        "status": "declined",
+        "order_number": ob.order.order_number,
+        "booster_discord_id": ob.booster.discord_id if ob.booster else None,
+    }
