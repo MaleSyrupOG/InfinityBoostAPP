@@ -1599,7 +1599,8 @@ async def bot_accept_invitation(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    # Reload order to see if auto_transition_to_ready changed assembly_status
+    # Flush so the in-memory assembly_status change is persisted before refresh
+    await db.flush()
     await db.refresh(order)
     ready = order.assembly_status is AssemblyStatus.READY
 
@@ -1816,18 +1817,26 @@ async def bot_expire_invitation(
     _: bool = Depends(verify_bot_key),
 ):
     """Expire a stale invitation (set to DECLINED to free the slot)."""
+    # Lock the row first (no eager loading to avoid FOR UPDATE + JOIN conflict)
     ob_result = await db.execute(
         select(OrderBooster)
         .where(OrderBooster.id == order_booster_id)
         .with_for_update()
-        .options(
-            joinedload(OrderBooster.order),
-            joinedload(OrderBooster.booster),
-        )
     )
-    ob = ob_result.unique().scalar_one_or_none()
+    ob = ob_result.scalar_one_or_none()
     if not ob:
         raise HTTPException(status_code=404, detail="OrderBooster not found")
+
+    # Load related order and booster separately for the response
+    order_result = await db.execute(
+        select(Order).where(Order.id == ob.order_id)
+    )
+    order = order_result.scalar_one()
+
+    booster_result = await db.execute(
+        select(User).where(User.id == ob.booster_id)
+    )
+    booster = booster_result.scalar_one_or_none()
 
     try:
         await assembly_service.expire_invitation(db, ob)
@@ -1839,6 +1848,6 @@ async def bot_expire_invitation(
     return {
         "order_booster_id": str(ob.id),
         "status": "declined",
-        "order_number": ob.order.order_number,
-        "booster_discord_id": ob.booster.discord_id if ob.booster else None,
+        "order_number": order.order_number,
+        "booster_discord_id": booster.discord_id if booster else None,
     }

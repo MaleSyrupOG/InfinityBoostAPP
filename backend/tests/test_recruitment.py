@@ -749,9 +749,10 @@ class TestGroupAndExpiryEndpoints:
         assert body["order_number"] == order.order_number
 
         # Verify it's now declined in DB
+        ob_id = ob.id  # Save before expire_all to avoid sync lazy-load
         db_session.expire_all()
         result = await db_session.execute(
-            select(OrderBooster).where(OrderBooster.id == ob.id)
+            select(OrderBooster).where(OrderBooster.id == ob_id)
         )
         fetched = result.scalar_one()
         assert fetched.status == OrderBoosterStatus.DECLINED
