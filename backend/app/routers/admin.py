@@ -370,6 +370,7 @@ async def get_booster_earnings(
 
         earnings.append({
             "order_id": str(order.id),
+            "order_booster_id": str(ob.id),
             "order_number": order.order_number,
             "status": order.status.value,
             "service_name": service.name if service else "Unknown",
@@ -381,6 +382,7 @@ async def get_booster_earnings(
             "paid_out": booster_earnings - unpaid,
             "unpaid": unpaid,
             "payment_status": ob.payment_status.value,
+            "required_boosters": order.required_boosters,
             "created_at": order.created_at.isoformat(),
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
@@ -417,6 +419,7 @@ async def get_booster_earnings(
 
         earnings.append({
             "order_id": str(order.id),
+            "order_booster_id": None,
             "order_number": order.order_number,
             "status": order.status.value,
             "service_name": service.name if service else "Unknown",
@@ -428,6 +431,7 @@ async def get_booster_earnings(
             "paid_out": paid_out,
             "unpaid": unpaid,
             "payment_status": "unpaid",
+            "required_boosters": 1,
             "created_at": order.created_at.isoformat(),
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
