@@ -12,6 +12,7 @@ export interface Service {
   is_active: boolean
   image_url: string | null
   sort_order: number
+  default_boosters_required: number
   created_at: string
   options: ServiceOption[]
 }
@@ -41,6 +42,7 @@ export interface CreateServiceData {
   is_active?: boolean
   image_url?: string
   sort_order?: number
+  default_boosters_required?: number
 }
 
 export const servicesApi = {

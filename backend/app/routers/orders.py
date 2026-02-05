@@ -329,6 +329,11 @@ async def create_order(
     # Generate order number
     order_number = await generate_order_number(db)
 
+    # Determine required boosters from service configuration
+    required_boosters = 1
+    if service and service.default_boosters_required > 1:
+        required_boosters = service.default_boosters_required
+
     order = Order(
         order_number=order_number,
         customer_id=user.id,
@@ -341,7 +346,8 @@ async def create_order(
         faction=data.faction,
         region=data.region,
         selected_options=data.selected_options,
-        notes=data.notes
+        notes=data.notes,
+        required_boosters=required_boosters,
     )
 
     db.add(order)

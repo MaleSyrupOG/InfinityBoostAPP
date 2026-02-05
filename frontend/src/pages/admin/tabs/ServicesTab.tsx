@@ -275,6 +275,11 @@ export default function ServicesTab() {
                     <span className={`text-xs px-2 py-1 rounded ${service.is_active ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
                       {service.is_active ? 'Active' : 'Inactive'}
                     </span>
+                    {service.default_boosters_required > 1 && (
+                      <span className="text-xs px-2 py-1 rounded bg-purple-500/20 text-purple-400">
+                        {service.default_boosters_required} boosters
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -570,6 +575,7 @@ export default function ServicesTab() {
                   price_tw: parseInt(formData.get('price_tw') as string) || 0,
                   is_active: (formData.get('is_active') as string) === 'true',
                   sort_order: parseInt(formData.get('sort_order') as string) || 0,
+                  default_boosters_required: parseInt(formData.get('default_boosters_required') as string) || 1,
                 })
               }}
               className="space-y-4"
@@ -621,6 +627,11 @@ export default function ServicesTab() {
                   <input type="number" name="sort_order" className="input" defaultValue="0" />
                 </div>
               </div>
+              <div>
+                <label className="block text-sm mb-1">Required Boosters</label>
+                <input type="number" name="default_boosters_required" className="input" defaultValue="1" min="1" max="40" />
+                <p className="text-xs text-gray-500 mt-1">Number of boosters needed for this service (1 = solo, 5 = full party)</p>
+              </div>
               <div className="flex space-x-3 pt-2">
                 <button type="button" onClick={() => setIsCreatingService(false)} className="btn-secondary flex-1">
                   Cancel
@@ -656,6 +667,7 @@ export default function ServicesTab() {
                     price_tw: parseInt(formData.get('price_tw') as string) || 0,
                     is_active: (formData.get('is_active') as string) === 'true',
                     sort_order: parseInt(formData.get('sort_order') as string) || 0,
+                    default_boosters_required: parseInt(formData.get('default_boosters_required') as string) || 1,
                   }
                 })
               }}
@@ -707,6 +719,11 @@ export default function ServicesTab() {
                   <label className="block text-sm mb-1">Sort Order</label>
                   <input type="number" name="sort_order" className="input" defaultValue={editingService.sort_order} />
                 </div>
+              </div>
+              <div>
+                <label className="block text-sm mb-1">Required Boosters</label>
+                <input type="number" name="default_boosters_required" className="input" defaultValue={editingService.default_boosters_required} min="1" max="40" />
+                <p className="text-xs text-gray-500 mt-1">Number of boosters needed for this service (1 = solo, 5 = full party)</p>
               </div>
               <div className="flex space-x-3 pt-2">
                 <button type="button" onClick={() => setEditingService(null)} className="btn-secondary flex-1">

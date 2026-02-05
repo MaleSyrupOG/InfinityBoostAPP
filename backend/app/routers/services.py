@@ -307,6 +307,7 @@ class ServiceExportData(BaseModel):
     image_url: str | None
     sort_order: int
     estimated_minutes: int | None
+    default_boosters_required: int
     options: list[dict[str, Any]]
 
 
@@ -368,6 +369,7 @@ async def export_services(
             "image_url": service.image_url,
             "sort_order": service.sort_order,
             "estimated_minutes": service.estimated_minutes,
+            "default_boosters_required": service.default_boosters_required,
             "options": []
         }
 
@@ -493,6 +495,7 @@ async def import_services(
                     existing.is_active = service_data.get("is_active", existing.is_active)
                     existing.sort_order = service_data.get("sort_order", existing.sort_order)
                     existing.estimated_minutes = service_data.get("estimated_minutes", existing.estimated_minutes)
+                    existing.default_boosters_required = service_data.get("default_boosters_required", existing.default_boosters_required)
 
                     # Update options if provided
                     if "options" in service_data:
@@ -536,7 +539,8 @@ async def import_services(
                     price_tw=service_data.get("price_tw", 0),
                     is_active=service_data.get("is_active", True),
                     sort_order=service_data.get("sort_order", 0),
-                    estimated_minutes=service_data.get("estimated_minutes")
+                    estimated_minutes=service_data.get("estimated_minutes"),
+                    default_boosters_required=service_data.get("default_boosters_required", 1),
                 )
                 db.add(service)
                 await db.flush()
