@@ -244,8 +244,8 @@ ${customOrderForm.description}
   const { data: apiServices, isLoading } = useQuery({
     queryKey: ['services', selectedCategory],
     queryFn: () =>
-      servicesApi.list(selectedCategory !== 'all' && selectedCategory !== 'bundles' ? selectedCategory : undefined),
-    enabled: selectedCategory !== 'bundles' && selectedGame !== null,
+      servicesApi.list(selectedCategory !== 'all' && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' ? selectedCategory : undefined),
+    enabled: selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && selectedGame !== null,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
