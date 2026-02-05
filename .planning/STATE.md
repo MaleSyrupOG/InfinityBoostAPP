@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 8 in progress - Multi-Booster Data Model.
+**Current focus:** Phase 8 complete - Multi-Booster Data Model. Ready for Phase 9.
 
 ## Current Position
 
 Phase: 8 of 10 (Multi-Booster Data Model)
-Plan: 3 of 4 in current phase
-Status: In progress
-Last activity: 2026-02-05 -- Completed 08-03-PLAN.md (Dual-Write & Assembly Endpoints)
+Plan: 4 of 4 in current phase
+Status: Phase complete
+Last activity: 2026-02-05 -- Completed 08-04-PLAN.md (Multi-Booster Integration Tests)
 
-Progress: [█████████████████████████████░] ~89% (24 plans of ~27 estimated total)
+Progress: [██████████████████████████████] ~93% (25 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 24
-- Average duration: ~5.4 min
-- Total execution time: ~2 hours 12.3 min
+- Total plans completed: 25
+- Average duration: ~5.6 min
+- Total execution time: ~2 hours 19.3 min
 
 **By Phase:**
 
@@ -34,11 +34,11 @@ Progress: [███████████████████████
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
-| 08 - Multi-Booster Data Model | 3/4 | ~12.3 min | ~4.1 min |
+| 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
 
 **Recent Trend:**
-- Last 5 plans: 07-05 (~8 min), 08-01 (~5 min), 08-02 (~2.5 min), 08-03 (~4.8 min)
-- Trend: Schema/model/router plans are fast (~2.5-5 min); test plans take longer due to real DB interaction.
+- Last 5 plans: 08-01 (~5 min), 08-02 (~2.5 min), 08-03 (~4.8 min), 08-04 (~7 min)
+- Trend: Test plans take longer due to real DB interaction (~7 min vs ~3-5 min for schema/router plans).
 
 *Updated after each plan completion*
 
@@ -131,6 +131,9 @@ Recent decisions affecting current work:
 - [08-03-D2]: Completion cascade uses bulk update() statements (efficient for large groups)
 - [08-03-D3]: INVITED OrderBoosters are DECLINED (not COMPLETED) on order completion
 - [08-03-D4]: GET /orders/{id}/boosters accessible to admin, customer, and assigned booster only
+- [08-04-D1]: Session-scoped booster_user requires db_session.expire_all() after commit to bypass stale cache from expire_on_commit=False
+- [08-04-D2]: Each test creates its own Order with unique WOW-MB-{uuid} order number for test isolation
+- [08-04-D3]: Additional User records created within tests (not session fixtures) to avoid fixture bloat
 
 ### Pending Todos
 
@@ -146,6 +149,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T12:34:00Z
-Stopped at: Completed 08-03-PLAN.md -- Dual-Write & Assembly Endpoints
+Last session: 2026-02-05T12:44:00Z
+Stopped at: Completed 08-04-PLAN.md -- Phase 8 complete (Multi-Booster Data Model)
 Resume file: None
