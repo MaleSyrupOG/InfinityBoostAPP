@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 9 of 10 (Multi-Booster Recruitment & Discord)
-Plan: 1 of 5 in current phase
+Plan: 2 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 09-01-PLAN.md (Migration, model/schema extensions, AssemblyService recruitment methods)
+Last activity: 2026-02-05 -- Completed 09-02-PLAN.md (8 recruitment bot API endpoints)
 
-Progress: [██████████████████████████████░░] ~81% (26 plans of 32 total)
+Progress: [███████████████████████████████░] ~84% (27 plans of 32 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 26
-- Average duration: ~5.5 min
-- Total execution time: ~2 hours 22.9 min
+- Total plans completed: 27
+- Average duration: ~5.3 min
+- Total execution time: ~2 hours 25.2 min
 
 **By Phase:**
 
@@ -35,11 +35,11 @@ Progress: [███████████████████████
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
-| 09 - Multi-Booster Recruitment & Discord | 1/5 | ~3.6 min | ~3.6 min |
+| 09 - Multi-Booster Recruitment & Discord | 2/5 | ~5.9 min | ~3.0 min |
 
 **Recent Trend:**
-- Last 5 plans: 08-02 (~2.5 min), 08-03 (~4.8 min), 08-04 (~7 min), 09-01 (~3.6 min)
-- Trend: Schema/model plans remain fast (~3-5 min); test plans take longer.
+- Last 5 plans: 08-03 (~4.8 min), 08-04 (~7 min), 09-01 (~3.6 min), 09-02 (~2.3 min)
+- Trend: API endpoint plans are fast (~2-3 min); test plans take longer.
 
 *Updated after each plan completion*
 
@@ -140,6 +140,11 @@ Recent decisions affecting current work:
 - [09-01-D3]: Capacity counts INVITED + ACCEPTED + ACTIVE to prevent over-inviting
 - [09-01-D4]: Expired invitations treated as DECLINED to free slots
 - [09-01-D5]: Bulk UPDATE for ACCEPTED->ACTIVE on start_order
+- [09-02-D1]: SELECT FOR UPDATE on all mutation endpoints (prevents race conditions from concurrent Discord button presses)
+- [09-02-D2]: Batch invite with per-booster error reporting (bot reports individual failures without aborting batch)
+- [09-02-D3]: Read endpoints (group, expired list) skip FOR UPDATE (no mutations, avoid unnecessary locking)
+- [09-02-D4]: Expired endpoint uses inline query with joinedload (service method lacks eager-loading for discord info)
+- [09-02-D5]: Accept returns group_ready boolean (bot can announce group completion without separate API call)
 
 ### Pending Todos
 
@@ -156,6 +161,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T15:10:00Z
-Stopped at: Completed 09-01-PLAN.md (Migration, model/schema extensions, AssemblyService recruitment methods)
+Last session: 2026-02-05T15:15:00Z
+Stopped at: Completed 09-02-PLAN.md (8 recruitment bot API endpoints)
 Resume file: None
