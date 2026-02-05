@@ -91,7 +91,9 @@ async def get_order_stats(db: AsyncSession) -> dict:
     total_gold = gold_with_adv + gold_without_adv
 
     # Orders today (using date comparison)
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Use naive UTC datetimes because created_at is TIMESTAMP WITHOUT TIME ZONE
+    # and asyncpg rejects tz-aware values against naive columns.
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
     today_end = today_start.replace(hour=23, minute=59, second=59, microsecond=999999)
     today_result = await db.execute(
         select(func.count()).select_from(Order).where(
