@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 9 of 10 (Multi-Booster Recruitment & Discord)
-Plan: 2 of 5 in current phase
+Plan: 3 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 09-02-PLAN.md (8 recruitment bot API endpoints)
+Last activity: 2026-02-05 -- Completed 09-03-PLAN.md (Discord recruitment cog with slash commands and DynamicItem DM buttons)
 
-Progress: [███████████████████████████████░] ~84% (27 plans of 32 total)
+Progress: [████████████████████████████████░] ~88% (28 plans of 32 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 27
-- Average duration: ~5.3 min
-- Total execution time: ~2 hours 25.2 min
+- Total plans completed: 28
+- Average duration: ~5.2 min
+- Total execution time: ~2 hours 28.2 min
 
 **By Phase:**
 
@@ -35,11 +35,11 @@ Progress: [███████████████████████
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
-| 09 - Multi-Booster Recruitment & Discord | 2/5 | ~5.9 min | ~3.0 min |
+| 09 - Multi-Booster Recruitment & Discord | 3/5 | ~8.9 min | ~3.0 min |
 
 **Recent Trend:**
-- Last 5 plans: 08-03 (~4.8 min), 08-04 (~7 min), 09-01 (~3.6 min), 09-02 (~2.3 min)
-- Trend: API endpoint plans are fast (~2-3 min); test plans take longer.
+- Last 5 plans: 08-04 (~7 min), 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min)
+- Trend: Bot cog plans are fast (~3 min); test plans take longer.
 
 *Updated after each plan completion*
 
@@ -145,6 +145,11 @@ Recent decisions affecting current work:
 - [09-02-D3]: Read endpoints (group, expired list) skip FOR UPDATE (no mutations, avoid unnecessary locking)
 - [09-02-D4]: Expired endpoint uses inline query with joinedload (service method lacks eager-loading for discord info)
 - [09-02-D5]: Accept returns group_ready boolean (bot can announce group completion without separate API call)
+- [09-03-D1]: Production enum values are UPPERCASE -- lead check uses b.get('role') == 'LEAD' not 'lead'
+- [09-03-D2]: InvitationButton regex uses [a-f0-9\-]+ for UUID matching in custom_id template
+- [09-03-D3]: DynamicItem registered in setup_hook BEFORE cog loading to ensure button callbacks work on restart
+- [09-03-D4]: Channel permission revocation on /leave uses overwrite=None to fully remove the override
+- [09-03-D5]: Module-level helper functions extracted for reuse (resolve_order_number, _is_admin, etc.)
 
 ### Pending Todos
 
@@ -155,12 +160,12 @@ Recent decisions affecting current work:
 ### Blockers/Concerns
 
 - Production database schema baseline must be verified against model definitions during deployment (potential drift since create_all)
-- discord.py DynamicItem not used in codebase (verified 03-02); if adopted in Phase 9, use 2.6.4 API
+- discord.py DynamicItem adopted in 09-03 for InvitationButton (uses 2.6.4 API as planned)
 - websockets was upgraded to 16.0 by uvicorn 0.40.0 dependency resolver (overrides 14.2 pin from 03-02; monitor for proxy detection issues)
 - esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server -- requires vite v7 to fix (deferred to v2)
 
 ## Session Continuity
 
-Last session: 2026-02-05T15:15:00Z
-Stopped at: Completed 09-02-PLAN.md (8 recruitment bot API endpoints)
+Last session: 2026-02-05T15:21:00Z
+Stopped at: Completed 09-03-PLAN.md (Discord recruitment cog with slash commands and DynamicItem DM buttons)
 Resume file: None
