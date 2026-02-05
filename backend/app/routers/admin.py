@@ -1,8 +1,8 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_, func
+from sqlalchemy import select, or_, func, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
@@ -435,6 +435,67 @@ async def get_booster_earnings(
     return {
         "orders": earnings,
         "booster_totals": list(booster_totals.values())
+    }
+
+
+@router.patch("/order-boosters/{order_booster_id}/payment-status")
+async def update_booster_payment_status(
+    order_booster_id: UUID,
+    payment_status: str = Body(..., embed=True),
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Mark an individual order booster as PAID or UNPAID."""
+    result = await db.execute(
+        select(OrderBooster).where(OrderBooster.id == order_booster_id)
+    )
+    ob = result.scalar_one_or_none()
+    if not ob:
+        raise HTTPException(status_code=404, detail="Order booster not found")
+
+    try:
+        ob.payment_status = PaymentStatus(payment_status.lower())
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid payment status. Valid values: {[s.value for s in PaymentStatus]}"
+        )
+
+    await db.commit()
+    return {"id": str(ob.id), "payment_status": ob.payment_status.value}
+
+
+@router.post("/orders/{order_id}/pay-all")
+async def pay_all_boosters(
+    order_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Mark all active/completed boosters in an order as PAID."""
+    result = await db.execute(
+        select(Order).where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    update_result = await db.execute(
+        update(OrderBooster)
+        .where(
+            OrderBooster.order_id == order_id,
+            OrderBooster.status.in_([
+                OrderBoosterStatus.ACTIVE,
+                OrderBoosterStatus.COMPLETED,
+            ]),
+            OrderBooster.payment_status == PaymentStatus.UNPAID,
+        )
+        .values(payment_status=PaymentStatus.PAID)
+    )
+    await db.commit()
+
+    return {
+        "order_id": str(order_id),
+        "boosters_paid": update_result.rowcount,
     }
 
 
