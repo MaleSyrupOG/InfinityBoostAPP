@@ -1,0 +1,717 @@
+"""Recruitment cog for multi-booster order group management.
+
+Provides /invite, /start, /leave slash commands and DynamicItem-based
+DM Accept/Decline buttons that survive bot restarts.
+"""
+import logging
+import re
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from config import Config
+
+logger = logging.getLogger(__name__)
+
+_MENTION_RE = re.compile(r"<@!?(\d+)>")
+
+
+class APIClient:
+    """Thin wrapper delegating HTTP to the shared bot session."""
+
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
+
+    async def invite_boosters(
+        self, order_number: str, discord_ids: list[str]
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/invite"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/invite",
+                json={"booster_discord_ids": discord_ids},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                body = await resp.text()
+                logger.error(
+                    "invite_boosters %s failed (%s): %s",
+                    order_number, resp.status, body,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (invite_boosters): %s", e)
+            return None
+
+    async def accept_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/accept/{order_booster_id}"""
+        try:
+            async with self._session.post(
+                f"/bot/assembly/accept/{order_booster_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                body = await resp.text()
+                logger.error(
+                    "accept_invitation %s failed (%s): %s",
+                    order_booster_id, resp.status, body,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (accept_invitation): %s", e)
+            return None
+
+    async def decline_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/decline/{order_booster_id}"""
+        try:
+            async with self._session.post(
+                f"/bot/assembly/decline/{order_booster_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                body = await resp.text()
+                logger.error(
+                    "decline_invitation %s failed (%s): %s",
+                    order_booster_id, resp.status, body,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (decline_invitation): %s", e)
+            return None
+
+    async def leave_group(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/leave/{order_booster_id}"""
+        try:
+            async with self._session.post(
+                f"/bot/assembly/leave/{order_booster_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                body = await resp.text()
+                logger.error(
+                    "leave_group %s failed (%s): %s",
+                    order_booster_id, resp.status, body,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (leave_group): %s", e)
+            return None
+
+    async def start_order(
+        self, order_number: str, lead_discord_id: str
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/start"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/start",
+                json={"lead_discord_id": lead_discord_id},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                body = await resp.text()
+                logger.error(
+                    "start_order %s failed (%s): %s",
+                    order_number, resp.status, body,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (start_order): %s", e)
+            return None
+
+    async def get_group(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}/group"""
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}/group",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_group): %s", e)
+            return None
+
+    async def get_expired(self) -> dict | None:
+        """GET /bot/assembly/expired"""
+        try:
+            async with self._session.get("/bot/assembly/expired") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_expired): %s", e)
+            return None
+
+    async def expire_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/expire/{order_booster_id}"""
+        try:
+            async with self._session.post(
+                f"/bot/assembly/expire/{order_booster_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (expire_invitation): %s", e)
+            return None
+
+    async def get_order(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}"""
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_order): %s", e)
+            return None
+
+
+# ---------------------------------------------------------------------------
+# DynamicItem button for invitation DMs -- survives bot restarts
+# ---------------------------------------------------------------------------
+
+class InvitationButton(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"invite:(?P<action>accept|decline):(?P<ob_id>[a-f0-9\-]+)",
+):
+    """Accept / Decline button for booster invitation DMs.
+
+    Uses the DynamicItem pattern so button callbacks survive bot restarts.
+    The custom_id encodes the action and OrderBooster UUID.
+    """
+
+    def __init__(self, action: str, order_booster_id: str) -> None:
+        self.action = action
+        self.order_booster_id = order_booster_id
+        if action == "accept":
+            style = discord.ButtonStyle.success
+            label = "Accept"
+        else:
+            style = discord.ButtonStyle.danger
+            label = "Decline"
+        super().__init__(
+            discord.ui.Button(
+                label=label,
+                style=style,
+                custom_id=f"invite:{action}:{order_booster_id}",
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(
+        cls,
+        interaction: discord.Interaction,
+        item: discord.ui.Button,
+        match: re.Match,
+    ):
+        return cls(match.group("action"), match.group("ob_id"))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+
+        cog: RecruitmentCog | None = interaction.client.get_cog("RecruitmentCog")
+        if not cog:
+            await interaction.followup.send(
+                "Bot is not fully loaded. Please try again.", ephemeral=True,
+            )
+            return
+
+        if self.action == "accept":
+            await self._handle_accept(interaction, cog)
+        else:
+            await self._handle_decline(interaction, cog)
+
+    # -- accept flow ----------------------------------------------------------
+
+    async def _handle_accept(
+        self, interaction: discord.Interaction, cog: "RecruitmentCog"
+    ) -> None:
+        result = await cog.api.accept_invitation(self.order_booster_id)
+        if not result:
+            await interaction.followup.send(
+                "Failed to accept invitation. It may have expired or already been processed.",
+                ephemeral=True,
+            )
+            return
+
+        # Disable buttons and recolour embed
+        await _disable_buttons(interaction, discord.Color.green(), "You accepted this invitation")
+        await interaction.followup.send(
+            "You have accepted the invitation!", ephemeral=True,
+        )
+
+        # Grant ticket-channel access
+        order_number = result.get("order_number")
+        ticket_channel = await _grant_channel_access(
+            interaction.client, interaction.user, order_number,
+        )
+        if ticket_channel:
+            await ticket_channel.send(
+                f"{interaction.user.mention} has accepted the invitation and joined the group!"
+            )
+
+        # If the group is now ready, announce in the ticket channel
+        if result.get("group_ready") and ticket_channel:
+            ready_embed = discord.Embed(
+                title="Group Ready",
+                description=(
+                    "All slots are filled! The lead booster can now use "
+                    "`/start` to begin the boost."
+                ),
+                color=discord.Color.green(),
+            )
+            await ticket_channel.send(embed=ready_embed)
+
+    # -- decline flow ---------------------------------------------------------
+
+    async def _handle_decline(
+        self, interaction: discord.Interaction, cog: "RecruitmentCog"
+    ) -> None:
+        result = await cog.api.decline_invitation(self.order_booster_id)
+        if not result:
+            await interaction.followup.send(
+                "Failed to decline invitation. It may have already been processed.",
+                ephemeral=True,
+            )
+            return
+
+        await _disable_buttons(interaction, discord.Color.red(), "You declined this invitation")
+        await interaction.followup.send(
+            "You have declined the invitation.", ephemeral=True,
+        )
+
+        order_number = result.get("order_number")
+        if not order_number:
+            return
+
+        guild = interaction.client.get_guild(Config.GUILD_ID)
+        if not guild:
+            return
+
+        channel_name = f"order-{order_number.lower()}"
+        ticket_channel = discord.utils.get(guild.text_channels, name=channel_name)
+
+        if ticket_channel:
+            await ticket_channel.send(
+                f"{interaction.user.display_name} has declined the invitation."
+            )
+
+        # DM the lead booster so they can invite a replacement
+        group = await cog.api.get_group(order_number)
+        if not group:
+            return
+        for b in group.get("boosters", []):
+            if b.get("role") == "LEAD":
+                try:
+                    lead_member = guild.get_member(int(b["discord_id"]))
+                    if lead_member:
+                        await lead_member.send(
+                            f"{interaction.user.display_name} declined the invitation "
+                            f"for order **{order_number}**. "
+                            f"You can invite a replacement with `/invite`."
+                        )
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+                break
+
+
+class InvitationView(discord.ui.View):
+    """View wrapping Accept + Decline DynamicItem buttons for DM delivery."""
+
+    def __init__(self, order_booster_id: str) -> None:
+        super().__init__(timeout=None)
+        self.add_item(InvitationButton("accept", order_booster_id))
+        self.add_item(InvitationButton("decline", order_booster_id))
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def resolve_order_number(channel: discord.TextChannel) -> str | None:
+    """Extract order number from a ticket channel name.
+
+    Channel names follow the pattern ``order-wow-NNNN`` (lowercase).
+    Returns ``WOW-NNNN`` (uppercase) or *None* if the channel name does
+    not match the expected pattern.
+    """
+    name = channel.name
+    if name.startswith("order-"):
+        return name.replace("order-", "", 1).upper()
+    return None
+
+
+def _is_admin(member: discord.Member) -> bool:
+    """Check whether *member* is a server administrator or has the admin role."""
+    if member.guild_permissions.administrator:
+        return True
+    if Config.ADMIN_ROLE_ID:
+        return any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+    return False
+
+
+def _find_caller_in_group(group: dict, discord_id: str) -> dict | None:
+    """Return the booster dict for *discord_id* inside *group*, or None."""
+    for b in group.get("boosters", []):
+        if b.get("discord_id") == discord_id:
+            return b
+    return None
+
+
+def _find_lead_in_group(group: dict) -> dict | None:
+    """Return the lead booster dict inside *group*, or None."""
+    for b in group.get("boosters", []):
+        if b.get("role") == "LEAD":
+            return b
+    return None
+
+
+async def _disable_buttons(
+    interaction: discord.Interaction,
+    color: discord.Color,
+    footer_text: str,
+) -> None:
+    """Disable all buttons on the DM message and recolour the embed."""
+    view = discord.ui.View()
+    if interaction.message and interaction.message.components:
+        for row in interaction.message.components:
+            for child in row.children:
+                btn = discord.ui.Button(
+                    label=child.label,
+                    style=child.style,
+                    custom_id=child.custom_id,
+                    disabled=True,
+                )
+                view.add_item(btn)
+
+    embed = (
+        interaction.message.embeds[0]
+        if interaction.message and interaction.message.embeds
+        else None
+    )
+    if embed:
+        embed.color = color
+        embed.set_footer(text=footer_text)
+
+    if interaction.message:
+        await interaction.message.edit(embed=embed, view=view)
+
+
+async def _grant_channel_access(
+    client: discord.Client,
+    user: discord.User,
+    order_number: str | None,
+) -> discord.TextChannel | None:
+    """Grant *user* read/write access to the ticket channel for *order_number*.
+
+    Returns the channel object if found, else None.
+    """
+    if not order_number:
+        return None
+    guild = client.get_guild(Config.GUILD_ID)
+    if not guild:
+        return None
+    channel_name = f"order-{order_number.lower()}"
+    ticket_channel = discord.utils.get(guild.text_channels, name=channel_name)
+    if not ticket_channel:
+        return None
+
+    member = guild.get_member(user.id)
+    if member:
+        await ticket_channel.set_permissions(
+            member,
+            read_messages=True,
+            send_messages=True,
+            attach_files=True,
+        )
+    return ticket_channel
+
+
+# ---------------------------------------------------------------------------
+# Cog
+# ---------------------------------------------------------------------------
+
+class RecruitmentCog(commands.Cog):
+    """Slash commands for multi-booster recruitment."""
+
+    def __init__(self, bot: commands.Bot) -> None:
+        self.bot = bot
+        self.api = APIClient(bot)
+
+    # -- /invite --------------------------------------------------------------
+
+    @app_commands.command(
+        name="invite",
+        description="Invite boosters to this order's group",
+    )
+    @app_commands.describe(
+        mentions="Mention the boosters to invite (e.g. @user1 @user2)",
+    )
+    @app_commands.guild_only()
+    async def invite(
+        self, interaction: discord.Interaction, mentions: str,
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+
+        order_number = resolve_order_number(interaction.channel)
+        if not order_number:
+            await interaction.followup.send(
+                "This command can only be used in an order ticket channel.",
+                ephemeral=True,
+            )
+            return
+
+        discord_ids = _MENTION_RE.findall(mentions)
+        if not discord_ids:
+            await interaction.followup.send(
+                "Please mention at least one booster (e.g. @user).",
+                ephemeral=True,
+            )
+            return
+
+        # Verify caller is the lead booster or an admin
+        caller_id = str(interaction.user.id)
+        member = interaction.guild.get_member(interaction.user.id)
+        is_caller_admin = _is_admin(member) if member else False
+
+        if not is_caller_admin:
+            group = await self.api.get_group(order_number)
+            if not group:
+                await interaction.followup.send(
+                    "Could not retrieve group information for this order.",
+                    ephemeral=True,
+                )
+                return
+            lead = _find_lead_in_group(group)
+            if not lead or lead.get("discord_id") != caller_id:
+                await interaction.followup.send(
+                    "Only the lead booster or an admin can invite.",
+                    ephemeral=True,
+                )
+                return
+
+        # Call backend
+        result = await self.api.invite_boosters(order_number, discord_ids)
+        if not result:
+            await interaction.followup.send(
+                "Failed to process invitations. The order may not be in assembling state.",
+                ephemeral=True,
+            )
+            return
+
+        invited = result.get("invited", [])
+        errors = result.get("errors", [])
+
+        # Send DMs to successfully invited boosters
+        dm_failures: list[str] = []
+        guild = interaction.guild
+        order_info = await self.api.get_order(order_number)
+
+        for inv in invited:
+            booster_discord_id = inv["discord_id"]
+            order_booster_id = inv["order_booster_id"]
+            try:
+                booster_member = guild.get_member(int(booster_discord_id))
+                if not booster_member:
+                    booster_member = await guild.fetch_member(int(booster_discord_id))
+            except discord.HTTPException:
+                dm_failures.append(f"<@{booster_discord_id}> (not found in server)")
+                continue
+
+            # Build invitation embed
+            embed = discord.Embed(
+                title="Group Invitation",
+                description=(
+                    f"You have been invited to join order **{order_number}**."
+                ),
+                color=discord.Color.blue(),
+            )
+            if order_info:
+                embed.add_field(
+                    name="Service", value=order_info.get("service_name", "N/A"), inline=True,
+                )
+                embed.add_field(
+                    name="Character",
+                    value=f"{order_info.get('character_name', '?')}-{order_info.get('character_realm', '?')}",
+                    inline=True,
+                )
+                embed.add_field(
+                    name="Region", value=order_info.get("region", "?").upper(), inline=True,
+                )
+            expires_at = inv.get("invitation_expires_at", "")
+            if expires_at:
+                embed.set_footer(text=f"This invitation expires at {expires_at}")
+            else:
+                embed.set_footer(text="This invitation will expire in 30 minutes")
+
+            view = InvitationView(order_booster_id)
+            try:
+                await booster_member.send(embed=embed, view=view)
+            except discord.Forbidden:
+                dm_failures.append(f"{booster_member.mention} (DMs closed)")
+            except discord.HTTPException as exc:
+                logger.error(
+                    "Failed to DM booster %s for invite: %s",
+                    booster_discord_id, exc,
+                )
+                dm_failures.append(f"{booster_member.mention} (DM error)")
+
+        # Build summary message for the ticket channel
+        parts: list[str] = []
+        if invited:
+            names = ", ".join(f"<@{inv['discord_id']}>" for inv in invited)
+            parts.append(f"Invited: {names}")
+        if dm_failures:
+            parts.append(f"DM failed for: {', '.join(dm_failures)}")
+        if errors:
+            error_lines = [
+                f"<@{e['discord_id']}>: {e['error']}" for e in errors
+            ]
+            parts.append("Errors:\n" + "\n".join(error_lines))
+
+        summary = "\n".join(parts) if parts else "No invitations were sent."
+        await interaction.followup.send(summary, ephemeral=True)
+
+        # Also post a non-ephemeral message so the whole channel sees the invite
+        if invited:
+            names = ", ".join(f"<@{inv['discord_id']}>" for inv in invited)
+            await interaction.channel.send(
+                f"Invitations sent to: {names}. Waiting for responses..."
+            )
+
+    # -- /start ---------------------------------------------------------------
+
+    @app_commands.command(
+        name="start",
+        description="Confirm group is ready and start the boost",
+    )
+    @app_commands.guild_only()
+    async def start(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+
+        order_number = resolve_order_number(interaction.channel)
+        if not order_number:
+            await interaction.followup.send(
+                "This command can only be used in an order ticket channel.",
+                ephemeral=True,
+            )
+            return
+
+        caller_id = str(interaction.user.id)
+        member = interaction.guild.get_member(interaction.user.id)
+        is_caller_admin = _is_admin(member) if member else False
+
+        if not is_caller_admin:
+            group = await self.api.get_group(order_number)
+            if not group:
+                await interaction.followup.send(
+                    "Could not retrieve group information.", ephemeral=True,
+                )
+                return
+            lead = _find_lead_in_group(group)
+            if not lead or lead.get("discord_id") != caller_id:
+                await interaction.followup.send(
+                    "Only the lead booster or an admin can start the boost.",
+                    ephemeral=True,
+                )
+                return
+
+        result = await self.api.start_order(order_number, caller_id)
+        if not result:
+            await interaction.followup.send(
+                "Failed to start. The group may not be ready or the order is not in the correct state.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.followup.send("Boost started!", ephemeral=True)
+
+        start_embed = discord.Embed(
+            title="Boost Started",
+            description=f"Order **{order_number}** is now **in progress**!",
+            color=discord.Color.green(),
+        )
+        await interaction.channel.send(embed=start_embed)
+
+    # -- /leave ---------------------------------------------------------------
+
+    @app_commands.command(
+        name="leave",
+        description="Leave the current order group",
+    )
+    @app_commands.guild_only()
+    async def leave(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+
+        order_number = resolve_order_number(interaction.channel)
+        if not order_number:
+            await interaction.followup.send(
+                "This command can only be used in an order ticket channel.",
+                ephemeral=True,
+            )
+            return
+
+        caller_id = str(interaction.user.id)
+        group = await self.api.get_group(order_number)
+        if not group:
+            await interaction.followup.send(
+                "Could not retrieve group information.", ephemeral=True,
+            )
+            return
+
+        caller_booster = _find_caller_in_group(group, caller_id)
+        if not caller_booster:
+            await interaction.followup.send(
+                "You are not in this group.", ephemeral=True,
+            )
+            return
+
+        order_booster_id = caller_booster["id"]
+        result = await self.api.leave_group(order_booster_id)
+        if not result:
+            await interaction.followup.send(
+                "Failed to leave group. You may not be allowed to leave at this time.",
+                ephemeral=True,
+            )
+            return
+
+        # Revoke channel permissions
+        guild = interaction.guild
+        member = guild.get_member(interaction.user.id)
+        if member:
+            await interaction.channel.set_permissions(member, overwrite=None)
+
+        await interaction.followup.send(
+            "You have left the group.", ephemeral=True,
+        )
+
+        # Notify the channel
+        await interaction.channel.send(
+            f"{interaction.user.display_name} has left the group."
+        )
+
+        # DM the lead booster
+        lead = _find_lead_in_group(group)
+        if lead and lead.get("discord_id") != caller_id:
+            try:
+                lead_member = guild.get_member(int(lead["discord_id"]))
+                if lead_member:
+                    await lead_member.send(
+                        f"{interaction.user.display_name} has left the group for "
+                        f"order **{order_number}**. You can invite a replacement "
+                        f"with `/invite`."
+                    )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+
+async def setup(bot: commands.Bot) -> None:
+    await bot.add_cog(RecruitmentCog(bot))
