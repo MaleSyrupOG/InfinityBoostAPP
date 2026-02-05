@@ -2,6 +2,16 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+
+
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime.
+
+    asyncpg 0.31+ rejects timezone-aware datetimes for TIMESTAMP WITHOUT
+    TIME ZONE columns.  All runtime comparisons and query parameters must
+    use naive UTC values to match the database schema.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, update
 from sqlalchemy.orm import selectinload
@@ -199,7 +209,7 @@ class OperationsService:
         current_orders = workload_result.scalar() or 0
 
         # Get booster's shift (if on shift)
-        now = datetime.now(timezone.utc)
+        now = _utc_now_naive()
         shift_result = await db.execute(
             select(BoosterShift).where(
                 and_(
@@ -286,7 +296,7 @@ class OperationsService:
             current_orders = workload_result.scalar() or 0
 
             # Check if booster is on shift
-            now = datetime.now(timezone.utc)
+            now = _utc_now_naive()
             shift_result = await db.execute(
                 select(BoosterShift).where(
                     and_(
@@ -453,7 +463,7 @@ class OperationsService:
         dispute.resolution_type = resolution_type
         dispute.resolution_notes = resolution_notes
         dispute.refund_amount = refund_amount
-        dispute.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        dispute.resolved_at = _utc_now_naive()
 
         await db.commit()
         await db.refresh(dispute)
@@ -589,7 +599,7 @@ class OperationsService:
         if not capacity:
             return {"available": True, "reason": None}
 
-        now = datetime.now(timezone.utc)
+        now = _utc_now_naive()
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         week_start = today_start - timedelta(days=today_start.weekday())
 
@@ -764,7 +774,7 @@ class OperationsService:
         if not config:
             return {"status": "no_sla", "breaches": []}
 
-        now = datetime.now(timezone.utc)
+        now = _utc_now_naive()
         breaches = []
 
         # Check assignment SLA
@@ -877,8 +887,8 @@ class OperationsService:
             breach_type=breach_type,
             expected_by=expected_by,
             status=status,
-            actual_time=datetime.now(timezone.utc).replace(tzinfo=None),
-            time_over_minutes=int((datetime.now(timezone.utc).replace(tzinfo=None) - expected_by).total_seconds() / 60)
+            actual_time=_utc_now_naive(),
+            time_over_minutes=int((_utc_now_naive() - expected_by).total_seconds() / 60)
         )
         db.add(breach)
         await db.commit()
@@ -903,7 +913,7 @@ class OperationsService:
 
     async def get_sla_stats(self, db: AsyncSession, days: int = 30) -> dict:
         """Get SLA statistics."""
-        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        start_date = _utc_now_naive() - timedelta(days=days)
 
         # Total orders in period
         total_result = await db.execute(
