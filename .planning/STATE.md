@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-02-05)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 11 — Layout Foundation & Routing
+**Current focus:** Phase 11 -- Layout Foundation & Routing
 
 ## Current Position
 
 Phase: 11 of 14 (Layout Foundation & Routing)
-Plan: 0 of 4 in current phase
-Status: Ready to plan
-Last activity: 2026-02-05 — Roadmap created for milestone v2.0
+Plan: 1 of 4 in current phase
+Status: In progress
+Last activity: 2026-02-05 -- Completed 11-01-PLAN.md
 
-Progress: [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 0% (0/16 plans)
+Progress: [██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 6% (1/16 plans)
 
 ## Performance Metrics
 
@@ -28,7 +28,8 @@ Progress: [░░░░░░░░░░░░░░░░░░░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 0
+- Plans completed: 1
+- 11-01: 4 min (admin layout shell)
 
 ## Accumulated Context
 
@@ -37,9 +38,15 @@ Progress: [░░░░░░░░░░░░░░░░░░░░░░░
 Decisions from v1.0 are logged in PROJECT.md Key Decisions table.
 v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTable (all approved in PROJECT.md).
 
+| ID | Decision | Rationale | Plan |
+|----|----------|-----------|------|
+| D1 | AdminLayout returns null during isLoading | Prevents flash of admin UI before auth resolves | 11-01 |
+| D2 | AdminStatsBar shares ['admin-stats'] queryKey | Reuses existing cache from AdminDashboard during migration | 11-01 |
+| D3 | Trend arrows are Minus placeholders | Phase 14 will add real trend data | 11-01 |
+
 ### Pending Todos
 
-None. Roadmap created, ready to plan Phase 11.
+None.
 
 ### Blockers/Concerns
 
@@ -48,8 +55,17 @@ None. Roadmap created, ready to plan Phase 11.
 - Production enum values are UPPERCASE (see deployment-lessons.md)
 - Query cache staleness risk during tab-to-route migration (research Pitfall 2 -- test cross-page invalidation)
 
+## Key Source Files
+
+### Admin Layout Components (NEW - Phase 11):
+- `frontend/src/components/admin/AdminLayout.tsx` - Auth-guarded layout shell
+- `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 16 items, collapse, mobile drawer
+- `frontend/src/components/admin/AdminStatsBar.tsx` - 4 stat cards with 10s polling
+- `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
+- `frontend/src/components/admin/PageSkeleton.tsx` - Suspense fallback skeleton
+
 ## Session Continuity
 
-Last session: 2026-02-05
-Stopped at: Roadmap created for v2.0 milestone (4 phases, 16 plans)
+Last session: 2026-02-05T22:50:25Z
+Stopped at: Completed 11-01-PLAN.md
 Resume file: None
