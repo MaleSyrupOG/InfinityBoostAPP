@@ -8,60 +8,74 @@ A WoW boosting service platform (infinityboost.me) that connects customers with 
 
 Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid — reliably, with full visibility for admins.
 
+## Current Milestone: v2.0 Admin Dashboard Redesign
+
+**Goal:** Replace the 14-tab horizontal scrollbar admin dashboard with a sidebar-based layout featuring a command center, shared data table component, unified payment views, proper analytics charts, and real-time notifications — making daily admin operations faster and less error-prone.
+
+**Target features:**
+- Sidebar navigation with grouped sections and notification badges
+- Command center with action items and quick actions
+- Orders split-view with filters, search, and detail panel
+- Unified payments workflow (booster + advertiser)
+- Shared DataTable component (sort, filter, paginate, export CSV)
+- Recharts analytics upgrade (line/area/pie/heatmap charts)
+- Real-time polling and notification dropdown
+- Mobile-responsive admin layout
+- Consistent design tokens, skeleton loading, and confirmation patterns
+
 ## Requirements
 
 ### Validated
 
-- ✓ Customer order placement with service selection and options — existing
-- ✓ Discord OAuth authentication with role-based access (customer, booster, advertiser, admin) — existing
-- ✓ Automatic Discord ticket creation on order placement for admin-customer payment coordination — existing
-- ✓ Admin payment confirmation and order status management — existing
-- ✓ Booster roll system for order assignment (single booster) — existing
-- ✓ Order lifecycle: pending → confirmed → in_progress → completed — existing
-- ✓ Booster payout tracking and payment management — existing
-- ✓ Advertiser/affiliate system with 30% commission on referred orders — existing
-- ✓ Booster and advertiser application system with admin review — existing
-- ✓ Discord bot with slash commands, webhook notifications, and ticket management — existing
-- ✓ SLA monitoring with breach detection and alerts — existing
-- ✓ Admin dashboard with analytics, user management, audit logs, and bulk operations — existing
-- ✓ WebSocket real-time order updates — existing
-- ✓ Web push notifications (VAPID) — existing
-- ✓ Service catalog management with import/export — existing
-- ✓ Customer review/feedback system — existing
-- ✓ Dispute ticket system — existing
+- ✓ Customer order placement with service selection and options — v1
+- ✓ Discord OAuth authentication with role-based access (customer, booster, advertiser, admin) — v1
+- ✓ Automatic Discord ticket creation on order placement for admin-customer payment coordination — v1
+- ✓ Admin payment confirmation and order status management — v1
+- ✓ Booster roll system for order assignment (single booster) — v1
+- ✓ Order lifecycle: pending → confirmed → in_progress → completed — v1
+- ✓ Booster payout tracking and payment management — v1
+- ✓ Advertiser/affiliate system with 30% commission on referred orders — v1
+- ✓ Booster and advertiser application system with admin review — v1
+- ✓ Discord bot with slash commands, webhook notifications, and ticket management — v1
+- ✓ SLA monitoring with breach detection and alerts — v1
+- ✓ Admin dashboard with analytics, user management, audit logs, and bulk operations — v1
+- ✓ WebSocket real-time order updates — v1
+- ✓ Web push notifications (VAPID) — v1
+- ✓ Service catalog management with import/export — v1
+- ✓ Customer review/feedback system — v1
+- ✓ Dispute ticket system — v1
+- ✓ Multi-booster order support with lead recruitment, group assembly, equal payout split — v1
+- ✓ Infrastructure hardening (health checks, graceful shutdown, MIME validation) — v1
+- ✓ Error handling & resilience (structured logging, bounded rate limiters) — v1
+- ✓ Backend dependencies upgraded (SQLAlchemy 2.0, FastAPI 0.128, Pydantic 2.12, PyJWT) — v1
+- ✓ Frontend dependencies upgraded (React 19, react-router v7, TanStack Query v5) — v1
+- ✓ Code quality (AdminDashboard split, api.ts modules, 96 tests) — v1
 
 ### Active
 
-- [ ] Multi-booster order support — orders that require multiple boosters (dungeons = 4, PvP 3v3 = 2) with lead booster recruitment from roster, equal payout split, and group assembly tracking
-- [ ] Update all backend Python dependencies to latest stable versions
-- [ ] Update all frontend npm dependencies (React 19, Vite 7, Tailwind 4, etc.)
-- [ ] Update Discord bot dependencies (discord.py 2.6.4)
-- [ ] Remove `--reload` flag from production Docker Compose backend command
-- [ ] Fix Docker Compose: remove deprecated `version` key
-- [ ] Upgrade Python base image from 3.11 to 3.12+
-- [ ] Replace in-memory rate limiter with bounded/persistent solution
-- [ ] Replace in-memory login attempt tracker with bounded solution
-- [ ] Fix bare exception handlers across backend and bot (structured logging, no silent swallowing)
-- [ ] Fix empty `pass` exception handlers in database and audit modules
-- [ ] Fix bot client session management (reuse sessions instead of creating per-request)
-- [ ] Split AdminDashboard.tsx (5000+ lines) into separate tab components
-- [ ] Split api.ts (1355 lines) into domain-specific API modules
-- [ ] Add test coverage for critical paths: auth, payments, order lifecycle, SLA monitoring
-- [ ] Add health checks that verify database and service connectivity
-- [ ] Add graceful shutdown handling for background tasks and connections
-- [ ] Fix enum value conversions with proper error paths instead of silent None
-- [ ] Validate file uploads with MIME type checking beyond filename extension
+- [ ] Sidebar navigation replacing 14-tab horizontal scrollbar
+- [ ] Command center with action items, today's summary, and recent activity
+- [ ] Orders split-view with filters, search, and detail panel
+- [ ] Unified payments page (booster + advertiser + transactions)
+- [ ] Booster dashboard earnings state clarity fix
+- [ ] Shared DataTable component with sort, filter, paginate, export
+- [ ] Recharts analytics upgrade (trend lines, comparisons, heatmaps)
+- [ ] Real-time polling on all critical queries and notification dropdown
+- [ ] Mobile-responsive admin layout
+- [ ] Design consistency pass (tokens, skeletons, confirmations, transitions)
 
 ### Out of Scope
 
-- Raid multi-booster automation — deferred to v2 (raids are admin-coordinated for now, complex group sizes)
-- Redis/external cache layer — current scale doesn't justify it; bounded in-memory is sufficient
-- CI/CD pipeline — desirable but not blocking; manual deploys continue for now
-- Mobile app — web-first, Discord handles mobile interaction
-- OAuth providers beyond Discord — all users are Discord users by nature of the service
-- Migrating JWT from localStorage to httpOnly cookies — would require auth flow rearchitecture; accept XSS risk with CSP headers for now
-- Centralized error tracking (Sentry) — would be nice but not critical at current scale
-- Frontend linting/formatting setup (ESLint, Prettier) — not blocking
+- WebSocket real-time (evaluate after polling is in place) — complexity vs. polling benefit unclear
+- Admin role-based access control (multiple admin levels) — single admin is sufficient
+- Custom dashboard layouts (drag-and-drop widgets) — over-engineering for one admin
+- Dark/light theme toggle — current dark theme is the brand identity
+- Keyboard shortcut overlay/help panel — nice-to-have, not blocking
+- Mobile-first admin (native app) — web responsive is sufficient
+- Automated reports (scheduled email/Discord summaries) — manual review preferred
+- Vite 7 / Tailwind 4 upgrades — deferred, current versions stable
+- CI/CD pipeline — manual deploys continue
+- Redis/external cache — current scale doesn't justify
 
 ## Context
 
@@ -69,9 +83,11 @@ Customers can place boosting orders and get matched with qualified boosters who 
 - **Infrastructure:** Docker Compose with 4 containers (PostgreSQL, FastAPI backend, Discord bot, React frontend served via `serve`)
 - **WoW game context:** Dungeons are 5-player (1 customer + 4 boosters), PvP 3v3 is 3-player (1 customer + 2 boosters), PvP 2v2 / leveling / achievements need only 1 booster
 - **Payment model:** Customers pay with in-game gold to an admin/gold collector, not real money
-- **Current pain point:** Roll system assigns 1 booster per order regardless of group content requirements
-- **Codebase state:** Functional but zero test coverage, several silent error patterns, monolithic frontend components, outdated dependencies (some 1-2 years behind)
-- **Existing codebase map:** `.planning/codebase/` contains detailed analysis (7 documents)
+- **Admin dashboard current state:** 14 flat tabs, 131 backend routes, ~49 mutations, ~35 queries across all tabs
+- **v1 milestone:** 10 phases, 34 plans, 57 requirements — all complete and deployed
+- **Test coverage:** 96 tests (auth, payments, orders, SLA, multi-booster, recruitment)
+- **Design system:** Tailwind with custom wow-gold (#FFD100), wow-card (#12111f), midnight theme
+- **Alembic:** At migration 004_payment_status on production
 
 ## Constraints
 
@@ -79,18 +95,23 @@ Customers can place boosting orders and get matched with qualified boosters who 
 - **Database**: PostgreSQL with SQLAlchemy async — existing schema with Alembic migrations
 - **Deployment**: Docker Compose on VPS — no Kubernetes or cloud-native migration
 - **Availability**: Production is live with real users — changes must not break existing functionality
-- **Backward compatibility**: Multi-booster feature must coexist with single-booster orders (leveling, achievements, PvP 2v2)
+- **Frontend-only**: This milestone is primarily frontend restructuring; existing backend API endpoints are sufficient
+- **No new dependencies except recharts**: Avoid dependency bloat; existing stack (React 19, TanStack Query v5, react-router v7) covers all needs
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Lead booster recruitment model | One booster wins roll, then invites others from roster — simpler than open slot filling, gives accountability | — Pending |
-| Equal payout split for group orders | Fair and simple; no complexity around weighted splits | — Pending |
-| Raids excluded from multi-booster v1 | Admin-coordinated currently, complex group sizes (10/20/25), defer to v2 | — Pending |
-| Bounded in-memory over Redis for rate limiting | Current scale doesn't justify external dependency; fix the unbounded growth problem first | — Pending |
-| React 19 major upgrade included | Significant gap (18 → 19), needed for long-term maintainability despite migration effort | — Pending |
-| Vite 7 major upgrade included | 2 major versions behind (5 → 7), required for Node.js compatibility and build performance | — Pending |
+| Lead booster recruitment model | One booster wins roll, then invites others from roster | ✓ Good |
+| Equal payout split for group orders | Fair and simple; no complexity around weighted splits | ✓ Good |
+| Raids excluded from multi-booster v1 | Admin-coordinated currently, complex group sizes | ✓ Good |
+| Bounded in-memory over Redis for rate limiting | Current scale doesn't justify external dependency | ✓ Good |
+| React 19 major upgrade | Significant gap (18 → 19), needed for long-term maintainability | ✓ Good |
+| Vite 7 deferred | Vite 5 is stable, upgrade requires Node.js 20.19+ | ✓ Good |
+| Sidebar navigation for admin | Universal admin dashboard pattern, replaces 14-tab scrollbar | — Pending |
+| Recharts for analytics | Lightweight (~45KB gzipped), React-native, no D3 dependency | — Pending |
+| URL-based admin routing | `/admin/orders`, `/admin/payments/booster` — deep-linkable, bookmarkable | — Pending |
+| Shared DataTable component | Consistent UX across all tabs, reduces per-tab code | — Pending |
 
 ---
-*Last updated: 2026-02-03 after initialization*
+*Last updated: 2026-02-05 after milestone v2.0 initialization*
