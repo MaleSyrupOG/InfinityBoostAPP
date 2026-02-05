@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 8 of 10 (Multi-Booster Data Model)
-Plan: 2 of 4 in current phase
+Plan: 3 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 08-02-PLAN.md (Pydantic Schemas & AssemblyService)
+Last activity: 2026-02-05 -- Completed 08-03-PLAN.md (Dual-Write & Assembly Endpoints)
 
-Progress: [████████████████████████████░░] ~85% (23 plans of ~27 estimated total)
+Progress: [█████████████████████████████░] ~89% (24 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 23
-- Average duration: ~5.5 min
-- Total execution time: ~2 hours 7.5 min
+- Total plans completed: 24
+- Average duration: ~5.4 min
+- Total execution time: ~2 hours 12.3 min
 
 **By Phase:**
 
@@ -34,11 +34,11 @@ Progress: [███████████████████████
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
-| 08 - Multi-Booster Data Model | 2/4 | ~7.5 min | ~3.75 min |
+| 08 - Multi-Booster Data Model | 3/4 | ~12.3 min | ~4.1 min |
 
 **Recent Trend:**
-- Last 5 plans: 07-04 (~45 min), 07-05 (~8 min), 08-01 (~5 min), 08-02 (~2.5 min)
-- Trend: Schema/model plans are fast (~2.5-5 min); test plans take longer due to real DB interaction.
+- Last 5 plans: 07-05 (~8 min), 08-01 (~5 min), 08-02 (~2.5 min), 08-03 (~4.8 min)
+- Trend: Schema/model/router plans are fast (~2.5-5 min); test plans take longer due to real DB interaction.
 
 *Updated after each plan completion*
 
@@ -127,6 +127,10 @@ Recent decisions affecting current work:
 - [08-02-D3]: AssemblyService follows singleton pattern matching operations_service.py
 - [08-02-D4]: remove_booster reuses check_group_ready for DRY recount logic after deletion
 - [08-02-D5]: auto_transition_to_ready documented with Phase 9 integration note in docstring
+- [08-03-D1]: Assembly approve requires both assembly_status==READY check AND check_group_ready verification (defense in depth)
+- [08-03-D2]: Completion cascade uses bulk update() statements (efficient for large groups)
+- [08-03-D3]: INVITED OrderBoosters are DECLINED (not COMPLETED) on order completion
+- [08-03-D4]: GET /orders/{id}/boosters accessible to admin, customer, and assigned booster only
 
 ### Pending Todos
 
@@ -142,6 +146,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T12:27:00Z
-Stopped at: Completed 08-02-PLAN.md -- Pydantic Schemas & AssemblyService
+Last session: 2026-02-05T12:34:00Z
+Stopped at: Completed 08-03-PLAN.md -- Dual-Write & Assembly Endpoints
 Resume file: None
