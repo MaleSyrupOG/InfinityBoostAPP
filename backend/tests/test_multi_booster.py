@@ -1,0 +1,721 @@
+"""Multi-booster data model integration tests.
+
+Tests cover:
+- ORM model creation, defaults, and constraints (OrderBooster, Order assembly columns,
+  Service multi-booster columns, User wow_roles)
+- AssemblyService state machine (valid/invalid transitions, group readiness,
+  booster removal, begin_assembly timeout)
+- Dual-write API endpoints (admin assign, boosters list, completion cascade,
+  assembly approve rejection, single vs multi-booster flow divergence)
+
+All tests run against the real PostgreSQL test database via SSH tunnel.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.models.order import (
+    AssemblyStatus,
+    BoosterRole,
+    Order,
+    OrderBooster,
+    OrderBoosterStatus,
+    OrderStatus,
+    Faction,
+    Region,
+    _utc_now_naive,
+)
+from app.models.service import Service, ServiceCategory
+from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _unique_order_number() -> str:
+    """Generate a unique order number for test isolation."""
+    return f"WOW-MB-{uuid.uuid4().hex[:6].upper()}"
+
+
+async def _create_test_order(
+    db_session,
+    customer_id: uuid.UUID,
+    service_id: uuid.UUID,
+    *,
+    status: OrderStatus = OrderStatus.PENDING,
+    booster_id: uuid.UUID | None = None,
+    required_boosters: int = 1,
+    assembly_status: AssemblyStatus | None = None,
+    assembly_timeout_at: datetime | None = None,
+) -> Order:
+    """Insert a test order directly into the DB."""
+    now = _utc_now_naive()
+    order = Order(
+        id=uuid.uuid4(),
+        order_number=_unique_order_number(),
+        customer_id=customer_id,
+        service_id=service_id,
+        booster_id=booster_id,
+        status=status,
+        total_gold=50000,
+        gold_paid=0,
+        character_name="TestChar",
+        character_realm="Silvermoon",
+        faction=Faction.HORDE,
+        region=Region.EU,
+        required_boosters=required_boosters,
+        assembly_status=assembly_status,
+        assembly_timeout_at=assembly_timeout_at,
+        created_at=now,
+        updated_at=now,
+        started_at=now if status == OrderStatus.IN_PROGRESS else None,
+    )
+    db_session.add(order)
+    await db_session.flush()
+    return order
+
+
+async def _create_test_order_booster(
+    db_session,
+    order_id: uuid.UUID,
+    booster_id: uuid.UUID,
+    *,
+    role: BoosterRole = BoosterRole.LEAD,
+    status: OrderBoosterStatus = OrderBoosterStatus.ACTIVE,
+    payout_amount: int | None = None,
+) -> OrderBooster:
+    """Insert a test OrderBooster record."""
+    now = _utc_now_naive()
+    ob = OrderBooster(
+        id=uuid.uuid4(),
+        order_id=order_id,
+        booster_id=booster_id,
+        role=role,
+        status=status,
+        payout_amount=payout_amount,
+        invited_at=now,
+        accepted_at=now if status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE) else None,
+    )
+    db_session.add(ob)
+    await db_session.flush()
+    return ob
+
+
+async def _create_multi_booster_service(db_session, boosters_required: int = 4) -> Service:
+    """Create a Service with default_boosters_required > 1."""
+    now = _utc_now_naive()
+    svc = Service(
+        id=uuid.uuid4(),
+        name=f"Multi-Booster Test {uuid.uuid4().hex[:6]}",
+        category=ServiceCategory.MYTHIC_PLUS,
+        description="Test service for multi-booster tests",
+        price_eu=200000,
+        price_us=180000,
+        is_active=True,
+        sort_order=99,
+        estimated_minutes=45,
+        default_boosters_required=boosters_required,
+        role_template={"tank": 1, "healer": 1, "dps": 2},
+        created_at=now,
+    )
+    db_session.add(svc)
+    await db_session.flush()
+    return svc
+
+
+# ---------------------------------------------------------------------------
+# Class 1: TestMultiBoosterModels
+# ---------------------------------------------------------------------------
+
+
+class TestMultiBoosterModels:
+    """Direct ORM/DB tests for the new models and columns."""
+
+    async def test_order_booster_creation(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Create an OrderBooster with all fields populated and verify round-trip."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
+        )
+        now = _utc_now_naive()
+        ob = OrderBooster(
+            id=uuid.uuid4(),
+            order_id=order.id,
+            booster_id=booster_user.id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.ACTIVE,
+            payout_amount=32500,
+            invited_at=now,
+            accepted_at=now,
+        )
+        db_session.add(ob)
+        await db_session.commit()
+
+        result = await db_session.execute(
+            select(OrderBooster).where(OrderBooster.id == ob.id)
+        )
+        fetched = result.scalar_one()
+
+        assert fetched.order_id == order.id
+        assert fetched.booster_id == booster_user.id
+        assert fetched.role == BoosterRole.LEAD
+        assert fetched.status == OrderBoosterStatus.ACTIVE
+        assert fetched.payout_amount == 32500
+        assert fetched.invited_at is not None
+        assert fetched.accepted_at is not None
+
+    async def test_order_assembly_columns_default(
+        self, db_session, customer_user, test_service
+    ):
+        """New Order columns should have correct defaults."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id
+        )
+        await db_session.commit()
+
+        result = await db_session.execute(
+            select(Order).where(Order.id == order.id)
+        )
+        fetched = result.scalar_one()
+
+        assert fetched.required_boosters == 1
+        assert fetched.assembly_status is None
+        assert fetched.assembly_timeout_at is None
+        assert fetched.role_template_override is None
+
+    async def test_service_booster_columns_default(
+        self, db_session, test_service
+    ):
+        """Seed service has default_boosters_required=1; new service can have custom values."""
+        # Verify seed service defaults
+        result = await db_session.execute(
+            select(Service).where(Service.id == test_service.id)
+        )
+        svc = result.scalar_one()
+        assert svc.default_boosters_required == 1
+        assert svc.role_template is None
+
+        # Create service with multi-booster config
+        new_svc = await _create_multi_booster_service(db_session, boosters_required=4)
+        await db_session.commit()
+
+        result = await db_session.execute(
+            select(Service).where(Service.id == new_svc.id)
+        )
+        fetched = result.scalar_one()
+        assert fetched.default_boosters_required == 4
+        assert fetched.role_template == {"tank": 1, "healer": 1, "dps": 2}
+
+    async def test_user_wow_roles(self, db_session, booster_user):
+        """wow_roles JSONB column round-trips correctly."""
+        from app.models.user import User
+
+        # Load the booster user into the per-test session so we can modify it
+        result = await db_session.execute(
+            select(User).where(User.id == booster_user.id)
+        )
+        user = result.scalar_one()
+        user.wow_roles = ["tank", "mdps"]
+        await db_session.commit()
+
+        # Re-query with a fresh load to verify persistence
+        db_session.expire_all()
+        result = await db_session.execute(
+            select(User).where(User.id == booster_user.id)
+        )
+        fetched = result.scalar_one()
+        assert fetched.wow_roles == ["tank", "mdps"]
+
+        # Clean up: reset to None for other tests
+        fetched.wow_roles = None
+        await db_session.commit()
+
+    async def test_order_booster_unique_constraint(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Duplicate (order_id, booster_id) must raise IntegrityError."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
+        )
+        await _create_test_order_booster(db_session, order.id, booster_user.id)
+        await db_session.commit()
+
+        # Attempt duplicate
+        duplicate = OrderBooster(
+            id=uuid.uuid4(),
+            order_id=order.id,
+            booster_id=booster_user.id,
+            role=BoosterRole.TANK,
+            status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+        )
+        db_session.add(duplicate)
+        with pytest.raises(IntegrityError):
+            await db_session.flush()
+        await db_session.rollback()
+
+
+# ---------------------------------------------------------------------------
+# Class 2: TestAssemblyService
+# ---------------------------------------------------------------------------
+
+
+class TestAssemblyService:
+    """Unit tests for the AssemblyService state machine (using db_session directly)."""
+
+    async def test_valid_transition_assembling_to_ready(
+        self, db_session, customer_user, test_service
+    ):
+        """ASSEMBLING -> READY is a valid transition."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            required_boosters=4,
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        await svc.transition_assembly(db_session, order, AssemblyStatus.READY)
+        assert order.assembly_status == AssemblyStatus.READY
+
+    async def test_invalid_transition_assembling_to_in_progress(
+        self, db_session, customer_user, test_service
+    ):
+        """ASSEMBLING -> IN_PROGRESS is not valid; must go through READY first."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            required_boosters=4,
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        with pytest.raises(ValueError, match="Cannot transition"):
+            await svc.transition_assembly(db_session, order, AssemblyStatus.IN_PROGRESS)
+
+    async def test_invalid_transition_on_non_assembly_order(
+        self, db_session, customer_user, test_service
+    ):
+        """Orders without assembly_status must raise ValueError."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=None,
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        with pytest.raises(ValueError, match="Order does not use group assembly"):
+            await svc.transition_assembly(db_session, order, AssemblyStatus.READY)
+
+    async def test_check_group_ready_true(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """check_group_ready returns True when filled slots >= required_boosters."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            required_boosters=2,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        # Create a second booster user for this test
+        from app.models.user import User, UserRole
+        booster2 = User(
+            id=uuid.uuid4(),
+            discord_id=f"test_booster2_{uuid.uuid4().hex[:8]}",
+            discord_username="TestBooster2",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(booster2)
+        await db_session.flush()
+
+        await _create_test_order_booster(
+            db_session, order.id, booster2.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        assert await svc.check_group_ready(db_session, order) is True
+
+    async def test_check_group_ready_false(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """check_group_ready returns False when filled slots < required_boosters."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            required_boosters=4,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        assert await svc.check_group_ready(db_session, order) is False
+
+    async def test_remove_booster_reverts_to_assembling(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Removing a member from a READY order reverts assembly_status to ASSEMBLING."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.READY,
+            required_boosters=2,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        from app.models.user import User, UserRole
+        member = User(
+            id=uuid.uuid4(),
+            discord_id=f"member_{uuid.uuid4().hex[:8]}",
+            discord_username="MemberBooster",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(member)
+        await db_session.flush()
+
+        await _create_test_order_booster(
+            db_session, order.id, member.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        await svc.remove_booster(db_session, order, member.id)
+        await db_session.commit()
+
+        assert order.assembly_status == AssemblyStatus.ASSEMBLING
+
+    async def test_remove_lead_booster_raises(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Cannot remove the lead booster."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            required_boosters=4,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+        with pytest.raises(ValueError, match="Cannot remove lead booster"):
+            await svc.remove_booster(db_session, order, booster_user.id)
+
+    async def test_begin_assembly_sets_timeout(
+        self, db_session, customer_user, test_service
+    ):
+        """begin_assembly sets ASSEMBLING status and a future timeout."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            required_boosters=4,
+            assembly_status=None,
+        )
+        await db_session.commit()
+
+        before = _utc_now_naive()
+        svc = AssemblyService()
+        await svc.begin_assembly(db_session, order)
+        after = _utc_now_naive()
+
+        assert order.assembly_status == AssemblyStatus.ASSEMBLING
+        assert order.assembly_timeout_at is not None
+        assert order.assembly_timeout_at > before
+
+        # Timeout should be approximately ASSEMBLY_TIMEOUT_MINUTES from now
+        expected = before + timedelta(minutes=ASSEMBLY_TIMEOUT_MINUTES)
+        tolerance = timedelta(seconds=5)
+        assert abs(order.assembly_timeout_at - expected) < tolerance
+
+
+# ---------------------------------------------------------------------------
+# Class 3: TestDualWriteAPI
+# ---------------------------------------------------------------------------
+
+
+class TestDualWriteAPI:
+    """HTTP integration tests for dual-write endpoints."""
+
+    async def test_admin_assign_creates_order_booster(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """POST /admin/orders/{id}/assign creates OrderBooster record with LEAD/ACTIVE."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/assign",
+            params={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 200, resp.text
+
+        # Query the OrderBooster record from DB
+        result = await db_session.execute(
+            select(OrderBooster).where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.booster_id == booster_user.id,
+            )
+        )
+        ob = result.scalar_one_or_none()
+        assert ob is not None
+        assert ob.role == BoosterRole.LEAD
+        assert ob.status == OrderBoosterStatus.ACTIVE
+
+        # Verify legacy booster_id was also set
+        await db_session.refresh(order)
+        assert order.booster_id == booster_user.id
+
+    async def test_admin_assign_single_booster_goes_to_in_progress(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Single-booster order goes directly to IN_PROGRESS after assignment."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            required_boosters=1,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/assign",
+            params={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 200, resp.text
+
+        await db_session.refresh(order)
+        assert order.status == OrderStatus.IN_PROGRESS
+        assert order.assembly_status is None
+
+    async def test_admin_assign_multi_booster_goes_to_assembling(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Multi-booster order enters ASSEMBLING instead of IN_PROGRESS."""
+        mb_service = await _create_multi_booster_service(db_session, boosters_required=4)
+        order = await _create_test_order(
+            db_session, customer_user.id, mb_service.id,
+            status=OrderStatus.CONFIRMED,
+            required_boosters=4,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/assign",
+            params={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 200, resp.text
+
+        await db_session.refresh(order)
+        # Multi-booster stays in CONFIRMED; assembly_status -> ASSEMBLING
+        assert order.status == OrderStatus.CONFIRMED
+        assert order.assembly_status == AssemblyStatus.ASSEMBLING
+
+    async def test_admin_assign_multi_booster_sets_timeout(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Multi-booster assignment sets assembly_timeout_at in the future."""
+        mb_service = await _create_multi_booster_service(db_session, boosters_required=4)
+        order = await _create_test_order(
+            db_session, customer_user.id, mb_service.id,
+            status=OrderStatus.CONFIRMED,
+            required_boosters=4,
+        )
+        await db_session.commit()
+
+        before = _utc_now_naive()
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/assign",
+            params={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 200, resp.text
+
+        await db_session.refresh(order)
+        assert order.assembly_timeout_at is not None
+        assert order.assembly_timeout_at > before
+
+    async def test_get_order_boosters(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """GET /orders/{id}/boosters returns boosters with filled/remaining slots."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            required_boosters=1,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        assert body["order_id"] == str(order.id)
+        assert body["required_boosters"] == 1
+        assert body["filled_slots"] == 1
+        assert body["remaining_slots"] == 0
+        assert len(body["boosters"]) == 1
+        assert body["boosters"][0]["role"] == "lead"
+        assert body["boosters"][0]["status"] == "active"
+
+    async def test_order_completion_cascades_to_order_boosters(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Completing an order cascades status to COMPLETED on ACTIVE OrderBoosters."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+        )
+        ob = await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(f"/orders/{order.id}/complete")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "completed"
+
+        # Re-query to get fresh state
+        result = await db_session.execute(
+            select(OrderBooster).where(OrderBooster.id == ob.id)
+        )
+        fetched = result.scalar_one()
+        assert fetched.status == OrderBoosterStatus.COMPLETED
+        assert fetched.completed_at is not None
+
+    async def test_order_completion_declines_invited_boosters(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """On completion: ACTIVE/ACCEPTED -> COMPLETED, INVITED -> DECLINED."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            required_boosters=4,
+        )
+
+        # Lead booster: ACTIVE
+        ob_lead = await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+
+        # Accepted member
+        from app.models.user import User, UserRole
+        member_accepted = User(
+            id=uuid.uuid4(),
+            discord_id=f"accepted_{uuid.uuid4().hex[:8]}",
+            discord_username="AcceptedMember",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(member_accepted)
+        await db_session.flush()
+        ob_accepted = await _create_test_order_booster(
+            db_session, order.id, member_accepted.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED
+        )
+
+        # Invited member (never accepted)
+        member_invited = User(
+            id=uuid.uuid4(),
+            discord_id=f"invited_{uuid.uuid4().hex[:8]}",
+            discord_username="InvitedMember",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(member_invited)
+        await db_session.flush()
+        ob_invited = await _create_test_order_booster(
+            db_session, order.id, member_invited.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(f"/orders/{order.id}/complete")
+        assert resp.status_code == 200, resp.text
+
+        # Verify each OrderBooster's terminal state
+        for ob_id, expected_status, should_have_completed_at in [
+            (ob_lead.id, OrderBoosterStatus.COMPLETED, True),
+            (ob_accepted.id, OrderBoosterStatus.COMPLETED, True),
+            (ob_invited.id, OrderBoosterStatus.DECLINED, False),
+        ]:
+            result = await db_session.execute(
+                select(OrderBooster).where(OrderBooster.id == ob_id)
+            )
+            fetched = result.scalar_one()
+            assert fetched.status == expected_status, (
+                f"OrderBooster {ob_id} expected {expected_status}, got {fetched.status}"
+            )
+            if should_have_completed_at:
+                assert fetched.completed_at is not None
+            else:
+                # INVITED -> DECLINED: completed_at should NOT be set
+                assert fetched.completed_at is None
+
+    async def test_assembly_approve_rejects_when_group_not_full(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Assembly approval rejected when check_group_ready returns False."""
+        order = await _create_test_order(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+            required_boosters=4,
+            assembly_status=AssemblyStatus.READY,
+        )
+        # Only 1 booster out of 4 required
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
+        )
+        await db_session.commit()
+
+        resp = await admin_client.post(f"/admin/orders/{order.id}/assembly/approve")
+        assert resp.status_code == 400
+        assert "not all required booster slots are filled" in resp.json()["detail"]
