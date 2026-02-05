@@ -46,6 +46,10 @@ class Service(Base):
     # Estimated completion time in minutes (for ETA feature)
     estimated_minutes: Mapped[int | None] = mapped_column(nullable=True)
 
+    # Multi-booster configuration
+    default_boosters_required: Mapped[int] = mapped_column(default=1, server_default="1")
+    role_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )

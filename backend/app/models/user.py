@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from sqlalchemy import String, Enum, DateTime, Text, Integer, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
 
 
@@ -66,6 +66,9 @@ class User(Base):
     booster_specialties: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Comma-separated
     total_completed: Mapped[int] = mapped_column(Integer, default=0)
     average_rating: Mapped[float | None] = mapped_column(nullable=True)
+
+    # WoW role capabilities for booster recruitment (e.g., ["tank", "mdps"])
+    wow_roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive

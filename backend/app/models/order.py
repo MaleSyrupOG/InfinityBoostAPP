@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, ForeignKey, Boolean
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, ForeignKey, Boolean, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -45,6 +45,32 @@ class BoostStep(str, enum.Enum):
     FINAL_STAGE = "final_stage"
     WRAPPING_UP = "wrapping_up"
     WAITING_COMPLETION = "waiting_completion"
+    COMPLETED = "completed"
+
+
+class BoosterRole(str, enum.Enum):
+    """WoW-specific roles for group composition."""
+    LEAD = "lead"
+    TANK = "tank"
+    HEALER = "healer"
+    MDPS = "mdps"
+    RDPS = "rdps"
+
+
+class OrderBoosterStatus(str, enum.Enum):
+    """Lifecycle of a booster's participation in an order."""
+    INVITED = "invited"
+    ACCEPTED = "accepted"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    DECLINED = "declined"
+
+
+class AssemblyStatus(str, enum.Enum):
+    """Group assembly states for multi-booster orders."""
+    ASSEMBLING = "assembling"
+    READY = "ready"
+    IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
 
 
@@ -125,6 +151,15 @@ class Order(Base):
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
 
+    # Multi-booster assembly
+    assembly_status: Mapped[AssemblyStatus | None] = mapped_column(
+        Enum(AssemblyStatus, name="assemblystatus", create_type=False),
+        nullable=True, default=None, index=True
+    )
+    assembly_timeout_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    required_boosters: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    role_template_override: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     # Relationships
     customer: Mapped["User"] = relationship(
         "User", back_populates="customer_orders", foreign_keys=[customer_id]
@@ -151,6 +186,9 @@ class Order(Base):
     rolls: Mapped[list["OrderRoll"]] = relationship(
         "OrderRoll", back_populates="order", cascade="all, delete-orphan"
     )
+    order_boosters: Mapped[list["OrderBooster"]] = relationship(
+        "OrderBooster", back_populates="order", cascade="all, delete-orphan"
+    )
     roll_winner: Mapped["User | None"] = relationship(
         "User", foreign_keys=[roll_winner_id]
     )
@@ -161,6 +199,43 @@ class Order(Base):
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"
+
+
+class OrderBooster(Base):
+    """Tracks individual booster participation in an order (multi-booster junction)."""
+    __tablename__ = "order_boosters"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    booster_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), index=True
+    )
+    role: Mapped[BoosterRole] = mapped_column(
+        Enum(BoosterRole, name="boosterrole", create_type=False)
+    )
+    status: Mapped[OrderBoosterStatus] = mapped_column(
+        Enum(OrderBoosterStatus, name="orderboosterstatus", create_type=False),
+        default=OrderBoosterStatus.INVITED
+    )
+    payout_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    invited_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Relationships
+    order: Mapped["Order"] = relationship("Order", back_populates="order_boosters")
+    booster: Mapped["User"] = relationship("User")
+
+    __table_args__ = (
+        UniqueConstraint("order_id", "booster_id", name="uq_order_booster"),
+    )
+
+    def __repr__(self):
+        return f"<OrderBooster order={self.order_id} booster={self.booster_id} role={self.role.value}>"
 
 
 class OrderRoll(Base):
