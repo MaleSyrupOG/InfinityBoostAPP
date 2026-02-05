@@ -53,11 +53,12 @@ export default function CommandCenter() {
   const pendingAppsCount: number = appStatsData?.data?.pending ?? 0
 
   const { data: breachesData, isLoading: breachesLoading } = useQuery({
-    queryKey: ['admin-sla-breaches-open'],
-    queryFn: () => operationsApi.getSLABreaches({ status: 'open' }),
+    queryKey: ['admin-sla-breaches'],
+    queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
     staleTime: 30_000,
   })
-  const openBreachesCount: number = breachesData?.data?.breaches?.length ?? 0
+  const openBreachesCount: number = (breachesData?.data?.breaches ?? [])
+    .filter((b: { status: string }) => b.status !== 'resolved').length
 
   const actionItems: ActionItem[] = [
     {
