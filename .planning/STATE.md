@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 9 complete - Multi-Booster Recruitment & Discord. Ready for Phase 10.
+**Current focus:** Phase 10 in progress - Multi-Booster Payouts & Completion.
 
 ## Current Position
 
-Phase: 9 of 10 (Multi-Booster Recruitment & Discord)
-Plan: 5 of 5 in current phase
-Status: Phase complete
-Last activity: 2026-02-05 -- Completed 09-05-PLAN.md (Recruitment API integration tests)
+Phase: 10 of 10 (Multi-Booster Payouts & Completion)
+Plan: 1 of 4 in current phase
+Status: In progress
+Last activity: 2026-02-05 -- Completed 10-01-PLAN.md (Payment status and payout foundation)
 
-Progress: [██████████████████████████████████] ~94% (30 plans of 32 total)
+Progress: [███████████████████████████████████] ~97% (31 plans of 32 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 30
-- Average duration: ~5.0 min
-- Total execution time: ~2 hours 34.7 min
+- Total plans completed: 31
+- Average duration: ~4.9 min
+- Total execution time: ~2 hours 39.2 min
 
 **By Phase:**
 
@@ -36,10 +36,11 @@ Progress: [███████████████████████
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
 | 09 - Multi-Booster Recruitment & Discord | 5/5 | ~15.4 min | ~3.1 min |
+| 10 - Multi-Booster Payouts & Completion | 1/4 | ~4.5 min | ~4.5 min |
 
 **Recent Trend:**
-- Last 5 plans: 09-01 (~3.6 min), 09-02 (~2.3 min), 09-03 (~3 min), 09-04 (~4.3 min), 09-05 (~2.2 min)
-- Trend: Phase 9 averaged ~3.1 min/plan; test plan was fast due to no DB connection needed for structure verification.
+- Last 5 plans: 09-03 (~3 min), 09-04 (~4.3 min), 09-05 (~2.2 min), 10-01 (~4.5 min)
+- Trend: Phase 10 starting at expected pace.
 
 *Updated after each plan completion*
 
@@ -156,12 +157,16 @@ Recent decisions affecting current work:
 - [09-04-D4]: Empty slots rendered as "Slot N: Empty / Waiting for invite..." to fill visual grid
 - [09-05-D1]: Bot client fixture with X-Bot-Key header created locally in test file (not in conftest.py)
 - [09-05-D2]: Tests require manual DB verification (SSH tunnel not available during plan execution)
+- [10-01-D1]: BOOSTER_EARNINGS_RATE=0.65 as module-level constant in assembly_service.py (single source of truth)
+- [10-01-D2]: Floor rounding for payout calculation -- remainder stays with platform (no fractional gold)
+- [10-01-D3]: ORM @property getters on OrderBooster for booster_discord_username/avatar (Pydantic from_attributes picks up properties)
+- [10-01-D4]: Eager loading OrderBooster.booster added to all 3 endpoints returning OrderBoosterResponse
 
 ### Pending Todos
 
-- Stamp Alembic baseline on production: `alembic stamp 001_baseline` inside backend container
-- Run 002_multi_booster migration on production after deploying Phase 8 code
-- Run 003_recruitment migration on production after deploying Phase 9 code
+- All Alembic migrations applied through 003_recruitment (production verified 2026-02-05)
+- Migration 004_payment_status needs to be applied to production
+- Run integration tests against production DB to verify recruitment endpoints
 
 ### Blockers/Concerns
 
@@ -172,6 +177,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T15:35:00Z
-Stopped at: Completed 09-05-PLAN.md (Recruitment API integration tests) -- Phase 9 complete
+Last session: 2026-02-05T16:39:00Z
+Stopped at: Completed 10-01-PLAN.md (Payment status and payout foundation)
 Resume file: None
