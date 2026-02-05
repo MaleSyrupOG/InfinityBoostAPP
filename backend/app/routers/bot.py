@@ -12,6 +12,9 @@ import secrets
 from app.database import get_db
 from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import _utc_now_naive
+from app.services.assembly_service import AssemblyService
 import random
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
@@ -385,7 +388,7 @@ async def update_bot_order(
     if data.status:
         order.status = validate_enum(data.status.lower(), OrderStatus, "status")
         if order.status == OrderStatus.COMPLETED:
-                order.completed_at = datetime.now(timezone.utc)
+                order.completed_at = _utc_now_naive()
 
     booster_name = None
     if data.booster_discord_id:
@@ -653,7 +656,7 @@ async def create_bot_transaction(
         screenshot_url=data.screenshot_url,
         confirmed_by=admin.id if admin else None,
         confirmed_by_discord_id=data.confirmed_by_discord_id,
-        confirmed_at=datetime.now(timezone.utc),
+        confirmed_at=_utc_now_naive(),
         notes=data.notes
     )
 
@@ -788,11 +791,11 @@ async def update_bot_order_tracking(
 
     # Update step
     order.current_step = BoostStep(data.step)
-    order.step_updated_at = datetime.now(timezone.utc)
+    order.step_updated_at = _utc_now_naive()
 
     # If step is "in_progress" and started_at is not set, set it
     if data.step == "in_progress" and not order.started_at:
-        order.started_at = datetime.now(timezone.utc)
+        order.started_at = _utc_now_naive()
 
     await db.commit()
 
@@ -1038,7 +1041,7 @@ async def bot_start_roll(
 
     # Set roll end time and change status
     order.status = OrderStatus.ROLLING
-    order.roll_ends_at = datetime.now(timezone.utc) + timedelta(minutes=data.roll_duration_minutes)
+    order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
     await db.refresh(order)
@@ -1086,7 +1089,7 @@ async def bot_roll_on_order(
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
 
     # Check if roll period has ended
-    if order.roll_ends_at and datetime.now(timezone.utc) > order.roll_ends_at:
+    if order.roll_ends_at and _utc_now_naive() > order.roll_ends_at:
         raise HTTPException(status_code=400, detail="Roll period has ended")
 
     # Check if user already rolled
@@ -1229,9 +1232,27 @@ async def bot_end_roll(
     # Assign order to winner
     order.booster_id = winner.id
     order.roll_winner_id = winner.id
-    order.status = OrderStatus.IN_PROGRESS
-    order.started_at = datetime.now(timezone.utc)
     order.roll_ends_at = None
+
+    # Dual-write: create OrderBooster record for lead booster
+    order_booster = OrderBooster(
+        order_id=order.id,
+        booster_id=winner.id,
+        role=BoosterRole.LEAD,
+        status=OrderBoosterStatus.ACTIVE,
+        invited_at=_utc_now_naive(),
+        accepted_at=_utc_now_naive(),
+    )
+    db.add(order_booster)
+
+    # Multi-booster orders enter assembly instead of starting immediately
+    if order.required_boosters > 1:
+        await AssemblyService().begin_assembly(db, order)
+        order.status = OrderStatus.CONFIRMED  # Stay confirmed until group assembled
+        # Do NOT set started_at -- order hasn't started yet
+    else:
+        order.status = OrderStatus.IN_PROGRESS
+        order.started_at = _utc_now_naive()
 
     await db.commit()
 

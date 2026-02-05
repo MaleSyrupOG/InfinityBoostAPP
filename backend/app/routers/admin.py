@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
@@ -14,15 +14,19 @@ logger = logging.getLogger(__name__)
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service, ServiceCategory
 from app.models.customer import Review
 from app.schemas.user import UserResponse, UserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest
 from app.services.auth import get_admin_user
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
+from app.services.assembly_service import AssemblyService
 
 BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
 BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
@@ -123,8 +127,26 @@ async def assign_booster(
         raise HTTPException(status_code=400, detail="User is not a booster or admin")
 
     order.booster_id = booster_id
+
+    # Dual-write: create OrderBooster record for lead booster
+    order_booster = OrderBooster(
+        order_id=order.id,
+        booster_id=booster_id,
+        role=BoosterRole.LEAD,
+        status=OrderBoosterStatus.ACTIVE,
+        invited_at=_utc_now_naive(),
+        accepted_at=_utc_now_naive(),
+    )
+    db.add(order_booster)
+
+    # Conditional status transition based on booster count
     if order.status == OrderStatus.CONFIRMED:
-        order.status = OrderStatus.IN_PROGRESS
+        if order.required_boosters > 1:
+            await AssemblyService().begin_assembly(db, order)
+            # Stay in CONFIRMED -- don't go to IN_PROGRESS until group ready
+        else:
+            order.status = OrderStatus.IN_PROGRESS
+            order.started_at = _utc_now_naive()
 
     await db.commit()
 
@@ -156,7 +178,7 @@ async def record_transaction(
         character_received=data.character_received,
         realm_received=data.realm_received,
         confirmed_by=admin.id,
-        confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        confirmed_at=_utc_now_naive(),
         notes=data.notes
     )
     db.add(transaction)
@@ -603,3 +625,77 @@ async def delete_user(
         logger.warning("Failed to send kick webhook to Discord: %s", e)
 
     return {"message": f"User {discord_username} has been deleted and kicked from Discord"}
+
+
+@router.post("/orders/{order_id}/assembly/approve")
+async def approve_assembly(
+    order_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Approve an assembled group and start the multi-booster order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.assembly_status != AssemblyStatus.READY:
+        raise HTTPException(
+            status_code=400,
+            detail="Order assembly_status is not READY"
+        )
+
+    service = AssemblyService()
+    if not await service.check_group_ready(db, order):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Group is not full: not all required booster slots are filled. "
+                f"Check /admin/orders/{order_id}/boosters for current status."
+            )
+        )
+
+    await service.transition_assembly(db, order, AssemblyStatus.IN_PROGRESS)
+    await db.commit()
+
+    return {
+        "message": "Order assembly approved, order now in progress",
+        "order_number": order.order_number,
+    }
+
+
+@router.get("/orders/{order_id}/boosters", response_model=OrderBoosterListResponse)
+async def get_order_boosters(
+    order_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get all boosters assigned to a multi-booster order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    boosters_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.order_id == order.id)
+        .order_by(OrderBooster.invited_at)
+    )
+    boosters = boosters_result.scalars().all()
+
+    filled_slots = sum(
+        1 for b in boosters
+        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+    )
+
+    return OrderBoosterListResponse(
+        order_id=order.id,
+        order_number=order.order_number,
+        required_boosters=order.required_boosters,
+        assembly_status=order.assembly_status,
+        boosters=[OrderBoosterResponse.model_validate(b) for b in boosters],
+        filled_slots=filled_slots,
+        remaining_slots=max(0, order.required_boosters - filled_slots),
+    )
