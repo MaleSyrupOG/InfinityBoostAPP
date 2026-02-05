@@ -75,7 +75,7 @@ function AdminDashboard() {
   const { user, isAuthenticated } = useAuth()
   const [activeTab, setActiveTab] = useState<AdminTab>('orders')
 
-  const { data: statsData, isLoading: statsLoading } = useQuery({
+  const { data: statsData } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
     enabled: isAuthenticated && user?.role === 'admin',
@@ -163,7 +163,7 @@ function AdminDashboard() {
         {activeTab === 'webhooks' && <WebhooksTab />}
         {activeTab === 'import' && <BulkImportTab />}
         {activeTab === 'users' && <UsersTab />}
-        {activeTab === 'stats' && <StatsTab statsData={stats} isLoading={statsLoading} />}
+        {activeTab === 'stats' && <StatsTab />}
       </div>
     </div>
   )

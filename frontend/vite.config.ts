@@ -24,7 +24,7 @@ export default defineConfig({
           'vendor-utils': ['axios', '@tanstack/react-query'],
           // Feature chunks - split by feature area
           'admin': [
-            './src/pages/AdminDashboard.tsx',
+            './src/components/admin/AdminLayout.tsx',
           ],
           'booster': [
             './src/pages/BoosterDashboard.tsx',
