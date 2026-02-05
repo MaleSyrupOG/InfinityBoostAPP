@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 8 of 10 (Multi-Booster Data Model)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 08-01-PLAN.md (Alembic Migration & ORM Models)
+Last activity: 2026-02-05 -- Completed 08-02-PLAN.md (Pydantic Schemas & AssemblyService)
 
-Progress: [███████████████████████████░░░] ~81% (22 plans of ~27 estimated total)
+Progress: [████████████████████████████░░] ~85% (23 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 22
-- Average duration: ~5.7 min
-- Total execution time: ~2 hours 5 min
+- Total plans completed: 23
+- Average duration: ~5.5 min
+- Total execution time: ~2 hours 7.5 min
 
 **By Phase:**
 
@@ -34,11 +34,11 @@ Progress: [███████████████████████
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
-| 08 - Multi-Booster Data Model | 1/4 | ~5 min | ~5 min |
+| 08 - Multi-Booster Data Model | 2/4 | ~7.5 min | ~3.75 min |
 
 **Recent Trend:**
-- Last 5 plans: 07-03 (~8 min), 07-04 (~45 min), 07-05 (~8 min), 08-01 (~5 min)
-- Trend: Schema/model plans are fast (~5 min); test plans take longer due to real DB interaction.
+- Last 5 plans: 07-04 (~45 min), 07-05 (~8 min), 08-01 (~5 min), 08-02 (~2.5 min)
+- Trend: Schema/model plans are fast (~2.5-5 min); test plans take longer due to real DB interaction.
 
 *Updated after each plan completion*
 
@@ -122,6 +122,11 @@ Recent decisions affecting current work:
 - [08-01-D2]: required_boosters and default_boosters_required use server_default="1" for backward compatibility with existing rows
 - [08-01-D3]: Backfill maps order status to OrderBooster status: completed->completed, in_progress/rolling->active, else->accepted
 - [08-01-D4]: OrderBooster placed in order.py (same file as Order) to avoid circular imports and match existing pattern
+- [08-02-D1]: OrderBoosterResponse uses from_attributes=True for ORM serialization; no strict mode (has enum fields)
+- [08-02-D2]: Multi-booster fields added to ServiceBase (not ServiceResponse) so ServiceCreate inherits automatically
+- [08-02-D3]: AssemblyService follows singleton pattern matching operations_service.py
+- [08-02-D4]: remove_booster reuses check_group_ready for DRY recount logic after deletion
+- [08-02-D5]: auto_transition_to_ready documented with Phase 9 integration note in docstring
 
 ### Pending Todos
 
@@ -137,6 +142,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T12:22:00Z
-Stopped at: Completed 08-01-PLAN.md -- Alembic Migration & ORM Models
+Last session: 2026-02-05T12:27:00Z
+Stopped at: Completed 08-02-PLAN.md -- Pydantic Schemas & AssemblyService
 Resume file: None
