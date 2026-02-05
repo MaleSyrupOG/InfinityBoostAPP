@@ -74,6 +74,8 @@ class BotOrderResponse(BaseModel):
     character_realm: str
     region: str
     notes: str | None = None
+    required_boosters: int = 1
+    assembly_status: str | None = None
     created_at: datetime
 
 
@@ -211,6 +213,8 @@ async def create_bot_order(
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
+        required_boosters=order.required_boosters,
+        assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at
     )
 
@@ -278,6 +282,8 @@ async def get_bot_order(
         character_realm=order.character_realm,
         region=order.region.value,
         notes=order.notes,
+        required_boosters=order.required_boosters,
+        assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at
     )
 
@@ -359,6 +365,8 @@ async def list_bot_orders(
             "region": order.region.value,
             "booster_id": str(order.booster_id) if order.booster_id else None,
             "notes": order.notes,
+            "required_boosters": order.required_boosters,
+            "assembly_status": order.assembly_status.value if order.assembly_status else None,
             "created_at": order.created_at.isoformat(),
             "cancellation_dm_sent": order.cancellation_dm_sent
         })
@@ -1277,7 +1285,9 @@ async def bot_end_roll(
             "roll_value": winning_roll.roll_value
         },
         "all_rolls": roll_list,
-        "status": "in_progress"
+        "status": order.status.value,
+        "required_boosters": order.required_boosters,
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
     }
 
 

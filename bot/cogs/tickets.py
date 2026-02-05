@@ -722,6 +722,20 @@ class OrderRollView(discord.ui.View):
                     "discord_channel_id": str(ticket_channel.id)
                 })
 
+        # For multi-booster orders, post the initial group assembly embed
+        required_boosters = self.order.get("required_boosters", 1)
+        if required_boosters > 1 and ticket_channel and winner:
+            recruitment_cog = self.bot.get_cog("RecruitmentCog")
+            if recruitment_cog:
+                await recruitment_cog.update_group_embed(
+                    self.order["order_number"], ticket_channel
+                )
+                await ticket_channel.send(
+                    f"{winner.mention} You are the lead booster for this group order. "
+                    f"This order requires **{required_boosters}** boosters. "
+                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots."
+                )
+
         # Update embed with winner - show all rolls sorted by value
         embed = discord.Embed(
             title=f"🎉 Order Assigned: {self.order['order_number']}",
@@ -762,6 +776,15 @@ class OrderRollView(discord.ui.View):
             winner_embed.add_field(name="Service", value=self.order["service_name"], inline=True)
             winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
             winner_embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=False)
+            if required_boosters > 1:
+                winner_embed.add_field(
+                    name="Group Order",
+                    value=(
+                        f"This order requires **{required_boosters}** boosters. "
+                        f"You are the lead. Use `/invite` in the ticket channel to recruit your team."
+                    ),
+                    inline=False,
+                )
             if ticket_channel:
                 winner_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
             await winner.send(embed=winner_embed)
