@@ -154,10 +154,10 @@ export default function AdvertiserPaysTab() {
                         )}
                       </td>
                       <td className="py-3">
-                        {payment.status === 'pending' && (
+                        {(payment.status === 'pending' || payment.status === 'awaiting_confirmation') && (
                           <button
                             onClick={() => cancelAdvertiserPaymentMutation.mutate(payment.id)}
-                            className="text-red-400 hover:text-red-300 text-sm"
+                            className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
                           >
                             Cancel
                           </button>
