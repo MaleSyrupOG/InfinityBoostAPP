@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 11 of 14 (Layout Foundation & Routing)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase (11-01, 11-03 complete)
 Status: In progress
-Last activity: 2026-02-05 -- Completed 11-01-PLAN.md
+Last activity: 2026-02-05 -- Completed 11-03-PLAN.md
 
-Progress: [██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 6% (1/16 plans)
+Progress: [█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 12% (2/16 plans)
 
 ## Performance Metrics
 
@@ -28,8 +28,9 @@ Progress: [██░░░░░░░░░░░░░░░░░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 1
+- Plans completed: 2
 - 11-01: 4 min (admin layout shell)
+- 11-03: 2 min (command center landing page)
 
 ## Accumulated Context
 
@@ -43,6 +44,8 @@ v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTab
 | D1 | AdminLayout returns null during isLoading | Prevents flash of admin UI before auth resolves | 11-01 |
 | D2 | AdminStatsBar shares ['admin-stats'] queryKey | Reuses existing cache from AdminDashboard during migration | 11-01 |
 | D3 | Trend arrows are Minus placeholders | Phase 14 will add real trend data | 11-01 |
+| D4 | Used .data.orders.length for pending order count | API returns {orders: [...]} wrapper, not flat array | 11-03 |
+| D5 | All 4 cards always visible with "All clear" at zero | LOCKED decision from plan -- consistent layout | 11-03 |
 
 ### Pending Todos
 
@@ -64,8 +67,11 @@ None.
 - `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
 - `frontend/src/components/admin/PageSkeleton.tsx` - Suspense fallback skeleton
 
+### Admin Pages (NEW - Phase 11):
+- `frontend/src/pages/admin/CommandCenter.tsx` - Admin landing page with 4 action item cards
+
 ## Session Continuity
 
-Last session: 2026-02-05T22:50:25Z
-Stopped at: Completed 11-01-PLAN.md
+Last session: 2026-02-05T22:57:33Z
+Stopped at: Completed 11-03-PLAN.md
 Resume file: None
