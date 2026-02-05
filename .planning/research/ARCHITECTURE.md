@@ -1,869 +1,984 @@
-# Architecture Patterns
+# Architecture Patterns: Admin Dashboard Redesign
 
-**Project:** WoW Boosting Platform (Infinity Boost) -- Multi-Booster & Code Quality Milestone
-**Researched:** 2026-02-03
-**Mode:** Architecture dimension for existing 3-service platform
-
-## Current Architecture Overview
-
-The platform is a 3-service system:
-
-```
-                  +-------------------+
-                  |   React Frontend  |
-                  |  (Vite, port 5173)|
-                  +--------+----------+
-                           |
-                    REST / WebSocket
-                           |
-                  +--------v----------+
-                  |  FastAPI Backend   |
-                  |  (uvicorn, :8000)  |
-                  |  20 routers        |
-                  |  11 services       |
-                  |  15+ models        |
-                  +--------+----------+
-                    |      |        |
-                    |      |  HTTP webhooks
-                    |      |  (X-Bot-Key auth)
-                    |      |        |
-           +--------v---+  +-------v---------+
-           | PostgreSQL  |  | Discord Bot     |
-           | (asyncpg)   |  | (discord.py)    |
-           |             |  | 7 cogs          |
-           +-------------+  | webhook :8080   |
-                             +-----------------+
-```
-
-**Key characteristics of the current system:**
-- Backend uses `Base.metadata.create_all()` at startup (no Alembic migrations)
-- Single manual SQL migration file exists: `001_add_advertiser_system.sql`
-- In-memory rate limiting (lost on restart)
-- Bot communicates with backend via HTTP webhooks (not shared DB)
-- Frontend api.ts is a single 1355-line file with all API modules
-- AdminDashboard.tsx is 5006 lines with 14 tabs, some already extracted (AuditLogTab, WebhooksTab, BulkImportTab at bottom of file as local functions)
-- Zero test infrastructure -- no conftest.py, no test files, no pytest config
-- 45 bare `except Exception` handlers across routers and services
-- Order model has single `booster_id` FK -- one booster per order
+**Domain:** React SPA admin dashboard restructure (tab navigation -> sidebar + URL routing)
+**Researched:** 2026-02-05
+**Confidence:** HIGH (verified against existing codebase + react-router v7 documentation)
 
 ---
 
-## 1. Multi-Booster Data Model Integration
+## Executive Summary
 
-### Current Order-Booster Relationship
-
-```
-orders                          users
-+-------------------+           +------------------+
-| id (PK)           |           | id (PK)          |
-| customer_id (FK)  |--->       | discord_id       |
-| booster_id (FK)   |---------->| role             |
-| advertiser_id(FK) |--->       | ...              |
-| roll_winner_id(FK)|--->       +------------------+
-| status            |
-| total_gold        |
-| ...               |
-+-------------------+
-```
-
-The `booster_id` column is a nullable FK to `users.id`. Existing logic:
-- Bot sets `booster_id` when assigning (via `BotOrderUpdate.booster_discord_id`)
-- Admin dashboard assigns via `adminApi.assignBooster(orderId, boosterId)`
-- Roll system selects a winner and sets `roll_winner_id`, then `booster_id`
-- Booster dashboard queries `Order.booster_id == user.id`
-- Order completion checks `booster_id` to calculate 65% payout
-
-### Recommended: OrderBooster Junction Table (Association Object Pattern)
-
-**Confidence: HIGH** -- This follows standard SQLAlchemy 2.0 Association Object pattern for junction tables with extra columns.
-
-Use the Association Object pattern rather than a bare `Table` because the junction needs metadata (role, contribution percentage, status, assignment time).
-
-```python
-# New model: backend/app/models/order_booster.py
-
-class BoosterRole(str, enum.Enum):
-    LEADER = "leader"          # Primary booster / group leader
-    MEMBER = "member"          # Group member
-    CARRY = "carry"            # Carry role (DPS/healer/tank)
-
-class OrderBoosterStatus(str, enum.Enum):
-    ASSIGNED = "assigned"      # Assigned but not started
-    ACTIVE = "active"          # Currently working
-    COMPLETED = "completed"    # Finished their part
-    DROPPED = "dropped"        # Left the group
-
-class OrderBooster(Base):
-    __tablename__ = "order_boosters"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    order_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
-    )
-    booster_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), index=True
-    )
-    role: Mapped[BoosterRole] = mapped_column(
-        Enum(BoosterRole), default=BoosterRole.MEMBER
-    )
-    status: Mapped[OrderBoosterStatus] = mapped_column(
-        Enum(OrderBoosterStatus), default=OrderBoosterStatus.ASSIGNED
-    )
-    contribution_percent: Mapped[int] = mapped_column(
-        default=100  # Percentage of booster cut this member receives
-    )
-    assigned_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    # Unique constraint: one booster per order
-    __table_args__ = (
-        UniqueConstraint('order_id', 'booster_id', name='uq_order_booster'),
-    )
-
-    # Relationships
-    order: Mapped["Order"] = relationship("Order", back_populates="order_boosters")
-    booster: Mapped["User"] = relationship("User")
-```
-
-### Migration Path: Backward-Compatible Transition
-
-**This is the critical architectural decision.** The existing `booster_id` FK on the Order table is referenced in approximately 15-20 places across backend routers, bot cogs, and frontend components. A big-bang replacement would break everything simultaneously.
-
-**Recommended: Dual-write strategy with phased deprecation.**
-
-**Phase A -- Add junction table alongside existing column:**
-1. Create `order_boosters` table via Alembic migration
-2. Add `order_boosters` relationship to Order model
-3. Keep `booster_id` column on Order as the "primary/leader booster" shortcut
-4. All existing code continues to work unchanged
-
-**Phase B -- Populate junction table from writes:**
-1. Whenever `booster_id` is set (assignment, roll winner), also create an `OrderBooster` row
-2. New multi-booster endpoints read from `order_boosters`
-3. Existing single-booster endpoints continue reading `booster_id`
-4. Add a helper property on Order:
-
-```python
-@property
-def primary_booster_id(self) -> uuid.UUID | None:
-    """Backward-compat: returns booster_id (leader) from junction table or legacy column."""
-    if self.order_boosters:
-        leaders = [ob for ob in self.order_boosters if ob.role == BoosterRole.LEADER]
-        if leaders:
-            return leaders[0].booster_id
-    return self.booster_id
-```
-
-**Phase C -- Migrate reads to junction table:**
-1. Update booster dashboard to query `OrderBooster` instead of `Order.booster_id`
-2. Update payout calculations to use `contribution_percent` from junction
-3. Update bot cog to read from junction table
-4. Deprecate direct `booster_id` usage (but keep column for backward compat)
-
-**Rationale:** This avoids a risky flag day. The `booster_id` column remains as a denormalized shortcut for the leader, which is useful for simple queries and backward compatibility. The junction table enables multi-booster groups without breaking existing workflows.
-
-### Payment Split Logic
-
-The current payout model is:
-- With advertiser: booster 65%, advertiser 30%, server 5%
-- Without advertiser: booster 65%, server 35%
-
-For multi-booster orders, the 65% booster share is split among group members according to `contribution_percent`:
-
-```python
-async def calculate_booster_payouts(order: Order, db: AsyncSession) -> list[dict]:
-    """Calculate individual booster payouts for a multi-booster order."""
-    booster_share = int(order.total_gold * 0.65)
-
-    result = await db.execute(
-        select(OrderBooster)
-        .where(OrderBooster.order_id == order.id)
-        .where(OrderBooster.status == OrderBoosterStatus.COMPLETED)
-    )
-    boosters = result.scalars().all()
-
-    total_contribution = sum(ob.contribution_percent for ob in boosters)
-
-    payouts = []
-    for ob in boosters:
-        payout_gold = int(booster_share * ob.contribution_percent / total_contribution)
-        payouts.append({
-            "booster_id": ob.booster_id,
-            "gold_amount": payout_gold,
-            "contribution_percent": ob.contribution_percent,
-        })
-    return payouts
-```
-
-### Alembic Setup (Required Before Any Schema Change)
-
-**Confidence: HIGH** -- The project currently uses `create_all()` with a manual SQL migration file. This must be formalized before adding the junction table.
-
-**Steps to adopt Alembic:**
-1. Install: `pip install alembic`
-2. Initialize: `alembic init alembic` (inside backend/)
-3. Configure `alembic.ini` with async driver
-4. Configure `env.py` to use `target_metadata = Base.metadata`
-5. **Stamp current state:** `alembic stamp head` on production DB (marks current schema as baseline)
-6. Generate first real migration: `alembic revision --autogenerate -m "add order_boosters junction table"`
-7. Remove `await conn.run_sync(Base.metadata.create_all)` from startup lifespan (or keep only for dev/test)
-
-The `env.py` must be configured for async:
-
-```python
-# alembic/env.py
-from sqlalchemy.ext.asyncio import create_async_engine
-
-async def run_async_migrations():
-    connectable = create_async_engine(config.get_main_option("sqlalchemy.url"))
-    async with connectable.connect() as connection:
-        await connection.run_sync(do_run_migrations)
-```
+The current admin dashboard is a single-route shell (`/admin`) that manages 14 tab components through `useState`. This architecture has scaling issues: no shareable URLs per section, no browser back/forward navigation between tabs, and all 14 tab components are imported eagerly by the shell. The redesign replaces this with react-router v7 nested routes under an `AdminLayout` component that provides sidebar navigation, a top bar, and an `<Outlet />` content area. Each tab becomes a lazy-loaded routed page. Shared UI components (DataTable, SlidePanel, ConfirmAction) replace the duplicated table/modal patterns found across all 14 current tab files.
 
 ---
 
-## 2. AdminDashboard Component Split Strategy
+## Current Architecture (As-Is)
 
-### Current Structure Analysis
-
-The AdminDashboard.tsx (5006 lines) contains:
-
-| Tab Name | Lines (approx) | State Variables | Queries | Mutations | Already Extracted? |
-|----------|---------|-----------------|---------|-----------|-------------------|
-| orders | 744-886 | 3 (statusFilter, selectedOrder, payoutOrder) | 2 | 1 | No |
-| services | 887-1108 | 3 (editingService, isCreatingService, showServiceImport) | 2 | 3 | No |
-| transactions | 1109-1223 | 0 | 2 | 0 | No |
-| booster-pays | 1224-1419 | 3 (initiatingPayment, generatedPaymentCode, paymentCodeCopied) | 2 | 3 | No |
-| advertiser-pays | 1420-1642 | 2 (initiatingAdvertiserPayment, generatedAdvertiserPaymentCode) | 2 | 3 | No |
-| applications | 1643-1934 | 4 (filters, reviewing states) | 4 | 0 | No |
-| reviews | 1935-2119 | 0 | 1 | 0 | No |
-| users | 2120-2456 | 4 (search, roleFilter, selectedUser, banModal) | 1 | 2 | No |
-| analytics | 2457-2764 | 1 (analyticsDays) | 4 | 0 | No |
-| operations | 2765-3440 | 5 (SLA, disputes, shifts, autoAssign) | 7 | 5 | No |
-| audit | 3443 | own state | own queries | own mutations | YES (line 4435) |
-| webhooks | 3446 | own state | own queries | own mutations | YES (line 4579) |
-| import | 3449 | own state | own queries | own mutations | YES (line 4872) |
-| stats | 3452-3473 | 0 (uses parent stats) | 0 | 0 | No |
-
-### Recommended Split Architecture
-
-**Pattern: Extract each tab into its own file, with a shared context for cross-tab state.**
-
-The existing code already demonstrates the target pattern with `AuditLogTab`, `WebhooksTab`, and `BulkImportTab` -- these are self-contained function components defined at the bottom of the file. The difference is they should live in separate files.
-
-**Directory structure:**
+### Component Hierarchy
 
 ```
-frontend/src/pages/admin/
-  AdminDashboard.tsx          -- Shell: tabs nav, stats overview, shared context
-  AdminContext.tsx             -- Shared state (queryClient, common data)
-  tabs/
-    OrdersTab.tsx             -- Orders list, filters, assignment modal
-    ServicesTab.tsx            -- CRUD services, import/export
-    TransactionsTab.tsx        -- Transaction list
-    BoosterPaysTab.tsx         -- Booster payment management
-    AdvertiserPaysTab.tsx      -- Advertiser payment management
-    ApplicationsTab.tsx        -- Booster + advertiser applications
-    ReviewsTab.tsx             -- Review moderation
-    UsersTab.tsx               -- User management, bans
-    AnalyticsTab.tsx           -- Charts and analytics
-    OperationsTab.tsx          -- SLA, disputes, shifts, capacity
-    AuditLogTab.tsx            -- Already extracted, move to file
-    WebhooksTab.tsx            -- Already extracted, move to file
-    BulkImportTab.tsx          -- Already extracted, move to file
-    StatsTab.tsx               -- Simple stats display
+App.tsx
+  <Routes>
+    <Route path="/" element={<Layout />}>       // Layout.tsx: header + footer + <Outlet />
+      <Route path="admin" element={<AdminDashboard />} />  // single route
+    </Route>
+  </Routes>
+
+AdminDashboard.tsx (173 lines)
+  useState<AdminTab>('orders')     // client-side tab state
+  useQuery(['admin-stats'])        // stats always fetched
+  {activeTab === 'orders' && <OrdersTab />}     // conditional render (14x)
+  {activeTab === 'services' && <ServicesTab />}
+  ... (12 more)
 ```
 
-### Shared State Strategy
+### Current File Structure
 
-The main challenge is that the parent component currently holds ~30 state variables and ~25 queries/mutations. Many tabs are independent (they only fetch data when active via `enabled: activeTab === 'xxx'`), but some share data:
+```
+frontend/src/
+  pages/
+    AdminDashboard.tsx              # shell (173 lines)
+    admin/
+      tabs/
+        OrdersTab.tsx               # 487 lines, 5 mutations, 2 modals
+        ServicesTab.tsx              # 973 lines, 10 mutations, 5 modals
+        TransactionsTab.tsx         # 161 lines, read-only
+        BoosterPaysTab.tsx          # 616 lines, 6 mutations, 2 modals
+        AdvertiserPaysTab.tsx       # 281 lines, 3 mutations, 1 modal
+        ApplicationsTab.tsx         # ~300 lines, 2 mutations, 1 modal
+        ReviewsTab.tsx              # ~200 lines, read-only
+        AnalyticsTab.tsx            # 340 lines, read-only
+        OperationsTab.tsx           # ~500 lines, multiple sections
+        AuditLogTab.tsx             # ~100 lines, pagination
+        WebhooksTab.tsx             # ~200 lines, CRUD
+        BulkImportTab.tsx           # ~100 lines, file upload
+        UsersTab.tsx                # 255 lines, 3 mutations, 1 modal
+        StatsTab.tsx                # 49 lines (receives props from parent)
+```
 
-**Truly shared state (stays in parent or context):**
-- `user`, `isAuthenticated` (from AuthContext -- already external)
-- `statsData` (used by header stats AND stats tab)
-- `boostersData` (used by orders tab for assignment AND operations tab for recommendations)
+### Problems with Current Architecture
 
-**Tab-local state (moves into tab component):**
-- Every `useState` for filters, modals, editing states
-- Every `useQuery` gated by `activeTab === 'xxx'`
-- Every `useMutation` specific to one tab
+| Problem | Impact |
+|---------|--------|
+| No URL routing per section | Cannot bookmark, share, or link to specific admin pages |
+| No browser navigation | Back/forward buttons do not work between tabs |
+| All tabs eagerly loaded | AdminDashboard imports all 14 tabs, defeating code splitting |
+| Duplicated table markup | 9 of 14 tabs contain hand-written `<table>` with identical patterns |
+| Duplicated modal patterns | 13 modal dialogs across tabs, all with similar overlay + card + form structure |
+| StatsTab prop drilling | StatsTab receives `statsData` and `isLoading` props from parent shell |
+| No shared detail view pattern | Some tabs use modals for details, some use inline expansion |
+| Auth guard duplicated | Every tab checks `isAuthenticated && user?.role === 'admin'` in its queries |
 
-**Implementation approach:**
+---
+
+## Recommended Architecture (To-Be)
+
+### Routing Structure
+
+Using react-router v7 nested `<Route>` declarations (matching the existing declarative pattern in `App.tsx`, NOT `createBrowserRouter`):
 
 ```tsx
-// AdminDashboard.tsx (shell, ~150 lines)
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useAuth } from '../../context/AuthContext'
-import { adminApi } from '../../services/api'
+// App.tsx - modified admin section
+<Route path="admin" element={<AdminLayout />}>
+  <Route index element={<CommandCenter />} />
+  <Route path="orders" element={<OrdersPage />} />
+  <Route path="users" element={<UsersPage />} />
+  <Route path="services" element={<ServicesPage />} />
+  <Route path="transactions" element={<TransactionsPage />} />
+  <Route path="payments">
+    <Route path="booster" element={<BoosterPaysPage />} />
+    <Route path="advertiser" element={<AdvertiserPaysPage />} />
+  </Route>
+  <Route path="applications" element={<ApplicationsPage />} />
+  <Route path="reviews" element={<ReviewsPage />} />
+  <Route path="analytics" element={<AnalyticsPage />} />
+  <Route path="operations" element={<OperationsPage />} />
+  <Route path="audit" element={<AuditLogPage />} />
+  <Route path="webhooks" element={<WebhooksPage />} />
+  <Route path="import" element={<BulkImportPage />} />
+  <Route path="stats" element={<StatsPage />} />
+</Route>
+```
 
-// Lazy-load tabs to keep initial bundle small
-const OrdersTab = lazy(() => import('./tabs/OrdersTab'))
-const ServicesTab = lazy(() => import('./tabs/ServicesTab'))
-// ... etc
+**Key decisions:**
 
-function AdminDashboard() {
+1. **Declarative `<Route>` approach** -- The codebase already uses `<Routes>` + `<Route>` in App.tsx. Do NOT migrate to `createBrowserRouter` in this milestone. That is a separate concern.
+2. **`AdminLayout` as layout route** -- Uses `<Outlet />` to render child pages, identical to how `Layout.tsx` already works for the top-level site.
+3. **Nested `/payments/booster` and `/payments/advertiser`** -- Groups related payment views under a common prefix without requiring a layout route for the payment group (no shared UI between them).
+4. **No `:id` detail routes in initial scope** -- Order detail, user detail etc. will use SlidePanel overlays within their pages. Deep-link routes (`/admin/orders/:id`) can be added in a future milestone.
+5. **`index` route for CommandCenter** -- `/admin` renders the command center landing page (stats dashboard).
+
+### Component Hierarchy
+
+```
+Layout.tsx (existing, unchanged)
+  <Outlet /> renders:
+    AdminLayout.tsx (NEW - admin-specific layout)
+      AdminSidebar.tsx (NEW)
+        SidebarNavGroup (groups: Core, Payments, Operations, System)
+        SidebarNavItem (active state via NavLink)
+      AdminTopbar.tsx (NEW)
+        Page title (derived from route)
+        Quick actions (user avatar)
+      <main> content area
+        <Outlet /> renders:
+          CommandCenter.tsx (NEW - /admin index)
+          OrdersPage.tsx (RENAMED from OrdersTab.tsx, refactored)
+            DataTable (NEW shared component)
+            SlidePanel (NEW, replaces modal for order detail)
+          UsersPage.tsx (RENAMED from UsersTab.tsx, refactored)
+            DataTable
+            ConfirmAction (NEW, replaces window.confirm)
+          ... (other pages)
+```
+
+### Important: AdminLayout sits INSIDE the existing Layout
+
+The existing `Layout.tsx` renders the site header, footer, and site-wide nav. The admin layout is a child of this layout -- the admin sidebar and topbar are additional chrome within the main content area. This means:
+
+- The site header/footer remain visible
+- Mobile navigation for the site still works
+- Admin-specific navigation is in the sidebar, not the site header
+
+```
++----------------------------------------------------+
+| Site Header (Layout.tsx)              [Nav] [User]  |
++----------------------------------------------------+
+| AdminTopbar (page title, quick actions)             |
++----------+-----------------------------------------+
+| Sidebar  |  Content Area (<Outlet />)               |
+| - Orders |                                          |
+| - Users  |  <CommandCenter /> or <OrdersPage /> etc |
+| - ...    |                                          |
+|          |                                          |
++----------+-----------------------------------------+
+| Site Footer (Layout.tsx)                            |
++----------------------------------------------------+
+```
+
+---
+
+## New Shared Components
+
+### 1. AdminLayout
+
+**Purpose:** Admin-specific layout with sidebar, topbar, and content outlet.
+**Location:** `frontend/src/components/admin/AdminLayout.tsx`
+
+```
+AdminLayout
+  Props: none (uses context/hooks internally)
+  Auth: Redirects non-admin users (consolidates auth guard from all tabs)
+  Layout: flex row with sidebar + main content
+  State: sidebar collapsed/expanded (persisted to localStorage)
+```
+
+**API sketch:**
+
+```tsx
+function AdminLayout() {
   const { user, isAuthenticated } = useAuth()
-  const [activeTab, setActiveTab] = useState<TabName>('orders')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem('admin-sidebar-collapsed') === 'true'
+  )
 
-  // Only truly shared queries
-  const { data: statsData } = useQuery({
-    queryKey: ['admin-stats'],
-    queryFn: () => adminApi.getStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
-  })
-
-  if (!isAuthenticated || user?.role !== 'admin') return <Navigate to="/" />
+  if (!isAuthenticated) return <Navigate to="/" replace />
+  if (user?.role !== 'admin') return <Navigate to="/" replace />
 
   return (
-    <div>
-      {/* Stats header */}
-      {/* Tab navigation */}
-      <Suspense fallback={<TabLoader />}>
-        {activeTab === 'orders' && <OrdersTab />}
-        {activeTab === 'services' && <ServicesTab />}
-        {/* ... */}
-      </Suspense>
+    <div className="flex min-h-[calc(100vh-8rem)]">
+      <AdminSidebar collapsed={sidebarCollapsed} onToggle={() => {...}} />
+      <div className="flex-1 flex flex-col min-w-0">
+        <AdminTopbar onToggleSidebar={() => {...}} />
+        <main className="flex-1 p-6 overflow-auto">
+          <Suspense fallback={<PageLoader />}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
     </div>
   )
 }
 ```
 
-### Incremental Migration Strategy
+**Auth consolidation:** Currently every single tab component independently checks `isAuthenticated && user?.role === 'admin'` in its `useQuery` enabled flags AND the `AdminDashboard.tsx` shell has its own auth check. With `AdminLayout` as the route element, auth is checked once at the layout level. Child pages can remove their auth checks from query enabled flags since the layout guarantees the user is an authenticated admin.
 
-Do NOT try to extract all 14 tabs at once. This is a recipe for merge conflicts and bugs.
+**`min-h-[calc(100vh-8rem)]`:** The site header is `h-16` (4rem) and the footer adds approximately another 4rem. The admin layout fills the remaining viewport height. This keeps the footer visible on short-content pages while allowing scrolling on long-content pages.
 
-**Order of extraction (by independence and risk):**
+### 2. AdminSidebar
 
-1. **Move existing extracted tabs to files** (audit, webhooks, import) -- zero behavior change, just file moves
-2. **Extract simple read-only tabs** (stats, reviews, transactions) -- no mutations, minimal state
-3. **Extract self-contained mutation tabs** (booster-pays, advertiser-pays) -- isolated state
-4. **Extract complex tabs** (orders, services, applications, users) -- shared state requires AdminContext
-5. **Extract operations tab** (most complex, 7 queries, 5 mutations, multiple sub-sections)
-6. **Extract analytics tab** (charts, may benefit from separate lazy loading)
-
-Each extraction is a single PR that can be reviewed independently.
-
----
-
-## 3. API Module Split Strategy (api.ts)
-
-### Current Structure
-
-`api.ts` (1355 lines) contains:
-- Axios instance configuration and interceptors (lines 1-31)
-- 10+ API module objects (authApi, servicesApi, ordersApi, adminApi, customerApi, etc.)
-- ~30 TypeScript interfaces
-- Inline type definitions mixed with API functions
-
-### Recommended Split
+**Purpose:** Persistent sidebar navigation with grouped links and active state.
+**Location:** `frontend/src/components/admin/AdminSidebar.tsx`
 
 ```
-frontend/src/services/
-  api/
-    client.ts              -- Axios instance, interceptors (lines 1-31)
-    types/
-      index.ts             -- Re-exports all types
-      order.ts             -- Order, CreateOrderData, UpdateOrderData
-      user.ts              -- User, BoosterProfile
-      service.ts           -- Service, ServiceOption, CreateServiceData
-      application.ts       -- BoosterApplication, AdvertiserApplication, etc.
-      marketing.ts         -- Bundle, FlashSale, Affiliate, SeasonalEvent types
-      operations.ts        -- Dispute, SLAConfig, BoosterShift types
-      analytics.ts         -- AnalyticsSummary, RevenueAnalytics, etc.
-      notification.ts      -- Notification type
-      payment.ts           -- Transaction, BoosterPayment types
-    modules/
-      auth.ts              -- authApi
-      orders.ts            -- ordersApi
-      services.ts          -- servicesApi
-      admin.ts             -- adminApi
-      customer.ts          -- customerApi
-      notifications.ts     -- notificationsApi
-      boosterPayments.ts   -- boosterPaymentsApi
-      advertiserPayments.ts -- advertiserPaymentsApi
-      applications.ts      -- boosterApplicationsApi, advertiserApplicationsApi
-      customerExperience.ts -- customerExperienceApi
-      marketing.ts         -- marketingApi
-      analytics.ts         -- analyticsApi
-      operations.ts        -- operationsApi
-    index.ts               -- Re-exports everything for backward compat
+AdminSidebar
+  Props:
+    collapsed: boolean
+    onToggle: () => void
+  Features:
+    - Navigation groups (Core, Payments, Operations, System)
+    - Active route highlighting via NavLink (react-router v7)
+    - Collapsible on desktop (240px -> 64px icon-only)
+    - Slide-over on mobile (< md breakpoint)
+    - Badge counts for pending items (optional future enhancement)
 ```
 
-**The `index.ts` re-export is critical** -- it means existing imports like `import { ordersApi, Order } from '../services/api'` continue to work. Migration is fully backward-compatible.
+**Navigation groups:**
 
-```typescript
-// api/index.ts
-export { api } from './client'
-export { authApi } from './modules/auth'
-export { ordersApi } from './modules/orders'
-// ... all re-exports
-export type { Order, CreateOrderData, UpdateOrderData } from './types/order'
-export type { User, BoosterProfile } from './types/user'
-// ... all type re-exports
+```
+Core
+  - Command Center  (/admin)          [chart icon]
+  - Orders          (/admin/orders)   [inbox icon]
+  - Users           (/admin/users)    [users icon]
+  - Services        (/admin/services) [grid icon]
+
+Payments
+  - Transactions    (/admin/transactions)       [receipt icon]
+  - Booster Pays    (/admin/payments/booster)   [coins icon]
+  - Advertiser Pays (/admin/payments/advertiser) [banknotes icon]
+
+Operations
+  - Applications    (/admin/applications) [file icon]
+  - Reviews         (/admin/reviews)      [star icon]
+  - Analytics       (/admin/analytics)    [chart-bar icon]
+  - Operations/SLA  (/admin/operations)   [settings icon]
+
+System
+  - Audit Log       (/admin/audit)    [scroll icon]
+  - Webhooks        (/admin/webhooks) [link icon]
+  - Import          (/admin/import)   [upload icon]
+  - Stats           (/admin/stats)    [table icon]
 ```
 
-Each module imports the shared client:
+**Active state detection using NavLink:** react-router v7 provides `NavLink` with built-in active state handling:
 
-```typescript
-// api/modules/orders.ts
-import { api } from '../client'
-import type { Order, CreateOrderData, UpdateOrderData } from '../types/order'
+```tsx
+import { NavLink } from 'react-router'
 
-export const ordersApi = {
-  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean }) =>
-    api.get('/orders', { params }),
-  // ...
+<NavLink
+  to="/admin/orders"
+  end={false}
+  className={({ isActive }) =>
+    `flex items-center gap-3 px-3 py-2 rounded-lg transition-colors ${
+      isActive
+        ? 'bg-midnight-purple/40 text-wow-gold border-l-2 border-wow-gold'
+        : 'text-gray-400 hover:text-white hover:bg-wow-accent'
+    }`
+  }
+>
+  <OrdersIcon className="w-5 h-5" />
+  {!collapsed && <span>Orders</span>}
+</NavLink>
+```
+
+**Special case for Command Center:** The `index` route at `/admin` requires the `end` prop on its NavLink so it only matches when the path is exactly `/admin`, not all `/admin/*` routes:
+
+```tsx
+<NavLink to="/admin" end className={...}>
+  Command Center
+</NavLink>
+```
+
+### 3. AdminTopbar
+
+**Purpose:** Page header with title and contextual actions.
+**Location:** `frontend/src/components/admin/AdminTopbar.tsx`
+
+```
+AdminTopbar
+  Props:
+    onToggleSidebar: () => void    // hamburger button for mobile
+  Features:
+    - Page title derived from current route (via useLocation or route metadata)
+    - Mobile sidebar toggle button (visible < md)
+    - Minimal: just title + toggle. No breadcrumbs in v1 (keep simple).
+```
+
+**Route-to-title mapping:**
+
+```tsx
+const ROUTE_TITLES: Record<string, string> = {
+  '/admin': 'Command Center',
+  '/admin/orders': 'Orders',
+  '/admin/users': 'Users',
+  '/admin/services': 'Services',
+  '/admin/transactions': 'Transactions',
+  '/admin/payments/booster': 'Booster Payments',
+  '/admin/payments/advertiser': 'Advertiser Payments',
+  '/admin/applications': 'Applications',
+  '/admin/reviews': 'Reviews',
+  '/admin/analytics': 'Analytics',
+  '/admin/operations': 'Operations',
+  '/admin/audit': 'Audit Log',
+  '/admin/webhooks': 'Webhooks',
+  '/admin/import': 'Bulk Import',
+  '/admin/stats': 'Stats',
 }
 ```
 
----
+### 4. DataTable
 
-## 4. Test Infrastructure Setup
+**Purpose:** Reusable sortable table replacing 9+ hand-written tables.
+**Location:** `frontend/src/components/admin/DataTable.tsx`
 
-### Current State
+**Props:**
 
-- Zero test files in the project
-- No conftest.py
-- No pytest configuration
-- Backend uses asyncpg + SQLAlchemy async sessions
-- 20 routers that need integration tests
-- 11 service modules that need unit tests
-- Bot cogs that call backend API (integration tests)
+```tsx
+interface Column<T> {
+  key: string
+  header: string
+  render: (row: T) => ReactNode
+  width?: string                    // Tailwind width class (e.g., 'w-32')
+  headerClassName?: string          // Additional header styles
+}
 
-### Recommended Test Architecture
-
-**Confidence: HIGH** -- Based on FastAPI official documentation and widely-adopted community patterns.
-
-**Directory structure:**
-
-```
-backend/
-  tests/
-    conftest.py           -- Core fixtures (engine, session, client, auth)
-    pytest.ini            -- OR pyproject.toml [tool.pytest.ini_options]
-    unit/
-      test_order_service.py
-      test_marketing_service.py
-      test_operations_service.py
-    integration/
-      test_orders_router.py
-      test_admin_router.py
-      test_bot_router.py
-      test_auth_router.py
-    fixtures/
-      users.py            -- Factory functions for test users
-      orders.py           -- Factory functions for test orders
-      services.py         -- Factory functions for test services
+interface DataTableProps<T> {
+  columns: Column<T>[]
+  data: T[]
+  isLoading?: boolean
+  emptyMessage?: string
+  onRowClick?: (row: T) => void     // opens SlidePanel or navigates
+  rowClassName?: (row: T) => string // conditional row styling (e.g., banned users)
+  keyExtractor: (row: T) => string
+  // Pagination (optional)
+  pagination?: {
+    page: number
+    pageSize: number
+    total: number
+    onPageChange: (page: number) => void
+  }
+}
 ```
 
-### Core conftest.py Pattern
+**Rendering behavior:**
+- Renders a styled `<table>` matching the existing Tailwind patterns (gray-400 headers, gray-700 borders, gray-800 row borders)
+- Loading state shows a centered "Loading..." text (matching current tab patterns)
+- Empty state shows `emptyMessage` centered in full-width colspan
+- `onRowClick` makes rows clickable with `cursor-pointer` and `hover:bg-wow-accent` styles
+- Horizontal scroll on overflow (`overflow-x-auto` wrapper) for mobile
 
-```python
-# backend/tests/conftest.py
-import pytest
-import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy.pool import NullPool
+**What DataTable does NOT do:** Client-side sorting, client-side filtering, column visibility toggling, column reordering, drag-and-drop. This is a **presentation component** that receives data and renders rows. Each page owns its own filtering/sorting UI above the table and passes filtered data to DataTable.
 
-from app.database import Base, get_db
-from app.main import app
-from app.models.user import User, UserRole
-from app.services.auth import create_access_token
+**Replaces the duplicated table pattern in:** OrdersTab, UsersTab, TransactionsTab, BoosterPaysTab (2 tables), AdvertiserPaysTab (2 tables), ApplicationsTab, ReviewsTab, AuditLogTab, and OperationsTab.
 
-# Use a separate test database
-TEST_DATABASE_URL = "postgresql+asyncpg://postgres:password@localhost:5432/wow_pos_test"
+**Usage example (Orders page):**
 
+```tsx
+const columns: Column<Order>[] = [
+  {
+    key: 'order_number',
+    header: 'Order',
+    render: (order) => <span className="font-mono">{order.order_number}</span>,
+  },
+  {
+    key: 'customer',
+    header: 'Customer',
+    render: (order) => (
+      <div className="flex items-center space-x-2">
+        {order.customer_discord_avatar && (
+          <img src={order.customer_discord_avatar} className="w-6 h-6 rounded-full" />
+        )}
+        <span>{order.customer_discord_username || 'Unknown'}</span>
+      </div>
+    ),
+  },
+  // ... more columns
+]
 
-@pytest_asyncio.fixture(scope="session")
-async def test_engine():
-    """Create test database engine (session-scoped, created once)."""
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield engine
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
-
-
-@pytest_asyncio.fixture(scope="function")
-async def db_session(test_engine):
-    """Create a fresh database session for each test with rollback."""
-    session_factory = async_sessionmaker(
-        test_engine, class_=AsyncSession, expire_on_commit=False
-    )
-    async with session_factory() as session:
-        async with session.begin():
-            yield session
-        # Rollback ensures test isolation
-        await session.rollback()
-
-
-@pytest_asyncio.fixture(scope="function")
-async def client(db_session: AsyncSession):
-    """Create an async test client with overridden DB dependency."""
-    async def override_get_db():
-        yield db_session
-
-    app.dependency_overrides[get_db] = override_get_db
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://test"
-    ) as ac:
-        yield ac
-    app.dependency_overrides.clear()
-
-
-@pytest_asyncio.fixture
-async def admin_user(db_session: AsyncSession) -> User:
-    """Create an admin user for testing."""
-    user = User(
-        discord_id="admin_test_123",
-        discord_username="TestAdmin",
-        role=UserRole.ADMIN.value,
-    )
-    db_session.add(user)
-    await db_session.flush()
-    return user
-
-
-@pytest_asyncio.fixture
-async def admin_token(admin_user: User) -> str:
-    """Create a JWT token for the admin user."""
-    return create_access_token(data={"sub": str(admin_user.id)})
-
-
-@pytest_asyncio.fixture
-async def admin_client(client: AsyncClient, admin_token: str) -> AsyncClient:
-    """Client with admin authentication headers."""
-    client.headers["Authorization"] = f"Bearer {admin_token}"
-    return client
+<DataTable
+  columns={columns}
+  data={orders}
+  isLoading={ordersLoading}
+  emptyMessage="No orders found"
+  keyExtractor={(order) => order.id}
+  onRowClick={(order) => setSelectedOrder(order)}
+/>
 ```
 
-### pytest configuration:
+### 5. SlidePanel
 
-```ini
-# backend/pyproject.toml [tool.pytest.ini_options] or backend/pytest.ini
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_functions = ["test_*"]
+**Purpose:** Right-sliding panel for detail views, replacing modals for entity inspection.
+**Location:** `frontend/src/components/admin/SlidePanel.tsx`
+
+**Props:**
+
+```tsx
+interface SlidePanelProps {
+  open: boolean
+  onClose: () => void
+  title: string
+  subtitle?: string
+  width?: 'sm' | 'md' | 'lg' | 'xl'  // default 'md'
+  children: ReactNode
+  footer?: ReactNode                     // sticky bottom actions bar
+}
+
+// Width mapping:
+// sm = 'max-w-sm'  (384px)
+// md = 'max-w-md'  (448px)
+// lg = 'max-w-lg'  (512px)
+// xl = 'max-w-xl'  (576px)
 ```
 
-### Required packages:
+**Behavior:**
+- Slides in from right edge using `transform: translateX(100%) -> translateX(0)`
+- Semi-transparent overlay (`bg-black/50`) dims content behind
+- Closes on overlay click, Escape key press
+- Focus trapped inside panel (use `onKeyDown` for Escape, overlay `onClick` for backdrop)
+- Header is sticky at top with title + close button
+- Footer is sticky at bottom (for save/cancel buttons)
+- Body scrolls independently
+- CSS transition: `transition-transform duration-300 ease-in-out`
 
-```bash
-pip install pytest pytest-asyncio httpx anyio
+**Rendering approach:**
+
+```tsx
+function SlidePanel({ open, onClose, title, subtitle, width = 'md', children, footer }: SlidePanelProps) {
+  if (!open) return null
+
+  const widthClass = { sm: 'max-w-sm', md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl' }[width]
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      {/* Backdrop */}
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+
+      {/* Panel */}
+      <div className={`relative ${widthClass} w-full bg-wow-card border-l border-midnight-purple/30 flex flex-col animate-slide-in-right`}>
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 border-b border-midnight-purple/20">
+          <div>
+            <h2 className="text-lg font-bold">{title}</h2>
+            {subtitle && <p className="text-sm text-gray-400">{subtitle}</p>}
+          </div>
+          <button onClick={onClose} className="p-2 hover:bg-wow-accent rounded">
+            {/* X icon */}
+          </button>
+        </div>
+
+        {/* Body (scrollable) */}
+        <div className="flex-1 overflow-y-auto p-4">
+          {children}
+        </div>
+
+        {/* Footer (optional, sticky) */}
+        {footer && (
+          <div className="p-4 border-t border-midnight-purple/20">
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
 ```
 
-### Critical Path Tests (Priority Order)
+**New CSS animation needed in `index.css`:**
 
-1. **Order lifecycle** -- create, confirm, assign booster, complete, cancel
-2. **Authentication** -- Discord OAuth flow, JWT validation, role-based access
-3. **Bot integration** -- Bot order CRUD via X-Bot-Key auth
-4. **Transaction recording** -- Payment recording, gold tracking
-5. **Admin operations** -- User management, booster assignment
-
-### Test for Multi-Booster Feature
-
-```python
-# backend/tests/integration/test_multi_booster.py
-
-async def test_add_boosters_to_order(admin_client, db_session):
-    """Test adding multiple boosters to a single order."""
-    # Create order, create boosters, assign them
-    # Verify junction table entries
-    # Verify payout calculations split correctly
-
-async def test_booster_contribution_split(admin_client, db_session):
-    """Test that payout splits according to contribution_percent."""
-    # Create order worth 100,000g
-    # Add 2 boosters: 60% / 40% contribution
-    # Verify payouts: 65% of 100k = 65k, split 39k / 26k
-
-async def test_backward_compat_single_booster(admin_client, db_session):
-    """Test that existing single-booster flow still works."""
-    # Assign single booster via legacy booster_id
-    # Verify junction table entry auto-created
-    # Verify primary_booster_id property returns correct value
+```css
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.animate-slide-in-right {
+  animation: slide-in-right 0.3s ease-out forwards;
+}
 ```
 
----
+**When to use SlidePanel vs keep existing Modal:**
+- **SlidePanel:** Viewing order details (order info + timeline + booster assignment + payment history), viewing user profile details, webhook delivery log
+- **Keep as Modal:** "Confirm Payment" form (focused single action), "Ban User" confirmation (destructive action), "Assign Booster" picker (single selection), "Set Price" form (single field)
 
-## 5. Error Handling Migration Strategy
+The decision is based on content complexity: if the detail view has multiple sections or scrollable content, use SlidePanel. If it is a focused single-action form, keep a modal.
 
-### Current State Assessment
+### 6. ConfirmAction
 
-45 bare `except Exception` handlers across the codebase. Two categories:
+**Purpose:** Replaces `window.confirm()` calls with a styled confirmation dialog.
+**Location:** `frontend/src/components/admin/ConfirmAction.tsx`
 
-**Category 1: Fire-and-forget notifications (acceptable pattern, needs logging):**
-These are in webhook notification functions (notify_bot_order_complete, notify_bot_order_created, etc.). The pattern of catching all exceptions when notifying an external service is architecturally correct -- you do not want a failed Discord notification to crash an order creation. But the current handlers use `print()` instead of structured logging.
+**Props:**
 
-```python
-# Current (throughout routers/orders.py, routers/bot.py)
-except Exception as e:
-    print(f"[Orders] Failed to notify bot: {e}")
+```tsx
+interface ConfirmActionProps {
+  open: boolean
+  onConfirm: () => void
+  onCancel: () => void
+  title: string
+  message: string
+  confirmLabel?: string               // default "Confirm"
+  confirmVariant?: 'danger' | 'primary'  // default 'primary'
+  isLoading?: boolean
+}
 ```
 
-**Category 2: Catch-all in business logic (bad pattern, needs fixing):**
-These swallow real errors in admin operations, application processing, and transaction handling. They hide bugs and make debugging impossible.
+**Replaces:** The 4 instances of `window.confirm()`:
+- `UsersTab.tsx` line 182: delete user confirmation
+- `ServicesTab.tsx` line 308: delete service confirmation
+- `ServicesTab.tsx` line ~400: delete bundle confirmation (similar pattern)
 
-```python
-# Example from routers/admin.py line ~223, routers/services.py line ~458
-except Exception as e:
-    # Silently converts any bug into a 500 with minimal info
-```
+**This is a small component (~40 lines).** It renders a centered modal with title, message, and two buttons (Cancel + Confirm). The `danger` variant uses `bg-red-600` for the confirm button.
 
-### Recommended Error Handling Architecture
+### 7. CommandCenter
 
-**Confidence: HIGH** -- Based on FastAPI official documentation and established patterns.
+**Purpose:** Admin landing page at `/admin` with key metrics and quick actions.
+**Location:** `frontend/src/pages/admin/CommandCenter.tsx`
 
-**Step 1: Define custom exception hierarchy**
+**Content:**
+- Stats grid (moved from current AdminDashboard.tsx lines 112-133: Total Orders, Today, Pending, Server Revenue)
+- Quick action cards linking to key sections (Pending Orders, Open Applications, Unpaid Boosters)
+- The `useQuery(['admin-stats'])` call moves from AdminDashboard.tsx into CommandCenter
 
-```python
-# backend/app/exceptions.py
-
-class AppError(Exception):
-    """Base exception for application errors."""
-    def __init__(self, message: str, error_code: str, status_code: int = 500):
-        self.message = message
-        self.error_code = error_code
-        self.status_code = status_code
-        super().__init__(message)
-
-class NotFoundError(AppError):
-    def __init__(self, resource: str, identifier: str):
-        super().__init__(
-            message=f"{resource} not found: {identifier}",
-            error_code="NOT_FOUND",
-            status_code=404,
-        )
-
-class ValidationError(AppError):
-    def __init__(self, message: str, field: str | None = None):
-        super().__init__(
-            message=message,
-            error_code="VALIDATION_ERROR",
-            status_code=422,
-        )
-
-class AuthorizationError(AppError):
-    def __init__(self, message: str = "Insufficient permissions"):
-        super().__init__(
-            message=message,
-            error_code="FORBIDDEN",
-            status_code=403,
-        )
-
-class ExternalServiceError(AppError):
-    """For failures communicating with Discord bot, etc."""
-    def __init__(self, service: str, message: str):
-        super().__init__(
-            message=f"External service error ({service}): {message}",
-            error_code="EXTERNAL_SERVICE_ERROR",
-            status_code=502,
-        )
-```
-
-**Step 2: Register global exception handlers**
-
-```python
-# In main.py
-from starlette.exceptions import HTTPException as StarletteHTTPException
-from app.exceptions import AppError
-
-@app.exception_handler(AppError)
-async def app_error_handler(request: Request, exc: AppError):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={
-            "error": exc.error_code,
-            "message": exc.message,
-            "path": str(request.url.path),
-        },
-    )
-
-@app.exception_handler(StarletteHTTPException)
-async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={
-            "error": "HTTP_ERROR",
-            "message": exc.detail,
-            "path": str(request.url.path),
-        },
-    )
-```
-
-**Step 3: Replace print() with structured logging**
-
-```python
-# Replace all print() statements with proper logging
-import logging
-logger = logging.getLogger(__name__)
-
-# Instead of: print(f"[Orders] Failed to notify bot: {e}")
-# Use: logger.warning("Failed to notify bot of order completion", extra={"order": order_number, "error": str(e)})
-```
-
-### Incremental Migration Strategy
-
-Do NOT do a big-bang replacement. Migrate one router at a time.
-
-**Priority order (by risk and frequency):**
-
-1. **orders.py** (4 bare exceptions) -- most business-critical, migrate first
-2. **bot.py** (2 bare exceptions) -- integration point, needs reliable error reporting
-3. **admin.py** (3 bare exceptions) -- admin operations should surface errors clearly
-4. **services.py** (2 bare exceptions) -- file upload/import operations
-5. **notification_service.py** (10 bare exceptions) -- these are mostly fire-and-forget, convert print to logger.warning
-6. **Remaining routers** -- one at a time
-
-**Per-router migration checklist:**
-- [ ] Import custom exceptions
-- [ ] Replace `except Exception as e: print(...)` with specific exception types
-- [ ] For fire-and-forget (webhook notifications): keep broad catch, replace print with logger.warning
-- [ ] For business logic: narrow catch to specific exceptions (ValueError, IntegrityError, etc.)
-- [ ] For external calls: use ExternalServiceError
-- [ ] Add test coverage for the error paths
+**Absorbs:** The stats query and stats grid currently in `AdminDashboard.tsx`. The separate `StatsPage` (renamed from StatsTab) becomes a detailed stats breakdown page. CommandCenter shows high-level KPIs only.
 
 ---
 
-## 6. Build Order Dependencies
+## Data Flow Changes
 
-### Dependency Graph
+### Before (Tab Architecture)
 
 ```
-[1] Alembic Setup
-     |
-     v
-[2] OrderBooster Junction Table -----> [5] Multi-Booster Endpoints
-     |                                       |
-     v                                       v
-[3] Test Infrastructure -------> [6] Multi-Booster Tests
-     |
-     v
-[4] Error Handling Foundation
-     |
-     +---> [7] Router Error Migration (incremental)
-     |
-     +---> [8] AdminDashboard Split (independent, parallel)
-     |
-     +---> [9] api.ts Split (independent, parallel)
+AdminDashboard.tsx
+  - Fetches admin-stats (useQuery)
+  - Passes statsData to StatsTab as props
+  - All other tabs fetch their own data independently
+  - Each tab checks auth in useQuery enabled flag
+  - Modal state managed per-tab with useState
 ```
 
-### Recommended Phase Order
+### After (Page Architecture)
 
-**Phase 1: Foundation (must come first)**
-- Set up Alembic (blocks all schema changes)
-- Set up test infrastructure (conftest.py, fixtures, first smoke test)
-- Define custom exception hierarchy and global handlers
+```
+AdminLayout.tsx
+  - Auth check (once, at layout level)
+  - AdminSidebar reads useLocation() for active state
+  - <Outlet /> renders current page
 
-**Phase 2: Data Model (depends on Phase 1)**
-- Create OrderBooster junction table migration
-- Add OrderBooster model and relationships
-- Write dual-write logic (set booster_id AND create OrderBooster row)
-- Write tests for junction table CRUD
+CommandCenter.tsx (/admin)
+  - Fetches admin-stats (moved from shell)
+  - Self-contained, no prop drilling
 
-**Phase 3: Code Quality (parallel with Phase 2)**
-- Split api.ts into modules (zero behavior change, backward-compat re-exports)
-- Begin AdminDashboard tab extraction (start with already-extracted tabs, then simple ones)
-- Begin error handling migration (start with orders.py)
+OrdersPage.tsx (/admin/orders)
+  - Fetches admin-orders (same useQuery as before)
+  - Removes enabled: isAuthenticated && user?.role === 'admin' from queries
+  - Uses DataTable instead of inline <table>
+  - SlidePanel for order detail view
 
-**Phase 4: Multi-Booster Feature (depends on Phase 2)**
-- Add multi-booster API endpoints
-- Add group assembly logic (Discord bot integration)
-- Add payout split calculation
-- Update AdminDashboard orders tab for multi-booster display
-- Write integration tests
+StatsPage.tsx (/admin/stats)
+  - Fetches own stats data (no more prop drilling from parent)
+  - Self-contained
+```
 
-**Phase 5: Completion**
-- Finish remaining AdminDashboard tab extractions
-- Finish remaining error handling migration
-- Add test coverage for critical paths
-- Deprecation warnings for direct booster_id usage
+### Query Key Strategy (Unchanged)
 
-### Why This Order
+The existing `queryKey` patterns and `invalidateQueries` calls work correctly after migration because:
+- TanStack Query's `QueryClient` is global (provided above the router in `main.tsx`)
+- Query keys like `['admin-orders']` are string-based, not component-bound
+- Cross-page invalidation (e.g., completing an order invalidates `['admin-stats']`) works because both pages share the same `QueryClient`
 
-1. **Alembic first** because you cannot safely add the junction table without proper migrations, and the current `create_all()` approach is a ticking time bomb for production schema changes.
+No changes needed to the query/mutation layer. This is a UI structure change, not a data layer change.
 
-2. **Test infrastructure early** because every subsequent change should have tests. Adding tests after the fact is harder than writing them alongside new code.
+### Auth Guard Consolidation
 
-3. **Error handling foundation early** because the global exception handlers and custom exceptions can be added once and benefit all subsequent development.
+**Before:** 14 tabs each contain `enabled: isAuthenticated && user?.role === 'admin'` on every query (approximately 40+ instances).
 
-4. **api.ts and AdminDashboard splits are independent** of the data model work and can proceed in parallel by different developers or in interleaved PRs.
+**After:** `AdminLayout` guards the entire admin section. Child page queries simplify:
 
-5. **Multi-booster endpoints last** because they depend on the junction table, Alembic, and ideally have test infrastructure ready.
+```tsx
+// Before (in every tab):
+const { data } = useQuery({
+  queryKey: ['admin-orders'],
+  queryFn: () => ordersApi.list(...),
+  enabled: isAuthenticated && user?.role === 'admin',  // duplicated everywhere
+})
+
+// After (in routed pages, AdminLayout guarantees admin access):
+const { data } = useQuery({
+  queryKey: ['admin-orders'],
+  queryFn: () => ordersApi.list(...),
+  // No enabled guard needed
+})
+```
+
+Recommendation: remove the auth checks from `enabled` during page migration to keep code clean. The AdminLayout redirect is the canonical auth boundary.
+
+---
+
+## File/Directory Structure (Proposed)
+
+```
+frontend/src/
+  components/
+    admin/                          # NEW directory for admin-specific shared components
+      AdminLayout.tsx               # Layout with sidebar + topbar + outlet
+      AdminSidebar.tsx              # Sidebar navigation
+      AdminTopbar.tsx               # Page title + quick actions
+      DataTable.tsx                 # Reusable table component
+      SlidePanel.tsx                # Slide-in detail panel
+      ConfirmAction.tsx             # Confirmation dialog
+    Layout.tsx                      # UNCHANGED (site-wide layout)
+    GroupComposition.tsx            # UNCHANGED (used by OrdersPage)
+    ... (other existing components)
+
+  pages/
+    admin/
+      CommandCenter.tsx             # NEW - /admin index page
+      OrdersPage.tsx                # MIGRATED from tabs/OrdersTab.tsx
+      UsersPage.tsx                 # MIGRATED from tabs/UsersTab.tsx
+      ServicesPage.tsx              # MIGRATED from tabs/ServicesTab.tsx
+      TransactionsPage.tsx          # MIGRATED from tabs/TransactionsTab.tsx
+      BoosterPaysPage.tsx           # MIGRATED from tabs/BoosterPaysTab.tsx
+      AdvertiserPaysPage.tsx        # MIGRATED from tabs/AdvertiserPaysTab.tsx
+      ApplicationsPage.tsx          # MIGRATED from tabs/ApplicationsTab.tsx
+      ReviewsPage.tsx               # MIGRATED from tabs/ReviewsTab.tsx
+      AnalyticsPage.tsx             # MIGRATED from tabs/AnalyticsTab.tsx
+      OperationsPage.tsx            # MIGRATED from tabs/OperationsTab.tsx
+      AuditLogPage.tsx              # MIGRATED from tabs/AuditLogTab.tsx
+      WebhooksPage.tsx              # MIGRATED from tabs/WebhooksTab.tsx
+      BulkImportPage.tsx            # MIGRATED from tabs/BulkImportTab.tsx
+      StatsPage.tsx                 # MIGRATED from tabs/StatsTab.tsx (now self-contained)
+      tabs/                         # DELETED after migration complete
+    AdminDashboard.tsx              # DELETED (replaced by AdminLayout + CommandCenter)
+```
+
+### Migration Path for Each Tab -> Page
+
+Each tab becomes a page with minimal changes in the first pass:
+
+1. **Copy** file from `tabs/OrdersTab.tsx` to `admin/OrdersPage.tsx`
+2. **Rename** exported function from `OrdersTab` to `OrdersPage` (default export)
+3. **Remove** auth-related `enabled` flags from queries
+4. **Fix** relative imports (depth changes from `../../../` to `../../`)
+5. **Verify** it renders correctly under the new route
+6. **Done** -- functional parity achieved
+
+DataTable adoption and SlidePanel integration happen in subsequent passes after all pages are routed and verified.
+
+---
+
+## Build Order (Dependency Chain)
+
+This is the critical path -- what must exist before what.
+
+### Phase 1: Layout Foundation (Must Be First)
+
+```
+1. AdminLayout.tsx      -- the layout shell (sidebar + topbar + outlet)
+2. AdminSidebar.tsx     -- navigation component
+3. AdminTopbar.tsx      -- page header
+4. CommandCenter.tsx    -- index page (absorbs stats from old shell)
+5. App.tsx route changes -- nested routes under <AdminLayout />
+6. Tab-to-Page renames  -- all 14 tabs moved to pages/admin/ as *Page.tsx
+```
+
+**Why first:** Nothing else works without the layout and routing. All other changes depend on this being in place.
+
+**Atomic migration strategy:** Steps 1-6 must be done together. The old `AdminDashboard.tsx` is deleted and replaced by `AdminLayout` + `CommandCenter` + 14 routed pages. To avoid a broken state:
+
+1. Build AdminLayout, AdminSidebar, AdminTopbar as new files
+2. Build CommandCenter as a new file
+3. Copy all 14 tabs to new page files with minimal changes (rename export, fix imports)
+4. Update App.tsx routing in a single commit
+5. Delete AdminDashboard.tsx and tabs/ directory
+
+**All lazy loaded:** Continue the existing pattern from App.tsx:
+
+```tsx
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
+const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
+const OrdersPage = lazy(() => import('./pages/admin/OrdersPage'))
+// ... etc
+```
+
+### Phase 2: Shared Components
+
+```
+7. DataTable.tsx        -- reusable table
+8. SlidePanel.tsx       -- slide-in detail panel
+9. ConfirmAction.tsx    -- confirmation dialog
+10. CSS additions       -- slide-in-right animation in index.css
+```
+
+**Why second:** These are consumed by the page refactors in Phase 3. They are pure UI components with no routing dependencies, but they must exist before pages can adopt them.
+
+### Phase 3: Page Refactoring (Incremental, Per-Page)
+
+Adopt shared components into each page. Order by complexity and impact:
+
+```
+11. TransactionsPage    -- simplest (read-only, single table) -- validate DataTable pattern
+12. ReviewsPage         -- simple (read-only, single table)
+13. AuditLogPage        -- simple (read-only, pagination)
+14. BulkImportPage      -- simple (no table)
+15. StatsPage           -- simple (make self-contained, remove prop dependency)
+16. WebhooksPage        -- moderate (CRUD, DataTable + modal)
+17. UsersPage           -- moderate (DataTable + ConfirmAction for delete)
+18. AdvertiserPaysPage  -- moderate (2 tables -> 2 DataTables)
+19. ApplicationsPage    -- moderate (2 sections: booster + advertiser)
+20. BoosterPaysPage     -- complex (3 sections, 6 mutations, SlidePanel for payment)
+21. OrdersPage          -- complex (DataTable + SlidePanel for detail + modals)
+22. OperationsPage      -- complex (SLA + disputes + shifts, multiple sections)
+23. AnalyticsPage       -- complex (charts, may skip DataTable, keep as-is)
+24. ServicesPage        -- most complex (973 lines, grid layout, not table-based)
+```
+
+**Why this order:** Start with the simplest read-only pages to validate the DataTable component works correctly, then progress to pages with mutations and modals. ServicesPage is last because it uses a card grid layout (not a table), so DataTable does not apply directly.
+
+### Phase 4: Cleanup
+
+```
+25. Delete empty tabs/ directory
+26. Remove AdminDashboard.tsx
+27. Verify all lazy imports resolve correctly
+28. Verify no dead code remains
+```
+
+---
+
+## Responsive Design Strategy
+
+### Desktop (>= 1024px / lg breakpoint)
+
+```
++----------+------------------------------------------+
+| Sidebar  |  Content (DataTable, forms, charts)       |
+| 240px    |  flex-1                                   |
+| expanded |                                          |
++----------+------------------------------------------+
+```
+
+Sidebar is 240px expanded, collapsible to 64px (icon-only) via user toggle. Collapsed state persisted to `localStorage`.
+
+### Tablet (768px - 1023px / md breakpoint)
+
+```
++------+----------------------------------------------+
+| 64px |  Content                                      |
+| icons|  (sidebar collapsed by default)               |
+| only |                                              |
++------+----------------------------------------------+
+```
+
+Sidebar auto-collapses to icon-only on medium screens. Hover or click to temporarily expand.
+
+### Mobile (< 768px / sm breakpoint)
+
+```
++------------------------------------------------+
+| [=] Command Center                              |
++------------------------------------------------+
+| Content (full width)                            |
+| DataTable scrolls horizontally                  |
++------------------------------------------------+
+
+Sidebar: slide-over overlay, triggered by hamburger [=]
+```
+
+- Sidebar is hidden by default
+- Hamburger button in AdminTopbar reveals sidebar as a slide-over with `z-50`
+- Backdrop overlay behind sidebar
+- Sidebar closes on navigation (click a link) or backdrop click
+- DataTable wraps in `overflow-x-auto` for horizontal scrolling
+
+**Implementation:** AdminLayout manages `mobileSidebarOpen` state. AdminSidebar receives `mobile` prop to control fixed positioning vs static layout.
+
+---
+
+## Patterns to Follow
+
+### Pattern 1: Layout Route with Outlet (Existing Pattern)
+
+The codebase already uses this pattern. `Layout.tsx` renders `<Outlet />` for child routes. `AdminLayout.tsx` does the same thing one level deeper.
+
+```tsx
+// App.tsx
+<Route path="/" element={<Layout />}>
+  <Route path="admin" element={<AdminLayout />}>
+    <Route index element={<CommandCenter />} />
+    <Route path="orders" element={<OrdersPage />} />
+  </Route>
+</Route>
+```
+
+### Pattern 2: NavLink for Active State (react-router v7)
+
+Use `NavLink` instead of `Link` + manual `useLocation()` matching:
+
+```tsx
+import { NavLink } from 'react-router'
+
+<NavLink
+  to="/admin/orders"
+  className={({ isActive }) =>
+    isActive ? 'bg-midnight-purple/40 text-wow-gold' : 'text-gray-400 hover:text-white'
+  }
+>
+  Orders
+</NavLink>
+```
+
+`NavLink` is exported from `react-router` (not `react-router-dom`) in v7, consistent with how the existing codebase imports `Link`, `Outlet`, `Navigate`, `useNavigate`, and `useSearchParams` from `react-router`.
+
+### Pattern 3: Lazy Loading Pages (Existing Pattern)
+
+The existing App.tsx already uses `lazy()` for all pages. Continue this pattern:
+
+```tsx
+const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
+const OrdersPage = lazy(() => import('./pages/admin/OrdersPage'))
+```
+
+This achieves what the current architecture fails to do: code splitting per admin section. Currently all 14 tab components are eagerly imported by `AdminDashboard.tsx`.
+
+### Pattern 4: Consistent Page Structure
+
+Every admin page should follow the same layout convention:
+
+```tsx
+export default function OrdersPage() {
+  // 1. Hooks (queries, mutations, local state)
+  const { data, isLoading } = useQuery(...)
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+
+  // 2. Derived data
+  const orders = data?.data?.orders || []
+
+  // 3. Render
+  return (
+    <div className="space-y-6">
+      {/* Page header with title + filter controls */}
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Orders</h1>
+        <div className="flex gap-2">{/* filters, action buttons */}</div>
+      </div>
+
+      {/* Main content */}
+      <DataTable columns={...} data={orders} isLoading={isLoading} />
+
+      {/* Overlays (SlidePanel, modals) */}
+      <SlidePanel open={!!selectedOrder} onClose={() => setSelectedOrder(null)}>
+        {/* order detail content */}
+      </SlidePanel>
+    </div>
+  )
+}
+```
+
+### Pattern 5: SVG Icons as Components
+
+The sidebar needs icons. Instead of adding an icon library dependency, define small SVG icon components:
+
+```tsx
+// components/admin/icons.tsx
+export function OrdersIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 13.5h3.86a2.25 ..." />
+    </svg>
+  )
+}
+```
+
+This avoids adding a new dependency (like `lucide-react` or `heroicons`) to the project. The existing codebase uses inline SVGs throughout. If a future milestone adds an icon library, these can be swapped.
 
 ---
 
 ## Anti-Patterns to Avoid
 
-### Anti-Pattern 1: Big-Bang Schema Migration
-**What:** Removing `booster_id` from Order and replacing all references with junction table queries in one PR.
-**Why bad:** Breaks every component that reads `booster_id` simultaneously. If anything goes wrong, there is no rollback path.
-**Instead:** Dual-write strategy. Keep `booster_id` as denormalized leader reference. Migrate reads incrementally.
+### Anti-Pattern 1: Admin Context Provider
 
-### Anti-Pattern 2: Shared Mutable State in Tab Components
-**What:** Passing 30 state variables and setters as props from AdminDashboard to tab components.
-**Why bad:** Creates tight coupling. Every tab re-renders when any state changes. Props drilling nightmare.
-**Instead:** Each tab owns its state. Only truly shared data (stats, boosters list) is lifted to context or parent.
+**Do NOT create an `AdminContext` that wraps all admin pages.** The queries already work through TanStack Query's global QueryClient. Adding a context that fetches admin-wide data (stats, user list, etc.) and passes it down creates unnecessary coupling and re-render cascading.
 
-### Anti-Pattern 3: Testing Against Production Database
-**What:** Running tests against the development or production PostgreSQL instance.
-**Why bad:** Tests pollute real data. Tests break when real data changes. No isolation.
-**Instead:** Separate `wow_pos_test` database. Fixtures create all needed data. Rollback after each test.
+**Instead:** Each page fetches what it needs. Shared data (like the booster list used by both OrdersPage and OperationsPage) uses the same `queryKey` and TanStack Query deduplicates automatically.
 
-### Anti-Pattern 4: Replacing All Error Handlers at Once
-**What:** Opening all 19 router files and replacing every `except Exception` in one commit.
-**Why bad:** Subtle behavior changes across the entire API surface. Impossible to review properly. Silent regressions.
-**Instead:** One router per PR. Add tests for error paths in the same PR.
+### Anti-Pattern 2: Replacing All Modals with SlidePanel
 
-### Anti-Pattern 5: Eager Loading Everything in Junction Table Queries
-**What:** Always using `selectinload(Order.order_boosters).selectinload(OrderBooster.booster)` on every order query.
-**Why bad:** N+1 queries become N*M queries. Most order lists do not need full booster details.
-**Instead:** Load order_boosters only when needed (detail views, payout calculations). Use `selectinload` for list views that need booster count (use a subquery count instead).
+**Do NOT convert every modal to a SlidePanel.** Modals are correct for:
+- Confirmation dialogs (delete, ban, cancel)
+- Quick single-form interactions (record payment, assign booster)
+- The `window.confirm()` replacements (use ConfirmAction)
+
+SlidePanel is for:
+- Comprehensive entity views (order detail with timeline, customer history)
+- Multi-section edit forms
+- List-within-list views (webhook deliveries)
+
+### Anti-Pattern 3: createBrowserRouter Migration
+
+**Do NOT switch from declarative `<Routes>` to `createBrowserRouter` in this milestone.** The entire codebase uses the declarative approach. Mixing paradigms creates confusion. If `createBrowserRouter` is desired, it is a separate milestone that touches ALL routes, not just admin.
+
+### Anti-Pattern 4: Shared Filter State Across Pages
+
+**Do NOT use URL search params or context to share filter state between admin pages.** Each page is independent. When navigating from Orders to Users and back, each page manages its own filters via `useState`. If URL persistence of filters is desired (e.g., `/admin/orders?status=pending`), implement that per-page with `useSearchParams`, not globally.
+
+### Anti-Pattern 5: Over-Abstracting DataTable
+
+**Do NOT build a DataTable that handles its own data fetching, sorting, filtering, and pagination.** That is a full-featured data grid library (use TanStack Table if needed). Our DataTable is a **presentation component**: it receives data and renders rows. The page component handles fetching, filtering, and pagination.
+
+### Anti-Pattern 6: Rendering Sidebar Outside Layout
+
+**Do NOT render the sidebar at the App.tsx level or inside Layout.tsx.** The sidebar is admin-specific. It belongs inside `AdminLayout.tsx` so it only appears on admin routes. Other dashboards (Booster, Advertiser) have their own layouts.
+
+---
+
+## Integration Points with Existing Code
+
+### Files Modified
+
+| File | Change |
+|------|--------|
+| `App.tsx` | Replace `<Route path="admin" element={<AdminDashboard />} />` with nested routes under `<AdminLayout />`. Add lazy imports for all admin pages. |
+| `index.css` | Add `.animate-slide-in-right` keyframe animation for SlidePanel |
+
+### Files Deleted
+
+| File | Replaced By |
+|------|-------------|
+| `AdminDashboard.tsx` | `AdminLayout.tsx` + `CommandCenter.tsx` |
+| `tabs/OrdersTab.tsx` | `pages/admin/OrdersPage.tsx` |
+| `tabs/UsersTab.tsx` | `pages/admin/UsersPage.tsx` |
+| ... (all 14 tab files) | ... (corresponding Page files) |
+
+### Files Created
+
+| File | Purpose | Approximate Lines |
+|------|---------|-------------------|
+| `components/admin/AdminLayout.tsx` | Layout shell | ~60 |
+| `components/admin/AdminSidebar.tsx` | Navigation sidebar | ~150 |
+| `components/admin/AdminTopbar.tsx` | Page title bar | ~40 |
+| `components/admin/DataTable.tsx` | Reusable table | ~80 |
+| `components/admin/SlidePanel.tsx` | Slide-in panel | ~60 |
+| `components/admin/ConfirmAction.tsx` | Confirmation dialog | ~40 |
+| `pages/admin/CommandCenter.tsx` | Admin landing page | ~80 |
+
+### Import Path Changes
+
+Tabs currently import from `'../../../context/AuthContext'` and `'../../../services/api'` (3 levels deep from `pages/admin/tabs/`). When moved to `pages/admin/`, the imports become `'../../context/AuthContext'` and `'../../services/api'` (2 levels deep). This is a mechanical find-and-replace per file.
+
+### No Backend Changes
+
+This milestone is purely frontend. No API changes, no new endpoints, no backend modifications. All existing API calls and query keys remain identical.
 
 ---
 
 ## Scalability Considerations
 
-| Concern | Current (single booster) | Multi-booster (2-5 per order) | At scale (1000+ active orders) |
-|---------|-------------------------|-------------------------------|-------------------------------|
-| Order list query | Simple FK join | Add subquery for booster count | Index order_boosters(order_id) |
-| Booster dashboard | WHERE booster_id = X | JOIN order_boosters WHERE booster_id = X | Index order_boosters(booster_id) |
-| Payout calculation | order.total_gold * 0.65 | SUM(contribution_percent) normalization | Batch calculation, not per-request |
-| Discord notifications | 1 DM per order | 1 DM per booster in group | Rate limit awareness (50 DMs/sec) |
-| Admin assignment | Single dropdown | Group builder UI | Booster recommendation service |
+| Concern | Now (14 pages) | At 25 pages | At 50 pages |
+|---------|----------------|-------------|-------------|
+| Sidebar overflow | All items visible | Scrollable sidebar with groups | Collapsible groups, search command palette |
+| Code splitting | Lazy load per page | Same | Same (react-router handles it) |
+| Route definition | Flat list in App.tsx | Still manageable | Extract to `adminRoutes` config array |
+| Shared components | DataTable, SlidePanel, ConfirmAction | Add DataGrid for complex tables | Consider component library extraction |
+| DataTable adoption | 9 tables | Column definitions become verbose | Extract column configs to separate files |
 
 ---
 
 ## Sources
 
-### Official Documentation (HIGH confidence)
-- [SQLAlchemy 2.0 Basic Relationships](https://docs.sqlalchemy.org/en/20/orm/basic_relationships.html)
-- [SQLAlchemy 2.0 Async I/O](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)
-- [FastAPI Async Tests](https://fastapi.tiangolo.com/advanced/async-tests/)
-- [FastAPI Error Handling](https://fastapi.tiangolo.com/tutorial/handling-errors/)
-- [Alembic Tutorial](https://alembic.sqlalchemy.org/en/latest/tutorial.html)
-- [Alembic Cookbook](https://alembic.sqlalchemy.org/en/latest/cookbook.html)
-
-### Community Sources (MEDIUM confidence)
-- [FastAPI + async SQLAlchemy 2.0 with pytest](https://praciano.com.br/fastapi-and-async-sqlalchemy-20-with-pytest-done-right.html)
-- [Async SQLAlchemy v2 Many-to-Many Gist](https://gist.github.com/wwnbb/c06899383e2cc1aa6dec96a9cd95fc3f)
-- [Fast and furious: async testing with FastAPI and pytest](https://weirdsheeplabs.com/blog/fast-and-furious-async-testing-with-fastapi-and-pytest/)
-- [SQLAlchemy + pytest + asyncio optimization](https://blacksheephacks.pl/sqlalchemy-pytest-asyncio-optimization/)
-- [Better Stack: FastAPI Error Handling Patterns](https://betterstack.com/community/guides/scaling-python/error-handling-fastapi/)
-- [Robust Exception Handling in FastAPI](https://blog.amritpanta.com.np/2025/5/5/robust-exception-handling-in-fastapi-best-practices-and-real-world-examples/)
-- [Kent C. Dodds: When to Break Up a Component](https://kentcdodds.com/blog/when-to-break-up-a-component-into-multiple-components)
-- [Thinking in React](https://react.dev/learn/thinking-in-react)
-- [React Design Patterns 2025](https://www.telerik.com/blogs/react-design-patterns-best-practices)
-- [Many-to-Many Relationships in FastAPI](https://www.gormanalysis.com/blog/many-to-many-relationships-in-fastapi/)
+- [React Router v7 Routing Documentation](https://reactrouter.com/start/framework/routing) -- official nested routes documentation
+- [React Router v7 Nested Routes Tutorial](https://www.robinwieruch.de/react-router-nested-routes/) -- practical nested route examples
+- [React Router v7 Guide](https://blog.logrocket.com/react-router-v7-guide/) -- comprehensive v7 patterns
+- [React Router v7 createBrowserRouter API](https://api.reactrouter.com/v7/functions/react_router.createBrowserRouter.html) -- reference (not recommended for this migration)
+- [Admin Dashboard Sidebar with React Router + useLocation](https://dev.to/cristiansifuentes/building-a-collapsible-admin-sidebar-with-react-router-uselocation-pro-patterns-7im) -- sidebar active state pattern
+- [Slide-out Panels, Modals, and Overlays UX Patterns](https://developer.adobe.com/commerce/admin-developer/pattern-library/containers/slideouts-modals-overlays) -- when to use panels vs modals
+- [React Slider Panel Example](https://sinaptia.dev/posts/react-slider-panel) -- slide panel implementation reference
+- Verified against existing codebase: `App.tsx` (react-router v7 declarative routing), `Layout.tsx` (Outlet pattern), `AdminDashboard.tsx` (current shell), all 14 tab files, `package.json` (react-router ^7.13.0), `tailwind.config.js` (custom theme tokens)

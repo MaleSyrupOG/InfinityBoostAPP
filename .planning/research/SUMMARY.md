@@ -1,367 +1,334 @@
 # Project Research Summary
 
-**Project:** WoW POS (infinityboost.me) - Multi-Booster Feature & Dependency Modernization
-**Domain:** Live platform upgrade - boosting service with Discord integration
-**Researched:** 2026-02-03
-**Overall Confidence:** HIGH
+**Project:** Milestone v2.0 - Admin Dashboard Redesign
+**Domain:** React SPA admin dashboard restructure (flat tabs to sidebar navigation with shared components)
+**Researched:** 2026-02-05
+**Confidence:** HIGH
 
 ## Executive Summary
 
-This project is a production WoW boosting platform requiring two parallel tracks: modernizing a legacy dependency stack (React 18 to 19, Vite 5 to 7, FastAPI/Python ecosystem upgrades) and implementing multi-booster group orders while the platform serves real customers. The research reveals a critical architectural constraint: the current system assumes one booster per order across the entire codebase (backend, bot, frontend). Multi-booster support requires careful schema migration using the expand-migrate-contract pattern to avoid breaking existing single-booster flows.
+The current admin dashboard is a single-route shell managing 14 flat tabs through client-side state, with no URL routing, duplicated table markup across 9 tabs, CSS-only bar charts, and window.confirm() dialogs. Research confirms that modern admin dashboards use sidebar navigation with URL-routed pages, shared data table components, proper charting libraries, and styled confirmation dialogs. The recommended approach leverages react-router v7's nested routes (already in use), adds only recharts (60KB gzipped) as a new dependency, and builds custom shared components (DataTable, SlidePanel, ConfirmAction) totaling ~530 lines instead of adding third-party libraries.
 
-The recommended approach prioritizes infrastructure hardening first (removing production anti-patterns like `--reload`, setting up Alembic, establishing test infrastructure) before any feature work or dependency upgrades. This foundation enables safe incremental changes. The dependency upgrade path follows a strict wave-based strategy where backend and frontend upgrades are isolated into separate deployments to prevent multi-variable debugging scenarios. The most critical risk is attempting to bundle dependency upgrades with feature changes in a single release.
+The core technical risk is query cache staleness during the migration from tabs to routes. The current codebase has 37 unique query keys with 51 cross-tab invalidation dependencies. When tabs become unmounted route pages, cross-page invalidation patterns must be preserved through careful refetchOnMount configuration and strategic query placement. The recommended mitigation is incremental migration: keep the old AdminDashboard.tsx functional at /admin2 during development, migrate read-only tabs first (lowest risk), then migrate tabs with cross-page dependencies while explicitly testing data freshness.
 
-Key finding: The project has zero test coverage and uses `Base.metadata.create_all()` instead of migrations. Introducing Alembic is a prerequisite for any schema changes. The multi-booster feature requires an OrderBooster junction table with dual-write backward compatibility, not a big-bang replacement of the existing `booster_id` column. The highest-risk upgrade is Tailwind CSS 3-to-4 (complete configuration rewrite) which should be deferred unless explicitly required.
+The second major risk is scope creep through over-abstraction. The DataTable component must serve only genuinely tabular pages (Orders, Users, Transactions, Audit Log, Booster Pays, Advertiser Pays — 8 of 14 pages). ServicesTab uses a card grid, AnalyticsTab uses charts, StatsTab uses stat cards. Forcing all 14 pages into a single DataTable abstraction creates a god component. Build narrow, purpose-fit components and accept that 6 pages will continue using custom layouts.
 
 ## Key Findings
 
-### Recommended Stack (from STACK.md)
+### Recommended Stack
 
-The stack upgrade involves 30+ dependencies across backend and frontend. Backend upgrades are mostly safe (SQLAlchemy 2.0.25 to 2.0.46, Pydantic 2.5 to 2.12, discord.py 2.3 to 2.6) with two critical exceptions: python-jose must be replaced with PyJWT (security abandonment) and FastAPI 0.109 to 0.128 changes authentication status codes from 403 to 401 (mitigated by existing `auto_error=False` pattern). Frontend upgrades carry higher risk: React 19 requires third-party library compatibility verification, react-router-dom to react-router is a package rename affecting all imports, and Vite 7 requires Node.js 20.19+.
+The existing stack (React 19.2.4, react-router 7.13.0, TanStack Query 5.90.20, Tailwind CSS 3.4.0) requires no changes. Add only recharts 3.7.0 for interactive charts (replaces CSS div-based charts) and react-is 19.0.0 as its peer dependency. Total addition: ~62KB gzipped.
 
-**Core technology upgrades:**
-- **Python 3.11 to 3.12**: Zero breaking changes for this codebase, 5% performance gain, update Dockerfile base images
-- **FastAPI 0.109 to 0.128**: Security status code change (401 vs 403), minimal impact due to manual error handling
-- **python-jose to PyJWT**: Security-critical replacement, 5-line import change in auth.py, backward-compatible tokens
-- **React 18 to 19**: Upgrade to 18.3 first for deprecation warnings, verify react-helmet-async and @tanstack/react-query compatibility
-- **Vite 5 to 7**: Two major versions (5→6→7), requires Node.js 20.19+, manualChunks pattern safe
-- **Tailwind CSS 3 to 4**: Highest-risk upgrade, complete config rewrite to CSS-first, defer unless required
+**Core technologies:**
+- **recharts 3.7.0** — Replace CSS-only bar charts in AnalyticsTab with interactive BarChart, LineChart, AreaChart, PieChart components with tooltips and axis labels. React-native declarative API, strong TypeScript support, verified React 19 compatibility. Alternatives (Chart.js, Visx, ECharts, Victory) were evaluated and rejected for being canvas-based, too low-level, heavier bundle, or worse React integration.
 
-**Recommended upgrade order:** Infrastructure fixes → Backend safe upgrades → Backend breaking upgrades → Frontend safe upgrades → React/Router → Vite/Tailwind (separate phases, production validation between each).
+**Custom components (zero dependencies):**
+- **DataTable** (~200 lines) — Reusable sortable, paginated table component. Replaces duplicated table markup across 9 tabs. Avoids @tanstack/react-table (headless abstraction unnecessary for <500 row datasets).
+- **SlidePanel** (~60 lines) — Right-sliding detail panel for entity views (order detail, user profile). Replaces some modals, preserves others (confirmation dialogs remain as modals).
+- **ConfirmAction** (~40 lines) — Styled confirmation dialog. Replaces 4 instances of window.confirm() across UsersTab, ServicesTab, OperationsTab.
+- **AdminLayout/AdminSidebar/AdminTopbar** (~250 lines total) — Layout shell with collapsible sidebar navigation, page title bar, and Outlet for routed pages.
 
-**Critical version requirements:**
-- Alembic >=1.18.2 (avoid 1.18.0 regression)
-- SQLAlchemy with `[asyncio]` extra (greenlet dependency)
-- Node.js 20.19+ or 22.12+ for Vite 7
+**Rejected dependencies:**
+- @tanstack/react-table — Custom DataTable simpler for <500 row tables
+- react-hot-toast / sonner — Existing NotificationToast component sufficient (extend with useToast hook)
+- react-csv / papaparse — Native Blob API handles CSV export in ~30 lines
+- react-pro-sidebar — Custom sidebar with Tailwind matches existing theme
+- shadcn/ui components — Would require extensive restyling to match midnight/wow-gold theme
 
-### Expected Features (from FEATURES.md)
+### Expected Features
 
-Multi-booster functionality is required for Mythic+ dungeons (4 boosters + customer) and 3v3 arena (2 boosters + customer). The current system uses a single `booster_id` FK which is referenced across 15-20 locations. Feature research identified 10 table stakes features (T1-T10) with the junction table, group assembly state machine, and invitation flow as the critical path.
+Research identified 8 table-stakes features (must-have for any modern admin dashboard) and 8 differentiators (competitive advantages for power-user workflows). The MVP focuses on the 8 table stakes plus 4 high-ROI differentiators.
 
 **Must have (table stakes):**
-- **OrderBooster junction table** (T1): Many-to-many with role (lead/member), status (invited/accepted/declined), contribution percentage
-- **Service-level booster count** (T2): Default booster count per service type (M+ = 4, 3v3 = 2, solo = 1)
-- **Group assembly state machine** (T3): States: not_applicable, assembling, ready, in_progress, disbanded
-- **Lead booster designation** (T4): Roll winner recruits group, accountable for completion
-- **Invitation flow** (T5): Discord DM with accept/decline buttons, 5-minute timeout, DynamicItem persistent views
-- **Group readiness gate** (T6): Order cannot start until all slots filled and accepted
-- **Equal payout split** (T7): `booster_share = (total_gold * 0.65) / num_boosters` with floor() rounding
-- **Multi-booster ticket channel** (T8): All accepted boosters get channel permissions
-- **Backward compatibility** (T9): Single-booster orders (leveling, 2v2) continue working unchanged
-- **Multi-booster notifications** (T10): Each booster gets DMs for invite, acceptance, start, completion
+- **TS-1: Confirmation Dialog** — Replace window.confirm() with styled ConfirmAction component (4 existing uses + unprotected destructive actions like Order Cancel)
+- **TS-2: Toast Notifications** — Mutations succeed silently. Extend existing NotificationToast with useToast() hook for success/error feedback
+- **TS-3: Data Table Sorting** — Zero current tables support column sorting. Client-side sort on <500 row datasets.
+- **TS-4: Pagination** — Only AuditLogTab has pagination. OrdersTab/TransactionsTab hardcode page_size=100.
+- **TS-5: URL-Persisted Tab State** — /admin/orders, /admin/users for bookmarking, browser back/forward, deep linking
+- **TS-6: Per-Table Search** — Only UsersTab has text search. Admin cannot search OrdersTab by order number or character name.
+- **TS-7: Action Items Summary** — Dashboard shows counts but not actionable items. Admin must click through tabs to discover pending work.
+- **TS-8: Tab Badge Counts** — Pending application count, unpaid booster count visible on sidebar nav items
 
-**Should have (improves experience):**
-- **Group chat during assembly** (D3): Create ticket when lead wins roll, not when group ready - enables coordination
-- **Auto-disband on timeout** (D8): System re-rolls after 2-hour assembly timeout without admin intervention
-- **Roster browser** (D1): Lead sees available boosters with online status and specialties
+**Should have (competitive):**
+- **D-1: Command Palette (Cmd+K)** — Global search across orders, users, transactions, and tab navigation. 5-10 clicks saved per lookup. (HIGH complexity)
+- **D-2: Sidebar Navigation** — Group 14 tabs into logical categories (Operations, Finance, People, Intelligence, System). Standard pattern for 10+ nav items.
+- **D-3: Recharts Integration** — Replace CSS div bar charts with interactive charts (tooltips, axis labels, responsive).
+- **D-6: Date Range Picker** — TransactionsTab has no date filtering. AnalyticsTab uses preset dropdowns (7d, 30d, 90d).
+- **D-7: CSV Export** — Export filtered table data for external analysis.
+- **D-8: Trend Indicators** — Stat cards show absolute numbers only. Add "+12% vs last week" context.
 
-**Defer to v2+:**
-- Auto-invite based on performance tracking
-- Weighted payout splits (lead premium)
-- Self-join open slots
-- Group templates
+**Defer (v2+ or never):**
+- **D-4: Inline Editing** — Medium complexity, moderate value. Evaluate after Phase 2 reveals most-edited fields.
+- **D-5: Keyboard Shortcuts** — Build after command palette exists (Cmd+K is the foundation)
+- Role-based dashboard customization (single admin, no RBAC needed)
+- Drag-and-drop widget layout (fixed layout better than mediocre customizable)
+- Real-time WebSocket streaming (polling sufficient for <100 concurrent orders)
+- Notification center (Discord handles notifications)
+- Multi-tab synchronization (refetchOnWindowFocus handles stale-tab refresh)
+- AI-powered insights (admin domain knowledge exceeds AI value at this scale)
 
-**Anti-features (explicitly avoid):**
-- Booster auction/bidding for spots (undermines trust)
-- Automatic booster assignment (removes human judgment)
-- Partial payout for incomplete groups (too complex for v1)
-- Raid support (10-25 player coordination is qualitatively different)
+### Architecture Approach
 
-**Data model additions:**
-- `order_boosters` table: order_id, user_id, role, status, invited_at, responded_at, payout_amount, UNIQUE(order_id, user_id)
-- `orders` table: add `required_boosters` (default 1), `group_status` (ENUM), keep `booster_id` as `lead_booster_id`
-- `services` table: add `default_boosters_required` (default 1)
+Migrate from a single-route tab shell to react-router v7 nested routes under an AdminLayout component. Each of 14 tabs becomes a lazy-loaded routed page. The AdminLayout provides sidebar navigation, top bar, and Outlet content area. Shared UI components (DataTable, SlidePanel, ConfirmAction) replace duplicated patterns. Auth guard consolidates from 40+ per-query checks to a single layout-level redirect.
 
-### Architecture Approach (from ARCHITECTURE.md)
+**Major components:**
 
-The current architecture is a 3-service system (React frontend, FastAPI backend, Discord bot) with PostgreSQL and Docker Compose orchestration. Critical finding: the project uses `Base.metadata.create_all()` instead of Alembic migrations despite having one manual SQL migration file. Zero test infrastructure exists (no conftest.py, no pytest.ini). AdminDashboard.tsx is 5006 lines with 14 tabs (3 already extracted as functions). The api.ts file is 1355 lines with 10+ API modules mixed with type definitions. 45 bare `except Exception` handlers exist across routers and services.
+1. **AdminLayout** — Admin-specific layout with sidebar, topbar, and Outlet. Owns auth guard (redirect non-admin), sidebar collapse state (localStorage-persisted), and admin-stats query (lifts stats cards from old shell to persistent layout). Suspense boundary around Outlet for lazy-loaded pages.
 
-**Major architectural changes required:**
+2. **AdminSidebar** — Navigation with 5 groups (Core, Payments, Operations, System, Intelligence) covering 14 pages. Uses NavLink for active state (react-router v7 isActive prop). Collapsible on desktop (240px → 64px icon-only), slide-over on mobile (<md breakpoint). Active route derived from URL, not React state.
 
-1. **OrderBooster Junction Table Integration** - Use Association Object pattern (not bare table) because junction needs metadata. Implement dual-write strategy: keep `booster_id` as denormalized leader reference, add junction table alongside, populate both on writes, migrate reads incrementally. This avoids big-bang migration breaking 15-20 references.
+3. **DataTable** — Presentation component for tabular data. Receives columns, data, isLoading, pagination, onRowClick. Pages own their filtering/sorting/fetching logic. DataTable renders rows only. Does NOT handle client-side sort/filter (pages do that). Applies to 8 of 14 pages (Orders, Users, Transactions, Booster Pays, Advertiser Pays, Applications, Audit Log, Webhooks). Does NOT apply to ServicesTab (card grid), AnalyticsTab (charts), StatsTab (stat cards), OperationsTab (mixed sections).
 
-2. **Alembic Setup (prerequisite)** - Initialize Alembic, configure for async, stamp production database with "zero state" migration, remove `create_all()` from startup, add `alembic upgrade head` to Docker entrypoint. Use expand-migrate-contract pattern for schema changes.
+4. **SlidePanel** — Right-sliding detail panel for comprehensive entity views (order detail with timeline, webhook delivery log). Props: open, onClose, title, subtitle, width (sm/md/lg/xl), children, footer. Overlays with z-40 (modals at z-50, sidebar at z-30). Closes on Escape, backdrop click. Use for multi-section views. Keep modals for single-action forms (Confirm Payment, Assign Booster, Ban User).
 
-3. **Test Infrastructure** - Use pytest-asyncio with real PostgreSQL test database (not SQLite - project uses UUID and JSONB types). Create fixtures for engine, session, client, admin auth. Start with integration tests (HTTP endpoints) not unit tests (untested code wasn't designed for unit testing). Prioritize by risk: auth, order lifecycle, payments, bot integration.
+5. **CommandCenter** — Admin landing page at /admin index route. Absorbs the stats query and 4 stat cards from current AdminDashboard.tsx. Adds quick action cards linking to pending work (Pending Orders, Open Applications, Unpaid Boosters). The separate StatsPage (/admin/stats) becomes a detailed stats breakdown.
 
-4. **AdminDashboard Component Split** - Extract 14 tabs into separate files under `pages/admin/tabs/`. Use lazy loading with Suspense. Move tab-local state into tab components, keep truly shared state (stats, boosters list) in parent or context. Extract in order of independence: already-extracted tabs first (audit, webhooks, import), then read-only tabs (stats, reviews), then mutation tabs. Each extraction is a separate PR.
+**Key architectural decisions:**
 
-5. **API Module Split** - Split api.ts into `api/client.ts`, `api/types/`, and `api/modules/`. Maintain backward compatibility via barrel export in `api/index.ts`. This is a zero-behavior-change refactor enabling parallel development.
+- **Declarative Route approach** — Continue using `<Routes>` + `<Route>` (existing pattern in App.tsx). Do NOT migrate to createBrowserRouter in this milestone.
+- **AdminLayout inside existing Layout** — The site-wide Layout.tsx (header + footer + Outlet) remains unchanged. AdminLayout is a child layout within the main content area. Site header/footer stay visible on admin pages.
+- **Auth guard at layout level** — AdminLayout checks isAuthenticated && user?.role === 'admin' once. Child pages remove redundant enabled guards from queries.
+- **Query cache shared globally** — TanStack Query's QueryClient is global (provided in main.tsx). Query keys like ['admin-orders'] work identically before and after migration. Cross-page invalidation still works because both pages share the same QueryClient.
+- **Lazy loading per page** — Each admin page is lazy-loaded (React.lazy + Suspense). Currently all 14 tabs are eagerly imported by AdminDashboard.tsx, defeating code splitting.
 
-6. **Error Handling Migration** - Define custom exception hierarchy (NotFoundError, ValidationError, AuthorizationError, ExternalServiceError), register global handlers, categorize existing bare exceptions by intent (fire-and-forget webhook notifications vs business logic errors), replace print() with structured logging. Migrate one router at a time starting with orders.py.
+### Critical Pitfalls
 
-**Build order dependencies:** Alembic setup blocks all schema changes. Test infrastructure should precede feature work. api.ts split and AdminDashboard split are independent and can proceed in parallel. Multi-booster endpoints depend on junction table and ideally test infrastructure.
+Research identified 14 pitfalls (5 critical, 5 moderate, 4 minor). The top 5 critical pitfalls:
 
-### Critical Pitfalls (from PITFALLS.md)
+1. **Big-Bang Route Migration Breaks Live Dashboard** — Migrating all 14 tabs to routes in one deploy creates downtime. Admin cannot manage orders/payments/boosters. Prevention: Migrate incrementally. Mount new layout at /admin2 during development. Keep /admin functional. Migrate one tab at a time, verify mutations/queries still work, then proceed. Swap routes only when all 14 pages work correctly.
 
-Research identified 15 pitfalls across three severity levels. Five are critical (production outages or data loss), six are moderate (delays or rework), four are minor (recoverable annoyances).
+2. **Query Cache Staleness Across Pages** — The codebase has 37 query keys and 51 invalidateQueries calls. At least 5 cross-page dependencies exist (BoosterPaysTab invalidates admin-transactions owned by TransactionsTab). When pages unmount, invalidation marks cache stale but no observer triggers refetch until returning to page. Prevention: Audit full invalidation graph before migration. Set staleTime: 0 or refetchOnMount: 'always' on queries targeted by cross-page invalidation. Lift stats query to AdminLayout to keep observer alive across all navigations. Test cross-page freshness after each migration.
 
-1. **React 19 upgrade without library compatibility audit** - React 19 changed internals that third-party libraries depend on. Must upgrade to React 18.3 first for deprecation warnings, verify react-helmet-async and @tanstack/react-query compatibility, run official codemod, update @types packages. Production dashboard breakage documented in similar projects (127 TypeScript errors post-deploy).
+3. **Stats Overview Cards Disappear** — The current AdminDashboard.tsx renders 4 stat cards (Total Orders, Today, Pending, Server Revenue) at the top. These live in the shell that is replaced by AdminLayout. If forgotten, KPIs vanish. Prevention: AdminLayout must own the admin-stats query and render the 4 cards above the Outlet. Test that navigating between pages does not cause stats cards to unmount/remount or re-fetch.
 
-2. **Schema migration without Alembic on live database** - Current use of `Base.metadata.create_all()` cannot ALTER existing tables. Adding multi-booster columns without proper migrations leads to either manual SQL drift or missed schema changes. Must initialize Alembic with zero-state stamp before any schema changes.
+4. **Losing Modal State During Navigation** — Admin opens modal (Confirm Payment, Assign Booster, Edit Service), then accidentally clicks sidebar link. Modal closes, form data lost, mutation never submitted. 12 modals exist across tabs. Prevention: Implement useBlocker (react-router v7) to warn before navigation when modal is open. Or migrate modals to SlidePanel with URL search params (?action=edit-service&id=xyz) for URL-persistent state. Test: open modal with form data, click sidebar link — should warn before losing data.
 
-3. **Adding multi-booster columns without backward compatibility** - Removing or renaming `booster_id` breaks 15-20 existing references simultaneously. Use expand-migrate-contract: add junction table alongside existing column, dual-write, migrate reads incrementally, keep `booster_id` as denormalized leader reference.
-
-4. **Bundling dependency upgrades with feature changes** - Deploying React 19 + Vite 7 + multi-booster in one release makes debugging impossible (multi-variable failure). Deploy in phases with production verification between each. Tag Docker images per phase for rollback.
-
-5. **Production --reload causing state loss** - Current docker-compose.yml runs uvicorn with `--reload` flag and volume mounts source code. File system events trigger unexpected restarts, killing WebSocket connections and resetting in-memory rate limiter. Remove --reload, use multi-worker production mode, remove volume mounts from production compose.
-
-**Moderate pitfalls:**
-- Vite 5-to-7 two-version jump with Node.js 20.19+ requirement
-- react-router-dom to react-router package rename affects all imports
-- Starting test infrastructure with unit tests instead of integration tests (code not designed for unit testing)
-- In-memory rate limiter unbounded growth (defaultdict with no size limit or cleanup)
-- Fixing bare exception handlers by making intentional fire-and-forget patterns too strict
-- Alembic zero-state migration trying to CREATE existing tables (use `alembic stamp head` on production)
+5. **URL Routing Exposes Admin Paths to Non-Admin Users** — Admin pages now have distinct URLs (/admin/orders, /admin/users). If auth guard is not in AdminLayout, non-admin users see empty admin interface (sidebar, page structure) before queries fail. Prevention: Place auth guard (role check + redirect) at top of AdminLayout before rendering sidebar or Outlet. Remove redundant enabled guards from page queries (defense-in-depth but layout is primary boundary). Test in incognito: navigate to /admin/orders, should redirect with no flash of admin UI.
 
 ## Implications for Roadmap
 
-Based on research, the project requires strict phase ordering due to dependencies and production constraints. The zero-test environment and use of `create_all()` instead of migrations are architectural debt that must be resolved before feature work. Bundling changes risks multi-variable debugging scenarios.
+Based on research, suggested 4-phase structure:
 
-### Phase 1: Infrastructure Hardening
-**Rationale:** Foundation must be stable before changes. Current production configuration has anti-patterns (--reload, volume mounts, in-memory state without bounds) that cause silent failures and make testing unsafe.
+### Phase 1: Layout Foundation & Routing Migration
+**Rationale:** Nothing else works without the layout shell and routing in place. This is the atomic migration — all 14 tabs must become routed pages together, but the old system must stay functional during the build.
 
 **Delivers:**
-- Production docker-compose without --reload, with proper worker configuration
-- Alembic initialized and zero-state migration stamped on production database
-- Test infrastructure (conftest.py, fixtures, first smoke tests)
-- Custom exception hierarchy and global error handlers
-- Bounded rate limiter and login tracker
-- Structured logging replacing print() statements
+- AdminLayout, AdminSidebar, AdminTopbar components
+- CommandCenter (/admin index page)
+- All 14 tabs renamed to *Page.tsx and routed under /admin/*
+- Auth guard consolidated to layout level
+- Stats cards lifted to AdminLayout
+- Parallel route at /admin2 for testing (swap to /admin when verified)
 
 **Addresses:**
-- Pitfall 5 (--reload in production)
-- Pitfall 2 (no migration system)
-- Pitfall 9 (unbounded memory growth)
+- TS-5 (URL-persisted tab state)
+- D-2 (Sidebar navigation with tab grouping)
+- Prevents Pitfall 1 (big-bang migration), Pitfall 3 (stats cards disappear), Pitfall 5 (auth exposure)
 
-**Avoids:** All future phases depend on Alembic being operational. Testing infrastructure enables safe changes in subsequent phases.
+**Critical requirements:**
+- Use react-router v7 declarative `<Route>` approach (existing pattern)
+- Lazy-load all pages (React.lazy + Suspense)
+- Lift admin-stats query to AdminLayout (persistent observer)
+- Test every page renders correctly after migration
+- Test all mutations still fire correctly
 
-**Estimated duration:** 1-2 weeks
-**Research flag:** Standard patterns, no additional research needed
+**Research flag:** Standard patterns (react-router nested routes, NavLink active state). No deeper research needed.
 
-### Phase 2: Backend Dependency Upgrades (Safe)
-**Rationale:** Backend dependencies with no breaking changes can be upgraded together. These create a stable foundation for breaking upgrades in Phase 3.
-
-**Delivers:**
-- SQLAlchemy 2.0.25 to 2.0.46 (keep [asyncio] extra)
-- asyncpg 0.29 to 0.31
-- alembic 1.13.1 to 1.18.3
-- discord.py 2.3.2 to 2.6.4
-- aiohttp, websockets, python-multipart bumps
-
-**Uses:** Alembic from Phase 1 to verify no migration issues
-**Tests:** Backend starts, API endpoints respond, bot connects, WebSocket connections work
-
-**Estimated duration:** 3-5 days
-**Research flag:** Standard upgrades, refer to STACK.md for version-specific notes
-
-### Phase 3: Backend Dependency Upgrades (Breaking)
-**Rationale:** Breaking changes must be sequential to isolate failures. python-jose replacement is security-critical.
+### Phase 2: Shared Components Foundation
+**Rationale:** Build the reusable components that all subsequent page refactors depend on. These are pure UI components with no routing dependencies.
 
 **Delivers:**
-- python-jose to PyJWT replacement (5-line change in auth.py)
-- httpx 0.26 to 0.28
-- Pydantic 2.5.3 to 2.12.x + pydantic-settings 2.1.0 to 2.7.x
-- FastAPI 0.109.0 to 0.128.x + uvicorn 0.27.0 to 0.40.x
+- ConfirmAction component (replaces window.confirm)
+- DataTable component (reusable sortable table)
+- SlidePanel component (slide-in detail panel)
+- useToast() hook (extends existing NotificationToast)
+- CSV export utility (~30 lines, native Blob API)
+- Shared utility extraction (formatDate, formatGold, statusConfig constants)
 
-**Tests:** Login flow, token validation, expired token handling, Discord OAuth, all API endpoints, WebSocket connections
+**Addresses:**
+- TS-1 (Confirmation Dialog)
+- TS-2 (Toast Notification System)
+- Prevents Pitfall 6 (DataTable god component) by building narrow API
+- Prevents Pitfall 9 (SlidePanel z-index collision) by defining z-index scale
+- Prevents Pitfall 5 (duplicated utilities) by extracting before page refactors
 
-**Avoids:** Pitfall 4 (bundling with frontend changes)
+**Uses:**
+- Existing Tailwind patterns (wow-card, midnight-deep, wow-gold)
+- Existing NotificationToast component as foundation
+- React.lazy for SlidePanel animation (CSS keyframe in index.css)
 
-**Estimated duration:** 1 week
-**Research flag:** Standard upgrades, STACK.md provides breaking change details
+**Research flag:** Standard patterns (modal overlays, table markup, toast hooks). No deeper research needed.
 
-### Phase 4: Frontend Dependency Upgrades (Safe)
-**Rationale:** Frontend dependencies with minor version bumps upgrade together. Establishes stable base for React 19 migration.
+### Phase 3: Page Refactoring (Incremental)
+**Rationale:** Adopt shared components into pages one at a time, starting with simplest read-only pages to validate patterns, progressing to complex pages with mutations.
 
-**Delivers:**
-- @tanstack/react-query 5.14 to latest 5.x
-- TypeScript to latest 5.x
-- @vitejs/plugin-react update
+**Delivers (in order of complexity):**
+1. TransactionsPage (simplest, read-only, single table) — validate DataTable
+2. ReviewsPage (simple, read-only)
+3. AuditLogPage (simple, read-only, pagination)
+4. BulkImportPage (simple, no table)
+5. StatsPage (make self-contained, remove prop drilling)
+6. WebhooksPage (CRUD, DataTable + modal)
+7. UsersPage (DataTable + ConfirmAction for delete)
+8. AdvertiserPaysPage (2 tables → 2 DataTables)
+9. ApplicationsPage (2 sections: booster + advertiser)
+10. BoosterPaysPage (complex: 3 sections, 6 mutations, SlidePanel for payment)
+11. OrdersPage (complex: DataTable + SlidePanel for detail + modals)
+12. OperationsPage (complex: SLA + disputes + shifts sections)
+13. AnalyticsPage (skip DataTable, keep custom layout, add recharts)
+14. ServicesPage (most complex: 973 lines, card grid, not table-based)
 
-**Tests:** npm run build succeeds, dev server works, production build
+**Addresses:**
+- TS-3 (Data Table Sorting) — client-side sort in pages, rendered by DataTable
+- TS-4 (Pagination) — extracted from AuditLogTab pattern, applied to all
+- TS-6 (Per-Table Search) — text filter above DataTable
+- D-7 (CSV Export) — button above DataTable triggers export utility
+- Prevents Pitfall 2 (query cache staleness) by testing cross-page freshness after each migration
+- Prevents Pitfall 4 (modal state loss) by adding useBlocker where needed
 
-**Estimated duration:** 2-3 days
-**Research flag:** Standard upgrades
+**Implements:**
+- Cross-page invalidation testing (BoosterPaysPage → TransactionsPage freshness)
+- Modal-to-SlidePanel migration for complex detail views
+- Consistent page structure (hooks → derived data → render)
 
-### Phase 5: React + Router Migration
-**Rationale:** React 19 and react-router 7 both affect component patterns. Must be done together but after other dependencies are stable.
+**Research flag:** No deeper research. This is incremental execution using components built in Phase 2.
 
-**Delivers:**
-- React 18.2 to 18.3 (deprecation warnings)
-- React 18.3 to 19.0 (run codemod, update types)
-- react-router-dom 6.21 to react-router 7.x (package rename, import updates)
-
-**Tests:** All pages render, navigation works, auth callback works, no console warnings
-
-**Addresses:** Pitfall 1 (React 19 library compatibility)
-**Avoids:** Pitfall 7 (router package rename breaking imports)
-
-**Estimated duration:** 1-2 weeks
-**Research flag:** React 19 compatibility verification needed for react-helmet-async
-
-### Phase 6: Code Quality Refactoring
-**Rationale:** Code organization improvements are independent of multi-booster feature and can proceed in parallel with other work. These changes are zero-behavior transformations.
-
-**Delivers:**
-- api.ts split into modules with backward-compatible barrel exports
-- AdminDashboard tab extraction (start with already-extracted, then simple tabs)
-- Error handling migration (one router at a time, starting with orders.py)
-
-**Uses:** Test infrastructure from Phase 1 to verify zero behavior change
-**Addresses:** Pitfall 10 (categorize exception handlers before fixing)
-
-**Estimated duration:** 2-3 weeks (can overlap with Phase 7)
-**Research flag:** Standard refactoring patterns
-
-### Phase 7: Multi-Booster Data Model
-**Rationale:** Schema changes must come before multi-booster endpoints. Junction table with dual-write ensures backward compatibility.
-
-**Delivers:**
-- OrderBooster junction table Alembic migration
-- Dual-write logic (set booster_id AND create OrderBooster row)
-- Service-level booster count configuration
-- Backward compatibility validation (single-booster orders still work)
-- Tests for junction table CRUD and payout split calculations
-
-**Uses:** Alembic from Phase 1, test infrastructure from Phase 1
-**Implements:** ARCHITECTURE.md Association Object pattern
-**Addresses:** Pitfall 3 (backward-compatible schema migration)
-
-**Estimated duration:** 1 week
-**Research flag:** Standard SQLAlchemy patterns, refer to ARCHITECTURE.md
-
-### Phase 8: Multi-Booster Discord Integration
-**Rationale:** Bot interaction layer depends on data model being in place. Group assembly state machine is the most complex component.
+### Phase 4: Analytics & Polish
+**Rationale:** Once core pages work, enhance AnalyticsTab with recharts and add productivity features.
 
 **Delivers:**
-- Group assembly state machine (5 states, transition logic)
-- Lead booster designation (extend roll winner flow)
-- Invitation flow (recruitment panel, invite DMs with DynamicItem)
-- Group readiness gate (backend validation)
-- Multi-booster ticket channel permissions
-- Multi-booster notifications (DMs to all group members)
+- recharts + react-is installation (npm install recharts@^3.7.0 react-is@^19.0.0)
+- AnalyticsPage: Replace CSS div bar charts with BarChart, AreaChart, PieChart
+- Chart theme constants (CHART_COLORS, CHART_TOOLTIP_STYLE matching wow-gold/midnight theme)
+- Action Items widget (TS-7) in CommandCenter
+- Tab badge counts (TS-8) on sidebar nav items
+- Trend indicators (D-8) on stat cards (+12% vs last week)
+- Date range picker (D-6) for TransactionsPage and AnalyticsPage
 
-**Uses:** OrderBooster table from Phase 7
-**Implements:** FEATURES.md T3-T6, T8, T10
-**Addresses:** Discord.py 2.6 persistent views pattern
+**Addresses:**
+- D-3 (Proper Charting Library)
+- TS-7 (Action Items Summary)
+- TS-8 (Tab Badge Counts)
+- D-6 (Date Range Picker)
+- D-8 (Trend Indicators)
+- Prevents Pitfall 8 (recharts bundle bloat) by lazy-loading AnalyticsPage
 
-**Estimated duration:** 2-3 weeks
-**Research flag:** discord.py DynamicItem integration needs verification against version 2.6
+**Uses:**
+- recharts: BarChart for daily revenue, AreaChart for orders by hour, PieChart for revenue by category
+- ResponsiveContainer for responsive sizing
+- Custom CHART_COLORS constants matching existing theme
 
-### Phase 9: Multi-Booster Payout & Admin UX
-**Rationale:** Payout split is independent of group assembly logic. Admin dashboard updates complete the multi-booster feature.
-
-**Delivers:**
-- Equal payout split calculation with floor() rounding
-- Admin batch payment UX (pay all boosters button)
-- AdminDashboard orders tab multi-booster display
-- Multi-booster API endpoints (invite, respond, remove, disband, start)
-- Integration tests for complete multi-booster flow
-
-**Uses:** OrderBooster table, group assembly state machine
-**Implements:** FEATURES.md T7, backend API changes
-
-**Estimated duration:** 1-2 weeks
-**Research flag:** Standard patterns
-
-### Phase 10: Vite + Tailwind (Optional/Deferred)
-**Rationale:** Vite 7 and Tailwind 4 upgrades are highest-risk frontend changes. Vite 7 is a two-version jump with Node.js requirement. Tailwind 4 is a complete configuration rewrite. These should only be done if explicitly required, and only after all other work is stable.
-
-**Delivers:**
-- Vite 5 to 6 to 7 migration
-- Tailwind CSS 3 to 4 migration (CSS-first config, custom color migration)
-
-**Addresses:** Pitfall 6 (Vite two-version jump), Pitfall 13 (Tailwind config rewrite)
-**Avoids:** Pitfall 4 (isolated from other changes)
-
-**Estimated duration:** 1 week
-**Research flag:** Tailwind 4 upgrade tool behavior with custom WoW theme needs verification
-
-**Recommendation:** Defer this phase unless Vite 7 or Tailwind 4 features are explicitly required. Vite 5 and Tailwind 3 are stable and actively maintained.
+**Research flag:** Recharts theme integration needs testing. Verify bundle size with vite-bundle-visualizer after installation.
 
 ### Phase Ordering Rationale
 
-- **Infrastructure first** because Alembic is a prerequisite for all schema changes, test infrastructure enables safe iteration, and production anti-patterns cause silent failures that mask other issues.
-- **Backend before frontend** because backend dependencies are lower risk and backend API must be stable before multi-booster Discord integration.
-- **Breaking changes isolated** because zero test coverage means production is the only validation environment. Bundling changes creates multi-variable debugging.
-- **Safe upgrades batched, breaking upgrades sequential** to minimize deployment risk and enable fast rollback.
-- **Code quality parallel with feature work** because api.ts split and AdminDashboard extraction are zero-behavior changes that don't risk production.
-- **Multi-booster data model before integration** because schema must exist before bot can write to it, and dual-write pattern ensures single-booster orders continue working.
-- **Vite/Tailwind deferred** because they are highest-risk, lowest-value changes. Vite 5 and Tailwind 3 are sufficient unless specific features from newer versions are required.
+1. **Phase 1 must come first** — Layout and routing are the foundation. Nothing else works without URL-routed pages. Migrating all 14 tabs atomically is unavoidable but mitigated by parallel /admin2 route during development.
+
+2. **Phase 2 before Phase 3** — Shared components must exist before pages adopt them. Building DataTable, SlidePanel, ConfirmAction first enables consistent page refactors. Extracting utilities (formatDate, formatGold) before page refactors prevents duplication.
+
+3. **Phase 3 is incremental** — Start with simplest pages (TransactionsPage, ReviewsPage) to validate DataTable API. Progress to complex pages (OrdersPage, OperationsPage) after patterns proven. Migrate ServicesPage last (card grid, not table-based, 973 lines).
+
+4. **Phase 4 is polish** — recharts, action items, badge counts, trend indicators are nice-to-have productivity boosters. None are blocking. Defer to end after core pages functional.
+
+5. **Dependency satisfaction** — TS-7 (Action Items) and TS-8 (Tab Badges) depend on TS-5 (URL Tab State) from Phase 1. DataTable adoption (Phase 3) depends on DataTable component (Phase 2). Analytics charts (Phase 4) depend on pages being routed (Phase 1) for lazy loading.
 
 ### Research Flags
 
-**Phases needing deeper research during planning:**
-- **Phase 8 (Discord Integration):** discord.py DynamicItem persistent view pattern needs verification against version 2.6.4. FEATURES.md references unofficial gist. Should verify official examples.
-- **Phase 10 (Tailwind 4):** Custom WoW theme color migration with upgrade tool needs testing. Multiple custom color palettes (`wow`, `midnight`) may not be automatically migrated.
+**Needs research during planning:**
+- **Phase 4 (Analytics):** recharts theme integration with existing wow-gold/midnight colors. Test tooltip styling, axis label colors, responsive breakpoints. (LOW priority research — 1-2 examples sufficient)
 
-**Phases with standard patterns (skip research-phase):**
-- **Phase 1 (Infrastructure):** Standard FastAPI production deployment, Alembic initialization, pytest-asyncio setup
-- **Phase 2-3 (Backend upgrades):** STACK.md provides comprehensive breaking change analysis
-- **Phase 4-5 (Frontend upgrades):** Official migration guides cover all cases
-- **Phase 6 (Code quality):** Standard refactoring patterns (component extraction, module splitting)
-- **Phase 7 (Data model):** SQLAlchemy Association Object pattern is well-documented
-- **Phase 9 (Payouts):** Standard CRUD operations and API endpoints
+**Standard patterns (skip research-phase):**
+- **Phase 1 (Routing):** react-router v7 nested routes are well-documented, codebase already uses declarative Route approach
+- **Phase 2 (Shared Components):** Table markup, modal overlays, toast hooks are standard React patterns
+- **Phase 3 (Page Refactoring):** Copy existing tab logic to routed pages, mechanical import path fixes
+
+**Critical validation during execution:**
+- **Phase 1:** Test cross-page query invalidation after migration (Pitfall 2)
+- **Phase 2:** Define z-index scale (sidebar z-30, SlidePanel z-40, modals z-50) before building SlidePanel (Pitfall 9)
+- **Phase 3:** Test each page's mutations after refactor before proceeding to next page
+- **Phase 4:** Run vite-bundle-visualizer after recharts install to verify lazy-loading (Pitfall 8)
 
 ## Confidence Assessment
 
 | Area | Confidence | Notes |
 |------|------------|-------|
-| Stack | HIGH | Official documentation verified for all major upgrades. Breaking changes identified via release notes and changelogs. |
-| Features | HIGH | Data model derived from codebase analysis (actual schema, existing patterns). Discord UX patterns from community examples. |
-| Architecture | HIGH | Direct reading of codebase structure. Patterns (Association Object, expand-migrate-contract) from official SQLAlchemy docs. |
-| Pitfalls | HIGH | Critical pitfalls verified in codebase (--reload in docker-compose.yml line 75, create_all in database.py line 44, zero tests). Migration pitfalls from official guides. |
+| Stack | HIGH | Verified recharts 3.7.0 React 19 compatibility via GitHub package.json and closed issues. Custom components built from existing patterns (Layout.tsx Outlet, existing table markup). Zero breaking dependency changes. |
+| Features | HIGH | Codebase analysis identified 14 tabs, 37 query keys, 51 invalidateQueries calls, 12 modals, 9 duplicated table patterns, 4 window.confirm() uses. UX research from NN/g, Pencil & Paper, PatternFly aligns with findings. |
+| Architecture | HIGH | Existing codebase uses react-router v7 declarative routes and Layout/Outlet pattern. AdminLayout extends existing pattern one level deeper. Query cache behavior verified via TanStack Query docs (global QueryClient, cross-component invalidation works). |
+| Pitfalls | HIGH | Cross-page invalidation map audited from codebase (5 cross-page dependencies documented). Migration risks derived from direct codebase analysis (AdminDashboard.tsx 173 lines, stats query on line 78-82, tab state on line 88). |
 
 **Overall confidence:** HIGH
 
-Research quality is high because:
-- Stack analysis used official release notes and changelogs for every dependency
-- Features analysis based on direct codebase reading (actual Order model, existing booster_id references)
-- Architecture patterns from official documentation (SQLAlchemy 2.0, FastAPI, pytest-asyncio)
-- Pitfalls verified by reading actual configuration files and code
+All four research dimensions (stack, features, architecture, pitfalls) are based on direct codebase analysis, verified official documentation (react-router v7, recharts, TanStack Query), and established UX patterns. The existing codebase already uses the target architectural pattern (nested routes + Outlet), reducing migration risk.
 
 ### Gaps to Address
 
-- **discord.py DynamicItem with order/user context:** FEATURES.md references a gist for DynamicItem tutorial. Official discord.py examples should be verified during Phase 8 planning to ensure pattern compatibility with version 2.6.4.
+**Minor gaps:**
 
-- **Tailwind 4 upgrade tool with complex custom theme:** STACK.md notes custom color palettes (`wow-gold`, `midnight-void`, etc.) need migration from JS to CSS `@theme` syntax. The automated upgrade tool may not handle nested color objects cleanly. Manual verification needed if Phase 10 proceeds.
+1. **recharts theme integration details** — CHART_COLORS constants provided in STACK.md, but tooltip styling, axis label font sizes, and responsive breakpoints may need refinement during Phase 4 implementation. Mitigation: Start with recommended defaults, iterate based on visual review.
 
-- **React 19 + react-helmet-async compatibility:** STACK.md flags this as requiring verification. During Phase 5 planning, confirm react-helmet-async v2.x supports React 19 before upgrading.
+2. **Mobile sidebar UX regression risk** — Current horizontal tab bar is scrollable on mobile (swipe to find tab). Sidebar becomes hamburger menu (two taps instead of swipe). Confidence is HIGH that sidebar is correct for desktop, but MEDIUM for mobile. Mitigation: Design mobile slide-over drawer in Phase 1, test with actual admin user before finalizing.
 
-- **Production database schema baseline:** Alembic zero-state migration assumes production schema matches current models. During Phase 1, verify no manual schema drift exists between production and `Base.metadata` definitions.
+3. **useBlocker API for modal navigation guards** — react-router v7 useBlocker API mentioned in Pitfall 4 prevention. Confidence is MEDIUM on exact API shape (docs reference useBlocker but examples limited). Mitigation: Implement simple version (warn on navigation when modal open), refine if API differs.
 
-- **WebSocket connection handling during worker restart:** Phase 1 removes --reload and adds --workers 4. WebSocket connections may be affected by worker recycling (--limit-max-requests). Test during Phase 1 that WebSocket reconnection logic is robust.
+4. **DataTable column definition verbosity** — At 9 pages adopting DataTable, column definitions may become verbose (OrdersPage has 8+ columns with custom renderers). No technical gap, but developer ergonomics concern. Mitigation: Extract column definitions to separate files if needed (columns/orders.tsx).
+
+**No blockers identified.** All gaps are refinement concerns, not unknowns that prevent execution.
 
 ## Sources
 
-### STACK.md Sources (HIGH confidence)
-- FastAPI Release Notes (official)
-- SQLAlchemy 2.0 Changelog (official)
-- Pydantic Changelog (official)
-- React 19 Upgrade Guide (official)
-- Vite 7 Migration Guide (official)
-- Tailwind CSS Upgrade Guide (official)
-- discord.py Changelog (official)
-- All breaking changes verified via official documentation
+### Primary (HIGH confidence)
 
-### FEATURES.md Sources
-- Codebase analysis: backend/app/models/order.py, bot/cogs/, .planning/PROJECT.md (HIGH confidence)
-- WoW boosting community patterns: DAWN Boosting, Boosting Buddies forums (MEDIUM confidence - confirms lead-recruiter model)
-- discord.py persistent views: official examples, DynamicItem tutorial gist (MEDIUM confidence - needs version verification)
+**Stack research:**
+- [Recharts GitHub Releases](https://github.com/recharts/recharts/releases) — v3.7.0 verified as latest stable
+- [Recharts package.json](https://github.com/recharts/recharts/blob/main/package.json) — React 19 peer dependency confirmed
+- [Recharts React 19 Issue #4558](https://github.com/recharts/recharts/issues/4558) — closed as completed
+- [TanStack Table GitHub](https://github.com/TanStack/table) — v8.21.3, headless approach
+- [react-is npm](https://www.npmjs.com/package/react-is) — v19.2.3 available
+- Direct codebase analysis: AdminDashboard.tsx, AnalyticsTab.tsx, OrdersTab.tsx, NotificationToast.tsx, Layout.tsx, tailwind.config.js, package.json
 
-### ARCHITECTURE.md Sources (HIGH confidence)
-- SQLAlchemy 2.0 Basic Relationships (official)
-- FastAPI Async Tests (official)
-- Alembic Tutorial and Cookbook (official)
-- Community articles: FastAPI + async SQLAlchemy testing patterns (MEDIUM confidence - multiple sources converge)
+**Features research:**
+- Codebase audit: AdminDashboard.tsx (172 lines, 14 tabs), OrdersTab.tsx (487 lines), UsersTab.tsx (255 lines, only tab with search), AnalyticsTab.tsx (340 lines, CSS div charts), ApplicationsTab.tsx (window.confirm line 172, 275), OperationsTab.tsx (window.confirm line 193), AuditLogTab.tsx (only tab with pagination)
+- [NN/g: Data Tables User Tasks](https://www.nngroup.com/articles/data-tables/)
+- [NN/g: Confirmation Dialogs](https://www.nngroup.com/articles/confirmation-dialog/)
+- [Pencil & Paper: Dashboard UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-data-dashboards)
+- [Pencil & Paper: Data Table UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-enterprise-data-tables)
 
-### PITFALLS.md Sources (HIGH confidence)
-- Verified in codebase: docker-compose.yml line 75 (--reload), database.py line 44 (create_all), zero test files
-- Official warnings: FastAPI deployment docs explicitly warn against --reload in production
-- React 19 migration reports: official upgrade guide + documented production migrations (MEDIUM confidence for specific error counts, HIGH for pattern)
-- Alembic zero-state pattern: multiple guides converge on stamp approach (HIGH confidence)
+**Architecture research:**
+- [React Router v7 Routing Documentation](https://reactrouter.com/start/framework/routing)
+- Codebase verification: App.tsx (declarative Route approach), Layout.tsx (Outlet pattern), AdminDashboard.tsx (current shell), all 14 tab files, package.json (react-router ^7.13.0)
+- [React Router v7 Nested Routes Tutorial](https://www.robinwieruch.de/react-router-nested-routes/)
+
+**Pitfalls research:**
+- Direct codebase analysis: 37 query keys, 51 invalidateQueries calls, 12 modals, 5 cross-page invalidation dependencies mapped (BoosterPaysTab → admin-transactions/admin-transaction-stats, OrdersTab → admin-stats, BulkImportTab → admin-orders, ServicesTab → services/bundles)
+- Query cache behavior verified via TanStack Query docs (global QueryClient, observer count, staleTime, refetchOnMount)
+- [Pitfalls of React Query](https://nickb.dev/blog/pitfalls-of-react-query/)
+
+### Secondary (MEDIUM confidence)
+
+**Stack research:**
+- [Bundlephobia recharts](https://bundlephobia.com/package/recharts) — ~60 KB gzipped estimate
+- [LogRocket React Chart Libraries 2025](https://blog.logrocket.com/best-react-chart-libraries-2025/)
+- [Bundlephobia @tanstack/react-table](https://bundlephobia.com/package/@tanstack/react-table) — ~15 KB gzipped
+- [DEV.to: CSV Export Without Libraries](https://dev.to/graciesharma/implementing-csv-data-export-in-react-without-external-libraries-3030)
+
+**Features research:**
+- [Smashing Magazine: Dangerous Actions in UIs](https://www.smashingmagazine.com/2024/09/how-manage-dangerous-actions-user-interfaces/)
+- [Data Table UX: 5 Rules of Thumb](https://mannhowie.com/data-table-ux)
+- [PatternFly: Notification Badge Guidelines](https://www.patternfly.org/components/notification-badge/design-guidelines/)
+- [LogRocket: React Toast Libraries Compared 2025](https://blog.logrocket.com/react-toast-libraries-compared-2025/)
+- [Command Palette UX Patterns](https://medium.com/design-bootcamp/command-palette-ux-patterns-1-d6b6e68f30c1)
+
+**Architecture research:**
+- [Admin Dashboard Sidebar with React Router + useLocation](https://dev.to/cristiansifuentes/building-a-collapsible-admin-sidebar-with-react-router-uselocation-pro-patterns-7im)
+- [Slide-out Panels, Modals, and Overlays UX Patterns](https://developer.adobe.com/commerce/admin-developer/pattern-library/containers/slideouts-modals-overlays)
+- [React Slider Panel Example](https://sinaptia.dev/posts/react-slider-panel)
+
+**Pitfalls research:**
+- [Common Mistakes in React Admin Dashboards](https://dev.to/vaibhavg/common-mistakes-in-react-admin-dashboards-and-how-to-avoid-them-1i70)
+- [Incremental vs Big Bang Migration](https://medium.com/@navidbarsalari/%EF%B8%8F-incremental-vs-big-bang-migration-choosing-the-right-path-for-your-product-498521839a4d)
+- [Recharts Performance Guide](https://recharts.github.io/en-US/guide/performance/)
 
 ---
-*Research completed: 2026-02-03*
-*Ready for roadmap: yes*
+*Research completed: 2026-02-05*
+*Ready for roadmap: YES*

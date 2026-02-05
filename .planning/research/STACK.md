@@ -1,866 +1,467 @@
-# Technology Stack Upgrade Guide
+# Technology Stack: Admin Dashboard Redesign
 
-**Project:** WoW POS (infinityboost.me) -- Dependency Modernization
-**Researched:** 2026-02-03
-**Scope:** Safe upgrade path from current pinned versions to modern targets
-**Overall Confidence:** HIGH (most changes verified via official docs/changelogs)
-
----
-
-## Current vs Target Versions
-
-### Backend (Python)
-
-| Package | Current | Target | Breaking? | Risk |
-|---------|---------|--------|-----------|------|
-| Python | 3.11 | 3.12 | Minor | LOW |
-| FastAPI | 0.109.0 | 0.128.x | YES | MEDIUM |
-| SQLAlchemy | 2.0.25 | 2.0.46 | Minor | LOW |
-| Pydantic | 2.5.3 | 2.12.x | Minor | LOW |
-| pydantic-settings | 2.1.0 | 2.7.x | Minor | LOW |
-| uvicorn | 0.27.0 | 0.40.x | YES | LOW |
-| discord.py | 2.3.2 | 2.6.x | Minor | LOW |
-| alembic | 1.13.1 | 1.18.x | YES | LOW |
-| asyncpg | 0.29.0 | 0.31.x | Minor | LOW |
-| httpx | 0.26.0 | 0.28.x | YES | MEDIUM |
-| python-jose | 3.3.0 | REPLACE | YES | MEDIUM |
-| websockets | 12.0 | 14.x | Minor | LOW |
-| aiohttp | 3.9.1 | 3.11.x | Minor | LOW |
-| python-multipart | 0.0.6 | 0.0.20+ | Minor | LOW |
-
-### Frontend (Node.js)
-
-| Package | Current | Target | Breaking? | Risk |
-|---------|---------|--------|-----------|------|
-| React | 18.2 | 19.x | YES | MEDIUM |
-| react-dom | 18.2 | 19.x | YES | MEDIUM |
-| react-router-dom | 6.21 | 7.x | YES | MEDIUM |
-| Vite | 5.0.8 | 7.x | YES | MEDIUM |
-| Tailwind CSS | 3.4 | 4.x | YES | HIGH |
-| TypeScript | 5.9.3 | 5.7+ | Minor | LOW |
-| @tanstack/react-query | 5.14 | 5.x latest | Minor | LOW |
-
-### Infrastructure
-
-| Component | Current | Target | Breaking? | Risk |
-|-----------|---------|--------|-----------|------|
-| Docker Python base | 3.11-slim | 3.12-slim | Minor | LOW |
-| docker-compose version key | '3.8' | Remove | Cosmetic | NONE |
-| Node.js (frontend build) | 20-alpine | 22-alpine | Minor | LOW |
+**Project:** WoW POS (infinityboost.me) -- Admin Dashboard v2
+**Researched:** 2026-02-05
+**Scope:** Stack additions for sidebar layout, data tables, charts, notifications, CSV export
+**Overall Confidence:** HIGH
 
 ---
 
-## Detailed Breaking Changes Per Dependency
+## Existing Stack (DO NOT CHANGE)
 
-### 1. FastAPI 0.109 --> 0.128
+These are already validated and deployed. No changes needed.
 
-**Confidence: HIGH** (verified via official release notes and docs)
-
-#### Critical: Security status code change (v0.122.0)
-
-FastAPI security classes (`HTTPBearer`, `HTTPBasic`, `OAuth2PasswordBearer`, etc.) now return **401 Unauthorized** instead of **403 Forbidden** when authentication fails, per RFC 7235/9110.
-
-**Impact on this codebase:** The codebase uses `HTTPBearer(auto_error=False)` in `backend/app/services/auth.py:16`, meaning the security class itself never auto-raises. The code manually raises `HTTPException(status_code=401)` in the `get_current_user` function. **This means the breaking change has minimal impact** -- the codebase already uses 401 manually. However, if `auto_error=True` were used anywhere, the status codes would change.
-
-**Action required:**
-- Verify no tests or frontend code expects 403 for authentication failures from security classes.
-- The existing `auto_error=False` pattern insulates from this change.
-
-#### Minor: Python 3.8 support dropped (v0.125.0)
-
-Not relevant -- this codebase runs Python 3.11+.
-
-#### Minor: Dependency caching change (v0.123.0)
-
-Dependencies are now cached using `functools.cached_property`. Only affects apps using security scopes with dependency caching.
-
-**Impact on this codebase:** None. No security scope usage detected.
-
-#### Info: Pydantic v1 deprecation warnings (v0.126+)
-
-Warnings emitted when using `pydantic.v1` compatibility imports.
-
-**Impact on this codebase:** None. The codebase uses Pydantic v2 natively (BaseModel, field_validator, etc.).
-
-**Sources:**
-- [FastAPI Release Notes](https://fastapi.tiangolo.com/release-notes/)
-- [FastAPI 401 vs 403 Guide](https://fastapi.tiangolo.com/how-to/authentication-error-status-code/)
+| Technology | Version | Role |
+|------------|---------|------|
+| React | 19.2.4 | UI framework |
+| react-router | 7.13.0 | Routing |
+| @tanstack/react-query | 5.90.20 | Data fetching, caching, polling |
+| Tailwind CSS | 3.4.0 | Styling |
+| TypeScript | 5.9.3 | Type safety |
+| Vite | 5.0.8 | Build tool |
+| Axios | 1.13.4 | HTTP client |
 
 ---
 
-### 2. SQLAlchemy 2.0.25 --> 2.0.46
+## New Dependencies to Add
 
-**Confidence: HIGH** (verified via official changelog)
+### 1. Recharts (Charting Library)
 
-#### Critical: Greenlet no longer auto-installed (v2.0.46)
+| Property | Value |
+|----------|-------|
+| Package | `recharts` |
+| Version | `^3.7.0` |
+| Purpose | Replace CSS-only bar charts with proper interactive charts |
+| Bundle Size | ~180 KB minified, ~60 KB gzipped |
+| Peer Deps | `react ^19.0.0`, `react-dom ^19.0.0`, `react-is ^19.0.0` |
+| Confidence | HIGH |
 
-The `greenlet` dependency for asyncio support is no longer installed by default. You must explicitly install `sqlalchemy[asyncio]` or add `greenlet` to requirements.
+**Why recharts:**
+- Declarative, composable React components (BarChart, LineChart, PieChart, AreaChart)
+- Native SVG rendering -- no canvas, works with SSR if ever needed
+- Strong TypeScript support in v3.x
+- Large ecosystem (17k+ GitHub stars, widely used in admin dashboards)
+- Composable architecture aligns with existing component patterns
 
-**Impact on this codebase:** The requirements already specify `sqlalchemy[asyncio]==2.0.25`. As long as the `[asyncio]` extra is maintained in the target version pin, greenlet will be installed. **No code changes needed, but verify the extra is kept.**
+**Why NOT alternatives:**
+- **Chart.js / react-chartjs-2**: Canvas-based, imperative API, worse React integration
+- **Visx (Airbnb)**: Too low-level; requires manual layout, axes, scales -- overkill for dashboard charts
+- **ECharts**: Heavier bundle (~300 KB gzip), imperative config objects, not React-native
+- **Victory**: Smaller community, less maintained, CSS-in-JS approach conflicts with Tailwind
 
-**Action required:**
-- Keep `sqlalchemy[asyncio]==2.0.46` (with the `[asyncio]` extra) in requirements.txt.
+**React 19 Compatibility:**
+- Recharts 3.x peer dependencies explicitly include `react ^19.0.0` -- verified via [GitHub package.json](https://github.com/recharts/recharts/blob/main/package.json)
+- The `react-is` package must be installed as a peer dependency (version 19.x to match React)
+- A [GitHub issue (#6857)](https://github.com/recharts/recharts/issues/6857) reported rendering failures with React 19.2.3, but investigation confirmed the issue was specific to Preact-compat environments (Astro), NOT standard React. The recharts team's integration tests pass on React 19.
+- The React 19 support issue (#4558) is closed as resolved.
 
-#### Minor: Mypy plugin deprecation
-
-The mypy plugin is deprecated and broken with mypy 1.11+.
-
-**Impact on this codebase:** No mypy usage detected. Not relevant.
-
-#### Minor: PEP 695 type alias handling
-
-Affects code using `TypeAliasType` with mapped columns.
-
-**Impact on this codebase:** No PEP 695 types detected. Not relevant.
-
-#### Minor: Dataclass mixin deprecation
-
-Affects `MappedAsDataclass` with mixin inheritance.
-
-**Impact on this codebase:** The codebase uses `DeclarativeBase` and standard `Mapped` columns, not dataclass-style. Not relevant.
-
-**Sources:**
-- [SQLAlchemy 2.0 Changelog](https://www.sqlalchemy.org/changelog/CHANGES_2_0_44)
-- [SQLAlchemy GitHub Releases](https://github.com/sqlalchemy/sqlalchemy/releases)
-
----
-
-### 3. Pydantic 2.5.3 --> 2.12.x
-
-**Confidence: HIGH** (verified via changelog and release notes)
-
-#### No breaking changes for this codebase's usage patterns.
-
-The codebase uses:
-- `BaseModel` with `class Config: from_attributes = True` (supported, not deprecated in v2 -- `model_config` is preferred but inner Config still works)
-- `field_validator` (v2 API, fully supported)
-- `Field`, `HttpUrl`, `BaseModel` (all stable)
-
-#### Notable improvements available:
-- v2.11: Up to 2x faster schema build times, 2-5x memory reduction for large model sets.
-- v2.12: `exclude_if` field-level support, `ValidateAs` annotation helper.
-
-#### Minor behavior change (v2.9): `json_schema_extra` dict merging
-
-If the codebase uses `json_schema_extra` with dicts, the merging behavior changed. No usage detected in this codebase.
-
-#### Minor (v2.12): Decimal constraint coercion removed
-
-If using `Decimal` fields with constraints, coercion behavior changed. No Decimal constraint usage detected.
-
-**Action required:**
-- No code changes needed. Drop-in upgrade.
-- Optional: Migrate `class Config` inner classes to `model_config = ConfigDict(...)` for modern style.
-
-**Sources:**
-- [Pydantic Changelog](https://docs.pydantic.dev/latest/changelog/)
-- [Pydantic v2.12 Release](https://github.com/pydantic/pydantic/releases/tag/v2.12.0)
-
----
-
-### 4. pydantic-settings 2.1.0 --> 2.7.x
-
-**Confidence: MEDIUM** (verified via GitHub releases, some details from community)
-
-#### Minor: Requires pydantic >= 2.7.0
-
-v2.5.0+ of pydantic-settings requires pydantic >= 2.8.2. Must upgrade pydantic first.
-
-#### Minor: env_prefix fix
-
-A fix prevents fallback to env vars without prefix. The codebase does not use `env_prefix`, so this is not relevant.
-
-#### Breaking: inner `class Config` --> `model_config`
-
-The codebase uses `class Config: env_file = ".env"; extra = "ignore"` in `backend/app/config.py`. This still works in pydantic-settings 2.7 but is the older style. The modern approach is:
-
-```python
-model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+**Installation:**
+```bash
+cd frontend
+npm install recharts react-is@^19.0.0
 ```
 
-**Action required:**
-- Upgrade pydantic first (to >= 2.8.2), then upgrade pydantic-settings.
-- Optional but recommended: migrate `class Config` to `model_config = SettingsConfigDict(...)`.
-
-**Sources:**
-- [pydantic-settings GitHub Releases](https://github.com/pydantic/pydantic-settings/releases)
-
----
-
-### 5. uvicorn 0.27 --> 0.40
-
-**Confidence: MEDIUM** (official changelog partially verified)
-
-#### Breaking: Python 3.8 dropped (v0.34), Python 3.9 dropped (v0.40)
-
-uvicorn 0.40 requires Python 3.10+.
-
-**Impact on this codebase:** Running Python 3.11 (upgrading to 3.12). No impact.
-
-#### Breaking: WatchGod support removed (v0.33)
-
-The `--reload` flag now only supports `watchfiles`. The `watchgod` library is no longer supported.
-
-**Impact on this codebase:** The docker-compose uses `uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`. This uses the default file watcher. Ensure `watchfiles` is installed (it comes with `uvicorn[standard]`).
-
-**Action required:**
-- Keep using `uvicorn[standard]` in requirements.txt.
-- No code changes needed.
-
-**Sources:**
-- [Uvicorn Release Notes](https://uvicorn.dev/release-notes/)
-- [Uvicorn GitHub Releases](https://github.com/encode/uvicorn/releases)
-
----
-
-### 6. discord.py 2.3.2 --> 2.6.x
-
-**Confidence: HIGH** (verified via official changelog)
-
-#### No breaking changes. Additive/backward-compatible release series.
-
-Notable additions:
-- v2.4: General improvements.
-- v2.5: Default file size limit changed to 10 MiB (matches Discord). AEAD XChaCha20 Poly1305 voice encryption.
-- v2.6: Components v2 (`ui.LayoutView`), `TextInput.label` deprecated in favor of `ui.Label`.
-
-#### Deprecations to note:
-- `abc.Messageable.pins()` is now an async iterator (old `await` style deprecated).
-- `discord.ui.TextInput.label` is optional, deprecated in favor of `discord.ui.Label`.
-
-**Impact on this codebase:** The bot uses app_commands, Views, Modals, and standard message sending. No `pins()` usage detected. If any `TextInput.label` usage exists in modals, it still works but emits deprecation warnings.
-
-**Action required:**
-- No code changes needed. Drop-in upgrade.
-- Optional: update any `TextInput` usage to use `ui.Label` for forward-compatibility.
-
-**Sources:**
-- [discord.py Changelog](https://discordpy.readthedocs.io/en/latest/whats_new.html)
-- [discord.py GitHub Releases](https://github.com/Rapptz/discord.py/releases)
-
----
-
-### 7. alembic 1.13.1 --> 1.18.x
-
-**Confidence: HIGH** (verified via official changelog)
-
-#### Breaking: Python 3.10+ required (v1.18)
-
-Alembic 1.18 requires Python >= 3.10.
-
-**Impact on this codebase:** Moving to Python 3.12. No issue.
-
-#### Breaking: `include_symbol` hook removed
-
-The deprecated `include_symbol` has been removed in favor of `include_name`.
-
-**Impact on this codebase:** No alembic imports detected in the application code (alembic is used as a CLI tool with migration files). The `alembic.ini` and `env.py` would need to be checked if `include_symbol` is used. **LOW risk** -- this hook is only relevant if the alembic env.py explicitly configures it.
-
-#### New: pyproject.toml support, plugin system, bulk reflection
-
-These are additive features. The bulk reflection in v1.18 improves autogenerate performance with PostgreSQL.
-
-#### Warning: v1.18.0 had a regression with `NoReferencedTableError`
-
-Fixed in 1.18.2+. Pin to >= 1.18.2.
-
-**Action required:**
-- Pin to `alembic>=1.18.2` (avoid the 1.18.0 regression).
-- Check `env.py` for any `include_symbol` usage and migrate to `include_name`.
-
-**Sources:**
-- [Alembic Changelog](https://alembic.sqlalchemy.org/en/latest/changelog.html)
-
----
-
-### 8. asyncpg 0.29 --> 0.31
-
-**Confidence: LOW** (web search unavailable, based on training data)
-
-#### Generally backward-compatible minor releases.
-
-asyncpg follows a conservative release strategy. Changes between 0.29 and 0.31 are primarily:
-- Python version support updates
-- PostgreSQL compatibility improvements
-- Bug fixes
-
-**Action required:**
-- Drop-in upgrade. Test database connections and queries.
-- Verify SSL connection behavior hasn't changed (the codebase uses `?ssl=require`).
-
-**Sources:**
-- [asyncpg GitHub Releases](https://github.com/MagicStack/asyncpg/releases)
-
----
-
-### 9. httpx 0.26 --> 0.28
-
-**Confidence: HIGH** (verified via official changelog)
-
-#### Breaking: `proxies` argument removed (v0.28)
-
-Deprecated in 0.26, removed in 0.28. Must use `proxy=` or `mounts=`.
-
-**Impact on this codebase:** No `proxies` usage detected. The codebase uses `httpx.AsyncClient()` with default settings. **No impact.**
-
-#### Breaking: `app` argument removed (v0.28)
-
-Deprecated in 0.27, removed in 0.28. Must use `transport=httpx.ASGITransport(app=...)`.
-
-**Impact on this codebase:** No `app=` argument usage detected. The codebase uses httpx as a standard HTTP client for external API calls (Discord API, bot webhook). **No impact.**
-
-#### Minor: SSL config deprecations (v0.28)
-
-`verify=<string>` and `cert=` are deprecated (still work, will warn).
-
-**Impact on this codebase:** No SSL string verify or cert usage detected. **No impact.**
-
-#### Minor: JSON bodies use compact representation (v0.28)
-
-JSON request bodies are now serialized without extra whitespace.
-
-**Impact on this codebase:** No impact -- the codebase sends standard JSON payloads to Discord API and internal services.
-
-**Action required:**
-- Drop-in upgrade. No code changes needed.
-
-**Sources:**
-- [httpx Changelog](https://github.com/encode/httpx/blob/master/CHANGELOG.md)
-- [httpx PyPI](https://pypi.org/project/httpx/)
-
----
-
-### 10. python-jose 3.3.0 --> REPLACE WITH PyJWT
-
-**Confidence: HIGH** (verified via FastAPI docs update and community consensus)
-
-#### CRITICAL: python-jose is effectively abandoned.
-
-python-jose has not been actively maintained. Its `ecdsa` dependency had an unpatched vulnerability. FastAPI has officially updated its documentation to recommend PyJWT instead.
-
-**Impact on this codebase:** The codebase uses python-jose for JWT encode/decode in `backend/app/services/auth.py`:
-```python
-from jose import JWTError, jwt
-jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
-jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+**Note:** `react-is` is a peer dependency of recharts 3.x. It must be installed explicitly and must match the React version (19.x). It is a lightweight package (~2 KB).
+
+**Integration with existing code:**
+The current AnalyticsTab uses CSS-only bar charts (div heights with percentages). These will be replaced with recharts components that accept the same data shapes from TanStack Query. Example of current pattern to replace:
+
+```tsx
+// CURRENT: CSS bar chart in AnalyticsTab.tsx (lines 86-106)
+<div className="flex items-end h-40 gap-1 overflow-x-auto">
+  {revenueData.data.daily.slice(-30).map((day) => {
+    const height = (day.revenue / maxRevenue) * 100
+    return <div style={{ height: `${height}%` }} />
+  })}
+</div>
+
+// TARGET: Recharts replacement
+<ResponsiveContainer width="100%" height={160}>
+  <BarChart data={revenueData.data.daily.slice(-30)}>
+    <XAxis dataKey="date" />
+    <Tooltip />
+    <Bar dataKey="revenue" fill="#FFD100" />
+  </BarChart>
+</ResponsiveContainer>
 ```
 
-#### Migration to PyJWT:
-
-The API is nearly identical:
-
-```python
-# Before (python-jose):
-from jose import JWTError, jwt
-token = jwt.encode(payload, secret, algorithm="HS256")
-data = jwt.decode(token, secret, algorithms=["HS256"])
-
-# After (PyJWT):
-import jwt
-from jwt.exceptions import InvalidTokenError
-token = jwt.encode(payload, secret, algorithm="HS256")
-data = jwt.decode(token, secret, algorithms=["HS256"])
-```
-
-**Key differences:**
-1. Import changes: `from jose import JWTError, jwt` --> `import jwt` + `from jwt.exceptions import InvalidTokenError`
-2. Exception class: `JWTError` --> `InvalidTokenError` (or catch `jwt.exceptions.PyJWTError` for broader catch)
-3. `jwt.encode()` in PyJWT returns a `str` directly (python-jose also returns str for HS256, so no change)
-
-**Action required:**
-1. Replace `python-jose[cryptography]==3.3.0` with `PyJWT[crypto]==2.10.1` in requirements.txt.
-2. Update `backend/app/services/auth.py`:
-   - Change `from jose import JWTError, jwt` to `import jwt` and `from jwt.exceptions import InvalidTokenError`
-   - Change `except JWTError:` to `except (jwt.InvalidTokenError, jwt.DecodeError):`
-3. This is a 5-line change. Low effort, high security value.
-
-**Sources:**
-- [FastAPI Discussion #9587](https://github.com/fastapi/fastapi/discussions/9587)
-- [PyJWT PyPI](https://pypi.org/project/PyJWT/)
+**Tree shaking:** Recharts supports named imports. Import only the chart types used (BarChart, LineChart, PieChart, AreaChart, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend). Vite's tree shaking eliminates unused chart types from the bundle.
 
 ---
 
-### 11. React 18 --> 19
+### 2. react-is (Peer Dependency for Recharts)
 
-**Confidence: HIGH** (verified via official React upgrade guide)
+| Property | Value |
+|----------|-------|
+| Package | `react-is` |
+| Version | `^19.0.0` |
+| Purpose | Required peer dependency for recharts 3.x |
+| Bundle Size | ~2 KB gzipped |
+| Confidence | HIGH |
 
-#### Breaking: `ReactDOM.render` removed
-
-**Impact on this codebase:** The codebase uses `ReactDOM.createRoot()` in `frontend/src/main.tsx`. **No impact.**
-
-#### Breaking: `ReactDOM.hydrate` removed
-
-**Impact on this codebase:** No SSR hydration used. **No impact.**
-
-#### Breaking: String refs removed
-
-**Impact on this codebase:** No string refs detected. The codebase uses modern functional components. **No impact.**
-
-#### Breaking: `forwardRef` no longer needed
-
-`ref` can now be passed as a regular prop to function components. `forwardRef` still works but is deprecated.
-
-**Impact on this codebase:** No `forwardRef` usage detected in the source. **No impact.**
-
-#### Breaking: UMD builds removed
-
-**Impact on this codebase:** Uses ESM via Vite. **No impact.**
-
-#### New: ref as prop, Actions API, React Compiler (experimental)
-
-These are additive features, not breaking.
-
-#### Types changes:
-
-`@types/react` and `@types/react-dom` need to be updated to versions that support React 19. React 19 includes types natively in some setups.
-
-**Action required:**
-1. Install React 18.3 first (adds deprecation warnings), test, then upgrade to 19.
-2. Update `react`, `react-dom`, `@types/react`, `@types/react-dom` together.
-3. Run the official codemod: `npx codemod@latest react/19/migration-recipe`
-4. Verify `react-helmet-async` and `@tanstack/react-query` are compatible with React 19.
-
-**Sources:**
-- [React 19 Upgrade Guide](https://react.dev/blog/2024/04/25/react-19-upgrade-guide)
+This is not a choice -- it is a mandatory peer dependency of recharts. It provides React element type checking utilities. Version must match the installed React version.
 
 ---
 
-### 12. react-router-dom 6.21 --> react-router 7.x
+## Libraries Evaluated and REJECTED
 
-**Confidence: HIGH** (verified via official upgrade guide)
+### TanStack Table (@tanstack/react-table) -- REJECTED
 
-#### Breaking: Package rename
+| Property | Value |
+|----------|-------|
+| Package | `@tanstack/react-table` |
+| Version | 8.21.3 |
+| Bundle Size | ~15 KB gzipped |
+| Last Updated | 10 months ago (April 2025) |
 
-`react-router-dom` is deprecated. All imports come from `react-router` in v7.
+**Recommendation: Build a custom DataTable component instead.**
 
-#### Non-breaking if future flags enabled
+**Why NOT TanStack Table for this project:**
 
-The v7 upgrade is designed as non-breaking if you first enable all future flags in the latest v6.x.
+1. **Existing patterns are sufficient.** The codebase already has 6+ admin tabs with working HTML tables (OrdersTab, TransactionsTab, UsersTab, BoosterPaysTab, AdvertiserPaysTab, AuditLogTab). Each uses the same pattern: `<table>` with Tailwind classes, TanStack Query for data, useState for filters. The patterns are well-established and working.
 
-**Impact on this codebase:** The codebase uses:
-- `BrowserRouter` from `react-router-dom` in `main.tsx`
-- `Routes`, `Route` from `react-router-dom` in `App.tsx`
-- `Link`, `useNavigate`, `useParams`, `useSearchParams`, `Navigate` across pages
+2. **Low complexity threshold.** The admin dashboard has ~100-500 rows per table at most (this is a WoW boosting service, not a Fortune 500 analytics platform). TanStack Table's power features (virtualization, 10K+ row handling, column resizing) are unnecessary.
 
-All of these exist in `react-router` v7 with the same API.
+3. **Headless means more work, not less.** TanStack Table provides no UI -- you still write all the JSX, styling, and Tailwind classes yourself. The "headless" approach means you get a state management abstraction but still build the same markup. For simple sort/filter/paginate on <500 rows, the abstraction adds complexity without proportional benefit.
 
-**Action required:**
-1. Update to latest `react-router-dom@6.x` first.
-2. Enable future flags one by one (`v7_startTransition`, `v7_relativeSplatPath`, `v7_fetcherPersist`).
-3. Replace `react-router-dom` with `react-router` package.
-4. Update all imports: `from 'react-router-dom'` --> `from 'react-router'`.
-5. Optional: migrate from `<BrowserRouter>` to `createBrowserRouter`/`<RouterProvider>` for data router features.
+4. **Custom component is simpler.** A shared `<DataTable>` component with props for columns, data, sort state, filter, and pagination is straightforward to build (~150-200 lines) and perfectly matches the existing codebase patterns. It consolidates the duplicated table markup from 6+ tabs into one reusable component.
 
-**Sources:**
-- [React Router v6 to v7 Upgrade Guide](https://reactrouter.com/upgrading/v6)
+5. **Dependency hygiene.** The project constraint is to minimize new dependencies. A custom component adds 0 KB to the bundle. TanStack Table adds ~15 KB and a new API surface to learn/maintain.
 
----
+6. **React Compiler concern.** TanStack Table v8 may have issues with the upcoming React Compiler (noted in their own docs). Building custom avoids this risk entirely.
 
-### 13. Vite 5 --> 7
+**What the custom DataTable needs:**
+- Column definition via props (header, accessor, render function, sortable flag)
+- Client-side sorting (click column header to toggle asc/desc/none)
+- Client-side text filtering (single search input filters across all columns)
+- Pagination (configurable page size, page navigation)
+- CSV export button (triggers download of current filtered/sorted data)
+- Loading/empty states
+- Responsive: horizontal scroll on mobile (matches current pattern)
+- Consistent Tailwind styling matching existing wow-card/midnight theme
 
-**Confidence: HIGH** (verified via official migration guides)
-
-#### Breaking: Node.js 20.19+ or 22.12+ required (v7)
-
-Node.js 18 is dropped. The Dockerfile already uses `node:20-alpine` which should meet this requirement, but you may want to upgrade to `node:22-alpine` for long-term support.
-
-#### Breaking: Default browser target changed
-
-From `'modules'` to `'baseline-widely-available'`. Browser minimums: Chrome 107, Edge 107, Firefox 104, Safari 16.0.
-
-**Impact on this codebase:** The codebase does not explicitly set `build.target` in vite.config.ts. The new default is more restrictive but still covers all modern browsers. **No action needed unless targeting very old browsers.**
-
-#### Breaking: `splitVendorChunkPlugin` removed
-
-**Impact on this codebase:** Not used. The codebase uses `manualChunks` in `build.rollupOptions.output`. **No impact.**
-
-#### Breaking: Sass legacy API removed
-
-**Impact on this codebase:** No Sass usage detected. **No impact.**
-
-#### Breaking: CSS output filename in library mode (v6)
-
-**Impact on this codebase:** Not using library mode. **No impact.**
-
-#### Breaking: CommonJS strictRequires default changed to `true` (v6)
-
-**Impact on this codebase:** The codebase uses ESM (`"type": "module"` in package.json). **Minimal impact.** May affect some CJS dependencies in node_modules.
-
-#### Consideration: Rolldown-powered builds (preview in v7)
-
-`rolldown-vite` is available as a drop-in replacement. Not required yet but will become default in Vite 8.
-
-**Action required:**
-1. Ensure Node.js >= 20.19 in Dockerfile (current `node:20-alpine` should work, verify exact version).
-2. Update `@vitejs/plugin-react` to latest compatible version.
-3. Test build output -- manualChunks configuration in vite.config.ts should still work.
-4. Consider adding `@tailwindcss/vite` plugin if upgrading Tailwind to v4.
-
-**Sources:**
-- [Vite 7 Announcement](https://vite.dev/blog/announcing-vite7)
-- [Vite Migration from v5](https://v6.vite.dev/guide/migration)
-- [Vite Migration from v6](https://vite.dev/guide/migration)
+**When TanStack Table WOULD be justified:**
+- If tables grow to 5000+ rows requiring virtualization
+- If column reordering/resizing becomes a requirement
+- If server-side pagination/sorting is needed (currently all client-side)
 
 ---
 
-### 14. Tailwind CSS 3.4 --> 4.x
+### shadcn/ui Components -- SELECTIVELY USE
 
-**Confidence: HIGH** (verified via official upgrade guide)
+| Property | Value |
+|----------|-------|
+| Package | `shadcn` (CLI tool) |
+| Version | 3.6.3 (already in root package.json as devDependency) |
+| Bundle Size | 0 KB (copies component source code, not a runtime dependency) |
 
-This is the **highest-risk upgrade** in the entire stack. Tailwind 4 is a fundamental rewrite with CSS-first configuration.
+**Status:** The `shadcn` CLI is already installed in the root package.json but no shadcn components have been added to the frontend yet. shadcn is a code generator, not a runtime dependency -- it copies component source files into your project.
 
-#### Breaking: Configuration system overhaul
+**Recommendation: Do NOT adopt shadcn for this milestone.**
 
-- `tailwind.config.js` replaced by CSS-first configuration.
-- `@tailwind base/components/utilities` directives replaced by `@import "tailwindcss"`.
-- PostCSS plugin replaced by dedicated `@tailwindcss/vite` plugin (for Vite projects).
+**Why NOT:**
+1. shadcn components are styled with its own CSS variable system and Radix UI primitives. The existing codebase uses custom Tailwind classes (wow-gold, midnight-deep, etc.) with a distinct visual identity. Mixing shadcn's design tokens with the existing theme would create inconsistency.
+2. The dashboard already has well-established component patterns (cards, buttons, inputs, selects, modals). Introducing shadcn's patterns alongside existing ones creates two competing component systems.
+3. shadcn components would need significant restyling to match the midnight/wow-gold theme, negating most of the time savings.
 
-**Impact on this codebase:**
-- `tailwind.config.js` has custom theme colors (`wow`, `midnight` namespaces) and custom background images.
-- `postcss.config.js` uses the old `tailwindcss` PostCSS plugin.
-- `index.css` uses `@tailwind base/components/utilities` directives.
-- `index.css` uses `@apply` for custom utility classes.
+**Exception:** If a specific complex component is needed later (e.g., command palette, date range picker, combobox), copying a single shadcn component and restyling it is acceptable. But wholesale adoption is not recommended for this milestone.
 
-All of these need migration.
+---
 
-#### Breaking: `@tailwind` directives removed
+### Toast/Notification Libraries -- REJECTED
 
-```css
-/* Before (v3) */
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+Libraries considered: react-hot-toast, sonner, react-toastify
 
-/* After (v4) */
-@import "tailwindcss";
-```
+**Recommendation: Extend the existing NotificationToast component.**
 
-#### Breaking: `@apply` changes
+The codebase already has:
+- `NotificationToast.tsx` -- fixed position toast with auto-dismiss (5s), three types (info, success, warning), slide-in animation
+- `NotificationBell.tsx` -- dropdown notification center with unread count badge, mark-as-read, delete, polling (30s refetch)
 
-`@apply` still works but custom utilities should use `@utility` directive. `@apply` in the main CSS file should continue to work, but in component CSS files you need to import the main stylesheet.
+Both are well-implemented, ~80-250 lines, and styled consistently with the midnight theme. Adding a toast library would:
+1. Duplicate existing functionality
+2. Add 5-15 KB to the bundle
+3. Introduce styling conflicts with the custom theme
+4. Require restyling to match wow-gold/midnight aesthetic
 
-**Impact on this codebase:** The `index.css` uses `@apply` for `.btn-primary`, `.btn-secondary`, `.card`, `.input-field`. These will continue to work after the CSS import change.
+**What to extend instead:**
+- Add an `error` type to NotificationToast (currently only info/success/warning)
+- Create a `useToast()` hook that provides `toast.success()`, `toast.error()`, `toast.info()` methods
+- Wire the hook into mutation callbacks for admin actions (currently some mutations have no success/error feedback)
 
-#### Breaking: Ring width default change
+---
 
-`ring` now needs explicit width: use `ring-3` instead of `ring`.
+### CSV Export Libraries -- REJECTED
 
-**Impact on this codebase:** 13 occurrences of `ring` across 8 files. Most are `focus:ring-1` (explicit width, no change needed). Check for bare `ring` usage.
+Libraries considered: react-csv, papaparse, export-to-csv
 
-#### Breaking: Space/divide utility selector changes
+**Recommendation: Build a ~30-line utility function using native browser APIs.**
 
-`space-x-*` and `space-y-*` selectors changed for performance. Recommendation: use `gap` with flex/grid.
+**Why no library is needed:**
+1. CSV export is a straightforward string operation: join headers, join rows, create Blob, trigger download
+2. The admin dashboard exports simple tabular data (orders, transactions, users) -- no complex nested structures
+3. Browser APIs (Blob, URL.createObjectURL, anchor click) handle this natively and reliably
+4. All data is already in memory (loaded via TanStack Query) -- no streaming or server-side generation needed
 
-#### Breaking: Custom colors to CSS variables
+**Implementation (zero dependencies):**
+```typescript
+// utils/csv.ts (~30 lines)
+export function exportToCSV(
+  filename: string,
+  headers: string[],
+  rows: (string | number)[][]
+): void {
+  const escapeCSV = (val: string | number): string => {
+    const str = String(val)
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`
+    }
+    return str
+  }
 
-Tailwind 4 uses CSS custom properties for colors. The custom `wow` and `midnight` color palettes will need to be migrated from JS config to CSS `@theme` syntax:
+  const csvContent = [
+    headers.map(escapeCSV).join(','),
+    ...rows.map(row => row.map(escapeCSV).join(','))
+  ].join('\n')
 
-```css
-@theme {
-  --color-wow-gold: #FFD100;
-  --color-wow-alliance: #0078FF;
-  --color-wow-horde: #B30000;
-  --color-wow-bg: #0a0a14;
-  --color-wow-card: #12111f;
-  --color-wow-accent: #1e1a3a;
-  --color-midnight-void: #1a0a2e;
-  --color-midnight-purple: #6b21a8;
-  --color-midnight-ethereal: #a855f7;
-  --color-midnight-deep: #0f0a1a;
-  --color-midnight-blue: #1e1b4b;
-  --color-midnight-silver: #a5b4fc;
-  --color-midnight-crimson: #be123c;
+  // UTF-8 BOM for Excel compatibility
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${filename}_${new Date().toISOString().slice(0, 10)}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
 }
 ```
 
-#### Breaking: Browser requirements
+**Key considerations:**
+- UTF-8 BOM (`\uFEFF`) ensures Excel recognizes the encoding correctly
+- Proper escaping of commas, quotes, and newlines in cell values
+- Date-stamped filename for download organization
+- `URL.revokeObjectURL()` prevents memory leaks
 
-Tailwind 4 requires Safari 16.4+, Chrome 111+, Firefox 128+. Uses `@property` and `color-mix()`.
+---
 
-#### Automated upgrade tool available
+### Sidebar Navigation Libraries -- REJECTED
+
+Libraries considered: react-pro-sidebar, Flowbite React sidebar
+
+**Recommendation: Build custom sidebar with Tailwind CSS.**
+
+**Why:**
+1. The sidebar is a layout component, not a complex widget. It is fundamentally a `<nav>` with links, section headers, and a collapse toggle.
+2. The existing Layout.tsx already implements responsive navigation (desktop nav + mobile hamburger menu). The admin sidebar follows the same pattern but lives inside the admin route, not the global layout.
+3. Tailwind provides all utilities needed: `fixed`/`sticky` positioning, `transition-all duration-300` for collapse animation, `md:block hidden` for responsive behavior, `w-64` / `w-16` for expanded/collapsed states.
+4. The sidebar needs to match the wow-card/midnight-deep theme exactly. Any library would need extensive restyling.
+
+**Implementation pattern:**
+```
+AdminLayout (new wrapper component)
+  +-- Sidebar (fixed left, collapsible)
+  |     +-- Logo/branding section
+  |     +-- Navigation groups (Orders, Finance, Users, Analytics, System)
+  |     +-- Collapse toggle button
+  +-- Main content area (ml-64 or ml-16 based on sidebar state)
+        +-- Breadcrumb bar
+        +-- Active section content (current tab components)
+```
+
+**Key Tailwind patterns:**
+- `transition-[width] duration-300 ease-in-out` for smooth collapse
+- `overflow-hidden whitespace-nowrap` for text hiding on collapse
+- `group hover:` for tooltip-on-hover in collapsed state
+- `sticky top-16` to pin below the existing global header (which is `sticky top-0 z-40`)
+
+---
+
+## Custom Components to Build (No Dependencies)
+
+These replace what libraries would provide, with zero bundle size cost.
+
+| Component | Est. Lines | Purpose | Replaces |
+|-----------|-----------|---------|----------|
+| `AdminLayout.tsx` | ~100 | Sidebar + content area wrapper | n/a (new) |
+| `AdminSidebar.tsx` | ~150 | Collapsible sidebar navigation | react-pro-sidebar |
+| `DataTable.tsx` | ~200 | Shared table with sort/filter/paginate/export | @tanstack/react-table |
+| `useToast.ts` | ~50 | Toast notification hook | react-hot-toast |
+| `csv.ts` | ~30 | CSV export utility | react-csv |
+
+**Total custom code: ~530 lines**
+**Total avoided dependencies: ~35 KB gzipped**
+
+---
+
+## Final Dependency Changes
+
+### Install (2 packages, ~62 KB gzipped total)
 
 ```bash
-npx @tailwindcss/upgrade
+cd frontend
+npm install recharts@^3.7.0 react-is@^19.0.0
 ```
 
-This handles most of the migration: dependency updates, config migration to CSS, and template file updates.
+### Do NOT Install
 
-**Action required:**
-1. Run the official upgrade tool: `npx @tailwindcss/upgrade`.
-2. Replace `tailwindcss` + `autoprefixer` PostCSS plugins with `@tailwindcss/vite` plugin.
-3. Migrate `tailwind.config.js` colors to CSS `@theme` variables.
-4. Update `index.css`: replace `@tailwind` directives with `@import "tailwindcss"`.
-5. Remove `postcss.config.js` (not needed with the Vite plugin).
-6. Find and replace bare `ring` with `ring-3` where applicable.
-7. Estimate: 2-4 hours for this codebase size.
+| Package | Reason |
+|---------|--------|
+| `@tanstack/react-table` | Custom DataTable is simpler for <500 row tables |
+| `react-hot-toast` / `sonner` | Existing NotificationToast component is sufficient |
+| `react-csv` / `papaparse` | Native Blob API handles CSV export in ~30 lines |
+| `react-pro-sidebar` | Custom sidebar with Tailwind is more consistent |
+| `@headlessui/react` | Not needed; existing patterns handle modals/dropdowns |
+| `framer-motion` | CSS transitions/animations are sufficient for sidebar collapse |
+| `lucide-react` / `heroicons` | Continue using inline SVGs (existing pattern); icon libraries add 20-50 KB |
 
-**Sources:**
-- [Tailwind CSS Upgrade Guide](https://tailwindcss.com/docs/upgrade-guide)
+### package.json After Changes
 
----
-
-### 15. Docker / Infrastructure
-
-**Confidence: HIGH**
-
-#### docker-compose.yml: Remove `version` key
-
-The `version: '3.8'` key is deprecated in Docker Compose V2 and produces warnings. It is a no-op.
-
-**Action:** Remove line 1 (`version: '3.8'`).
-
-#### Python base image: 3.11-slim --> 3.12-slim
-
-Both `backend/Dockerfile` and `bot/Dockerfile` use `FROM python:3.11-slim`.
-
-**Python 3.12 changes relevant to this codebase:**
-- `distutils` module removed (was deprecated in 3.10). Should not affect this codebase.
-- Improved error messages (f-string improvements, better tracebacks).
-- Performance improvements (~5% faster on average).
-- No breaking changes for the patterns used in this codebase.
-
-**Action:** Update both Dockerfiles: `FROM python:3.12-slim`.
-
-#### Node.js base image: Consider 22-alpine
-
-The frontend Dockerfile uses `node:20-alpine`. Node 20 is in maintenance LTS until April 2026. Node 22 is active LTS until October 2027.
-
-**Action:** Update to `node:22-alpine` for longer support window. Vite 7 requires Node 20.19+ which both satisfy.
-
----
-
-## Recommended Upgrade Order
-
-The order matters because of dependency chains. Group upgrades into waves to minimize risk.
-
-### Wave 1: Zero-Risk Infrastructure (1 hour)
-
-These changes are purely cosmetic/infra and cannot break application code.
-
-1. **docker-compose.yml**: Remove `version: '3.8'` line.
-2. **Dockerfiles**: Update `FROM python:3.11-slim` to `FROM python:3.12-slim` (backend + bot).
-3. **Frontend Dockerfile**: Update `FROM node:20-alpine` to `FROM node:22-alpine` (both stages).
-
-**Validation:** `docker compose build` succeeds. All containers start.
-
-### Wave 2: Backend Safe Upgrades (30 minutes)
-
-These are drop-in upgrades with no code changes required.
-
-1. **SQLAlchemy**: `sqlalchemy[asyncio]==2.0.25` --> `sqlalchemy[asyncio]==2.0.46`
-2. **asyncpg**: `asyncpg==0.29.0` --> `asyncpg==0.31.0`
-3. **alembic**: `alembic==1.13.1` --> `alembic==1.18.3`
-4. **discord.py**: `discord.py==2.3.2` --> `discord.py==2.6.4`
-5. **aiohttp**: `aiohttp==3.9.1` --> `aiohttp==3.11.x`
-6. **websockets**: `websockets==12.0` --> `websockets==14.x`
-7. **python-multipart**: `python-multipart==0.0.6` --> `python-multipart==0.0.20`
-8. **aiofiles**: `aiofiles==23.2.1` --> latest
-
-**Validation:** Backend starts. API endpoints respond. Bot connects to Discord. WebSocket connections work.
-
-### Wave 3: Backend Breaking Upgrades (2-3 hours)
-
-These require code changes. Do them sequentially.
-
-**Step 3a: Replace python-jose with PyJWT**
-1. Replace `python-jose[cryptography]==3.3.0` with `PyJWT[crypto]==2.10.1` in `backend/requirements.txt`.
-2. Update `backend/app/services/auth.py`:
-   ```python
-   # Old:
-   from jose import JWTError, jwt
-   # ...
-   except JWTError:
-
-   # New:
-   import jwt
-   from jwt.exceptions import InvalidTokenError
-   # ...
-   except (InvalidTokenError, jwt.DecodeError):
-   ```
-3. Test: login flow, token creation, token validation, expired token handling.
-
-**Step 3b: Upgrade httpx**
-1. `httpx==0.26.0` --> `httpx==0.28.1`
-2. No code changes needed for this codebase.
-3. Test: Discord OAuth flow, bot webhook calls, all external API calls.
-
-**Step 3c: Upgrade Pydantic + pydantic-settings**
-1. `pydantic==2.5.3` --> `pydantic==2.12.x`
-2. `pydantic-settings==2.1.0` --> `pydantic-settings==2.7.x`
-3. No code changes required (existing `class Config` pattern still works).
-4. Optional: migrate `class Config` to `model_config = ConfigDict(...)` for modern style.
-5. Test: all schema validation, settings loading, API request/response serialization.
-
-**Step 3d: Upgrade FastAPI + uvicorn**
-1. `fastapi==0.109.0` --> `fastapi==0.128.x`
-2. `uvicorn[standard]==0.27.0` --> `uvicorn[standard]==0.40.x`
-3. Do NOT pin starlette separately -- let FastAPI manage it.
-4. Verify authentication status codes (should be fine with `auto_error=False`).
-5. Test: all API endpoints, WebSocket connections, CORS, file uploads, authentication flows.
-
-### Wave 4: Frontend Safe Upgrades (30 minutes)
-
-1. **@tanstack/react-query**: `^5.14.0` --> `^5.x` latest (minor bump, no breaking changes).
-2. **TypeScript**: `^5.9.3` --> latest 5.x.
-3. **@vitejs/plugin-react**: Update to latest v4.x.
-
-**Validation:** `npm run build` succeeds. Dev server works.
-
-### Wave 5: React + Router Upgrade (2-3 hours)
-
-**Step 5a: React 18.3 (deprecation warnings)**
-1. Update to `react@18.3.x` and `react-dom@18.3.x`.
-2. Run app, check console for deprecation warnings.
-3. Fix any warnings.
-
-**Step 5b: React 19**
-1. Run codemod: `npx codemod@latest react/19/migration-recipe`
-2. Update `react`, `react-dom`, `@types/react`, `@types/react-dom`.
-3. Test: all pages render, context providers work, lazy loading works.
-
-**Step 5c: react-router 7**
-1. Update to latest `react-router-dom@6.x`.
-2. Enable future flags in `<BrowserRouter>`: `future={{ v7_startTransition: true, v7_relativeSplatPath: true, v7_fetcherPersist: true }}`.
-3. Test with flags enabled.
-4. `npm uninstall react-router-dom && npm install react-router@latest`
-5. Find and replace all imports: `'react-router-dom'` --> `'react-router'`.
-6. Test: all navigation, route params, redirects.
-
-### Wave 6: Tailwind CSS 4 + Vite 7 (3-4 hours)
-
-This is the riskiest wave. Do it last, on a separate branch.
-
-**Step 6a: Vite 5 --> 6 --> 7**
-1. Update `vite` to latest 7.x.
-2. Update `@vitejs/plugin-react` to v7-compatible version.
-3. Verify `manualChunks` in vite.config.ts still works.
-4. Test: dev server, production build.
-
-**Step 6b: Tailwind CSS 3 --> 4**
-1. Run `npx @tailwindcss/upgrade` in the frontend directory.
-2. Install `@tailwindcss/vite` plugin.
-3. Update `vite.config.ts` to add the Tailwind plugin.
-4. Migrate custom colors from `tailwind.config.js` to CSS `@theme` (if the upgrade tool doesn't handle it).
-5. Update `index.css` directives.
-6. Remove `postcss.config.js` and `tailwind.config.js` (if fully migrated).
-7. Remove `autoprefixer` and `postcss` from devDependencies.
-8. Find bare `ring` usage and replace with `ring-3`.
-9. Test: every page visually -- colors, spacing, hover states, responsive breakpoints.
-
----
-
-## Dependencies NOT to Upgrade (and Why)
-
-| Package | Current | Recommendation | Reason |
-|---------|---------|---------------|--------|
-| `pywebpush` | 1.14.0 | Stay or minor bump | Stable, rarely changes |
-| Node.js (Dockerfile) | 20-alpine | Upgrade to 22-alpine, not higher | 22 is LTS; odd versions are unstable |
-
----
-
-## Upgrade Risk Matrix
-
-| Wave | Risk | Rollback Ease | Time | Dependencies |
-|------|------|---------------|------|-------------|
-| Wave 1: Infra | NONE | Easy (revert Dockerfiles) | 1h | None |
-| Wave 2: Safe Backend | LOW | Easy (revert requirements.txt) | 30min | Wave 1 |
-| Wave 3: Breaking Backend | MEDIUM | Moderate (code changes) | 2-3h | Wave 2 |
-| Wave 4: Safe Frontend | LOW | Easy (revert package.json) | 30min | None |
-| Wave 5: React + Router | MEDIUM | Moderate (codemod reversible) | 2-3h | Wave 4 |
-| Wave 6: Tailwind + Vite | HIGH | Hard (config rewrite) | 3-4h | Wave 5 |
-
-**Total estimated time:** 10-12 hours of focused work, plus testing.
-
----
-
-## Test Strategy Per Wave
-
-| Wave | What to Test |
-|------|-------------|
-| Wave 1 | Containers build and start. Services communicate. |
-| Wave 2 | DB queries work. Bot connects. WebSockets connect. |
-| Wave 3 | Auth flow (login/logout/token refresh). All API endpoints. Discord OAuth. Bot webhook calls. |
-| Wave 4 | Frontend builds. Dev server starts. |
-| Wave 5 | All page routes load. Navigation works. Auth callback works. |
-| Wave 6 | Visual regression on EVERY page. Colors, spacing, hover, responsive. Production build size. |
-
----
-
-## Final Requirements Files (Target State)
-
-### backend/requirements.txt
-```
-fastapi==0.128.0
-uvicorn[standard]==0.40.0
-sqlalchemy[asyncio]==2.0.46
-asyncpg==0.31.0
-pydantic==2.12.0
-pydantic-settings==2.7.1
-PyJWT[crypto]==2.10.1
-httpx==0.28.1
-python-multipart==0.0.20
-alembic==1.18.3
-websockets==14.2
-aiofiles==24.1.0
-pywebpush==1.14.0
-aiohttp==3.11.11
-```
-
-### bot/requirements.txt
-```
-discord.py==2.6.4
-python-dotenv==1.0.0
-aiohttp==3.11.11
-asyncpg==0.31.0
-sqlalchemy[asyncio]==2.0.46
-```
-
-### frontend/package.json (dependencies)
 ```json
 {
   "dependencies": {
-    "@tanstack/react-query": "^5.66.0",
-    "axios": "^1.7.9",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-helmet-async": "^2.0.5",
-    "react-router": "^7.1.0"
+    "@tanstack/react-query": "^5.90.20",
+    "axios": "^1.13.4",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-is": "^19.0.0",
+    "react-router": "^7.13.0",
+    "recharts": "^3.7.0"
   },
   "devDependencies": {
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@tailwindcss/vite": "^4.0.0",
-    "@vitejs/plugin-react": "^4.3.0",
-    "tailwindcss": "^4.0.0",
-    "typescript": "^5.7.0",
-    "vite": "^7.0.0"
+    "@playwright/test": "^1.58.1",
+    "@types/react": "^19.2.11",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.3",
+    "autoprefixer": "^10.4.24",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^3.4.0",
+    "typescript": "^5.9.3",
+    "vite": "^5.0.8"
   }
 }
 ```
 
-Note: `autoprefixer` and `postcss` are removed (handled by `@tailwindcss/vite`).
+---
+
+## Recharts Integration Strategy
+
+### Theming
+
+Recharts accepts color props on individual chart elements. Map to existing Tailwind theme colors:
+
+```typescript
+// constants/chartTheme.ts
+export const CHART_COLORS = {
+  primary: '#FFD100',    // wow-gold
+  secondary: '#a855f7',  // midnight-ethereal
+  tertiary: '#0078FF',   // wow-alliance (blue)
+  success: '#4ade80',    // green-400
+  danger: '#f87171',     // red-400
+  muted: '#6b7280',      // gray-500
+  background: '#0f0a1a', // midnight-deep
+  grid: '#1e1a3a',       // wow-accent
+  text: '#9ca3af',       // gray-400
+}
+
+export const CHART_TOOLTIP_STYLE = {
+  backgroundColor: '#12111f', // wow-card
+  border: '1px solid rgba(107, 33, 168, 0.3)', // midnight-purple/30
+  borderRadius: '8px',
+  color: '#ffffff',
+}
+```
+
+### Chart Types Needed
+
+Based on current AnalyticsTab data:
+
+| Data | Current Display | Target Chart | Recharts Component |
+|------|----------------|-------------|-------------------|
+| Daily Revenue | CSS div bars | Bar chart with tooltip | `<BarChart>` + `<Bar>` |
+| Orders by Hour | CSS div bars | Area chart (smooth) | `<AreaChart>` + `<Area>` |
+| Orders by Day | CSS div bars | Bar chart | `<BarChart>` + `<Bar>` |
+| Revenue by Category | CSS progress bars | Pie/donut chart | `<PieChart>` + `<Pie>` |
+| Top Services | Ranked list | Keep as list (better UX) | n/a |
+| Cohort Retention | HTML table | Keep as table (better UX) | n/a |
+
+### Responsive Behavior
+
+Recharts `<ResponsiveContainer>` handles responsive sizing automatically:
+
+```tsx
+<ResponsiveContainer width="100%" height={200}>
+  <BarChart data={data}>
+    {/* chart contents */}
+  </BarChart>
+</ResponsiveContainer>
+```
+
+On mobile (<768px), reduce chart height and hide less important elements:
+
+```tsx
+<ResponsiveContainer width="100%" height={isMobile ? 150 : 250}>
+  <BarChart data={data}>
+    <XAxis dataKey="date" tick={{ fontSize: isMobile ? 10 : 12 }} />
+    {!isMobile && <Legend />}
+    <Tooltip />
+    <Bar dataKey="revenue" fill={CHART_COLORS.primary} />
+  </BarChart>
+</ResponsiveContainer>
+```
+
+---
+
+## Tailwind Configuration -- No Changes Needed
+
+The existing `tailwind.config.js` already provides all custom colors and utilities needed for the dashboard redesign. The `wow` and `midnight` color namespaces cover:
+
+- **Backgrounds:** `bg-wow-bg`, `bg-wow-card`, `bg-wow-accent`, `bg-midnight-deep`, `bg-midnight-void`
+- **Text:** `text-wow-gold`, `text-midnight-silver`, `text-midnight-ethereal`
+- **Borders:** `border-midnight-purple`, `border-midnight-void`
+- **Gradients:** `bg-midnight-gradient`, `bg-midnight-radial`, `bg-void-glow`
+
+Additional Tailwind config for the sidebar (add to `tailwind.config.js` extend section if not already supported):
+
+```javascript
+// Only if needed for sidebar collapse animation
+extend: {
+  transitionProperty: {
+    'width': 'width',
+    'spacing': 'margin, padding',
+  }
+}
+```
+
+The existing `index.css` already defines custom animations (`slide-in`, `fade-in`, `bounce-in`) that can be reused for sidebar transitions.
+
+---
+
+## Bundle Size Impact Assessment
+
+| Item | Gzipped Size | Justification |
+|------|-------------|---------------|
+| recharts | ~60 KB | Replaces manual CSS charts with interactive, accessible, tooltipped charts. Major UX upgrade. |
+| react-is | ~2 KB | Required peer dep for recharts. Negligible. |
+| Custom components | 0 KB | Built from existing patterns and Tailwind. |
+| **Total addition** | **~62 KB** | Acceptable for an admin-only dashboard (not customer-facing critical path). |
+
+**Mitigation:** The admin dashboard is a separate route (`/admin`). With code splitting (React.lazy + Suspense, already used in the codebase), recharts is only loaded when an admin navigates to the analytics section. No impact on customer-facing page load.
 
 ---
 
 ## Sources
 
-### Official Documentation
-- [FastAPI Release Notes](https://fastapi.tiangolo.com/release-notes/)
-- [FastAPI 401 vs 403 Guide](https://fastapi.tiangolo.com/how-to/authentication-error-status-code/)
-- [SQLAlchemy 2.0 Changelog](https://www.sqlalchemy.org/changelog/CHANGES_2_0_44)
-- [Pydantic Changelog](https://docs.pydantic.dev/latest/changelog/)
-- [Uvicorn Release Notes](https://uvicorn.dev/release-notes/)
-- [discord.py Changelog](https://discordpy.readthedocs.io/en/latest/whats_new.html)
-- [Alembic Changelog](https://alembic.sqlalchemy.org/en/latest/changelog.html)
-- [httpx Changelog](https://github.com/encode/httpx/blob/master/CHANGELOG.md)
-- [React 19 Upgrade Guide](https://react.dev/blog/2024/04/25/react-19-upgrade-guide)
-- [React Router v6 to v7 Upgrade](https://reactrouter.com/upgrading/v6)
-- [Vite 7 Announcement](https://vite.dev/blog/announcing-vite7)
-- [Vite Migration from v5](https://v6.vite.dev/guide/migration)
-- [Vite Migration from v6](https://vite.dev/guide/migration)
-- [Tailwind CSS Upgrade Guide](https://tailwindcss.com/docs/upgrade-guide)
+### Verified (HIGH confidence)
+- [Recharts GitHub Releases](https://github.com/recharts/recharts/releases) -- v3.7.0 confirmed as latest stable
+- [Recharts package.json (main branch)](https://github.com/recharts/recharts/blob/main/package.json) -- React 19 in peerDependencies confirmed
+- [Recharts React 19 Issue #4558](https://github.com/recharts/recharts/issues/4558) -- closed as completed
+- [Recharts React 19.2.3 Issue #6857](https://github.com/recharts/recharts/issues/6857) -- confirmed Preact-only, standard React works
+- [TanStack Table GitHub](https://github.com/TanStack/table) -- v8.21.3, headless approach
+- [react-is npm](https://www.npmjs.com/package/react-is) -- v19.2.3 available
+- Existing codebase analysis (AdminDashboard.tsx, AnalyticsTab.tsx, OrdersTab.tsx, NotificationToast.tsx, NotificationBell.tsx, Layout.tsx, index.css, tailwind.config.js, package.json)
 
-### Community / Discussion
-- [FastAPI Discussion #9587 -- python-jose deprecation](https://github.com/fastapi/fastapi/discussions/9587)
-- [pydantic-settings GitHub Releases](https://github.com/pydantic/pydantic-settings/releases)
-- [asyncpg GitHub Releases](https://github.com/MagicStack/asyncpg/releases)
+### Community (MEDIUM confidence)
+- [Bundlephobia recharts](https://bundlephobia.com/package/recharts) -- ~60 KB gzipped estimate
+- [LogRocket React Chart Libraries 2025](https://blog.logrocket.com/best-react-chart-libraries-2025/) -- recharts vs alternatives comparison
+- [Bundlephobia @tanstack/react-table](https://bundlephobia.com/package/@tanstack/react-table) -- ~15 KB gzipped
+- [React Data Grid Bundle Size Comparison 2025](https://www.simple-table.com/blog/react-data-grid-bundle-size-comparison)
+- [DEV.to: CSV Export Without Libraries](https://dev.to/graciesharma/implementing-csv-data-export-in-react-without-external-libraries-3030)

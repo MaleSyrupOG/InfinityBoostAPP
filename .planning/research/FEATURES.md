@@ -1,622 +1,521 @@
-# Feature Landscape: Multi-Booster Order System
+# Feature Landscape: Admin Dashboard Redesign
 
-**Domain:** WoW boosting platform -- group order management
-**Researched:** 2026-02-03
-**Confidence:** MEDIUM (codebase analysis HIGH, external patterns MEDIUM, Discord UX patterns MEDIUM)
+**Domain:** Service marketplace admin dashboard -- order, payment, user, and analytics management
+**Researched:** 2026-02-05
+**Confidence:** HIGH (codebase analysis HIGH, UX patterns HIGH, dashboard design best practices MEDIUM-HIGH)
 
 ---
 
-## Current System Analysis
+## Current State Analysis
 
-Before defining features, the current data model and flow constraints must be documented because every multi-booster feature is additive to an existing live system.
+### Existing Dashboard Structure
 
-### Current Order Model (Single Booster)
+The admin dashboard currently has **14 tabs** managed as a flat tab bar with `useState<AdminTab>` in `AdminDashboard.tsx` (172 lines). Each tab is a separate component under `pages/admin/tabs/`. The top-level dashboard shows 4 stat cards (total orders, today's orders, pending orders, server revenue).
 
-```
-Order
-  - booster_id: UUID FK -> users.id (nullable, single booster)
-  - roll_winner_id: UUID FK -> users.id (nullable)
-  - status: PENDING -> CONFIRMED -> ROLLING -> IN_PROGRESS -> COMPLETED
-  - total_gold: BigInteger
-  - discord_channel_id: str (one ticket channel per order)
-```
+### Identified UX Gaps (Audited from Codebase)
 
-**Critical constraint:** `booster_id` is a single FK. The entire payout system, roll system, ticket system, and admin commands assume one booster per order. This is the fundamental schema change required.
+| Gap | Location | Impact |
+|-----|----------|--------|
+| No at-a-glance action items | AdminDashboard.tsx top section | Admin must click through tabs to find pending work |
+| No global search | AdminDashboard.tsx | Cannot quickly find an order, user, or transaction by ID/name |
+| No column sorting | All table tabs | Cannot sort orders by date, gold amount, status |
+| `window.confirm()` for destructive actions | ApplicationsTab.tsx L172, L275; UsersTab.tsx L182; OperationsTab.tsx L193 | Browser-native dialog is jarring, provides no context, not styleable |
+| No pagination on most tables | OrdersTab (hardcoded page_size=100), BoosterPaysTab, TransactionsTab, ReviewsTab | Performance degrades with data growth; no navigation for large datasets |
+| CSS-only charts | AnalyticsTab.tsx (div-based bar charts) | No interactivity, no tooltips on mobile, limited visual fidelity |
+| No toast/feedback system | All mutation actions | Mutations succeed silently; only error states show inline banners |
+| 14 flat tabs with no grouping | AdminDashboard.tsx TAB_ORDER | Cognitive overload; no visual hierarchy for tab importance |
+| No keyboard navigation | All tabs | Admin must click through UI for every action |
+| UsersTab has search but others do not | Only UsersTab.tsx has `userSearch` state | Inconsistent search UX across tabs |
+| No URL state for active tab | `useState('orders')` | Refreshing page loses tab position; cannot share deep links |
+| Audit log details truncated | AuditLogTab.tsx L110 | Details shown as `JSON.stringify().substring(0,50)...` with title tooltip only |
+| No date range filtering on transactions | TransactionsTab.tsx | Cannot filter transactions by date range |
+| Orders fetched with hardcoded `page_size: 100` | OrdersTab.tsx L51 | Will break with scale; no indication of total records |
 
-### Current Payout Model
+### Tab Functionality Assessment
 
-```
-Booster: 65% of total_gold
-Advertiser (if present): 30% of total_gold
-Server (no advertiser): 35% of total_gold
-Server (with advertiser): 5% of total_gold
-```
+| Tab | Has Filter | Has Search | Has Pagination | Has Sort | Confirmation Pattern |
+|-----|-----------|-----------|----------------|----------|---------------------|
+| Orders | Status dropdown | No | No (page_size=100) | No | None (Cancel is unconfirmed) |
+| Booster Pays | No | No | No | No | None |
+| Advertiser Pays | No | No | No | No | None |
+| Users | Role dropdown | Text search | No | No | `window.confirm()` for delete |
+| Applications | Status dropdown | No | No | No | `window.confirm()` for delete |
+| Reviews | No | No | No | No | None |
+| Services | -- | -- | -- | -- | -- |
+| Transactions | No | No | No | No | None |
+| Analytics | Time period select | No | N/A | N/A | None |
+| Operations | Time period, status | No | No | No | `window.confirm()` for SLA delete |
+| Audit Log | Action, resource type | No | Yes (25/page) | No | None |
+| Webhooks | -- | -- | -- | -- | -- |
+| Bulk Import | -- | -- | -- | -- | -- |
+| Stats | N/A | N/A | N/A | N/A | N/A |
 
-All payout calculations reference `order.booster_id` (singular) and `order.total_gold`. The `BoosterPayment` model ties one booster to one payment record.
-
-### Current Roll Flow
-
-1. Background task detects `CONFIRMED` orders without `booster_id`
-2. Posts embed with Roll button to order channel
-3. Boosters click Roll -> backend registers roll (1-100)
-4. 10 seconds after first roll, highest roll wins
-5. Winner becomes `order.booster_id`, status -> `IN_PROGRESS`
-6. Single ticket channel created with winner + customer
-
-### Service Categories Requiring Multiple Boosters
-
-| Category | Team Size | Players Needed | Boosters Needed |
-|----------|-----------|----------------|-----------------|
-| MYTHIC_PLUS | 5-player dungeon | 5 total | 4 boosters + 1 customer |
-| PVP (3v3) | 3-player arena | 3 total | 2 boosters + 1 customer |
-| PVP (2v2) | 2-player arena | 2 total | 1 booster + 1 customer |
-| RAID | 10-25 players | varies | Out of scope for v1 |
-| LEVELING | Solo | 1 | 1 booster (no change) |
-| ACHIEVEMENT | Solo/varies | 1 | 1 booster (no change) |
-
-**Implication:** Multi-booster is only needed for specific service configurations. The system must support BOTH single-booster and multi-booster orders simultaneously. The `required_boosters` count should be derivable from service category + options (e.g., PvP bracket).
+**Key insight:** Only AuditLogTab has proper pagination. Only UsersTab has text search. No tab has column sorting. Three tabs use `window.confirm()`. Zero tabs provide success feedback after mutations.
 
 ---
 
 ## Table Stakes
 
-Features required for multi-booster to be minimally functional. Missing any of these means the feature cannot ship.
+Features users expect from any modern admin dashboard. Missing these makes the dashboard feel unfinished or frustrating.
 
-| # | Feature | Why Expected | Complexity | Confidence |
-|---|---------|--------------|------------|------------|
-| T1 | **OrderBooster junction table** | Cannot assign multiple boosters to one order with a single FK | Medium | HIGH |
-| T2 | **Service-level booster count configuration** | System must know how many boosters an order needs (4 for M+, 2 for 3v3, 1 for solo) | Low | HIGH |
-| T3 | **Group assembly state machine** | Need to track whether group is forming, ready, or failed -- separate from order status | High | HIGH |
-| T4 | **Lead booster designation** | One booster wins roll and recruits others -- the "lead" has accountability for filling the group | Low | HIGH |
-| T5 | **Invitation flow (invite/accept/decline)** | Lead must invite specific boosters; invitees must accept or decline | High | HIGH |
-| T6 | **Group readiness gate** | Order cannot transition to IN_PROGRESS until all booster slots are filled | Medium | HIGH |
-| T7 | **Equal payout split calculation** | `booster_share = (total_gold * 0.65) / num_boosters` for each booster | Medium | HIGH |
-| T8 | **Multi-booster ticket channel** | Ticket must include ALL assigned boosters, not just one | Medium | HIGH |
-| T9 | **Backward compatibility with single-booster orders** | Solo services (leveling, 2v2, achievements) must continue working unchanged | Medium | HIGH |
-| T10 | **Discord notification for all group members** | Each booster in the group must receive DM notifications for assignment, payout, completion | Low | HIGH |
+### TS-1: Confirmation Dialog Component (Replace window.confirm)
+
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | `window.confirm()` is unstyled, provides no context, blocks the thread, and is inconsistent with the app's dark theme. Every modern admin panel uses styled confirmation modals. |
+| **Complexity** | Low |
+| **Existing Deps** | ApplicationsTab (2 uses), UsersTab (1 use), OperationsTab (1 use), OrdersTab Cancel button (0 confirmation currently -- worse) |
+| **UX Pattern** | Red-tinted destructive button with specific action label ("Delete Application" not "OK"), optional reason field for bans/deletes. For reversible actions (status changes), consider undo-toast instead of modal. |
+| **Confidence** | HIGH |
+
+**Implementation:** Single reusable `ConfirmDialog` component. Props: `title`, `description`, `confirmLabel`, `variant` (danger/warning), `onConfirm`, `onCancel`. Replaces all `window.confirm()` calls and adds confirmation to currently unprotected destructive actions (Order Cancel).
+
+**Sources:** [NN/g Confirmation Dialogs](https://www.nngroup.com/articles/confirmation-dialog/), [Smashing Magazine: Dangerous Actions](https://www.smashingmagazine.com/2024/09/how-manage-dangerous-actions-user-interfaces/), [UX Psychology: Destructive Modals](https://uxpsychology.substack.com/p/how-to-design-better-destructive)
 
 ---
 
-## Detailed Feature Specifications
+### TS-2: Toast Notification System
 
-### T1: OrderBooster Junction Table
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | Mutations (assign booster, cancel order, approve application, mark paid) succeed silently. Admin gets no visual confirmation that an action worked. This is the most common UX complaint for admin dashboards. |
+| **Complexity** | Low |
+| **Existing Deps** | All mutation hooks across all tabs |
+| **UX Pattern** | Non-blocking toast at bottom-right. Success (green), error (red), warning (yellow). Auto-dismiss after 4-5 seconds. Stack up to 3. |
+| **Confidence** | HIGH |
 
-**Data model change:**
+**Recommendation:** Use `sonner` (2.4KB, zero-config, supports dark mode). Alternatives: `react-hot-toast` (lightweight) or `react-toastify` (feature-rich). For this project's scale, `sonner` is optimal -- minimal bundle impact, excellent defaults, and the author (Emil Kowalski) is the shadcn/ui ecosystem standard.
 
-```
-NEW TABLE: order_boosters
-  - id: UUID PK
-  - order_id: UUID FK -> orders.id
-  - user_id: UUID FK -> users.id
-  - role: ENUM (lead, member)
-  - status: ENUM (invited, accepted, declined, removed)
-  - invited_at: DateTime
-  - responded_at: DateTime (nullable)
-  - payout_amount: BigInteger (nullable, calculated when order completes)
-  - UNIQUE(order_id, user_id)
+**Sources:** [LogRocket: React Toast Libraries 2025](https://blog.logrocket.com/react-toast-libraries-compared-2025/), [react-hot-toast](https://react-hot-toast.com/)
 
-MODIFY TABLE: orders
-  - KEEP booster_id (for backward compat with single-booster orders, or repurpose as lead_booster_id)
-  - ADD: required_boosters: Integer (default 1)
-  - ADD: group_status: ENUM (not_applicable, assembling, ready, disbanded)
-```
+---
 
-**Migration strategy:** The existing `booster_id` FK on orders should be preserved as `lead_booster_id` (rename via Alembic migration). When `required_boosters = 1`, the system behaves exactly as today. When `required_boosters > 1`, the junction table is the source of truth for who is on the order.
+### TS-3: Data Table Sorting
 
-**Why this approach:** A junction table is the standard relational pattern for many-to-many relationships. Storing multiple booster IDs in a JSONB column would break referential integrity, make joins difficult, and prevent proper indexing. The junction table also naturally supports per-booster status tracking (invited/accepted/declined) and per-booster payout records.
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | Admin cannot sort orders by date, gold amount, or status. Cannot sort transactions by amount. Cannot sort users by join date. Sorting is the most fundamental data table interaction. |
+| **Complexity** | Medium |
+| **Existing Deps** | OrdersTab, TransactionsTab, UsersTab, BoosterPaysTab, ApplicationsTab |
+| **UX Pattern** | Clickable column headers. Click once for ascending, again for descending, third click clears sort. Visual indicator (arrow icon) on active sort column. Bold headers as scan anchor. |
+| **Confidence** | HIGH |
 
-**Confidence:** HIGH -- standard relational modeling, no external verification needed.
+**Implementation approach:** Two options:
+1. **Client-side sort** (simpler): Sort the fetched array in the component. Works well for datasets under ~500 rows. Already fetching all data in most tabs.
+2. **Server-side sort** (scalable): Pass `sort_by` and `sort_order` query params to backend. Required when pagination is server-side.
 
-### T2: Service-Level Booster Count Configuration
+**Recommendation:** Start with client-side sorting since most tabs already load all data. When pagination is added (TS-4), transition high-volume tabs (Orders, Transactions, Audit Log) to server-side sort.
 
-**Data model change:**
+**Sources:** [Pencil & Paper: Data Table UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-enterprise-data-tables), [NN/g: Data Tables User Tasks](https://www.nngroup.com/articles/data-tables/)
 
-```
-MODIFY TABLE: services
-  - ADD: default_boosters_required: Integer (default 1)
+---
 
-MODIFY TABLE: service_options (or add to selected_options logic)
-  - Some options may change booster count (e.g., PvP bracket: 2v2 = 1 booster, 3v3 = 2 boosters)
-```
+### TS-4: Pagination on All Data Tables
 
-**Logic:** When an order is created, `required_boosters` is derived from:
-1. Service's `default_boosters_required` (e.g., MYTHIC_PLUS = 4)
-2. Option overrides (e.g., PvP bracket selection changes the count)
-3. Admin override (admin can manually set booster count for custom orders)
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | OrdersTab hardcodes `page_size: 100`. TransactionsTab hardcodes `page_size: 100`. As the platform grows, loading 100+ records without pagination causes slow renders and makes locating specific records difficult. |
+| **Complexity** | Medium |
+| **Existing Deps** | AuditLogTab already has pagination (25/page with Previous/Next). Backend already supports `limit`/`offset` params on most list endpoints. |
+| **UX Pattern** | Default 25 rows per page. Show "1-25 of 142" indicator. Previous/Next buttons. Optional page size selector (10, 25, 50). Avoid infinite scroll -- admin needs deterministic record location. |
+| **Confidence** | HIGH |
 
-**Confidence:** HIGH -- simple integer column addition, follows existing service option pattern.
+**Implementation:** Extract a reusable `Pagination` component from AuditLogTab's existing implementation. Apply to OrdersTab, TransactionsTab, BoosterPaysTab, ApplicationsTab, and UsersTab. Backend endpoints already support `limit`/`offset` -- just need to wire them up.
 
-### T3: Group Assembly State Machine
+**Sources:** [Pencil & Paper: Data Table UX](https://www.pencilandpaper.io/articles/ux-pattern-analysis-enterprise-data-tables), [Data Table UX: 5 Rules of Thumb](https://mannhowie.com/data-table-ux)
 
-The group assembly lifecycle is orthogonal to the order status lifecycle and should be tracked separately.
+---
 
-**States:**
+### TS-5: URL-Persisted Tab State
 
-```
-NOT_APPLICABLE  -- Single-booster order, no group assembly needed
-ASSEMBLING      -- Lead booster won roll, inviting members
-READY           -- All slots filled, all members accepted
-IN_PROGRESS     -- Group is actively boosting (mirrors order.status)
-DISBANDED       -- Group fell apart (too many declines, lead abandoned)
-```
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | Refreshing the page always resets to the Orders tab. Admin cannot bookmark or share a link to a specific tab. Browser back/forward does not navigate between tabs. |
+| **Complexity** | Low |
+| **Existing Deps** | AdminDashboard.tsx `useState<AdminTab>('orders')` |
+| **UX Pattern** | Reflect active tab in URL: `/admin/orders`, `/admin/users`, `/admin/analytics`. Use `react-router` route params or search params. Browser back button returns to previous tab. |
+| **Confidence** | HIGH |
 
-**State transitions:**
+**Implementation:** Two approaches:
+1. **Route-based:** Define child routes under `/admin/:tab`. Simplest with react-router v7. Each tab becomes a route.
+2. **Search-param-based:** `/admin?tab=orders`. Lower migration effort, tabs remain as components within a single route.
 
-```
-Order confirmed + required_boosters = 1:
-  group_status = NOT_APPLICABLE (skip group assembly entirely)
+**Recommendation:** Route-based (`/admin/orders`) because it enables code-splitting per tab (lazy loading), proper browser navigation, and better bookmarkability. react-router v7 supports this natively with `<Outlet>` and nested routes.
 
-Order confirmed + required_boosters > 1:
-  Roll winner assigned as lead -> group_status = ASSEMBLING
+---
 
-ASSEMBLING:
-  Lead invites booster -> OrderBooster row created (status=invited)
-  Booster accepts -> OrderBooster.status = accepted
-  Booster declines -> OrderBooster.status = declined, slot reopened
-  All slots filled (all accepted) -> group_status = READY
-  Timeout (configurable, e.g., 30 min) without full group -> WARN lead
-  Extended timeout (e.g., 2 hours) -> admin notified, option to DISBAND
-  Lead explicitly abandons -> group_status = DISBANDED
+### TS-6: Tab Search / Filtering Per Table
 
-READY:
-  Admin or lead confirms start -> order.status = IN_PROGRESS, group_status = IN_PROGRESS
-  Member drops before start -> group_status = ASSEMBLING (slot reopened)
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | Only UsersTab has text search. Admin cannot search for an order by order number, a transaction by character name, or an application by Discord username. For any table with more than 20 rows, search is essential. |
+| **Complexity** | Medium |
+| **Existing Deps** | UsersTab already implements client-side search pattern |
+| **UX Pattern** | Text input above each table. Filters visible rows in real-time. Placeholder text indicates searchable fields: "Search by order number, customer, character..." |
+| **Confidence** | HIGH |
 
-DISBANDED:
-  Admin can re-roll the order or manually assign
-  Order returns to CONFIRMED status for fresh roll
-```
+**Priority tables for search:**
+1. **OrdersTab** -- Search by order number, customer name, character name, booster name
+2. **TransactionsTab** -- Search by order number, character, realm
+3. **ApplicationsTab** -- Search by Discord username, character name
+4. **BoosterPaysTab** -- Search by booster name, order number
 
-**Key edge cases:**
+---
 
-1. **Lead booster goes AFK during assembly:** Timeout mechanism required. After configurable period (suggest 30 min), send reminder. After extended period (suggest 2 hours), notify admin.
-2. **All invited boosters decline:** Lead must be able to invite different boosters. No artificial limit on invite count, only on concurrent pending invites per slot.
-3. **Booster accepts then changes mind:** An "accepted" member can be removed by lead or admin. This returns the slot to open.
-4. **Lead wants to replace themselves:** Not supported in v1. If lead cannot participate, admin disbands and re-rolls.
+### TS-7: Action Items / Pending Work Summary
 
-**Confidence:** HIGH -- state machine is a well-understood pattern. The specific timeout values will need tuning in production.
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | The dashboard's 4 stat cards (total orders, today, pending, revenue) show counts but do not surface actionable items. Admin must click into each tab to discover what needs attention. The whole point of a dashboard is answering "What do I need to do right now?" |
+| **Complexity** | Medium |
+| **Existing Deps** | Backend already returns order counts by status, application stats (pending count), dispute stats (open count), booster earnings (unpaid totals) |
+| **UX Pattern** | Replace or augment the stat cards section with an "Action Items" or "Needs Attention" widget. Group by urgency. Each item is clickable and navigates to the relevant tab with the right filter applied. |
+| **Confidence** | HIGH |
 
-### T4: Lead Booster Designation
-
-**Mechanism:** The roll winner becomes the lead. Lead booster responsibilities:
-- Recruit other boosters from the server's booster roster
-- Coordinate group start time
-- Accountable for group completion
-
-**Data representation:** `OrderBooster.role = 'lead'` for one record, `'member'` for the rest.
-
-**Discord UX:** Lead gets a special embed in the ticket showing their recruitment panel. Only the lead (and admins) can invite boosters to the group.
-
-**Confidence:** HIGH -- maps directly to how WoW boosting communities operate (lead recruiter model). Verified by WoW community patterns: DAWN Boosting, Boosting Buddies, and similar gold-only communities all use a lead-recruiter model where one organizer fills the group.
-
-### T5: Invitation Flow
-
-**User story:** Lead booster wins roll for a 4-booster M+ order. A recruitment panel appears in the order ticket. Lead clicks "Invite Booster" and selects from online boosters. Selected booster receives a DM with Accept/Decline buttons. If they accept, they are added to the group. If they decline, lead can invite someone else.
-
-**Discord interaction design:**
-
-```
-RECRUITMENT PANEL (in order ticket channel):
-  Embed showing:
-    - Order details (service, character, region, gold)
-    - Slots: [Lead: @LeadName] [Slot 2: OPEN] [Slot 3: OPEN] [Slot 4: OPEN]
-    - Pending invites: @Booster1 (waiting...)
-  Buttons:
-    - [Invite Booster] -> Opens select menu of available boosters
-    - [Ready to Start] -> Disabled until all slots filled, then confirms group
-
-INVITE DM (sent to invited booster):
-  Embed showing:
-    - Order details
-    - Lead booster name
-    - Per-booster earnings: (total_gold * 0.65) / required_boosters
-  Buttons:
-    - [Accept] -> Adds to group, updates recruitment panel
-    - [Decline] -> Frees slot, updates recruitment panel
-  Timeout: 5 minutes. If no response, auto-decline.
-
-RECRUITMENT PANEL UPDATES (after each accept/decline):
-  Embed edited to show current roster state
-  When all slots filled: "Ready to Start" button becomes enabled
-```
-
-**Implementation considerations:**
-
-1. **Persistent views required.** The recruitment panel and invite DMs use buttons that must survive bot restarts. Use discord.py `DynamicItem` with custom_id patterns like `group_invite_accept:{order_id}:{user_id}`.
-2. **Booster selection.** The "Invite Booster" select menu should show boosters who are:
-   - Available (`is_available = True`)
-   - Not already in this group
-   - Not already invited (pending)
-   - Have the BOOSTER role in Discord
-3. **Concurrency.** If lead invites Booster A and B simultaneously, both accept -- system must handle race conditions. The junction table UNIQUE constraint on (order_id, user_id) prevents duplicates. If more acceptances come in than open slots, last-write-wins with a friendly "Group is already full" message.
-4. **DM failures.** If the bot cannot DM a booster (DMs disabled), the invite fails immediately with feedback to the lead.
-
-**Confidence:** HIGH for the interaction model. MEDIUM for DynamicItem implementation specifics -- discord.py 2.4+ supports this pattern per official examples, but integration testing is needed.
-
-### T6: Group Readiness Gate
-
-**Rule:** `order.status` cannot transition from `ROLLING/CONFIRMED` to `IN_PROGRESS` unless:
-- `required_boosters = 1` AND `booster_id` is set (existing behavior), OR
-- `required_boosters > 1` AND `group_status = READY` (all slots accepted)
-
-**Enforcement points:**
-1. Backend API: `PATCH /bot/orders/{order_number}` must validate group completeness before allowing `status = in_progress`
-2. Bot background task: The check_orders_task must not auto-start multi-booster orders until group is ready
-3. Admin override: Admin can force-start with partial group (emergency use, logged in audit)
-
-**Confidence:** HIGH -- simple guard condition on an existing state transition.
-
-### T7: Equal Payout Split
-
-**Formula:**
-
-```
-For a completed multi-booster order:
-  booster_share = floor(total_gold * 0.65 / required_boosters)
-
-  With advertiser:
-    booster_share = floor(total_gold * 0.65 / required_boosters)
-    advertiser_share = floor(total_gold * 0.30)
-    server_share = total_gold - (booster_share * required_boosters) - advertiser_share
-
-  Without advertiser:
-    booster_share = floor(total_gold * 0.65 / required_boosters)
-    server_share = total_gold - (booster_share * required_boosters)
-```
-
-**Data model:** Each `OrderBooster` record gets a `payout_amount` field populated when the order completes. The existing `BoosterPayment` model works as-is -- admin initiates one payment per booster, each for their split share.
-
-**Admin dashboard change:** The "Initiate Payment" flow must generate N payment records (one per booster) instead of 1. Could be a "Pay All Boosters" button that batch-creates payments.
-
-**Edge cases:**
-- **Rounding:** `floor()` division means server absorbs the remainder (at most `required_boosters - 1` gold). For a 4-booster split of 650,000g booster pool, each gets 162,500g, server absorbs 0g remainder. For odd amounts, server gets the extra gold.
-- **Partial group completion:** If one booster leaves mid-run and is replaced, payout goes to the booster who was present for majority of the work. V1 recommendation: admin manually adjusts payouts in this case. Automated partial-credit is a v2 feature.
-
-**Confidence:** HIGH -- arithmetic is straightforward. The admin UX for batch payments needs design but is not complex.
-
-### T8: Multi-Booster Ticket Channel
-
-**Current behavior:** `create_order_ticket()` grants read/write permissions to one booster + customer + admin.
-
-**Required change:** When `required_boosters > 1`, grant permissions to ALL accepted boosters in the group.
-
-**Implementation:**
-
-```python
-# In create_order_ticket or update when group changes:
-for order_booster in order.order_boosters:
-    if order_booster.status == 'accepted':
-        member = guild.get_member(int(order_booster.user.discord_id))
-        if member:
-            overwrites[member] = discord.PermissionOverwrite(
-                read_messages=True,
-                send_messages=True,
-                attach_files=True
-            )
-```
-
-**Timing:** Ticket channel is NOT created when the lead wins the roll. It is created when group_status transitions to READY (all members accepted). This avoids creating channels for groups that never assemble.
-
-**Dynamic member addition:** If a member is replaced during the assembling phase, channel permissions update accordingly when the group reaches READY.
-
-**Confidence:** HIGH -- direct extension of existing Discord channel permission code.
-
-### T9: Backward Compatibility
-
-**Critical requirement:** Single-booster orders (leveling, 2v2, achievements) must work exactly as they do today.
-
-**Strategy:**
-- `required_boosters` defaults to 1 on all existing orders (Alembic migration with default)
-- `group_status` defaults to `NOT_APPLICABLE` for existing orders
-- When `required_boosters = 1`: existing roll flow, existing ticket creation, existing payout -- no change
-- The `booster_id` / `lead_booster_id` FK continues to work for single-booster orders
-- All existing API endpoints maintain their contracts; multi-booster data is additive
-
-**Testing requirement:** Regression tests must cover the single-booster happy path end-to-end after multi-booster changes are deployed.
-
-**Confidence:** HIGH -- additive schema changes with defaults preserve existing behavior.
-
-### T10: Discord Notifications for All Group Members
-
-**Current:** Roll winner gets a DM. Customer gets a DM. Admin sees ticket.
-
-**Required for multi-booster:**
-- Lead wins roll -> Lead gets DM (existing behavior)
-- Each invited booster gets invite DM (new)
-- Each accepted booster gets "You're in the group" DM (new)
-- When group is READY and order starts -> All boosters get "Order starting" DM (new)
-- When order completes -> All boosters get "Order complete" DM with their payout amount (new)
-- When order is cancelled -> All boosters get "Order cancelled" DM (new)
-
-**Webhook changes:** The existing webhook handlers (`roll-winner`, `booster-payout`, `order-complete`) need to support sending to multiple booster discord IDs instead of one.
-
-**Confidence:** HIGH -- iterating over a list instead of sending to one user.
+**Recommended action items to surface:**
+- Pending orders awaiting confirmation (count + link to Orders tab filtered by pending)
+- Unassigned orders (orders without a booster)
+- Pending booster/advertiser applications (count + link to Applications tab filtered by pending)
+- Unpaid booster earnings (total gold + link to Booster Pays tab)
+- Open disputes (count + link to Operations tab)
+- Active SLA breaches (count + link to Operations tab)
+- Awaiting-confirmation booster payments (count + link to Booster Pays)
+
+**Implementation:** Single new component `ActionItems` rendered above or alongside the stat cards. Consumes data already fetched by existing queries (admin-stats, application-stats, dispute-stats, booster-earnings). Each item shows a count badge and navigates to the relevant tab on click.
+
+**Sources:** [Pencil & Paper: Dashboard UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-data-dashboards), [PatternFly: Notification Badge](https://www.patternfly.org/components/notification-badge/design-guidelines/)
+
+---
+
+### TS-8: Tab Badge Counts
+
+| Attribute | Value |
+|-----------|-------|
+| **Why Expected** | The tab bar shows 14 plain text labels. Admin cannot see which tabs need attention without clicking each one. A badge count on "Applications (3)" immediately communicates 3 pending reviews. |
+| **Complexity** | Low |
+| **Existing Deps** | Backend already returns counts for most entities via existing stats queries |
+| **UX Pattern** | Small numeric badge next to tab labels for tabs with pending/actionable items. Only show badges for non-zero counts. Use attention color (red/orange) for urgent items, neutral for informational. |
+| **Confidence** | HIGH |
+
+**Tabs that benefit from badges:**
+- Applications: count of `pending` status
+- Booster Pays: count of boosters with unpaid > 0
+- Advertiser Pays: count of pending payments
+- Operations: count of open disputes + active SLA breaches
+- Orders: count of pending + unassigned orders
 
 ---
 
 ## Differentiators
 
-Features that are not strictly required for v1 but would significantly improve the experience.
+Features that go beyond basic expectations. These optimize admin workflow speed and make the dashboard a competitive advantage.
 
-| # | Feature | Value Proposition | Complexity | Phase |
-|---|---------|-------------------|------------|-------|
-| D1 | **Roster browser with availability/specialties** | Lead can see which boosters are online, what classes they play, their ratings | Medium | v1.1 |
-| D2 | **Auto-invite based on booster preferences** | System suggests boosters based on past performance with this service type | High | v2 |
-| D3 | **Group chat in ticket before order starts** | Boosters can coordinate timing/strategy while assembling | Low | v1 |
-| D4 | **Booster can self-join open group slots** | Instead of lead-only invites, open slots visible to all boosters | Medium | v1.1 |
-| D5 | **Per-booster performance tracking in groups** | Track which boosters consistently complete group orders vs. drop mid-run | Medium | v2 |
-| D6 | **Weighted payout splits** | Lead gets a slightly higher cut for organizing; configurable per-service | Low | v2 |
-| D7 | **Group templates** | Lead can save a preferred group composition and re-invite the same team | Medium | v2 |
-| D8 | **Automatic group disband + re-roll on timeout** | If group assembly times out, system automatically re-rolls without admin intervention | Medium | v1.1 |
+### D-1: Global Search / Command Palette (Cmd+K)
 
-### D3: Group Chat in Ticket (Recommended for v1)
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | Admin presses Cmd+K, types "WOW-0042" and immediately jumps to that order. Types "ShadowBlade" and finds the booster/user. Types "applications" and navigates to the tab. Saves 5-10 clicks per lookup. |
+| **Complexity** | High |
+| **UX Pattern** | Modal overlay triggered by Cmd+K (Mac) or Ctrl+K (Windows). Searches across orders (by number), users (by name/discord ID), transactions (by order number), and tab navigation. Results grouped by category. |
+| **Confidence** | MEDIUM |
 
-Even before the order starts, the lead and accepted members should be able to communicate. Create the ticket channel when the lead wins the roll (not when group is READY), but restrict the "Start Order" action until the group is complete. This lets boosters coordinate schedules, discuss strategy, and reduces the time from "group assembled" to "order starts."
+**Implementation considerations:**
+- Requires a unified search endpoint on the backend, or multiple parallel queries from the frontend.
+- `cmdk` library (by Pacos, used in shadcn/ui) is the standard React command palette component.
+- For a single-admin platform, client-side search across already-fetched data may suffice initially. Upgrade to server-side when data grows.
 
-**Cost:** Low -- just create the channel earlier in the flow and update permissions as members accept.
+**Sources:** [Apache Superset Omnibar PR](https://github.com/apache/superset/pull/6745), [Command Palette UX Patterns](https://medium.com/design-bootcamp/command-palette-ux-patterns-1-d6b6e68f30c1)
+
+---
+
+### D-2: Tab Grouping / Sidebar Navigation
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | 14 flat tabs is too many. Grouping them into logical categories (Operations, Finance, People, System) reduces cognitive load and makes the dashboard feel organized. |
+| **Complexity** | Medium |
+| **UX Pattern** | Two approaches: (a) Grouped tab bar with section dividers, or (b) Left sidebar with collapsible sections. Sidebar is the standard pattern for 10+ navigation items. |
+| **Confidence** | HIGH |
+
+**Recommended grouping:**
+
+| Group | Tabs | Rationale |
+|-------|------|-----------|
+| **Operations** | Orders, Operations (SLA/Disputes/Shifts) | Day-to-day workflow |
+| **Finance** | Booster Pays, Advertiser Pays, Transactions | Money flow |
+| **People** | Users, Applications, Reviews | Human management |
+| **Intelligence** | Analytics, Stats | Data and insights |
+| **System** | Services, Webhooks, Audit Log, Bulk Import | Configuration and logging |
+
+**Recommendation:** Use sidebar navigation for the admin dashboard. This is the dominant pattern in every major admin framework (Laravel Nova, Django Admin, Retool, Supabase Dashboard, Vercel Dashboard). The current horizontal tab bar does not scale well past 7-8 items, and at 14 items it wraps or scrolls on most screen sizes.
+
+---
+
+### D-3: Proper Charting Library
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | AnalyticsTab currently renders bar charts as CSS `div` elements with calculated heights. No tooltips on mobile, no axis labels, no line charts, no interactivity. A proper charting library enables zoom, hover details, responsive sizing, and additional chart types. |
+| **Complexity** | Medium |
+| **UX Pattern** | Interactive charts with hover tooltips, axis labels, responsive sizing. Line charts for revenue trends, bar charts for distributions, area charts for volume over time. |
+| **Confidence** | HIGH |
+
+**Library recommendation:** `recharts` -- React-native, composable, lightweight (45KB gzipped), declarative API, excellent dark mode support with custom themes. Alternatives: `chart.js` via `react-chartjs-2` (more features, heavier), `nivo` (beautiful defaults, heavier), `visx` (low-level, more control). For this project's needs, `recharts` hits the sweet spot of simplicity and capability.
+
+---
+
+### D-4: Inline Editing for Quick Updates
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | Currently, changing an order's status requires finding the order row, clicking a specific action button for the desired status transition. For simple field updates (notes, status, role), inline editing (click to edit, press Enter to save) is 2-3x faster. |
+| **Complexity** | Medium |
+| **UX Pattern** | Double-click or click an edit icon on a table cell. Cell transforms into an input. Enter saves, Escape cancels. Optimistic update with rollback on error. |
+| **Confidence** | MEDIUM |
+
+**Best candidates for inline editing:**
+- User role changes (currently requires 3-dot menu > click > confirm)
+- Order notes/custom fields
+- Service pricing adjustments
+- SLA configuration values
+
+**Not suitable for inline editing:** Any action that requires additional input (payment recording, application review) or has cascading effects (order status changes that trigger webhooks).
+
+---
+
+### D-5: Keyboard Shortcuts
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | Single admin user means power-user optimization has outsized impact. Keyboard shortcuts for common actions (navigate tabs, open search, confirm modals) reduce mouse dependency. |
+| **Complexity** | Low-Medium |
+| **UX Pattern** | `?` opens shortcut help overlay. `1-9` for tab navigation. `Cmd+K` for search. `Esc` closes modals. `Enter` confirms focused action. |
+| **Confidence** | HIGH |
+
+**Recommended shortcuts:**
+- `Cmd/Ctrl + K` -- Open global search / command palette
+- `1` through `9`, `0` -- Navigate to tabs (by group or position)
+- `Esc` -- Close any open modal or dropdown
+- `?` -- Show keyboard shortcut cheat sheet
+
+---
+
+### D-6: Date Range Picker for Time-Filtered Views
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | TransactionsTab has no date filtering at all. AnalyticsTab uses preset dropdowns (7d, 30d, 90d). A date range picker enables "show me transactions from Jan 15-20" for reconciliation and auditing. |
+| **Complexity** | Low-Medium |
+| **UX Pattern** | Date picker component with preset ranges (Today, Last 7 Days, Last 30 Days, This Month, Custom Range). Applied as a filter above the table. |
+| **Confidence** | HIGH |
+
+**Library recommendation:** Use a lightweight date picker. Options: native HTML `<input type="date">` (zero bundle cost, limited UX), `react-day-picker` (11KB, excellent a11y), or build on top of headless UI patterns. For an admin dashboard, `react-day-picker` with preset range buttons is the recommended approach.
+
+---
+
+### D-7: Export / Download Data
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | Admin cannot export order data, transaction history, or analytics to CSV/Excel for external analysis or record-keeping. Export is expected for any business-critical dashboard. |
+| **Complexity** | Low |
+| **UX Pattern** | "Export CSV" button above tables. Exports currently filtered/visible data. For analytics, export the chart's underlying data. |
+| **Confidence** | HIGH |
+
+**Implementation:** Client-side CSV generation from the fetched data. No backend changes needed. Libraries like `papaparse` (5KB) handle CSV formatting. Trigger browser download via `URL.createObjectURL()`.
+
+---
+
+### D-8: Responsive Stat Cards with Trend Indicators
+
+| Attribute | Value |
+|-----------|-------|
+| **Value Proposition** | Current stat cards show absolute numbers only. "Total Orders: 47" tells admin nothing about trajectory. Adding a trend indicator ("47 orders, +12% vs last week") adds context without requiring navigation to Analytics. |
+| **Complexity** | Low |
+| **UX Pattern** | Each stat card shows current value + trend arrow (up/down) + percentage change vs. previous period. Green for positive trends, red for negative (context-dependent -- more cancellations is bad, more orders is good). |
+| **Confidence** | HIGH |
+
+**Backend requirement:** The `/admin/stats` endpoint currently returns `total_orders`, `orders_today`, `orders_by_status`, `total_gold_earned`. Would need to add comparison data (previous period counts). Alternatively, the Analytics revenue endpoint already returns `revenue_change_percent` -- could be surfaced at the dashboard level.
 
 ---
 
 ## Anti-Features
 
-Features to explicitly NOT build. Common mistakes in this domain.
+Features to deliberately NOT build. These are common traps for admin dashboards, especially for a single-admin platform.
 
 | Anti-Feature | Why Avoid | What to Do Instead |
 |--------------|-----------|-------------------|
-| **Complex weighted splits in v1** | Adds configuration complexity, disputes over fairness, admin overhead | Equal split. If a lead premium is desired, make it a v2 configurable percentage. |
-| **Booster auction/bidding for group spots** | Undermines community trust, creates perverse incentives, slows group assembly | Invitation model only. Lead chooses, boosters accept/decline. |
-| **Automatic booster matching/assignment** | Removes human judgment about group composition, risky for service quality | Lead recruits manually. System provides roster info, human decides. |
-| **Partial payout for incomplete groups** | Extremely complex to determine who did "how much" of the work | Admin handles edge cases manually. Automated partial credit is a v2 feature at earliest. |
-| **Multiple concurrent group assemblies per order** | Race conditions, confusing UX, wasted booster invitations | One group assembly at a time. If it fails, disband and start fresh. |
-| **Booster-initiated group formation** | Booster starts group before order exists; mismatch between supply and demand | Order-driven: order exists first, then group forms around it. |
-| **Raid support in multi-booster v1** | 10-25 player groups are qualitatively different (guild coordination, multiple roles); scope explosion | Raids remain admin-coordinated. Multi-booster v1 covers only dungeon (4) and arena (2-3). |
-| **Real-time voice channel management** | Discord voice channel auto-creation adds complexity; boosters manage this themselves | Text channel ticket only. Boosters create their own voice channel or use existing ones. |
+| **Role-based dashboard customization** | Single admin user. Building RBAC for dashboards, widget permissions, and role-specific views is pure overhead for a one-person operation. | One admin, one view. If multiple admins are ever needed, revisit. |
+| **Drag-and-drop widget layout** | Customizable dashboards are seductive but expensive. They require persistent layout state, responsive grid calculations, and default-reset capability. For one admin, a well-designed fixed layout is always better than a mediocre customizable one. | Design one excellent layout. Use the D-2 sidebar grouping to organize. |
+| **Real-time WebSocket data streaming** | The dashboard currently polls with TanStack Query (10s intervals on payment tabs). WebSocket adds connection management, reconnection logic, and state synchronization complexity. For a single admin with <100 concurrent orders, polling is fine. | Keep TanStack Query polling. Reduce interval to 5s for high-priority tabs (Orders, Pays) if needed. |
+| **Notification center / inbox** | Building a persistent notification system (bell icon, notification drawer, read/unread state, notification preferences) is a full feature. The platform already has Discord notifications for all important events. | Continue using Discord for notifications. The Action Items widget (TS-7) replaces the need for an in-app notification center. |
+| **Multi-tab synchronization** | Syncing state across browser tabs (admin has Orders open in one tab, Payments in another) requires SharedWorker or BroadcastChannel. Marginal value for one admin. | TanStack Query's `refetchOnWindowFocus: true` already handles stale-tab refresh when the admin switches back. |
+| **AI-powered insights/suggestions** | 2026 dashboard trends push AI recommendations ("You should pay Booster X, they have 3 unpaid orders"). For a ~50 order/week platform, the admin already knows this. AI adds complexity and inference costs for marginal value. | Surface raw data clearly. The admin's domain knowledge exceeds any AI model's for this scale. |
+| **Mobile-first admin redesign** | While the current dashboard has basic mobile responsiveness (responsive grids, scrollable tab bar), investing in a mobile-optimized admin experience with swipe gestures, bottom sheets, and mobile-specific layouts is not worth the effort. Admin work happens at a desk. | Keep the existing responsive breakpoints. Ensure tables scroll horizontally on mobile. Do not redesign for mobile-first. |
+| **Dark/light theme toggle** | The platform uses a WoW-themed dark design consistently. Building a theme system with CSS custom properties, theme context, and per-component theming is pure overhead. | Keep the dark theme. It matches the WoW aesthetic and the admin's preference. |
+| **Undo/redo for all actions** | Implementing a generic undo/redo system requires command pattern architecture, state snapshots, and rollback logic for every mutation. Massive engineering cost. | Use confirmation dialogs for destructive actions. For truly irreversible actions (delete user), require confirmation with typed input. |
 
 ---
 
 ## Feature Dependencies
 
 ```
-T2 (Service booster count)
-  |
-  v
-T1 (OrderBooster junction table) <--- T9 (Backward compat: migration defaults)
-  |
-  +---> T3 (Group state machine)
-  |       |
-  |       +---> T4 (Lead designation)
-  |       |       |
-  |       |       +---> T5 (Invitation flow)
-  |       |               |
-  |       |               +---> T6 (Readiness gate)
-  |       |                       |
-  |       |                       +---> T8 (Multi-booster ticket)
-  |       |                       |
-  |       |                       +---> T10 (Notifications)
-  |       |
-  |       +---> D8 (Auto-disband on timeout)
-  |
-  +---> T7 (Payout split)
-  |
-  +---> D1 (Roster browser)
+TS-1 (Confirm Dialog) -- standalone, no deps
+TS-2 (Toast System) -- standalone, no deps
+TS-5 (URL Tab State) -- standalone, no deps
+
+TS-3 (Sorting) + TS-4 (Pagination)
+  These should be built together as a reusable DataTable component.
+  Sorting needs to work with pagination (sort before paginate).
+
+TS-6 (Per-Table Search) depends on TS-4 (Pagination)
+  Search should filter before pagination, not just the current page.
+
+TS-7 (Action Items) depends on TS-5 (URL Tab State)
+  Action items link to specific tabs with filters. URL state enables this.
+
+TS-8 (Tab Badges) depends on TS-5 (URL Tab State)
+  Badges need to render on navigation items.
+
+D-1 (Command Palette) depends on TS-5 (URL Tab State)
+  Navigation commands need URL routing.
+
+D-2 (Sidebar Nav) depends on TS-5 (URL Tab State)
+  Sidebar is the navigation structure that replaces the tab bar.
+  Must work with URL-based routing.
+
+D-3 (Charting Library) -- standalone, no deps
+D-4 (Inline Editing) depends on TS-2 (Toast System) for feedback
+D-5 (Keyboard Shortcuts) depends on D-1 (Command Palette) partially
+D-6 (Date Range Picker) -- standalone, no deps
+D-7 (Export CSV) -- standalone, no deps
+D-8 (Trend Indicators) -- standalone (backend may need changes)
 ```
 
-**Critical path:** T2 -> T1 -> T3 -> T4 -> T5 -> T6 -> T8 (ticket channel) + T7 (payout)
-
-**Parallelizable:** T7 (payout calculations) can be developed in parallel with T5 (invitation flow) since they touch different code paths.
-
----
-
-## Data Model Change Summary
-
-### New Table: `order_boosters`
-
-| Column | Type | Constraints | Purpose |
-|--------|------|-------------|---------|
-| id | UUID | PK | Primary key |
-| order_id | UUID | FK orders.id, NOT NULL, INDEX | Which order |
-| user_id | UUID | FK users.id, NOT NULL, INDEX | Which booster |
-| role | ENUM(lead, member) | NOT NULL | Lead vs. recruited member |
-| status | ENUM(invited, accepted, declined, removed) | NOT NULL, DEFAULT invited | Invitation state |
-| invited_at | DateTime | NOT NULL, DEFAULT now() | When invited |
-| responded_at | DateTime | NULLABLE | When accepted/declined |
-| payout_amount | BigInteger | NULLABLE | Calculated on order completion |
-| invited_by_id | UUID | FK users.id, NULLABLE | Who sent the invite (lead or admin) |
-| UNIQUE | | (order_id, user_id) | Prevent duplicate assignments |
-
-### Modified Table: `orders`
-
-| Column | Change | Purpose |
-|--------|--------|---------|
-| booster_id | RENAME to lead_booster_id (or keep as-is with documentation) | Clarify it refers to lead for multi-booster |
-| required_boosters | ADD Integer DEFAULT 1 | How many boosters this order needs |
-| group_status | ADD ENUM(not_applicable, assembling, ready, in_progress, disbanded) DEFAULT not_applicable | Group assembly state |
-| group_assembly_started_at | ADD DateTime NULLABLE | When lead started recruiting |
-| group_assembly_deadline | ADD DateTime NULLABLE | When assembly times out |
-
-### Modified Table: `services`
-
-| Column | Change | Purpose |
-|--------|--------|---------|
-| default_boosters_required | ADD Integer DEFAULT 1 | Default booster count for this service type |
-
-### No Changes Required
-
-- `booster_payments` -- Works as-is. Admin creates one payment per booster.
-- `advertiser_payments` -- No change. Advertiser share is order-level, not booster-level.
-- `transactions` -- No change. Payment tracking remains order-level.
-- `order_rolls` -- No change. Roll determines lead booster only.
-
----
-
-## Discord UX Patterns
-
-### Pattern 1: Recruitment Panel (Persistent View in Ticket Channel)
+### Dependency Graph (Simplified)
 
 ```
-+----------------------------------------------------------+
-| ORDER WOW-0042 -- GROUP ASSEMBLY                         |
-|                                                          |
-| Service: Mythic+15 Key                                   |
-| Region: EU | Gold: 600,000g                              |
-| Per-Booster Earnings: 97,500g (65% / 4)                  |
-|                                                          |
-| ROSTER:                                                  |
-| [1] Lead: @LeadBooster (accepted)                        |
-| [2] @InvitedBooster1 (pending...)                        |
-| [3] OPEN                                                 |
-| [4] OPEN                                                 |
-|                                                          |
-| Status: ASSEMBLING (2/4 boosters)                        |
-+----------------------------------------------------------+
-| [Invite Booster]  [Disband Group]  [Ready to Start]      |
-+----------------------------------------------------------+
+                    TS-5 (URL Tab State)
+                   /    |    \        \
+                  /     |     \        \
+           TS-7   TS-8   D-2   D-1
+           (Action)  (Badges) (Sidebar) (Cmd+K)
+                                   \      /
+                                    D-5
+                                 (Shortcuts)
+
+TS-3 (Sort) + TS-4 (Pagination) --> Reusable DataTable
+                       |
+                    TS-6 (Search)
+
+TS-1 (Confirm) -- independent
+TS-2 (Toast) -- independent, consumed by all mutation actions
+D-3 (Charts) -- independent
+D-6 (Date Picker) -- independent
+D-7 (Export) -- independent
+D-8 (Trends) -- independent
 ```
-
-- "Invite Booster" opens a select menu populated from available booster roster
-- "Disband Group" cancels assembly (lead or admin only)
-- "Ready to Start" disabled until all slots show "accepted"
-
-### Pattern 2: Invite DM (Sent to Invited Booster)
-
-```
-+----------------------------------------------------------+
-| GROUP INVITATION -- WOW-0042                             |
-|                                                          |
-| @LeadBooster is assembling a group and wants you to join!|
-|                                                          |
-| Service: Mythic+15 Key                                   |
-| Region: EU                                               |
-| Your Earnings: 97,500g                                   |
-| Current Roster: 2/4 filled                               |
-|                                                          |
-| You have 5 minutes to respond.                           |
-+----------------------------------------------------------+
-| [Accept]  [Decline]                                      |
-+----------------------------------------------------------+
-```
-
-- Accept adds booster to group, updates recruitment panel
-- Decline frees slot, notifies lead
-- 5-minute timeout auto-declines
-- Buttons use DynamicItem with custom_id: `group_accept:{order_id}:{user_id}`
-
-### Pattern 3: Completed Group Panel
-
-```
-+----------------------------------------------------------+
-| ORDER WOW-0042 -- GROUP READY                            |
-|                                                          |
-| All boosters assembled! Ready to start.                  |
-|                                                          |
-| ROSTER:                                                  |
-| [1] Lead: @LeadBooster                                   |
-| [2] @Booster2                                            |
-| [3] @Booster3                                            |
-| [4] @Booster4                                            |
-|                                                          |
-| Per-Booster Earnings: 97,500g                            |
-+----------------------------------------------------------+
-| [Start Order]  [Replace Member]                          |
-+----------------------------------------------------------+
-```
-
----
-
-## Backend API Changes Required
-
-### New Endpoints
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| POST | `/bot/orders/{order_number}/group/invite` | Lead invites a booster to the group |
-| POST | `/bot/orders/{order_number}/group/respond` | Booster accepts or declines invitation |
-| POST | `/bot/orders/{order_number}/group/remove` | Lead or admin removes a booster from group |
-| GET | `/bot/orders/{order_number}/group` | Get current group roster and status |
-| POST | `/bot/orders/{order_number}/group/disband` | Disband the group (returns order to confirmed for re-roll) |
-| POST | `/bot/orders/{order_number}/group/start` | Lead confirms group is ready, transitions order to in_progress |
-| GET | `/bot/boosters/available` | List available boosters for invitation (filtered by not-in-group, is_available) |
-
-### Modified Endpoints
-
-| Method | Path | Change |
-|--------|------|--------|
-| PATCH | `/bot/orders/{order_number}` | Add validation: cannot set status=in_progress if group not ready |
-| POST | `/bot/orders/{order_number}/end-roll` | For multi-booster: winner becomes lead, group_status=assembling |
-| GET | `/bot/orders/{order_number}` | Response includes group roster, group_status, required_boosters |
-| POST | `/bot/orders` | Include required_boosters from service config |
-
-### Modified Webhooks
-
-| Webhook | Change |
-|---------|--------|
-| `roll-winner` | Include required_boosters in payload so bot knows to show recruitment panel |
-| `booster-payout` | Send to multiple booster discord IDs |
-| `order-complete` | Include all booster IDs for notification |
 
 ---
 
 ## MVP Recommendation
 
-For the multi-booster MVP (v1), prioritize in this order:
+### Phase 1: Foundation Components
 
-### Phase 1: Data Foundation
-1. **T1:** OrderBooster junction table + migration
-2. **T2:** Service booster count configuration
-3. **T9:** Backward compatibility validation (ensure single-booster still works)
+Build the reusable components that all subsequent work depends on.
 
-### Phase 2: Group Assembly Core
-4. **T3:** Group assembly state machine
-5. **T4:** Lead booster designation (extend roll winner flow)
-6. **T6:** Group readiness gate (backend validation)
+1. **TS-1:** Confirmation Dialog component
+2. **TS-2:** Toast notification system
+3. **TS-5:** URL-persisted tab state (route-based navigation)
 
-### Phase 3: Discord Interaction
-7. **T5:** Invitation flow (recruitment panel + invite DMs)
-8. **T8:** Multi-booster ticket channel
-9. **T10:** Multi-booster notifications
+**Rationale:** These are standalone, low-complexity, and immediately improve every tab. TS-5 is the foundation for navigation improvements later.
 
-### Phase 4: Payouts
-10. **T7:** Equal payout split calculation + admin batch payment UX
+### Phase 2: Data Table Infrastructure
 
-### Defer to Post-MVP
-- **D1** (Roster browser): Nice but lead can @ boosters in Discord for now
-- **D2** (Auto-invite): Requires performance data accumulation first
-- **D4** (Self-join): Changes the interaction model significantly; evaluate after v1 usage
-- **D5** (Per-booster tracking): Needs data from completed group orders first
-- **D6** (Weighted splits): Equal split covers 90% of cases
-- **D7** (Group templates): Needs usage patterns first
-- **D8** (Auto-disband): Manual admin intervention is acceptable for v1
+Build the reusable data table patterns and apply across all tabs.
 
-### Include in MVP
-- **D3** (Group chat in ticket): Low cost, high value. Create ticket channel when lead wins roll, not when group is ready. Lets boosters coordinate during assembly.
+4. **TS-3 + TS-4:** Sortable, paginated data table component
+5. **TS-6:** Per-table text search
+6. **D-6:** Date range picker for time-filtered views
+
+**Rationale:** The majority of admin time is spent in data tables. Making them sortable, searchable, and paginated has the highest ROI of any feature group.
+
+### Phase 3: Navigation and Action Surface
+
+Restructure how the admin finds things and knows what needs attention.
+
+7. **D-2:** Sidebar navigation with tab grouping
+8. **TS-7:** Action Items / pending work summary
+9. **TS-8:** Tab badge counts
+
+**Rationale:** Once individual tabs are functional (Phase 2), improve how the admin navigates between them and discovers pending work.
+
+### Phase 4: Polish and Productivity
+
+10. **D-3:** Replace CSS charts with recharts
+11. **D-1:** Command palette (Cmd+K)
+12. **D-7:** CSV export
+13. **D-8:** Trend indicators on stat cards
+14. **D-5:** Keyboard shortcuts
+
+**Rationale:** These are all nice-to-have productivity boosters. None are blocking, but collectively they elevate the dashboard from "functional" to "excellent."
+
+### Defer to Later Milestone
+
+- **D-4** (Inline Editing): Medium complexity, moderate value. Evaluate after Phase 2 reveals which fields are edited most frequently.
 
 ---
 
-## Edge Cases and Failure Modes
+## Complexity Budget Summary
 
-| Scenario | Expected Behavior | Priority |
-|----------|-------------------|----------|
-| Lead booster goes offline during assembly | Timeout warning at 30min, admin alert at 2hr | HIGH |
-| All invited boosters decline | Lead must keep inviting. No limit on invite attempts. | HIGH |
-| Booster accepts then goes offline before start | Lead or admin can remove, slot reopens | HIGH |
-| Lead wants to drop out of own group | Admin must disband and re-roll (v1). Self-replacement is v2. | MEDIUM |
-| Two boosters accept simultaneously for last slot | UNIQUE constraint prevents double-insert; second gets "group full" | HIGH |
-| Order cancelled while group assembling | All group members notified, all invites cancelled | HIGH |
-| Bot restarts during group assembly | Persistent views with DynamicItem survive restart. Group state in DB. | HIGH |
-| Booster invited to two groups simultaneously | Allowed. Booster can participate in multiple concurrent orders. | MEDIUM |
-| Customer modifies order during group assembly | Reject modification. Order is locked once group assembly starts. | MEDIUM |
+| Category | Feature Count | Low | Medium | High |
+|----------|--------------|-----|--------|------|
+| Table Stakes | 8 | 3 (TS-1, TS-2, TS-5) | 4 (TS-3, TS-4, TS-6, TS-7) | 0 |
+| Differentiators | 8 | 3 (D-5, D-7, D-8) | 4 (D-2, D-3, D-4, D-6) | 1 (D-1) |
+| Anti-Features | 9 | -- | -- | -- |
+| **Total buildable** | **16** | **6** | **8** | **1** |
+
+Estimated effort: The 8 table-stakes features represent the MVP. The 8 differentiators can be selectively included based on time constraints.
 
 ---
 
 ## Sources
 
-- **Codebase analysis:** Direct reading of `backend/app/models/order.py`, `backend/app/models/user.py`, `backend/app/models/service.py`, `backend/app/models/booster_payment.py`, `bot/cogs/tickets.py`, `bot/cogs/orders.py`, `bot/cogs/admin.py`, `backend/app/services/order_service.py`, `backend/app/routers/bot.py` -- HIGH confidence
-- **WoW boosting community patterns:** DAWN Boosting (dawn-boosting.com), Boosting Buddies (WoW Forums), Overgear (overgear.com), BoostRoyal (boostroyal.com) -- MEDIUM confidence (web search, community knowledge; confirms lead-recruiter model and equal-split patterns are industry standard)
-- **Discord.py persistent views:** [Official discord.py persistent view example](https://github.com/Rapptz/discord.py/blob/master/examples/views/persistent.py), [DynamicItem tutorial](https://gist.github.com/thegamecracks/0f9ab7ad3982e65ff4aa429acb39cc4e) -- MEDIUM confidence (official examples, not yet verified against discord.py version in this project)
-- **Group assembly state machine:** Standard software engineering pattern (finite state machine for participant coordination) -- HIGH confidence
-- **Payout split calculations:** Derived from existing `order_service.py` booster_cut=0.65 logic in codebase -- HIGH confidence
-- **PROJECT.md:** `.planning/PROJECT.md` confirms lead-booster recruitment model, equal payout split, raids out of scope for v1 -- HIGH confidence (project decision documentation)
+### Codebase Analysis (HIGH Confidence)
+- `AdminDashboard.tsx` -- 172 lines, 14 tabs, flat structure
+- `OrdersTab.tsx` -- 487 lines, status filter only, no search/sort/pagination, no cancel confirmation
+- `BoosterPaysTab.tsx` -- 616 lines, no search/sort/pagination
+- `UsersTab.tsx` -- 255 lines, has search and role filter (only tab with search)
+- `ApplicationsTab.tsx` -- 356 lines, uses `window.confirm()` for deletes
+- `AnalyticsTab.tsx` -- 340 lines, CSS-only bar charts, time period selector
+- `TransactionsTab.tsx` -- 161 lines, no date filtering, no search
+- `OperationsTab.tsx` -- 674 lines, `window.confirm()` for SLA delete
+- `AuditLogTab.tsx` -- 146 lines, only tab with pagination (25/page)
+- `ReviewsTab.tsx` -- 197 lines, no filtering or search
+- `StatsTab.tsx` -- 49 lines, minimal display of order counts
+
+### UX Research (HIGH Confidence)
+- [Pencil & Paper: Dashboard UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-data-dashboards)
+- [Pencil & Paper: Data Table UX Patterns](https://www.pencilandpaper.io/articles/ux-pattern-analysis-enterprise-data-tables)
+- [NN/g: Data Tables User Tasks](https://www.nngroup.com/articles/data-tables/)
+- [NN/g: Confirmation Dialogs](https://www.nngroup.com/articles/confirmation-dialog/)
+- [Smashing Magazine: Dangerous Actions in UIs](https://www.smashingmagazine.com/2024/09/how-manage-dangerous-actions-user-interfaces/)
+- [Data Table UX: 5 Rules of Thumb](https://mannhowie.com/data-table-ux)
+
+### Dashboard Design (MEDIUM-HIGH Confidence)
+- [DesignStudioUIUX: Dashboard UI Design Guide 2026](https://www.designstudiouiux.com/blog/dashboard-ui-design-guide/)
+- [DesignRush: Dashboard Design Principles 2026](https://www.designrush.com/agency/ui-ux-design/dashboard/trends/dashboard-design-principles)
+- [UXPin: Dashboard Design Principles 2025](https://www.uxpin.com/studio/blog/dashboard-design-principles/)
+
+### Notification and Interaction Patterns (HIGH Confidence)
+- [PatternFly: Notification Badge Guidelines](https://www.patternfly.org/components/notification-badge/design-guidelines/)
+- [Carbon Design System: Status Indicators](https://carbondesignsystem.com/patterns/status-indicator-pattern/)
+- [LogRocket: React Toast Libraries Compared 2025](https://blog.logrocket.com/react-toast-libraries-compared-2025/)
+
+### Command Palette and Productivity (MEDIUM Confidence)
+- [Command Palette UX Patterns](https://medium.com/design-bootcamp/command-palette-ux-patterns-1-d6b6e68f30c1)
+- [UX Patterns for Developers: Command Palette](https://uxpatterns.dev/patterns/advanced/command-palette)
 
 ---
 
-*Feature research: 2026-02-03*
+*Feature research for admin dashboard redesign: 2026-02-05*
