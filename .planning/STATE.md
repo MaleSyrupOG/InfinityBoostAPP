@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 7 of 10 (Code Quality & Testing)
-Plan: 2 of 5 in current phase
+Plan: 4 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 07-01-PLAN.md (AdminDashboard Tab Extraction)
+Last activity: 2026-02-05 -- Completed 07-04-PLAN.md (Auth Security & Payment Flow Tests)
 
-Progress: [███████████████████░░░░░░░░░░░] ~67% (18 plans of ~27 estimated total)
+Progress: [████████████████████████░░░░░░] ~74% (20 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 18
-- Average duration: ~4.2 min
-- Total execution time: ~1.30 hours
+- Total plans completed: 20
+- Average duration: ~5.5 min
+- Total execution time: ~1.85 hours
 
 **By Phase:**
 
@@ -33,11 +33,11 @@ Progress: [███████████████████░░░░
 | 04 - Backend Dependencies (Breaking) | 3/3 | ~12 min | ~4 min |
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
-| 07 - Code Quality & Testing | 2/5 | ~13 min | ~6.5 min |
+| 07 - Code Quality & Testing | 4/5 | ~58 min | ~14.5 min |
 
 **Recent Trend:**
-- Last 5 plans: 05-01 (~6 min), 06-01 (~6 min), 06-02 (~3 min), 07-02 (~5 min), 07-01 (~8 min)
-- Trend: AdminDashboard.tsx decomposed from 5,006 to 172 lines across 14 tab components.
+- Last 5 plans: 06-02 (~3 min), 07-02 (~5 min), 07-01 (~8 min), 07-03 (~8 min), 07-04 (~45 min)
+- Trend: Test plans take longer due to real DB interaction and multi-step debugging (asyncpg caching, naive datetimes).
 
 *Updated after each plan completion*
 
@@ -110,6 +110,11 @@ Recent decisions affecting current work:
 - [07-01-D3]: Each tab owns its useQuery/useMutation calls (self-contained, cross-tab invalidation via global QueryClient)
 - [07-01-D4]: TAB_ORDER array and TAB_LABELS map replace inline ternary chain for tab labels
 - [07-01-D5]: categoryOptions duplicated in OperationsTab and ServicesTab (static data, no shared module needed)
+- [07-04-D1]: NullPool for test engine (avoids asyncpg stale prepared-statement cache after schema resets)
+- [07-04-D2]: DROP SCHEMA CASCADE + CREATE SCHEMA for clean test runs (metadata.drop_all leaves enum types)
+- [07-04-D3]: strict=True removed from payment request schemas (FastAPI validate_python rejects string-to-UUID coercion)
+- [07-04-D4]: Comprehensive naive datetime sweep across all 17+ model/router/schema files
+- [07-04-D5]: test_nonexistent_user_id_returns_404 (not 401) matching actual app behavior
 
 ### Pending Todos
 
@@ -124,6 +129,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-04T23:21:36Z
-Stopped at: Completed 07-01-PLAN.md -- AdminDashboard Tab Extraction
+Last session: 2026-02-05T11:00:00Z
+Stopped at: Completed 07-04-PLAN.md -- Auth Security & Payment Flow Tests
 Resume file: None
