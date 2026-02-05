@@ -1,0 +1,72 @@
+import { useLocation } from 'react-router'
+
+interface RouteInfo {
+  title: string
+  breadcrumb: string[]
+}
+
+const ROUTE_MAP: Record<string, RouteInfo> = {
+  '/admin': { title: 'Command Center', breadcrumb: ['Dashboard'] },
+  '/admin/stats': { title: 'Stats Overview', breadcrumb: ['Dashboard', 'Stats Overview'] },
+  '/admin/orders': { title: 'All Orders', breadcrumb: ['Orders'] },
+  '/admin/orders/import': { title: 'Bulk Import', breadcrumb: ['Orders', 'Bulk Import'] },
+  '/admin/payments/booster': { title: 'Booster Pays', breadcrumb: ['Payments', 'Booster Pays'] },
+  '/admin/payments/advertiser': { title: 'Advertiser Pays', breadcrumb: ['Payments', 'Advertiser Pays'] },
+  '/admin/payments/transactions': { title: 'Transactions', breadcrumb: ['Payments', 'Transactions'] },
+  '/admin/people/users': { title: 'Users', breadcrumb: ['People', 'Users'] },
+  '/admin/people/applications': { title: 'Applications', breadcrumb: ['People', 'Applications'] },
+  '/admin/people/reviews': { title: 'Reviews', breadcrumb: ['People', 'Reviews'] },
+  '/admin/analytics/revenue': { title: 'Revenue & Trends', breadcrumb: ['Analytics', 'Revenue & Trends'] },
+  '/admin/analytics/operations': { title: 'Operations & SLA', breadcrumb: ['Analytics', 'Operations & SLA'] },
+  '/admin/system/services': { title: 'Services', breadcrumb: ['System', 'Services'] },
+  '/admin/system/webhooks': { title: 'Webhooks', breadcrumb: ['System', 'Webhooks'] },
+  '/admin/system/audit': { title: 'Audit Log', breadcrumb: ['System', 'Audit Log'] },
+}
+
+function deriveFromPathname(pathname: string): RouteInfo {
+  const segments = pathname.replace(/^\/admin\/?/, '').split('/').filter(Boolean)
+  if (segments.length === 0) {
+    return { title: 'Dashboard', breadcrumb: ['Dashboard'] }
+  }
+  const title = segments[segments.length - 1]
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+  const breadcrumb = segments.map((segment) =>
+    segment
+      .split('-')
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ')
+  )
+  return { title, breadcrumb }
+}
+
+function AdminBreadcrumb() {
+  const { pathname } = useLocation()
+  const routeInfo = ROUTE_MAP[pathname] ?? deriveFromPathname(pathname)
+
+  return (
+    <div className="px-6 py-3 border-b border-wow-accent/30">
+      <div className="flex items-center gap-2 text-sm text-gray-400 mb-1">
+        <span>Admin</span>
+        {routeInfo.breadcrumb.map((segment, index) => (
+          <span key={segment} className="flex items-center gap-2">
+            <span className="text-gray-600">&gt;</span>
+            <span
+              className={
+                index === routeInfo.breadcrumb.length - 1
+                  ? 'text-gray-300'
+                  : ''
+              }
+            >
+              {segment}
+            </span>
+          </span>
+        ))}
+      </div>
+      <h1 className="text-lg font-semibold text-white">{routeInfo.title}</h1>
+    </div>
+  )
+}
+
+export default AdminBreadcrumb
