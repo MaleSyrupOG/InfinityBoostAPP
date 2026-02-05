@@ -41,8 +41,12 @@ class WoWBoostBot(commands.Bot):
         # Register global tree error handler (responds to every interaction)
         setup_error_handler(self)
 
+        # Register DynamicItem for invitation buttons (must be before cog load)
+        from cogs.recruitment import InvitationButton
+        self.add_dynamic_items(InvitationButton)
+
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser"]
+        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
