@@ -6,6 +6,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import RedirectResponse
 from contextlib import asynccontextmanager
 from pathlib import Path
+import mimetypes
 import time
 import logging
 import asyncio
@@ -20,6 +21,10 @@ from app.errors import register_exception_handlers
 from app.middleware import BoundedRateLimiter, BoundedLoginTracker
 
 settings = get_settings()
+
+# Register MIME types missing from slim Python images
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/avif", ".avif")
 
 # Ensure directories exist
 UPLOAD_DIR = Path("/app/uploads")
@@ -84,6 +89,7 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
     # Public endpoints that can be cached at Cloudflare edge
     CACHEABLE_PATHS = {
         "/health": 60,              # 1 min - health check
+        "/uploads/": 86400,         # 24 hours - immutable (new upload = new UUID filename)
         "/": 3600,                  # 1 hour - API root
     }
 
