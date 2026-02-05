@@ -186,7 +186,7 @@ function Services() {
 
   const createCustomOrder = useMutation({
     mutationFn: (data: {
-      service_id: string
+      service_id: null
       character_name: string
       character_realm: string
       faction: 'alliance' | 'horde'
@@ -232,7 +232,7 @@ ${customOrderForm.description}
     `.trim()
 
     createCustomOrder.mutate({
-      service_id: 'custom',
+      service_id: null,
       character_name: customOrderForm.characterName || 'Not provided',
       character_realm: customOrderForm.realm || 'Not provided',
       faction: customOrderForm.faction,

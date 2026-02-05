@@ -294,7 +294,9 @@ async def create_order(
         )
         service_name = service.name
     else:
-        raise HTTPException(status_code=400, detail="Either service_id or bundle_id is required")
+        # Custom order — price TBD by admin
+        total_gold = 0
+        service_name = "[Custom Order]"
 
     # Handle affiliate balance discount
     affiliate_balance_used = 0
