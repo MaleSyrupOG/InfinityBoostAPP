@@ -294,7 +294,7 @@ async def review_application(
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
     application.reviewed_by = admin.id
-    application.reviewed_at = datetime.now(timezone.utc)
+    application.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     application.admin_notes = data.admin_notes
 
     # If approved, create or update user as booster
@@ -429,7 +429,7 @@ async def review_bot_application(
     # Update application status
     application.status = BoosterApplicationStatus.APPROVED if data.approved else BoosterApplicationStatus.REJECTED
     application.reviewed_by = admin.id if admin else None
-    application.reviewed_at = datetime.now(timezone.utc)
+    application.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     application.admin_notes = data.admin_notes
 
     # If approved, create or update user as booster

@@ -52,6 +52,10 @@ def _utc_now_naive() -> datetime:
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
+# Production database names that must NEVER be targeted by tests.
+# The test suite runs DROP SCHEMA CASCADE which destroys ALL data.
+_FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production"})
+
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def db_engine():
@@ -66,6 +70,15 @@ async def db_engine():
         pytest.skip(
             "TEST_DATABASE_URL environment variable not set. "
             "Expected format: postgresql+asyncpg://user:pass@host:port/dbname"
+        )
+
+    # Safety: refuse to run against production databases
+    db_name = TEST_DATABASE_URL.rsplit("/", 1)[-1].split("?")[0]
+    if db_name in _FORBIDDEN_DB_NAMES:
+        pytest.fail(
+            f"REFUSING to run tests against database '{db_name}'. "
+            f"Tests use DROP SCHEMA CASCADE which destroys ALL data. "
+            f"Use a dedicated test database (e.g. infinityboost_test)."
         )
 
     engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=NullPool)

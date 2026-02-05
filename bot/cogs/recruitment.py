@@ -634,18 +634,107 @@ class RecruitmentCog(commands.Cog):
     async def before_check_expired(self) -> None:
         await self.bot.wait_until_ready()
 
+    # -- booster recommendations ----------------------------------------------
+
+    async def _show_available_boosters(
+        self, interaction: discord.Interaction, order_number: str,
+    ) -> None:
+        """Show online/active guild members with the booster role as invite recommendations."""
+        guild = interaction.guild
+
+        # Get current group members to exclude them
+        group = await self.api.get_group(order_number)
+        existing_ids: set[str] = set()
+        if group:
+            for b in group.get("boosters", []):
+                if b.get("discord_id"):
+                    existing_ids.add(b["discord_id"])
+
+        # Find booster role members who are online/idle/dnd (not offline)
+        booster_role = guild.get_role(Config.BOOSTER_ROLE_ID) if Config.BOOSTER_ROLE_ID else None
+        if not booster_role:
+            await interaction.followup.send(
+                "Booster role not configured. Please mention boosters directly: `/invite @user1 @user2`",
+                ephemeral=True,
+            )
+            return
+
+        available: list[discord.Member] = []
+        for member in booster_role.members:
+            if member.bot:
+                continue
+            if str(member.id) in existing_ids:
+                continue
+            available.append(member)
+
+        if not available:
+            await interaction.followup.send(
+                "No available boosters found outside the current group.\n"
+                "You can still invite anyone: `/invite @user1 @user2`",
+                ephemeral=True,
+            )
+            return
+
+        # Sort: online first, then idle, then dnd, then offline
+        status_order = {
+            discord.Status.online: 0,
+            discord.Status.idle: 1,
+            discord.Status.dnd: 2,
+            discord.Status.offline: 3,
+        }
+        available.sort(key=lambda m: status_order.get(m.status, 4))
+
+        # Build embed with recommendations (max 20)
+        embed = discord.Embed(
+            title=f"Available Boosters for {order_number}",
+            description=(
+                "These guild members have the **Booster** role and are not in this group.\n"
+                "Copy-paste their mentions into `/invite` to invite them."
+            ),
+            color=discord.Color.blue(),
+        )
+
+        status_emoji = {
+            discord.Status.online: "🟢",
+            discord.Status.idle: "🟡",
+            discord.Status.dnd: "🔴",
+            discord.Status.offline: "⚫",
+        }
+
+        lines: list[str] = []
+        for m in available[:20]:
+            emoji = status_emoji.get(m.status, "⚫")
+            lines.append(f"{emoji} {m.mention} ({m.display_name})")
+
+        embed.add_field(
+            name=f"Boosters ({len(available)} total)",
+            value="\n".join(lines) if lines else "None",
+            inline=False,
+        )
+
+        if group:
+            filled = group.get("filled_slots", 0)
+            required = group.get("required_boosters", 0)
+            remaining = required - filled
+            if remaining > 0:
+                embed.set_footer(text=f"{remaining} slot(s) remaining | Use /invite @user1 @user2 to invite")
+            else:
+                embed.set_footer(text="All slots filled! Use /start to begin")
+
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
     # -- /invite --------------------------------------------------------------
 
     @app_commands.command(
         name="invite",
-        description="Invite boosters to this order's group",
+        description="Invite boosters to this order's group (no args = show available boosters)",
     )
     @app_commands.describe(
-        mentions="Mention the boosters to invite (e.g. @user1 @user2)",
+        mentions="Mention the boosters to invite (e.g. @user1 @user2). Omit to see recommendations.",
     )
     @app_commands.guild_only()
     async def invite(
-        self, interaction: discord.Interaction, mentions: str,
+        self, interaction: discord.Interaction, mentions: str | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
 
@@ -655,6 +744,11 @@ class RecruitmentCog(commands.Cog):
                 "This command can only be used in an order ticket channel.",
                 ephemeral=True,
             )
+            return
+
+        # If no mentions, show available boosters as recommendations
+        if not mentions:
+            await self._show_available_boosters(interaction, order_number)
             return
 
         discord_ids = _MENTION_RE.findall(mentions)

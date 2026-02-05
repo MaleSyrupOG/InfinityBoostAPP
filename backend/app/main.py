@@ -429,16 +429,12 @@ allowed_origins = [
 if settings.ngrok_domain:
     allowed_origins.append(f"https://{settings.ngrok_domain}")
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Bot-Key"],
-)
+# Middleware stack: added in reverse execution order (last added = outermost = runs first).
+# Execution order: CORS → RateLimiter → AuditLog → HTTPSRedirect → CacheControl → SecurityHeaders → App
+#
+# CORS MUST be outermost so preflight OPTIONS and error responses always get CORS headers.
 
-# Add security headers middleware
+# Add security headers middleware (innermost - runs last)
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Add cache control middleware for Cloudflare edge caching
@@ -452,6 +448,15 @@ app.add_middleware(AuditLogMiddleware)
 
 # Add rate limiting middleware (120 requests per minute per IP, 50K entry cap)
 app.add_middleware(BoundedRateLimiter, requests_per_minute=120, max_entries=50_000)
+
+# CORS middleware (outermost - runs first, ensures CORS headers on ALL responses)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Bot-Key"],
+)
 
 # Include routers
 app.include_router(auth_router)

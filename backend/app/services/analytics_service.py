@@ -17,7 +17,7 @@ class AnalyticsService:
         self, db: AsyncSession, days: int = 30
     ) -> dict:
         """Get revenue analytics for the specified number of days."""
-        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
 
         # Get completed orders in date range
         result = await db.execute(
@@ -76,7 +76,7 @@ class AnalyticsService:
         # Fill in missing days
         daily_data = []
         current = start_date
-        while current <= datetime.now(timezone.utc):
+        while current <= datetime.now(timezone.utc).replace(tzinfo=None):
             day_key = current.strftime('%Y-%m-%d')
             daily_data.append({
                 'date': day_key,
@@ -99,7 +99,7 @@ class AnalyticsService:
         self, db: AsyncSession, days: int = 30
     ) -> dict:
         """Get service popularity analytics."""
-        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
 
         # Get orders with services
         result = await db.execute(
@@ -174,7 +174,7 @@ class AnalyticsService:
         self, db: AsyncSession, days: int = 30
     ) -> dict:
         """Analyze order patterns by hour and day of week."""
-        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
 
         result = await db.execute(
             select(Order)
@@ -259,7 +259,7 @@ class AnalyticsService:
         self, db: AsyncSession, days: int = 90
     ) -> dict:
         """Get customer retention and lifetime value metrics."""
-        start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
 
         # Get all customers with their orders
         result = await db.execute(
@@ -341,7 +341,7 @@ class AnalyticsService:
         }
 
         # Churn estimate (customers who haven't ordered in 30 days)
-        thirty_days_ago = datetime.now(timezone.utc) - timedelta(days=30)
+        thirty_days_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
         active_result = await db.execute(
             select(func.count(distinct(Order.customer_id)))
             .where(Order.created_at >= thirty_days_ago)
@@ -368,7 +368,7 @@ class AnalyticsService:
         self, db: AsyncSession
     ) -> dict:
         """Get a quick summary for the analytics dashboard."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         week_start = today_start - timedelta(days=today_start.weekday())
         month_start = today_start.replace(day=1)

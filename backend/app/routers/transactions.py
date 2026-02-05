@@ -197,7 +197,7 @@ async def create_transaction(
         screenshot_url=data.screenshot_url,
         confirmed_by=user.id,
         confirmed_by_discord_id=user.discord_id,
-        confirmed_at=datetime.now(timezone.utc),
+        confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
         notes=data.notes
     )
 

@@ -101,7 +101,7 @@ async def send_push_notification(
             sent_count += 1
 
             # Update last used timestamp
-            subscription.last_used_at = datetime.now(timezone.utc)
+            subscription.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         except WebPushException as e:
             failed_count += 1

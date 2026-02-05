@@ -135,7 +135,7 @@ async def mark_notification_read(
         raise HTTPException(status_code=404, detail="Notification not found")
 
     notification.is_read = True
-    notification.read_at = datetime.now(timezone.utc)
+    notification.read_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     await db.commit()
 
@@ -152,7 +152,7 @@ async def mark_all_notifications_read(
         update(Notification)
         .where(Notification.user_id == user.id)
         .where(Notification.is_read == False)
-        .values(is_read=True, read_at=datetime.now(timezone.utc))
+        .values(is_read=True, read_at=datetime.now(timezone.utc).replace(tzinfo=None))
     )
 
     await db.commit()

@@ -58,7 +58,7 @@ async def update_webhook(
         if hasattr(webhook, key):
             setattr(webhook, key, value)
 
-    webhook.updated_at = datetime.now(timezone.utc)
+    webhook.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.commit()
     await db.refresh(webhook)
     return webhook
@@ -204,11 +204,11 @@ async def deliver_webhook(
 
             if 200 <= response.status_code < 300:
                 delivery.status = WebhookDeliveryStatus.SUCCESS
-                delivery.delivered_at = datetime.now(timezone.utc)
+                delivery.delivered_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
                 # Update webhook success tracking
-                webhook.last_triggered_at = datetime.now(timezone.utc)
-                webhook.last_success_at = datetime.now(timezone.utc)
+                webhook.last_triggered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                webhook.last_success_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 webhook.failure_count = 0
 
                 await db.commit()
@@ -227,7 +227,7 @@ async def deliver_webhook(
             delivery.status = WebhookDeliveryStatus.RETRYING
             # Exponential backoff: 1min, 5min, 15min
             retry_delay = (delivery.attempt_count ** 2) * 60
-            delivery.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=retry_delay)
+            delivery.next_retry_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=retry_delay)
 
             # Schedule retry
             asyncio.create_task(
@@ -237,8 +237,8 @@ async def deliver_webhook(
             delivery.status = WebhookDeliveryStatus.FAILED
 
             # Update webhook failure tracking
-            webhook.last_triggered_at = datetime.now(timezone.utc)
-            webhook.last_failure_at = datetime.now(timezone.utc)
+            webhook.last_triggered_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            webhook.last_failure_at = datetime.now(timezone.utc).replace(tzinfo=None)
             webhook.failure_count += 1
 
         await db.commit()
