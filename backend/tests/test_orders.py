@@ -1,0 +1,383 @@
+"""Order lifecycle tests: creation, status transitions, assignment, completion, cancellation.
+
+Tests the full order state machine against the real PostgreSQL test database.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+
+from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.user import User, UserRole
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime (matches conftest helper)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+async def _create_order_in_db(
+    db_session,
+    customer_id: uuid.UUID,
+    service_id: uuid.UUID,
+    *,
+    status: OrderStatus = OrderStatus.PENDING,
+    booster_id: uuid.UUID | None = None,
+    order_number: str | None = None,
+    total_gold: int = 50000,
+    started_at: datetime | None = None,
+    completed_at: datetime | None = None,
+) -> Order:
+    """Insert an order directly into the DB for test setup."""
+    now = _utc_now_naive()
+    order = Order(
+        id=uuid.uuid4(),
+        order_number=order_number or f"WOW-T{uuid.uuid4().hex[:6].upper()}",
+        customer_id=customer_id,
+        service_id=service_id,
+        booster_id=booster_id,
+        status=status,
+        total_gold=total_gold,
+        gold_paid=0,
+        character_name="Testchar",
+        character_realm="Silvermoon",
+        faction=Faction.HORDE,
+        region=Region.EU,
+        created_at=now,
+        updated_at=now,
+        started_at=started_at,
+        completed_at=completed_at,
+    )
+    db_session.add(order)
+    await db_session.flush()
+    return order
+
+
+# ---------------------------------------------------------------------------
+# Order Creation
+# ---------------------------------------------------------------------------
+
+
+class TestOrderCreation:
+    """Verify order creation via the API."""
+
+    async def test_create_order_returns_pending_status(
+        self, customer_client, test_service
+    ):
+        """Customer creates order via API; status must be PENDING with WOW- prefix."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["status"] == "pending"
+        assert body["order_number"].startswith("WOW-")
+        assert body["customer_id"] is not None
+        assert body["total_gold"] == test_service.price_eu
+
+    async def test_create_order_requires_auth(self, client, test_service):
+        """Unauthenticated request must be rejected."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await client.post("/orders", json=payload)
+        assert resp.status_code == 401
+
+    async def test_create_order_with_invalid_service_returns_404(
+        self, customer_client
+    ):
+        """Order with a nonexistent service_id returns 404."""
+        payload = {
+            "service_id": str(uuid.uuid4()),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 404
+
+    async def test_create_order_without_service_or_bundle_returns_400(
+        self, customer_client
+    ):
+        """Order with neither service_id nor bundle_id is rejected."""
+        payload = {
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Status Transitions (via PATCH /orders/{id})
+# ---------------------------------------------------------------------------
+
+
+class TestStatusTransitions:
+    """Verify order status transitions through the update endpoint."""
+
+    async def test_transition_pending_to_confirmed(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Admin can move an order from pending to confirmed."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.PENDING
+        )
+        resp = await admin_client.patch(
+            f"/orders/{order.id}", json={"status": "confirmed"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "confirmed"
+
+    async def test_transition_confirmed_to_in_progress(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Order can move from confirmed to in_progress after booster assigned."""
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.CONFIRMED,
+            booster_id=booster_user.id,
+        )
+        resp = await admin_client.patch(
+            f"/orders/{order.id}", json={"status": "in_progress"}
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "in_progress"
+
+    async def test_complete_order_via_endpoint(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """POST /orders/{id}/complete transitions in_progress to completed."""
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            started_at=_utc_now_naive(),
+        )
+        resp = await admin_client.post(f"/orders/{order.id}/complete")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["status"] == "completed"
+        assert body["completed_at"] is not None
+
+    async def test_complete_order_rejects_non_in_progress(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """POST /orders/{id}/complete rejects orders not in_progress."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.PENDING
+        )
+        resp = await admin_client.post(f"/orders/{order.id}/complete")
+        assert resp.status_code == 400
+        assert "not in progress" in resp.json()["detail"].lower()
+
+    async def test_complete_order_rejects_unassigned_booster(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster who is not assigned to the order cannot complete it."""
+        # Create order assigned to a different booster
+        other_booster = User(
+            id=uuid.uuid4(),
+            discord_id=f"other_booster_{uuid.uuid4().hex[:8]}",
+            discord_username="OtherBooster",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(other_booster)
+        await db_session.flush()
+
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=other_booster.id,
+            started_at=_utc_now_naive(),
+        )
+        resp = await booster_client.post(f"/orders/{order.id}/complete")
+        assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Booster Assignment
+# ---------------------------------------------------------------------------
+
+
+class TestBoosterAssignment:
+    """Verify booster assignment rules."""
+
+    async def test_admin_assigns_booster(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Admin can assign a booster to a confirmed order."""
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.CONFIRMED,
+        )
+        resp = await admin_client.patch(
+            f"/orders/{order.id}", json={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["booster_id"] == str(booster_user.id)
+
+    async def test_customer_cannot_update_order(
+        self, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Customer cannot access the update endpoint (requires booster/admin)."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.PENDING
+        )
+        resp = await customer_client.patch(
+            f"/orders/{order.id}", json={"booster_id": str(booster_user.id)}
+        )
+        assert resp.status_code == 403
+
+    async def test_booster_cannot_set_booster_id(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster role cannot set booster_id (admin-only field)."""
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.CONFIRMED,
+        )
+        resp = await booster_client.patch(
+            f"/orders/{order.id}", json={"booster_id": str(booster_user.id)}
+        )
+        # The request succeeds (booster can PATCH), but booster_id is not applied
+        assert resp.status_code == 200
+        assert resp.json()["booster_id"] is None
+
+
+# ---------------------------------------------------------------------------
+# Cancellation
+# ---------------------------------------------------------------------------
+
+
+class TestCancellation:
+    """Verify order cancellation behaviour."""
+
+    async def test_cancel_pending_order(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Admin can cancel a pending order."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.PENDING
+        )
+        resp = await admin_client.patch(
+            f"/orders/{order.id}", json={"status": "cancelled"}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "cancelled"
+
+    async def test_cancel_confirmed_order(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Admin can cancel a confirmed order."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
+        )
+        resp = await admin_client.patch(
+            f"/orders/{order.id}", json={"status": "cancelled"}
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "cancelled"
+
+
+# ---------------------------------------------------------------------------
+# Order Listing & Access Control
+# ---------------------------------------------------------------------------
+
+
+class TestOrderListing:
+    """Verify that listing endpoints respect role-based visibility."""
+
+    async def test_customer_sees_own_orders_only(
+        self, customer_client, db_session, customer_user, admin_user, test_service
+    ):
+        """Customer should only see their own orders."""
+        # Create two orders: one for this customer, one for admin as customer
+        own = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        other = await _create_order_in_db(
+            db_session, admin_user.id, test_service.id
+        )
+        resp = await customer_client.get("/orders")
+        assert resp.status_code == 200
+        body = resp.json()
+        order_ids = [o["id"] for o in body["orders"]]
+        assert str(own.id) in order_ids
+        assert str(other.id) not in order_ids
+
+    async def test_admin_sees_all_orders(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Admin should see all orders."""
+        await _create_order_in_db(db_session, customer_user.id, test_service.id)
+        resp = await admin_client.get("/orders")
+        assert resp.status_code == 200
+        body = resp.json()
+        # Admin sees at least the orders we created (may be more from other tests)
+        assert body["total"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# Order Detail Access
+# ---------------------------------------------------------------------------
+
+
+class TestOrderDetail:
+    """Verify single-order retrieval and access control."""
+
+    async def test_get_order_detail(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer can retrieve their own order detail."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200
+        assert resp.json()["order_number"] == order.order_number
+
+    async def test_customer_cannot_access_other_order(
+        self, customer_client, db_session, admin_user, test_service
+    ):
+        """Customer cannot access another user's order."""
+        order = await _create_order_in_db(
+            db_session, admin_user.id, test_service.id
+        )
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 403
