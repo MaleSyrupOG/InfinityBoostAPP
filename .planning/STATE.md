@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-02-05)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Milestone v2.0 — Admin Dashboard Redesign (defining requirements)
+**Current focus:** Phase 11 — Layout Foundation & Routing
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-02-05 — Milestone v2.0 started
+Phase: 11 of 14 (Layout Foundation & Routing)
+Plan: 0 of 4 in current phase
+Status: Ready to plan
+Last activity: 2026-02-05 — Roadmap created for milestone v2.0
 
-Progress: [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 0%
+Progress: [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 0% (0/16 plans)
 
 ## Performance Metrics
 
@@ -26,27 +26,30 @@ Progress: [░░░░░░░░░░░░░░░░░░░░░░░
 - Requirements: 57/57 complete
 - Tests: 96 passing
 
+**Current Milestone (v2.0):**
+- Total plans estimated: 16 (across 4 phases)
+- Plans completed: 0
+
 ## Accumulated Context
 
 ### Decisions
 
 Decisions from v1.0 are logged in PROJECT.md Key Decisions table.
-New decisions for v2.0 will be added as phases execute.
+v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTable (all approved in PROJECT.md).
 
 ### Pending Todos
 
-- Define v2.0 requirements
-- Create v2.0 roadmap
-- Plan first phase
+None. Roadmap created, ready to plan Phase 11.
 
 ### Blockers/Concerns
 
-- esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server — requires vite v7 to fix (deferred)
-- websockets 16.0 (via uvicorn) — monitor for proxy detection issues
+- esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server -- requires vite v7 to fix (deferred)
+- websockets 16.0 (via uvicorn) -- monitor for proxy detection issues
 - Production enum values are UPPERCASE (see deployment-lessons.md)
+- Query cache staleness risk during tab-to-route migration (research Pitfall 2 -- test cross-page invalidation)
 
 ## Session Continuity
 
 Last session: 2026-02-05
-Stopped at: Milestone v2.0 initialization
+Stopped at: Roadmap created for v2.0 milestone (4 phases, 16 plans)
 Resume file: None

@@ -1,40 +1,17 @@
 # Roadmap: Infinity Boost
 
-## Overview
+## Milestones
 
-This roadmap modernizes a live WoW boosting platform (infinityboost.me) across two tracks: stabilizing infrastructure and upgrading 30+ dependencies, then delivering multi-booster group orders for dungeons and arena. The approach is strictly sequenced -- infrastructure hardening and error handling first to make the platform safe to change, dependency upgrades in isolated waves (backend safe, backend breaking, frontend safe, React 19), code quality refactoring after deps stabilize, and finally multi-booster feature delivery (data model, recruitment/Discord, payouts). Every phase deploys independently with production verification before the next begins.
+- v1.0 Infrastructure, Dependencies & Multi-Booster (Phases 1-10) -- SHIPPED 2026-02-05
+- v2.0 Admin Dashboard Redesign (Phases 11-14) -- IN PROGRESS
 
 ## Phases
 
-**Phase Numbering:**
-- Integer phases (1, 2, 3): Planned milestone work
-- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
-
-Decimal phases appear between their surrounding integers in numeric order.
-
-- [x] **Phase 1: Infrastructure Hardening** - Remove production anti-patterns, add health checks and graceful shutdown
-- [x] **Phase 2: Error Handling & Resilience** - Fix silent failures, bound in-memory state, structured logging
-- [x] **Phase 3: Backend Dependencies (Safe)** - Upgrade SQLAlchemy, asyncpg, Alembic, discord.py, aiohttp, websockets
-- [x] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
-- [x] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
-- [x] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
-- [x] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
-- [x] **Phase 8: Multi-Booster Data Model** - Junction table, required_boosters field, group assembly state machine
-- [x] **Phase 9: Multi-Booster Recruitment & Discord** - Lead booster recruitment, invitation flow, Discord integration
-- [x] **Phase 10: Multi-Booster Payouts & Completion** - Payout calculations, admin dashboard, backward compatibility, frontend display
-
-## Phase Details
+<details>
+<summary>v1.0 Infrastructure, Dependencies & Multi-Booster (Phases 1-10) -- SHIPPED 2026-02-05</summary>
 
 ### Phase 1: Infrastructure Hardening
 **Goal**: Production deployment is stable, observable, and safe to iterate on
-**Depends on**: Nothing (first phase)
-**Requirements**: INFRA-01, INFRA-02, INFRA-03, INFRA-04, INFRA-05, INFRA-06
-**Success Criteria** (what must be TRUE):
-  1. Backend starts in production mode without file-watcher restarts and survives 24 hours without unexpected restarts
-  2. `GET /health` returns database connectivity status and responds within 500ms
-  3. Sending SIGTERM to the backend container completes in-flight requests and stops the SLA monitor before exiting
-  4. Uploading a file with a mismatched MIME type (e.g., `.jpg` extension with `text/plain` content) is rejected with a clear error
-  5. `docker compose config` produces no deprecation warnings
 **Plans**: 3 plans
 
 Plans:
@@ -44,14 +21,6 @@ Plans:
 
 ### Phase 2: Error Handling & Resilience
 **Goal**: The system fails explicitly with actionable errors instead of silently swallowing failures
-**Depends on**: Phase 1
-**Requirements**: ERRH-01, ERRH-02, ERRH-03, ERRH-04, ERRH-05, ERRH-06, ERRH-07
-**Success Criteria** (what must be TRUE):
-  1. Backend logs show structured error messages with exception type and context for every handled error -- no bare `except:` or `except Exception:` with `pass` remains
-  2. Passing an invalid enum value to any API endpoint returns an HTTP 422 response listing the valid enum values
-  3. Bot makes outbound HTTP requests through a shared aiohttp ClientSession instead of creating a new session per request
-  4. Rate limiter memory usage stays bounded under sustained load (10,000+ unique IPs do not cause unbounded dictionary growth)
-  5. Login attempt tracker automatically clears expired lockouts and does not grow beyond configured maximum entries
 **Plans**: 5 plans
 
 Plans:
@@ -63,13 +32,6 @@ Plans:
 
 ### Phase 3: Backend Dependencies (Safe)
 **Goal**: Backend runs on current safe-upgrade dependencies without behavioral changes
-**Depends on**: Phase 2
-**Requirements**: BDEP-01, BDEP-02, BDEP-03, BDEP-04, BDEP-05, BDEP-06
-**Success Criteria** (what must be TRUE):
-  1. Backend starts successfully and all API endpoints respond with correct status codes (spot-check auth, orders, services)
-  2. Discord bot connects to gateway, syncs slash commands, and responds to a test command
-  3. WebSocket connections establish and receive real-time order update events
-  4. Database migrations run without errors on a fresh database and against the existing schema
 **Plans**: 2 plans
 
 Plans:
@@ -78,14 +40,6 @@ Plans:
 
 ### Phase 4: Backend Dependencies (Breaking)
 **Goal**: Backend runs on latest FastAPI/Pydantic/uvicorn stack with python-jose replaced by PyJWT
-**Depends on**: Phase 3
-**Requirements**: BDEP-07, BDEP-08, BDEP-09, BDEP-10, BDEP-11, BDEP-12, BDEP-13, BDEP-14, BDEP-15
-**Success Criteria** (what must be TRUE):
-  1. Discord OAuth login flow completes end-to-end: authorization redirect, callback, JWT issued, user session established
-  2. Force re-login after upgrade is acceptable -- existing tokens are invalidated by library swap (user decision)
-  3. All Pydantic request/response schemas validate correctly with no serialization regressions
-  4. Backend runs with multiple uvicorn workers (--workers 4) without crashes or resource contention
-  5. Push notifications (VAPID/webpush) send successfully after pywebpush upgrade
 **Plans**: 3 plans
 
 Plans:
@@ -95,13 +49,6 @@ Plans:
 
 ### Phase 5: Frontend Dependencies (Safe)
 **Goal**: Frontend builds and runs on current safe-upgrade dependencies without behavioral changes
-**Depends on**: Phase 4 (backend API must be stable before frontend changes)
-**Requirements**: FDEP-01, FDEP-02, FDEP-03, FDEP-04, FDEP-05
-**Success Criteria** (what must be TRUE):
-  1. `npm run build` completes without errors or warnings
-  2. All pages render correctly in the browser (navigation, forms, dashboards)
-  3. API calls from the frontend succeed with correct request/response handling (no axios regression)
-  4. TypeScript compilation reports zero type errors
 **Plans**: 1 plan
 
 Plans:
@@ -109,13 +56,6 @@ Plans:
 
 ### Phase 6: React 19 Migration
 **Goal**: Frontend runs on React 19 with updated router and all pages functional
-**Depends on**: Phase 5
-**Requirements**: FDEP-06, FDEP-07, FDEP-08, FDEP-09
-**Success Criteria** (what must be TRUE):
-  1. React 19 renders all pages without console errors or deprecation warnings
-  2. Client-side routing works for all routes including the Discord OAuth callback
-  3. Page metadata (titles, descriptions via native React 19 metadata) renders correctly
-  4. Admin dashboard with all tabs loads and functions without React-level errors
 **Plans**: 2 plans
 
 Plans:
@@ -124,14 +64,6 @@ Plans:
 
 ### Phase 7: Code Quality & Testing
 **Goal**: Monolithic components are split into maintainable modules and critical business logic has test coverage
-**Depends on**: Phase 6 (all dependencies stable before refactoring; avoids doing refactoring twice)
-**Requirements**: QUAL-01, QUAL-02, QUAL-03, QUAL-04, QUAL-05, QUAL-06, QUAL-07
-**Success Criteria** (what must be TRUE):
-  1. AdminDashboard.tsx is under 500 lines with each tab in its own file under a `tabs/` directory
-  2. Importing from `api.ts` (barrel export) still works, but actual code lives in domain-specific modules under `api/`
-  3. `pytest` discovers and runs test suites against a real PostgreSQL test database with async fixtures
-  4. Auth tests cover: Discord OAuth token exchange, JWT creation, JWT validation (valid/expired/malformed), role-based endpoint access
-  5. Order lifecycle tests cover: creation, status transitions (pending to confirmed to in_progress to completed), assignment, cancellation
 **Plans**: 5 plans
 
 Plans:
@@ -143,12 +75,6 @@ Plans:
 
 ### Phase 8: Multi-Booster Data Model
 **Goal**: Database schema supports multi-booster orders with backward-compatible dual-write for existing single-booster flows
-**Depends on**: Phase 7 (test infrastructure available for schema validation)
-**Requirements**: MBOOST-01, MBOOST-02, MBOOST-03
-**Success Criteria** (what must be TRUE):
-  1. OrderBooster junction table exists with role (lead/member), status (invited/accepted/declined), and payout_amount columns
-  2. Services have a `default_boosters_required` field that returns 4 for dungeon services, 2 for PvP 3v3, and 1 for all others
-  3. Orders track group assembly state (assembling/ready/in_progress/completed) and the existing single-booster assignment flow writes to both `booster_id` and the junction table
 **Plans**: 4 plans
 
 Plans:
@@ -159,14 +85,6 @@ Plans:
 
 ### Phase 9: Multi-Booster Recruitment & Discord
 **Goal**: Lead booster can recruit a full group through Discord and the order cannot start until all slots are filled
-**Depends on**: Phase 8
-**Requirements**: MBOOST-04, MBOOST-05, MBOOST-06, MBOOST-07, MBOOST-08, MBOOST-09
-**Success Criteria** (what must be TRUE):
-  1. Lead booster (roll winner) sees a list of available boosters and can send invitations from the order ticket
-  2. Invited boosters receive a Discord DM with accept/decline buttons and can respond
-  3. Lead booster can replace a booster who declined or did not respond with a new invitation
-  4. Order status cannot transition to in_progress until all required booster slots show "accepted" status
-  5. Discord ticket channel shows current group composition with filled and open slots, and all accepted boosters have channel access
 **Plans**: 5 plans
 
 Plans:
@@ -178,13 +96,6 @@ Plans:
 
 ### Phase 10: Multi-Booster Payouts & Completion
 **Goal**: Multi-booster orders complete with equal payout splits and full visibility in admin dashboard and frontend
-**Depends on**: Phase 9
-**Requirements**: MBOOST-10, MBOOST-11, MBOOST-12, MBOOST-13
-**Success Criteria** (what must be TRUE):
-  1. Completing a 4-booster dungeon order calculates payout as `floor((total_gold * 0.65) / 4)` for each booster
-  2. Admin dashboard order detail shows all group members with individual payout amounts and payment status
-  3. Existing single-booster orders (leveling, achievements, PvP 2v2) complete with unchanged payout logic and no regressions
-  4. Frontend order detail page displays group composition, member roles, and slot status for multi-booster orders
 **Plans**: 4 plans
 
 Plans:
@@ -193,24 +104,116 @@ Plans:
 - [x] 10-03-PLAN.md -- Frontend types (Order + OrderBooster), GroupComposition component, OrderLookup + BoosterDashboard integration
 - [x] 10-04-PLAN.md -- Admin BoosterPaysTab per-booster payment tracking, OrdersTab multi-booster display
 
+</details>
+
+### v2.0 Admin Dashboard Redesign (In Progress)
+
+**Milestone Goal:** Replace the 14-tab horizontal scrollbar admin dashboard with a sidebar-based layout featuring a command center, shared components, proper analytics charts, and consistent UX patterns -- making daily admin operations faster and less error-prone.
+
+**Scope:** Frontend-only. No backend changes. No Alembic migrations. Only recharts as new npm dependency.
+
+- [ ] **Phase 11: Layout Foundation & Routing** - Sidebar navigation, URL routing, auth guard, command center, lazy-loaded pages
+- [ ] **Phase 12: Shared Components** - DataTable, SlidePanel, ConfirmAction, useToast, CSV export, date range picker, skeleton loading
+- [ ] **Phase 13: Page Refactoring** - Adopt shared components across all admin pages, unified payment workflow, split-view orders
+- [ ] **Phase 14: Analytics & Polish** - Recharts integration, trend indicators, notification badges, tablet responsiveness
+
+## Phase Details
+
+### Phase 11: Layout Foundation & Routing
+**Goal**: Admin navigates between pages via a persistent sidebar with URL-based routing, sees a command center landing page with action items, and stats cards persist across all pages
+**Depends on**: Phase 10 (v1.0 complete)
+**Requirements**: NAV-01, NAV-02, NAV-03, NAV-04, NAV-05, CMD-01, CMD-02
+**Success Criteria** (what must be TRUE):
+  1. Admin sees a left sidebar with grouped navigation sections (Dashboard, Orders, Payments, People, Analytics, System) and can click to navigate between pages
+  2. Each admin page has a distinct URL (e.g., `/admin/orders`, `/admin/payments/booster`) that supports browser back/forward, bookmarks, and direct URL entry
+  3. Non-admin users navigating to any `/admin/*` URL are redirected before any admin UI is visible (no flash of sidebar or page content)
+  4. Sidebar collapses to icon-only mode on desktop and becomes a slide-over drawer on mobile viewports
+  5. Admin landing page (`/admin`) shows action items with counts (pending orders, unpaid boosters, open applications, SLA breaches) and quick navigation to each
+**Plans**: ~4 plans
+
+Plans:
+- [ ] 11-01-PLAN.md -- AdminLayout, AdminSidebar, AdminTopbar components with auth guard and stats cards
+- [ ] 11-02-PLAN.md -- Route migration (14 tabs to lazy-loaded route pages under /admin/*)
+- [ ] 11-03-PLAN.md -- CommandCenter landing page with action items and stats overview
+- [ ] 11-04-PLAN.md -- Sidebar responsive behavior (collapse on desktop, drawer on mobile) and cross-page verification
+
+### Phase 12: Shared Components
+**Goal**: Reusable UI components exist that provide consistent table display, detail panels, confirmations, feedback, and date filtering across all admin pages
+**Depends on**: Phase 11
+**Requirements**: COMP-01, COMP-02, COMP-03, COMP-04, COMP-05, COMP-06, COMP-07, COMP-08, COMP-09
+**Success Criteria** (what must be TRUE):
+  1. DataTable component renders sortable columns (click header to toggle asc/desc), paginated rows (25/50/100 page size), text search filtering, and a CSV export button -- verified with sample data
+  2. Destructive actions (delete user, cancel order) show a styled inline confirmation dialog instead of the browser's native `window.confirm()`
+  3. Successful mutations (confirm payment, approve application) show a toast notification with success/error feedback instead of silent completion or `alert()`
+  4. SlidePanel opens from the right edge with smooth animation for complex entity detail views (order detail, user profile) and closes on Escape or backdrop click
+  5. Date range picker allows selecting a start and end date for filtering time-based data (transactions, analytics)
+**Plans**: ~4 plans
+
+Plans:
+- [ ] 12-01-PLAN.md -- DataTable component (sorting, pagination, search, skeleton loading, CSV export)
+- [ ] 12-02-PLAN.md -- ConfirmAction component and useToast hook (replace window.confirm and alert)
+- [ ] 12-03-PLAN.md -- SlidePanel component with keyboard dismiss and backdrop
+- [ ] 12-04-PLAN.md -- DateRangePicker component and shared utility extraction (formatDate, formatGold, statusConfig)
+
+### Phase 13: Page Refactoring
+**Goal**: All admin pages use shared components with consistent UX patterns, orders have a split-view with detail panel, and payment pages share a unified workflow
+**Depends on**: Phase 12
+**Requirements**: PAGE-01, PAGE-02, PAGE-03, PAGE-04, PLSH-01, PLSH-02, PLSH-03
+**Success Criteria** (what must be TRUE):
+  1. All 8 table-based admin pages (Orders, Users, Transactions, Booster Pays, Advertiser Pays, Applications, Audit Log, Webhooks) render their data through the shared DataTable component with sorting, pagination, and search
+  2. OrdersPage shows a split-view where clicking an order row opens a SlidePanel with full order detail (timeline, group composition, payment status) without leaving the orders list
+  3. BoosterPaysPage and AdvertiserPaysPage share consistent payment workflow patterns (same column layouts, status badges, action buttons)
+  4. Mutations on one page correctly refresh data on another (e.g., confirming payment on BoosterPaysPage refreshes TransactionsPage data when navigated to)
+  5. No `window.confirm()` or `alert()` calls remain anywhere in the admin dashboard, and all pages show skeleton loading states instead of "Loading..." text
+**Plans**: ~5 plans
+
+Plans:
+- [ ] 13-01-PLAN.md -- Simple read-only page refactors (TransactionsPage, AuditLogPage, WebhooksPage, ReviewsPage)
+- [ ] 13-02-PLAN.md -- UsersPage and ApplicationsPage refactors (DataTable + ConfirmAction adoption)
+- [ ] 13-03-PLAN.md -- Payment pages refactors (BoosterPaysPage, AdvertiserPaysPage unified workflow)
+- [ ] 13-04-PLAN.md -- OrdersPage split-view with SlidePanel detail and cross-page invalidation verification
+- [ ] 13-05-PLAN.md -- Remaining pages (StatsPage, BulkImportPage, OperationsPage, ServicesPage) and confirm/alert audit
+
+### Phase 14: Analytics & Polish
+**Goal**: Analytics page shows interactive charts with the platform theme, stat cards show trend context, and sidebar badges surface actionable counts at a glance
+**Depends on**: Phase 13
+**Requirements**: NAV-06, CMD-03, ANLT-01, ANLT-02, ANLT-03, ANLT-04
+**Success Criteria** (what must be TRUE):
+  1. Revenue analytics page shows an interactive line/area chart for daily/weekly/monthly revenue trends with tooltips, axis labels, and responsive sizing -- replacing the CSS div bar charts
+  2. Service popularity displays as an interactive horizontal bar chart ranked by revenue, and peak hours display as a heatmap (day x hour grid)
+  3. All charts use the wow-gold/midnight theme (gold accents on dark backgrounds) with consistent tooltip styling
+  4. Stat cards (Total Orders, Today, Pending, Revenue) show trend indicators comparing current period vs previous period (e.g., "+12% vs last week")
+  5. Sidebar navigation items show notification badge counts for actionable items (pending applications, unpaid boosters) that update via polling
+**Plans**: ~3 plans
+
+Plans:
+- [ ] 14-01-PLAN.md -- recharts installation, chart theme constants, and AnalyticsPage charts (revenue trend, service popularity, peak hours heatmap)
+- [ ] 14-02-PLAN.md -- Stat card trend indicators with period comparison logic
+- [ ] 14-03-PLAN.md -- Sidebar notification badges with polling counts and tablet responsiveness verification
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
+Phases execute in numeric order: 11 -> 12 -> 13 -> 14
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Infrastructure Hardening | 3/3 | Complete | 2026-02-03 |
-| 2. Error Handling & Resilience | 5/5 | Complete | 2026-02-04 |
-| 3. Backend Dependencies (Safe) | 2/2 | Complete | 2026-02-04 |
-| 4. Backend Dependencies (Breaking) | 3/3 | Complete | 2026-02-04 |
-| 5. Frontend Dependencies (Safe) | 1/1 | Complete | 2026-02-04 |
-| 6. React 19 Migration | 2/2 | Complete | 2026-02-04 |
-| 7. Code Quality & Testing | 5/5 | Complete | 2026-02-05 |
-| 8. Multi-Booster Data Model | 4/4 | Complete | 2026-02-05 |
-| 9. Multi-Booster Recruitment & Discord | 5/5 | Complete | 2026-02-05 |
-| 10. Multi-Booster Payouts & Completion | 4/4 | Complete | 2026-02-05 |
+| Phase | Milestone | Plans Complete | Status | Completed |
+|-------|-----------|----------------|--------|-----------|
+| 1. Infrastructure Hardening | v1.0 | 3/3 | Complete | 2026-02-03 |
+| 2. Error Handling & Resilience | v1.0 | 5/5 | Complete | 2026-02-04 |
+| 3. Backend Dependencies (Safe) | v1.0 | 2/2 | Complete | 2026-02-04 |
+| 4. Backend Dependencies (Breaking) | v1.0 | 3/3 | Complete | 2026-02-04 |
+| 5. Frontend Dependencies (Safe) | v1.0 | 1/1 | Complete | 2026-02-04 |
+| 6. React 19 Migration | v1.0 | 2/2 | Complete | 2026-02-04 |
+| 7. Code Quality & Testing | v1.0 | 5/5 | Complete | 2026-02-05 |
+| 8. Multi-Booster Data Model | v1.0 | 4/4 | Complete | 2026-02-05 |
+| 9. Multi-Booster Recruitment & Discord | v1.0 | 5/5 | Complete | 2026-02-05 |
+| 10. Multi-Booster Payouts & Completion | v1.0 | 4/4 | Complete | 2026-02-05 |
+| 11. Layout Foundation & Routing | v2.0 | 0/4 | Not started | - |
+| 12. Shared Components | v2.0 | 0/4 | Not started | - |
+| 13. Page Refactoring | v2.0 | 0/5 | Not started | - |
+| 14. Analytics & Polish | v2.0 | 0/3 | Not started | - |
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-05 after Phase 10 execution — MILESTONE COMPLETE*
+*v1.0 milestone completed: 2026-02-05*
+*v2.0 milestone added: 2026-02-05*

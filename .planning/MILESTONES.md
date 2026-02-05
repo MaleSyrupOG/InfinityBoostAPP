@@ -31,8 +31,17 @@
 
 **Goal:** Replace the 14-tab horizontal scrollbar admin dashboard with a sidebar-based layout, command center, shared data table, unified payments, recharts analytics, and real-time notifications.
 
-**Status:** Defining requirements
-**Starting phase:** 11
+**Phases:** 4 (Phases 11-14, ~16 plans)
+**Requirements:** 29 total
+**Scope:** Frontend-only. No backend changes. Only recharts as new npm dependency.
+
+**Phase structure:**
+1. Phase 11: Layout Foundation & Routing (7 requirements, ~4 plans)
+2. Phase 12: Shared Components (9 requirements, ~4 plans)
+3. Phase 13: Page Refactoring (7 requirements, ~5 plans)
+4. Phase 14: Analytics & Polish (6 requirements, ~3 plans)
+
+**Status:** Roadmap created, ready to plan Phase 11
 
 ---
-*Last updated: 2026-02-05*
+*Last updated: 2026-02-05 after v2.0 roadmap creation*

@@ -119,19 +119,19 @@ Deferred to future release. Tracked but not in current roadmap.
 | PAGE-02 | Phase 13 | Pending |
 | PAGE-03 | Phase 13 | Pending |
 | PAGE-04 | Phase 13 | Pending |
+| PLSH-01 | Phase 13 | Pending |
+| PLSH-02 | Phase 13 | Pending |
+| PLSH-03 | Phase 13 | Pending |
 | ANLT-01 | Phase 14 | Pending |
 | ANLT-02 | Phase 14 | Pending |
 | ANLT-03 | Phase 14 | Pending |
 | ANLT-04 | Phase 14 | Pending |
-| PLSH-01 | Phase 13 | Pending |
-| PLSH-02 | Phase 13 | Pending |
-| PLSH-03 | Phase 13 | Pending |
 
 **Coverage:**
-- v2 requirements: 26 total
-- Mapped to phases: 26
+- v2 requirements: 29 total
+- Mapped to phases: 29
 - Unmapped: 0
 
 ---
 *Requirements defined: 2026-02-05*
-*Last updated: 2026-02-05 after initial definition*
+*Last updated: 2026-02-05 after roadmap creation*
