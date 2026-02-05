@@ -775,6 +775,16 @@ class OrdersCog(commands.Cog):
         if order.get("booster_id"):
             embed.add_field(name="Booster", value="Assigned", inline=True)
 
+        required = order.get("required_boosters", 1)
+        if required > 1:
+            assembly = order.get("assembly_status", "ASSEMBLING")
+            assembly_display = assembly.replace("_", " ").title() if assembly else "Assembling"
+            embed.add_field(
+                name="Group",
+                value=f"{required} boosters required ({assembly_display})",
+                inline=True,
+            )
+
         created_at = order.get("created_at", "")
         if created_at:
             embed.set_footer(text=f"Created: {created_at[:19]}")

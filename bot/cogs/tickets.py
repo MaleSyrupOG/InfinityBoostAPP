@@ -1180,9 +1180,16 @@ class BoosterCog(commands.Cog):
             )
 
             customer_mention = customer.mention if customer else f"Customer (ID: {customer_id})"
+            required = order.get("required_boosters", 1)
+            is_multi = required > 1
+
             embed = discord.Embed(
                 title=f"Order {order['order_number']}",
-                description=f"Booster {booster.mention} has been assigned to this order.",
+                description=(
+                    f"Booster {booster.mention} has been assigned as **Lead** for this order."
+                    if is_multi
+                    else f"Booster {booster.mention} has been assigned to this order."
+                ),
                 color=discord.Color.green()
             )
             embed.add_field(name="Customer", value=customer_mention, inline=True)
@@ -1192,8 +1199,30 @@ class BoosterCog(commands.Cog):
             embed.add_field(name="Region", value=order["region"].upper(), inline=True)
             embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
 
+            if is_multi:
+                embed.add_field(
+                    name="Group Size",
+                    value=f"**1/{required}** boosters in party",
+                    inline=False,
+                )
+                embed.add_field(
+                    name="Next Steps",
+                    value=(
+                        f"Use `/invite @booster1 @booster2` to invite {required - 1} more booster(s).\n"
+                        "Use `/invite` (no mentions) to see available boosters.\n"
+                        "Use `/start` when the group is ready."
+                    ),
+                    inline=False,
+                )
+
             await channel.send(embed=embed)
             await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready!")
+
+            # Post group composition embed for multi-booster orders
+            if is_multi:
+                recruitment_cog = self.bot.get_cog("RecruitmentCog")
+                if recruitment_cog:
+                    await recruitment_cog.update_group_embed(order["order_number"], channel)
 
             return channel
         except discord.Forbidden:
