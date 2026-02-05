@@ -38,6 +38,7 @@ class ServiceBase(BaseModel):
     sort_order: int = 0
     default_boosters_required: int = 1
     role_template: dict | None = None
+    invitation_timeout_minutes: int | None = None
 
 
 class ServiceCreate(ServiceBase):
@@ -61,6 +62,7 @@ class ServiceUpdate(BaseModel):
     sort_order: int | None = None
     default_boosters_required: int | None = None
     role_template: dict | None = None
+    invitation_timeout_minutes: int | None = None
 
 
 class ServiceResponse(ServiceBase):

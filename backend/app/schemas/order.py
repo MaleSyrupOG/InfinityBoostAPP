@@ -110,6 +110,7 @@ class OrderBoosterResponse(BaseModel):
     invited_at: datetime
     accepted_at: datetime | None = None
     completed_at: datetime | None = None
+    invitation_expires_at: datetime | None = None
 
 
 class OrderResponse(OrderBase):
@@ -201,3 +202,27 @@ class OrderBoosterListResponse(BaseModel):
     boosters: list[OrderBoosterResponse]
     filled_slots: int
     remaining_slots: int
+
+
+class InviteBoostersRequest(BaseModel):
+    """Request to invite boosters to a multi-booster order."""
+    model_config = ConfigDict()
+
+    booster_discord_ids: list[str]
+
+
+class InviteBoostersResponse(BaseModel):
+    """Response after inviting boosters, including per-booster errors."""
+    invited: list[OrderBoosterResponse]
+    errors: list[dict]
+
+
+class GroupStatusResponse(BaseModel):
+    """Detailed group status for a multi-booster order."""
+    order_number: str
+    required_boosters: int
+    assembly_status: AssemblyStatus | None = None
+    boosters: list[OrderBoosterResponse]
+    filled_slots: int
+    remaining_slots: int
+    is_ready: bool
