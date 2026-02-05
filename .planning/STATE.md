@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-02-05)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 11 -- Layout Foundation & Routing
+**Current focus:** Phase 12 -- Shared Components
 
 ## Current Position
 
-Phase: 11 of 14 (Layout Foundation & Routing)
-Plan: 3 of 4 in current phase (11-01, 11-02, 11-03 complete)
-Status: In progress
-Last activity: 2026-02-05 -- Completed 11-02-PLAN.md
+Phase: 12 of 14 (Shared Components)
+Plan: 0 of 4 in current phase (not started)
+Status: Ready to plan
+Last activity: 2026-02-06 -- Completed Phase 11 (Layout Foundation & Routing)
 
-Progress: [███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 19% (3/16 plans)
+Progress: [█████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 25% (4/16 plans)
 
 ## Performance Metrics
 
@@ -28,17 +28,19 @@ Progress: [███████░░░░░░░░░░░░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 3
+- Plans completed: 4
 - 11-01: 4 min (admin layout shell)
 - 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
+- 11-04: ~15 min (build verification, bug fix, VPS deployment, human checkpoint)
+- Requirements completed: 7/29 (NAV-01 through NAV-05, CMD-01, CMD-02)
 
 ## Accumulated Context
 
 ### Decisions
 
 Decisions from v1.0 are logged in PROJECT.md Key Decisions table.
-v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTable (all approved in PROJECT.md).
+v2.0 pending decisions: recharts, shared DataTable, SlidePanel (approved in PROJECT.md).
 
 | ID | Decision | Rationale | Plan |
 |----|----------|-----------|------|
@@ -49,6 +51,7 @@ v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTab
 | D5 | All 4 cards always visible with "All clear" at zero | LOCKED decision from plan -- consistent layout | 11-03 |
 | D6 | Admin routes as absolute siblings (path="/admin") | Ensures admin pages render in AdminLayout, not public Layout | 11-02 |
 | D7 | StatsTab uses staleTime without refetchInterval | Reads from shared ['admin-stats'] cache populated by AdminStatsBar polling | 11-02 |
+| D8 | SLA breach count uses client-side filter | Backend enum has no 'open' value; filter status !== 'resolved' client-side | 11-04 |
 
 ### Pending Todos
 
@@ -59,22 +62,25 @@ None.
 - esbuild CVE (GHSA-67mh-4wv8-2f99) in dev server -- requires vite v7 to fix (deferred)
 - websockets 16.0 (via uvicorn) -- monitor for proxy detection issues
 - Production enum values are UPPERCASE (see deployment-lessons.md)
-- Query cache staleness risk during tab-to-route migration (research Pitfall 2 -- test cross-page invalidation)
+- Query cache staleness risk during tab-to-route migration (research Pitfall 2 -- test cross-page invalidation in Phase 13)
 
 ## Key Source Files
 
-### Admin Layout Components (NEW - Phase 11):
+### Admin Layout Components (Phase 11):
 - `frontend/src/components/admin/AdminLayout.tsx` - Auth-guarded layout shell
-- `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 16 items, collapse, mobile drawer
+- `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 15 items, collapse, mobile drawer
 - `frontend/src/components/admin/AdminStatsBar.tsx` - 4 stat cards with 10s polling
 - `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
 - `frontend/src/components/admin/PageSkeleton.tsx` - Suspense fallback skeleton
 
-### Admin Pages (NEW - Phase 11):
+### Admin Pages (Phase 11):
 - `frontend/src/pages/admin/CommandCenter.tsx` - Admin landing page with 4 action item cards
+
+### Route Configuration (Phase 11):
+- `frontend/src/App.tsx` - 16 lazy imports, nested /admin route tree
 
 ## Session Continuity
 
-Last session: 2026-02-05T22:57:41Z
-Stopped at: Completed 11-02-PLAN.md
+Last session: 2026-02-06
+Stopped at: Phase 11 complete, Phase 12 ready to plan
 Resume file: None

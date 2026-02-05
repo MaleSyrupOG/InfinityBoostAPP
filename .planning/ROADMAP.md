@@ -112,7 +112,7 @@ Plans:
 
 **Scope:** Frontend-only. No backend changes. No Alembic migrations. Only recharts as new npm dependency.
 
-- [ ] **Phase 11: Layout Foundation & Routing** - Sidebar navigation, URL routing, auth guard, command center, lazy-loaded pages
+- [x] **Phase 11: Layout Foundation & Routing** - Sidebar navigation, URL routing, auth guard, command center, lazy-loaded pages
 - [ ] **Phase 12: Shared Components** - DataTable, SlidePanel, ConfirmAction, useToast, CSV export, date range picker, skeleton loading
 - [ ] **Phase 13: Page Refactoring** - Adopt shared components across all admin pages, unified payment workflow, split-view orders
 - [ ] **Phase 14: Analytics & Polish** - Recharts integration, trend indicators, notification badges, tablet responsiveness
@@ -132,10 +132,10 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 11-01-PLAN.md -- AdminLayout shell, AdminSidebar (collapse/drawer), AdminStatsBar (10s polling), AdminBreadcrumb, PageSkeleton, lucide-react install
-- [ ] 11-02-PLAN.md -- App.tsx route migration (15 nested routes under AdminLayout), StatsTab useQuery refactor, vite.config.ts manual chunks update
-- [ ] 11-03-PLAN.md -- CommandCenter landing page with 4 action item cards (pending orders, unpaid boosters, open applications, SLA breaches)
-- [ ] 11-04-PLAN.md -- Build verification, integration fixes, and human verification checkpoint for all Phase 11 success criteria
+- [x] 11-01-PLAN.md -- AdminLayout shell, AdminSidebar (collapse/drawer), AdminStatsBar (10s polling), AdminBreadcrumb, PageSkeleton, lucide-react install
+- [x] 11-02-PLAN.md -- App.tsx route migration (15 nested routes under AdminLayout), StatsTab useQuery refactor, vite.config.ts manual chunks update
+- [x] 11-03-PLAN.md -- CommandCenter landing page with 4 action item cards (pending orders, unpaid boosters, open applications, SLA breaches)
+- [x] 11-04-PLAN.md -- Build verification, integration fixes, and human verification checkpoint for all Phase 11 success criteria
 
 ### Phase 12: Shared Components
 **Goal**: Reusable UI components exist that provide consistent table display, detail panels, confirmations, feedback, and date filtering across all admin pages
@@ -208,7 +208,7 @@ Phases execute in numeric order: 11 -> 12 -> 13 -> 14
 | 8. Multi-Booster Data Model | v1.0 | 4/4 | Complete | 2026-02-05 |
 | 9. Multi-Booster Recruitment & Discord | v1.0 | 5/5 | Complete | 2026-02-05 |
 | 10. Multi-Booster Payouts & Completion | v1.0 | 4/4 | Complete | 2026-02-05 |
-| 11. Layout Foundation & Routing | v2.0 | 0/4 | Not started | - |
+| 11. Layout Foundation & Routing | v2.0 | 4/4 | Complete | 2026-02-06 |
 | 12. Shared Components | v2.0 | 0/4 | Not started | - |
 | 13. Page Refactoring | v2.0 | 0/5 | Not started | - |
 | 14. Analytics & Polish | v2.0 | 0/3 | Not started | - |

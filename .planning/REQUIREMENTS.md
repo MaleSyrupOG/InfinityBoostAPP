@@ -9,17 +9,17 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 
 ### Navigation & Layout
 
-- [ ] **NAV-01**: Admin dashboard uses a persistent left sidebar with grouped sections (Dashboard, Orders, Payments, People, Analytics, System)
-- [ ] **NAV-02**: Each admin section has its own URL route (`/admin/orders`, `/admin/payments/booster`, etc.) supporting bookmarks and browser back/forward
-- [ ] **NAV-03**: Auth guard at AdminLayout level redirects non-admin users before rendering any admin UI
-- [ ] **NAV-04**: Sidebar collapses to icon-only on desktop and becomes slide-over drawer on mobile
-- [ ] **NAV-05**: All 14 admin pages are lazy-loaded via React.lazy + Suspense (not eagerly imported)
+- [x] **NAV-01**: Admin dashboard uses a persistent left sidebar with grouped sections (Dashboard, Orders, Payments, People, Analytics, System)
+- [x] **NAV-02**: Each admin section has its own URL route (`/admin/orders`, `/admin/payments/booster`, etc.) supporting bookmarks and browser back/forward
+- [x] **NAV-03**: Auth guard at AdminLayout level redirects non-admin users before rendering any admin UI
+- [x] **NAV-04**: Sidebar collapses to icon-only on desktop and becomes slide-over drawer on mobile
+- [x] **NAV-05**: All 14 admin pages are lazy-loaded via React.lazy + Suspense (not eagerly imported)
 - [ ] **NAV-06**: Sidebar items show notification badges for actionable counts (pending applications, unpaid boosters)
 
 ### Command Center
 
-- [ ] **CMD-01**: Admin landing page (`/admin`) shows action items panel with counts and quick navigation to pending orders, unpaid boosters, open applications, SLA breaches
-- [ ] **CMD-02**: Stats cards (Total Orders, Today, Pending, Revenue) are persistent across all admin pages in the layout
+- [x] **CMD-01**: Admin landing page (`/admin`) shows action items panel with counts and quick navigation to pending orders, unpaid boosters, open applications, SLA breaches
+- [x] **CMD-02**: Stats cards (Total Orders, Today, Pending, Revenue) are persistent across all admin pages in the layout
 - [ ] **CMD-03**: Stat cards show trend indicators comparing current period vs previous period
 
 ### Shared Components
@@ -97,14 +97,14 @@ Deferred to future release. Tracked but not in current roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NAV-01 | Phase 11 | Pending |
-| NAV-02 | Phase 11 | Pending |
-| NAV-03 | Phase 11 | Pending |
-| NAV-04 | Phase 11 | Pending |
-| NAV-05 | Phase 11 | Pending |
+| NAV-01 | Phase 11 | Complete |
+| NAV-02 | Phase 11 | Complete |
+| NAV-03 | Phase 11 | Complete |
+| NAV-04 | Phase 11 | Complete |
+| NAV-05 | Phase 11 | Complete |
 | NAV-06 | Phase 14 | Pending |
-| CMD-01 | Phase 11 | Pending |
-| CMD-02 | Phase 11 | Pending |
+| CMD-01 | Phase 11 | Complete |
+| CMD-02 | Phase 11 | Complete |
 | CMD-03 | Phase 14 | Pending |
 | COMP-01 | Phase 12 | Pending |
 | COMP-02 | Phase 12 | Pending |
