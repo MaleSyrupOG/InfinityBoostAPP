@@ -3,7 +3,7 @@ from uuid import UUID
 from datetime import datetime
 import re
 import html
-from app.models.order import OrderStatus, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import OrderStatus, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.schemas.user import UserResponse
 from app.schemas.service import ServiceResponse
 
@@ -107,10 +107,13 @@ class OrderBoosterResponse(BaseModel):
     role: BoosterRole
     status: OrderBoosterStatus
     payout_amount: int | None = None
+    payment_status: PaymentStatus = PaymentStatus.UNPAID
     invited_at: datetime
     accepted_at: datetime | None = None
     completed_at: datetime | None = None
     invitation_expires_at: datetime | None = None
+    booster_discord_username: str | None = None
+    booster_discord_avatar: str | None = None
 
 
 class OrderResponse(OrderBase):

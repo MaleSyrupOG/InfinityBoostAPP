@@ -680,6 +680,7 @@ async def get_order_boosters(
 
     boosters_result = await db.execute(
         select(OrderBooster)
+        .options(selectinload(OrderBooster.booster))
         .where(OrderBooster.order_id == order.id)
         .order_by(OrderBooster.invited_at)
     )

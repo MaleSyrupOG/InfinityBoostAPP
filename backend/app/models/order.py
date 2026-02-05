@@ -246,6 +246,16 @@ class OrderBooster(Base):
         UniqueConstraint("order_id", "booster_id", name="uq_order_booster"),
     )
 
+    @property
+    def booster_discord_username(self) -> str | None:
+        """Proxy booster display name from the User relationship."""
+        return self.booster.discord_username if self.booster else None
+
+    @property
+    def booster_discord_avatar(self) -> str | None:
+        """Proxy booster avatar URL from the User relationship."""
+        return self.booster.discord_avatar if self.booster else None
+
     def __repr__(self):
         return f"<OrderBooster order={self.order_id} booster={self.booster_id} role={self.role.value}>"
 

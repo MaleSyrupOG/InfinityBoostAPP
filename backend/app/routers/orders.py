@@ -178,7 +178,8 @@ async def get_order(
         .options(
             selectinload(Order.customer),
             selectinload(Order.booster),
-            selectinload(Order.service).selectinload(Service.options)
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
         )
         .where(Order.id == order_id)
     )
@@ -897,6 +898,7 @@ async def get_order_boosters(
 
     boosters_result = await db.execute(
         select(OrderBooster)
+        .options(selectinload(OrderBooster.booster))
         .where(OrderBooster.order_id == order.id)
         .order_by(OrderBooster.invited_at)
     )
