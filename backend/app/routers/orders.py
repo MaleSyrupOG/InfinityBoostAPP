@@ -26,6 +26,7 @@ from app.schemas.order import (
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
+from app.services.assembly_service import calculate_payout_per_booster
 from app.services.marketing_service import marketing_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -409,6 +410,19 @@ async def update_order(
                 .values(status=OrderBoosterStatus.DECLINED)
             )
 
+            # Populate payout_amount for single-booster orders (no assembly flow)
+            if order.required_boosters == 1:
+                payout_amount = calculate_payout_per_booster(order.total_gold, 1)
+                await db.execute(
+                    update(OrderBooster)
+                    .where(
+                        OrderBooster.order_id == order.id,
+                        OrderBooster.status == OrderBoosterStatus.COMPLETED,
+                        OrderBooster.payout_amount.is_(None),
+                    )
+                    .values(payout_amount=payout_amount)
+                )
+
             # Process affiliate commission
             if order.total_gold and order.total_gold > 0:
                 await marketing_service.process_affiliate_commission(
@@ -488,6 +502,19 @@ async def complete_order(
         )
         .values(status=OrderBoosterStatus.DECLINED)
     )
+
+    # Populate payout_amount for single-booster orders (no assembly flow)
+    if order.required_boosters == 1:
+        payout_amount = calculate_payout_per_booster(order.total_gold, 1)
+        await db.execute(
+            update(OrderBooster)
+            .where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.status == OrderBoosterStatus.COMPLETED,
+                OrderBooster.payout_amount.is_(None),
+            )
+            .values(payout_amount=payout_amount)
+        )
 
     # Process affiliate commission if customer was referred
     if order.total_gold and order.total_gold > 0:

@@ -1,4 +1,5 @@
 """Group assembly state machine for multi-booster orders."""
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,12 @@ from app.models.user import User
 
 ASSEMBLY_TIMEOUT_MINUTES: int = 60
 INVITATION_TIMEOUT_MINUTES: int = 30
+BOOSTER_EARNINGS_RATE: float = 0.65
+
+
+def calculate_payout_per_booster(total_gold: int, num_boosters: int) -> int:
+    """Calculate equal payout per booster.  Remainder stays with platform."""
+    return math.floor((total_gold * BOOSTER_EARNINGS_RATE) / num_boosters)
 
 
 class AssemblyService:
@@ -368,6 +375,19 @@ class AssemblyService:
                 OrderBooster.status == OrderBoosterStatus.ACCEPTED,
             )
             .values(status=OrderBoosterStatus.ACTIVE)
+        )
+
+        # Lock payout amounts for all ACTIVE boosters at order start time
+        payout_per_booster = calculate_payout_per_booster(
+            order.total_gold, order.required_boosters
+        )
+        await db.execute(
+            update(OrderBooster)
+            .where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.status == OrderBoosterStatus.ACTIVE,
+            )
+            .values(payout_amount=payout_per_booster)
         )
 
         await self.transition_assembly(db, order, AssemblyStatus.IN_PROGRESS)
