@@ -66,6 +66,12 @@ class OrderBoosterStatus(str, enum.Enum):
     DECLINED = "declined"
 
 
+class PaymentStatus(str, enum.Enum):
+    """Tracks whether a booster has been paid for their participation."""
+    UNPAID = "unpaid"
+    PAID = "paid"
+
+
 class AssemblyStatus(str, enum.Enum):
     """Group assembly states for multi-booster orders."""
     ASSEMBLING = "assembling"
@@ -222,6 +228,11 @@ class OrderBooster(Base):
         default=OrderBoosterStatus.INVITED
     )
     payout_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    payment_status: Mapped[PaymentStatus] = mapped_column(
+        Enum(PaymentStatus, name="orderboosterpaymentstatus", create_type=False),
+        default=PaymentStatus.UNPAID,
+        server_default="UNPAID",
+    )
     invited_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
