@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, User } from '../../../services/api'
+import GroupComposition from '../../../components/GroupComposition'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
@@ -12,11 +13,29 @@ const statusConfig: Record<string, { label: string; color: string; bg: string }>
   cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
 }
 
+const assemblyStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
+  assembling: { label: 'Assembling', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
+  ready: { label: 'Ready', color: 'text-blue-400', bg: 'bg-blue-400/20' },
+  in_progress: { label: 'In Progress', color: 'text-green-400', bg: 'bg-green-400/20' },
+  completed: { label: 'Completed', color: 'text-gray-400', bg: 'bg-gray-400/20' },
+}
+
 const isCustomOrder = (order: Order) => order.total_gold === 0
 const formatGold = (amount: number) => amount.toLocaleString()
 const formatOrderPrice = (order: Order) => {
   if (isCustomOrder(order)) return 'Price TBD'
   return `${formatGold(order.total_gold)}g`
+}
+
+function isMultiBoosterOrder(order: Order): boolean {
+  return (order.required_boosters ?? 1) > 1
+}
+
+function getFilledBoosterCount(order: Order): number {
+  if (!order.order_boosters) return 0
+  return order.order_boosters.filter(
+    (b) => b.status.toLowerCase() !== 'declined'
+  ).length
 }
 
 export default function OrdersTab() {
@@ -25,6 +44,7 @@ export default function OrdersTab() {
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [assigningOrder, setAssigningOrder] = useState<Order | null>(null)
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null)
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({
     queryKey: ['admin-orders', statusFilter],
@@ -122,106 +142,152 @@ export default function OrdersTab() {
                 </tr>
               </thead>
               <tbody>
-                {orders.map((order) => (
-                  <tr key={order.id} className="border-b border-gray-800">
-                    <td className="py-4 pr-4 font-mono">{order.order_number}</td>
-                    <td className="py-4 pr-4">
-                      <div className="flex items-center space-x-2">
-                        {order.customer_discord_avatar && (
-                          <img
-                            src={order.customer_discord_avatar}
-                            alt=""
-                            className="w-6 h-6 rounded-full"
-                          />
-                        )}
-                        <span>{order.customer_discord_username || 'Unknown'}</span>
-                      </div>
-                    </td>
-                    <td className="py-4 pr-4">
-                      {order.character_name}-{order.character_realm}
-                    </td>
-                    <td className="py-4 pr-4">
-                      <span className={`px-2 py-1 rounded text-sm ${statusConfig[order.status]?.bg || 'bg-gray-400/20'} ${statusConfig[order.status]?.color || 'text-gray-400'}`}>
-                        {statusConfig[order.status]?.label || order.status}
-                      </span>
-                    </td>
-                    <td className="py-4 pr-4">
-                      {order.booster_id ? (
+                {orders.map((order) => {
+                  const multiBooster = isMultiBoosterOrder(order)
+                  const isExpanded = expandedOrderId === order.id
+                  const filledCount = getFilledBoosterCount(order)
+                  const assemblyStyle = order.assembly_status
+                    ? assemblyStatusConfig[order.assembly_status]
+                    : null
+
+                  return (
+                    <tr key={order.id} className="border-b border-gray-800">
+                      <td className="py-4 pr-4 font-mono align-top">{order.order_number}</td>
+                      <td className="py-4 pr-4 align-top">
                         <div className="flex items-center space-x-2">
-                          {boosterMap.get(order.booster_id)?.discord_avatar && (
+                          {order.customer_discord_avatar && (
                             <img
-                              src={boosterMap.get(order.booster_id)?.discord_avatar || ''}
+                              src={order.customer_discord_avatar}
                               alt=""
                               className="w-6 h-6 rounded-full"
                             />
                           )}
-                          <span className="text-blue-400">
-                            {boosterMap.get(order.booster_id)?.discord_username || 'Unknown'}
-                          </span>
+                          <span>{order.customer_discord_username || 'Unknown'}</span>
                         </div>
-                      ) : (
-                        <span className="text-gray-500">Unassigned</span>
-                      )}
-                    </td>
-                    <td className="py-4 pr-4">
-                      <div className={isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}>
-                        {formatOrderPrice(order)}
-                      </div>
-                      <div className="text-xs text-gray-400">
-                        Paid: {formatGold(order.gold_paid)}g
-                      </div>
-                    </td>
-                    <td className="py-4">
-                      <div className="flex space-x-2">
-                        {order.status === 'pending' && isCustomOrder(order) && (
-                          <button
-                            onClick={() => setSelectedOrder(order)}
-                            className="text-xs bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded"
-                          >
-                            Set Price
-                          </button>
+                      </td>
+                      <td className="py-4 pr-4 align-top">
+                        {order.character_name}-{order.character_realm}
+                      </td>
+                      <td className="py-4 pr-4 align-top">
+                        <div className="flex flex-col gap-1.5">
+                          <span className={`px-2 py-1 rounded text-sm inline-block w-fit ${statusConfig[order.status]?.bg || 'bg-gray-400/20'} ${statusConfig[order.status]?.color || 'text-gray-400'}`}>
+                            {statusConfig[order.status]?.label || order.status}
+                          </span>
+                          {assemblyStyle && (
+                            <span className={`px-2 py-0.5 rounded text-xs inline-block w-fit ${assemblyStyle.bg} ${assemblyStyle.color}`}>
+                              {assemblyStyle.label}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-4 pr-4 align-top">
+                        {multiBooster ? (
+                          <div>
+                            <button
+                              onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
+                              className="flex items-center gap-1.5 text-sm hover:text-blue-400 transition-colors"
+                            >
+                              <span className="px-2 py-0.5 rounded text-xs bg-purple-500/20 text-purple-400 font-medium">
+                                {filledCount}/{order.required_boosters} boosters
+                              </span>
+                              <svg
+                                className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={2}
+                              >
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                              </svg>
+                            </button>
+                            {isExpanded && (
+                              <div className="mt-3">
+                                <GroupComposition
+                                  orderBoosters={order.order_boosters || []}
+                                  requiredBoosters={order.required_boosters || 1}
+                                  assemblyStatus={order.assembly_status}
+                                  showPayouts={true}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        ) : order.booster_id ? (
+                          <div className="flex items-center space-x-2">
+                            {boosterMap.get(order.booster_id)?.discord_avatar && (
+                              <img
+                                src={boosterMap.get(order.booster_id)?.discord_avatar || ''}
+                                alt=""
+                                className="w-6 h-6 rounded-full"
+                              />
+                            )}
+                            <span className="text-blue-400">
+                              {boosterMap.get(order.booster_id)?.discord_username || 'Unknown'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-gray-500">Unassigned</span>
                         )}
-                        {order.status === 'pending' && !isCustomOrder(order) && (
-                          <button
-                            onClick={() => setSelectedOrder(order)}
-                            className="text-xs bg-green-600 hover:bg-green-700 px-2 py-1 rounded"
-                          >
-                            Confirm Pay
-                          </button>
-                        )}
-                        {!order.booster_id && order.status !== 'cancelled' && order.status !== 'completed' && (
-                          <button
-                            onClick={() => setAssigningOrder(order)}
-                            className="text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
-                          >
-                            Assign
-                          </button>
-                        )}
-                        {order.status === 'in_progress' && (
-                          <button
-                            onClick={() => completeOrderMutation.mutate(order.id)}
-                            className="text-xs bg-wow-gold text-black px-2 py-1 rounded"
-                          >
-                            Complete
-                          </button>
-                        )}
-                        {order.status !== 'cancelled' && order.status !== 'completed' && (
-                          <button
-                            onClick={() =>
-                              updateOrderMutation.mutate({
-                                id: order.id,
-                                data: { status: 'cancelled' },
-                              })
-                            }
-                            className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-4 pr-4 align-top">
+                        <div className={isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}>
+                          {formatOrderPrice(order)}
+                        </div>
+                        <div className="text-xs text-gray-400">
+                          Paid: {formatGold(order.gold_paid)}g
+                        </div>
+                      </td>
+                      <td className="py-4 align-top">
+                        <div className="flex space-x-2">
+                          {order.status === 'pending' && isCustomOrder(order) && (
+                            <button
+                              onClick={() => setSelectedOrder(order)}
+                              className="text-xs bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded"
+                            >
+                              Set Price
+                            </button>
+                          )}
+                          {order.status === 'pending' && !isCustomOrder(order) && (
+                            <button
+                              onClick={() => setSelectedOrder(order)}
+                              className="text-xs bg-green-600 hover:bg-green-700 px-2 py-1 rounded"
+                            >
+                              Confirm Pay
+                            </button>
+                          )}
+                          {!order.booster_id && order.status !== 'cancelled' && order.status !== 'completed' && (
+                            <button
+                              onClick={() => setAssigningOrder(order)}
+                              className="text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
+                            >
+                              Assign
+                            </button>
+                          )}
+                          {order.status === 'in_progress' && (
+                            <button
+                              onClick={() => completeOrderMutation.mutate(order.id)}
+                              className="text-xs bg-wow-gold text-black px-2 py-1 rounded"
+                            >
+                              Complete
+                            </button>
+                          )}
+                          {order.status !== 'cancelled' && order.status !== 'completed' && (
+                            <button
+                              onClick={() =>
+                                updateOrderMutation.mutate({
+                                  id: order.id,
+                                  data: { status: 'cancelled' },
+                                })
+                              }
+                              className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
