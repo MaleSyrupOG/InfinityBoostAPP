@@ -7,7 +7,6 @@ const Home = lazy(() => import('./pages/Home'))
 const Services = lazy(() => import('./pages/Services'))
 const OrderLookup = lazy(() => import('./pages/OrderLookup'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
 const BoosterDashboard = lazy(() => import('./pages/BoosterDashboard'))
 const AdvertiserDashboard = lazy(() => import('./pages/AdvertiserDashboard'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
@@ -21,6 +20,24 @@ const AuthCallback = lazy(() => import('./pages/AuthCallback'))
 const TermsOfService = lazy(() => import('./pages/TermsOfService'))
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const LegalNotice = lazy(() => import('./pages/LegalNotice'))
+
+// Admin layout and pages (lazy-loaded, code-split)
+const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
+const CommandCenter = lazy(() => import('./pages/admin/CommandCenter'))
+const OrdersTab = lazy(() => import('./pages/admin/tabs/OrdersTab'))
+const BulkImportTab = lazy(() => import('./pages/admin/tabs/BulkImportTab'))
+const BoosterPaysTab = lazy(() => import('./pages/admin/tabs/BoosterPaysTab'))
+const AdvertiserPaysTab = lazy(() => import('./pages/admin/tabs/AdvertiserPaysTab'))
+const TransactionsTab = lazy(() => import('./pages/admin/tabs/TransactionsTab'))
+const UsersTab = lazy(() => import('./pages/admin/tabs/UsersTab'))
+const ApplicationsTab = lazy(() => import('./pages/admin/tabs/ApplicationsTab'))
+const ReviewsTab = lazy(() => import('./pages/admin/tabs/ReviewsTab'))
+const AnalyticsTab = lazy(() => import('./pages/admin/tabs/AnalyticsTab'))
+const OperationsTab = lazy(() => import('./pages/admin/tabs/OperationsTab'))
+const ServicesTab = lazy(() => import('./pages/admin/tabs/ServicesTab'))
+const WebhooksTab = lazy(() => import('./pages/admin/tabs/WebhooksTab'))
+const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
+const StatsTab = lazy(() => import('./pages/admin/tabs/StatsTab'))
 
 // Loading spinner for lazy-loaded components
 function PageLoader() {
@@ -36,6 +53,7 @@ function App() {
   return (
     <Suspense fallback={<PageLoader />}>
       <Routes>
+        {/* Public site with header/footer */}
         <Route path="/" element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="services" element={<Services />} />
@@ -50,11 +68,29 @@ function App() {
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="booster" element={<BoosterDashboard />} />
           <Route path="advertiser" element={<AdvertiserDashboard />} />
-          <Route path="admin" element={<AdminDashboard />} />
           <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />
           <Route path="legal" element={<LegalNotice />} />
+        </Route>
+
+        {/* Admin dashboard with sidebar layout (separate from public layout) */}
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<CommandCenter />} />
+          <Route path="orders" element={<OrdersTab />} />
+          <Route path="orders/import" element={<BulkImportTab />} />
+          <Route path="payments/booster" element={<BoosterPaysTab />} />
+          <Route path="payments/advertiser" element={<AdvertiserPaysTab />} />
+          <Route path="payments/transactions" element={<TransactionsTab />} />
+          <Route path="people/users" element={<UsersTab />} />
+          <Route path="people/applications" element={<ApplicationsTab />} />
+          <Route path="people/reviews" element={<ReviewsTab />} />
+          <Route path="analytics/revenue" element={<AnalyticsTab />} />
+          <Route path="analytics/operations" element={<OperationsTab />} />
+          <Route path="system/services" element={<ServicesTab />} />
+          <Route path="system/webhooks" element={<WebhooksTab />} />
+          <Route path="system/audit" element={<AuditLogTab />} />
+          <Route path="stats" element={<StatsTab />} />
         </Route>
       </Routes>
     </Suspense>
