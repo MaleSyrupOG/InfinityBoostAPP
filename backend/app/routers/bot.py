@@ -14,7 +14,7 @@ from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES
+from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES, BOOSTER_EARNINGS_RATE
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
 import random
@@ -999,7 +999,7 @@ async def get_booster_orders(
             "character_realm": order.character_realm,
             "region": order.region.value,
             "total_gold": order.total_gold,
-            "booster_earnings": int(order.total_gold * 0.7) if order.total_gold else 0,
+            "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE) if order.total_gold else 0,
             "customer_discord_id": customer.discord_id if customer else None,
             "customer_name": customer.discord_username if customer else "Unknown",
             "created_at": order.created_at.isoformat()
@@ -1062,7 +1062,7 @@ async def bot_start_roll(
         "roll_ends_at": order.roll_ends_at.isoformat(),
         "service_name": service_name,
         "total_gold": order.total_gold,
-        "booster_earnings": int(order.total_gold * 0.7)
+        "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE)
     }
 
 
@@ -1349,7 +1349,7 @@ async def bot_get_rolling_orders(
             "order_number": order.order_number,
             "service_name": service_name,
             "total_gold": order.total_gold,
-            "booster_earnings": int(order.total_gold * 0.7),
+            "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE),
             "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
             "roll_count": roll_count,
             "region": order.region.value
