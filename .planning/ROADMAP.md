@@ -149,11 +149,13 @@ Plans:
   1. OrderBooster junction table exists with role (lead/member), status (invited/accepted/declined), and payout_amount columns
   2. Services have a `default_boosters_required` field that returns 4 for dungeon services, 2 for PvP 3v3, and 1 for all others
   3. Orders track group assembly state (assembling/ready/in_progress/completed) and the existing single-booster assignment flow writes to both `booster_id` and the junction table
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 08-01: OrderBooster junction table and service booster count (Alembic migration)
-- [ ] 08-02: Dual-write logic and group assembly state machine
+- [ ] 08-01-PLAN.md -- Alembic migration and ORM models (enums, OrderBooster table, new columns on orders/services/users, backfill)
+- [ ] 08-02-PLAN.md -- Pydantic schemas for multi-booster fields and AssemblyService state machine
+- [ ] 08-03-PLAN.md -- Dual-write in bot end-roll, admin assign, orders update, and assembly API endpoints
+- [ ] 08-04-PLAN.md -- Multi-booster integration tests (models, assembly service, dual-write API)
 
 ### Phase 9: Multi-Booster Recruitment & Discord
 **Goal**: Lead booster can recruit a full group through Discord and the order cannot start until all slots are filled
@@ -201,11 +203,11 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 4. Backend Dependencies (Breaking) | 3/3 | Complete | 2026-02-04 |
 | 5. Frontend Dependencies (Safe) | 1/1 | Complete | 2026-02-04 |
 | 6. React 19 Migration | 2/2 | Complete | 2026-02-04 |
-| 7. Code Quality & Testing | 0/5 | Planned | - |
-| 8. Multi-Booster Data Model | 0/2 | Not started | - |
+| 7. Code Quality & Testing | 5/5 | Complete | 2026-02-05 |
+| 8. Multi-Booster Data Model | 0/4 | Planned | - |
 | 9. Multi-Booster Recruitment & Discord | 0/3 | Not started | - |
 | 10. Multi-Booster Payouts & Completion | 0/3 | Not started | - |
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-04 after Phase 6 completion*
+*Last updated: 2026-02-05 after Phase 8 planning*
