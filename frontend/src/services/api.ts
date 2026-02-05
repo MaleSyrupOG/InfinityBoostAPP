@@ -14,7 +14,7 @@ export type { Service, ServiceOption, CreateServiceData } from './api/services'
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, CreateOrderData, UpdateOrderData } from './api/orders'
+export type { Order, OrderBooster, CreateOrderData, UpdateOrderData } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'

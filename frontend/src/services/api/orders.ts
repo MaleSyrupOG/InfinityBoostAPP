@@ -1,5 +1,21 @@
 import { api } from './client'
 
+export interface OrderBooster {
+  id: string
+  order_id: string
+  booster_id: string
+  role: 'lead' | 'tank' | 'healer' | 'mdps' | 'rdps'
+  status: 'invited' | 'accepted' | 'active' | 'completed' | 'declined'
+  payout_amount: number | null
+  payment_status: 'unpaid' | 'paid'
+  booster_discord_username: string | null
+  booster_discord_avatar: string | null
+  invited_at: string
+  accepted_at: string | null
+  completed_at: string | null
+  invitation_expires_at: string | null
+}
+
 export interface Order {
   id: string
   order_number: string
@@ -28,6 +44,10 @@ export interface Order {
   // Customer Discord info
   customer_discord_username?: string | null
   customer_discord_avatar?: string | null
+  // Multi-booster assembly fields
+  assembly_status: 'assembling' | 'ready' | 'in_progress' | 'completed' | null
+  required_boosters: number
+  order_boosters?: OrderBooster[]
 }
 
 export interface CreateOrderData {
@@ -67,4 +87,6 @@ export const ordersApi = {
   startRoll: (id: string, durationMinutes: number = 5) =>
     api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
+  // Multi-booster assembly
+  getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
 }
