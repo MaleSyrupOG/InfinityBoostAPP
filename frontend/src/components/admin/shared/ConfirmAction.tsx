@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Loader2 } from 'lucide-react'
+import { lockScroll, unlockScroll } from './scrollLock'
 
 interface ConfirmActionProps {
   isOpen: boolean
@@ -50,14 +51,13 @@ export function ConfirmAction({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onCancel])
 
-  // Body scroll lock
+  // Body scroll lock (shared counter)
   useEffect(() => {
     if (!isOpen) return
 
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    lockScroll()
     return () => {
-      document.body.style.overflow = prev
+      unlockScroll()
     }
   }, [isOpen])
 
