@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-02-03)
 ## Current Position
 
 Phase: 10 of 10 (Multi-Booster Payouts & Completion)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-05 -- Completed 10-01-PLAN.md (Payment status and payout foundation)
+Last activity: 2026-02-05 -- Completed 10-02-PLAN.md (Admin earnings & payment endpoints)
 
-Progress: [███████████████████████████████████] ~97% (31 plans of 32 total)
+Progress: [████████████████████████████████████] ~97% (32 plans of 33 total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 31
-- Average duration: ~4.9 min
-- Total execution time: ~2 hours 39.2 min
+- Total plans completed: 32
+- Average duration: ~4.8 min
+- Total execution time: ~2 hours 42.5 min
 
 **By Phase:**
 
@@ -36,11 +36,11 @@ Progress: [███████████████████████
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
 | 08 - Multi-Booster Data Model | 4/4 | ~19.3 min | ~4.8 min |
 | 09 - Multi-Booster Recruitment & Discord | 5/5 | ~15.4 min | ~3.1 min |
-| 10 - Multi-Booster Payouts & Completion | 1/4 | ~4.5 min | ~4.5 min |
+| 10 - Multi-Booster Payouts & Completion | 2/4 | ~7.8 min | ~3.9 min |
 
 **Recent Trend:**
-- Last 5 plans: 09-03 (~3 min), 09-04 (~4.3 min), 09-05 (~2.2 min), 10-01 (~4.5 min)
-- Trend: Phase 10 starting at expected pace.
+- Last 5 plans: 09-04 (~4.3 min), 09-05 (~2.2 min), 10-01 (~4.5 min), 10-02 (~3.3 min)
+- Trend: Phase 10 maintaining fast pace.
 
 *Updated after each plan completion*
 
@@ -161,6 +161,9 @@ Recent decisions affecting current work:
 - [10-01-D2]: Floor rounding for payout calculation -- remainder stays with platform (no fractional gold)
 - [10-01-D3]: ORM @property getters on OrderBooster for booster_discord_username/avatar (Pydantic from_attributes picks up properties)
 - [10-01-D4]: Eager loading OrderBooster.booster added to all 3 endpoints returning OrderBoosterResponse
+- [10-02-D1]: Legacy fallback for orders without OrderBooster records (historical orders predate multi-booster)
+- [10-02-D2]: Payout split proportional to required_boosters for Transaction-based paid_out
+- [10-02-D3]: payment_status as additive field in earnings response (non-breaking for frontend)
 
 ### Pending Todos
 
@@ -177,6 +180,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T16:39:00Z
-Stopped at: Completed 10-01-PLAN.md (Payment status and payout foundation)
+Last session: 2026-02-05T16:46:00Z
+Stopped at: Completed 10-02-PLAN.md (Admin earnings & payment endpoints)
 Resume file: None
