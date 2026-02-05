@@ -71,16 +71,16 @@ Requirements for this milestone. Each maps to roadmap phases.
 - [x] **MBOOST-01**: OrderBooster junction table with role (lead/member), status (invited/accepted/declined), and payout tracking
 - [x] **MBOOST-02**: Service model includes `required_boosters` field derived from service type and options (dungeons=4, PvP 3v3=2, others=1)
 - [x] **MBOOST-03**: Order tracks group assembly state: assembling (waiting for full group) -> ready (all slots filled) -> in_progress -> completed
-- [ ] **MBOOST-04**: Lead booster (roll winner) can view available boosters and send invitations from the order ticket
-- [ ] **MBOOST-05**: Invited boosters can accept or decline invitations
-- [ ] **MBOOST-06**: Lead booster can replace declined/non-responsive boosters with new invitations
-- [ ] **MBOOST-07**: Order cannot transition to in_progress until all required booster slots are filled
-- [ ] **MBOOST-08**: Discord ticket displays group composition with current members and open slots
-- [ ] **MBOOST-09**: Discord bot sends DM notifications to invited boosters with accept/decline buttons
-- [ ] **MBOOST-10**: Payout for group orders is calculated as equal split across all accepted boosters
-- [ ] **MBOOST-11**: Admin dashboard displays all group members and individual payout amounts per order
-- [ ] **MBOOST-12**: Existing single-booster orders (leveling, achievements, PvP 2v2) continue to work unchanged
-- [ ] **MBOOST-13**: Frontend order detail page shows group composition for multi-booster orders
+- [x] **MBOOST-04**: Lead booster (roll winner) can view available boosters and send invitations from the order ticket
+- [x] **MBOOST-05**: Invited boosters can accept or decline invitations
+- [x] **MBOOST-06**: Lead booster can replace declined/non-responsive boosters with new invitations
+- [x] **MBOOST-07**: Order cannot transition to in_progress until all required booster slots are filled
+- [x] **MBOOST-08**: Discord ticket displays group composition with current members and open slots
+- [x] **MBOOST-09**: Discord bot sends DM notifications to invited boosters with accept/decline buttons
+- [x] **MBOOST-10**: Payout for group orders is calculated as equal split across all accepted boosters
+- [x] **MBOOST-11**: Admin dashboard displays all group members and individual payout amounts per order
+- [x] **MBOOST-12**: Existing single-booster orders (leveling, achievements, PvP 2v2) continue to work unchanged
+- [x] **MBOOST-13**: Frontend order detail page shows group composition for multi-booster orders
 
 ## v2 Requirements
 
@@ -168,16 +168,16 @@ Deferred to future release. Tracked but not in current roadmap.
 | MBOOST-01 | Phase 8 | Complete |
 | MBOOST-02 | Phase 8 | Complete |
 | MBOOST-03 | Phase 8 | Complete |
-| MBOOST-04 | Phase 9 | Pending |
-| MBOOST-05 | Phase 9 | Pending |
-| MBOOST-06 | Phase 9 | Pending |
-| MBOOST-07 | Phase 9 | Pending |
-| MBOOST-08 | Phase 9 | Pending |
-| MBOOST-09 | Phase 9 | Pending |
-| MBOOST-10 | Phase 10 | Pending |
-| MBOOST-11 | Phase 10 | Pending |
-| MBOOST-12 | Phase 10 | Pending |
-| MBOOST-13 | Phase 10 | Pending |
+| MBOOST-04 | Phase 9 | Complete |
+| MBOOST-05 | Phase 9 | Complete |
+| MBOOST-06 | Phase 9 | Complete |
+| MBOOST-07 | Phase 9 | Complete |
+| MBOOST-08 | Phase 9 | Complete |
+| MBOOST-09 | Phase 9 | Complete |
+| MBOOST-10 | Phase 10 | Complete |
+| MBOOST-11 | Phase 10 | Complete |
+| MBOOST-12 | Phase 10 | Complete |
+| MBOOST-13 | Phase 10 | Complete |
 
 **Coverage:**
 - v1 requirements: 57 total
@@ -186,4 +186,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-03*
-*Last updated: 2026-02-05 after Phase 8 completion*
+*Last updated: 2026-02-05 after Phase 10 completion — all v1 requirements complete*
