@@ -42,7 +42,7 @@ class Bundle(Base):
     times_purchased: Mapped[int] = mapped_column(Integer, default=0)
 
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     # Relationships
     items: Mapped[list["BundleItem"]] = relationship(
@@ -127,7 +127,7 @@ class FlashSale(Base):
     show_on_homepage: Mapped[bool] = mapped_column(Boolean, default=True)
     homepage_priority: Mapped[int] = mapped_column(Integer, default=0)  # Higher = shown first
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
@@ -243,7 +243,7 @@ class Affiliate(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     tier_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     user: Mapped["User"] = relationship("User", backref="affiliate_profile")
@@ -285,7 +285,7 @@ class AffiliateReferral(Base):
     total_purchases: Mapped[int] = mapped_column(Integer, default=0)
     total_gold_spent: Mapped[int] = mapped_column(Integer, default=0)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     affiliate: Mapped["Affiliate"] = relationship("Affiliate", back_populates="referrals")
     referred_user: Mapped["User"] = relationship("User", backref="referral_info")
@@ -316,7 +316,7 @@ class AffiliateEarning(Base):
     # Status
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, approved, paid, cancelled
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -342,7 +342,7 @@ class AffiliatePayout(Base):
     # Status
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, processing, completed, failed
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -379,7 +379,7 @@ class SeasonalEvent(Base):
     # Status
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
@@ -480,4 +480,4 @@ class EventRewardClaim(Base):
         UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True
     )
 
-    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

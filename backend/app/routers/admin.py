@@ -156,7 +156,7 @@ async def record_transaction(
         character_received=data.character_received,
         realm_received=data.realm_received,
         confirmed_by=admin.id,
-        confirmed_at=datetime.now(timezone.utc),
+        confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None),
         notes=data.notes
     )
     db.add(transaction)

@@ -12,7 +12,7 @@ class TransactionBase(BaseModel):
 
 
 class TransactionCreate(TransactionBase):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: has UUID and Enum fields that fail FastAPI validate_python in strict mode
 
     order_id: UUID | None = None
     order_number: str | None = None  # Alternative to order_id

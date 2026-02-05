@@ -5,7 +5,7 @@ from app.models.service import ServiceCategory, OptionType
 
 
 class ServiceOptionCreate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
     name: str
     option_type: OptionType
@@ -39,13 +39,13 @@ class ServiceBase(BaseModel):
 
 
 class ServiceCreate(ServiceBase):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: inherits ServiceCategory enum from ServiceBase
 
     options: list[ServiceOptionCreate] | None = None
 
 
 class ServiceUpdate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: has ServiceCategory enum
 
     name: str | None = None
     category: ServiceCategory | None = None

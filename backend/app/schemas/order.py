@@ -63,7 +63,7 @@ class OrderBase(BaseModel):
 
 
 class OrderCreate(OrderBase):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: FastAPI uses validate_python on parsed JSON dicts, and strict mode rejects string-to-UUID/Enum coercion
 
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
@@ -79,7 +79,7 @@ class OrderCreate(OrderBase):
 
 
 class OrderUpdate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: same reason as OrderCreate
 
     status: OrderStatus | None = None
     booster_id: UUID | None = None

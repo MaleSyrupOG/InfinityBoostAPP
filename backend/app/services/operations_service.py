@@ -453,7 +453,7 @@ class OperationsService:
         dispute.resolution_type = resolution_type
         dispute.resolution_notes = resolution_notes
         dispute.refund_amount = refund_amount
-        dispute.resolved_at = datetime.now(timezone.utc)
+        dispute.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         await db.commit()
         await db.refresh(dispute)
@@ -877,8 +877,8 @@ class OperationsService:
             breach_type=breach_type,
             expected_by=expected_by,
             status=status,
-            actual_time=datetime.now(timezone.utc),
-            time_over_minutes=int((datetime.now(timezone.utc) - expected_by).total_seconds() / 60)
+            actual_time=datetime.now(timezone.utc).replace(tzinfo=None),
+            time_over_minutes=int((datetime.now(timezone.utc).replace(tzinfo=None) - expected_by).total_seconds() / 60)
         )
         db.add(breach)
         await db.commit()

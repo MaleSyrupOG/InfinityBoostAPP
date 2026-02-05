@@ -11,6 +11,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+def _utc_now_naive() -> datetime:
+    """Return current UTC as naive datetime (asyncpg rejects tz-aware for TIMESTAMP WITHOUT TIME ZONE)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class PaymentStatus(str, Enum):
     """Status of a booster payment."""
     PENDING = "pending"  # Payment initiated, code generated
@@ -50,7 +55,7 @@ class BoosterPayment(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # When admin marked as sent
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # When booster confirmed
     expires_at: Mapped[datetime] = mapped_column(DateTime)  # When the code expires
@@ -66,23 +71,23 @@ class BoosterPayment(Base):
         if 'payment_code' not in kwargs:
             kwargs['payment_code'] = generate_payment_code()
         if 'expires_at' not in kwargs:
-            kwargs['expires_at'] = datetime.now(timezone.utc) + timedelta(hours=24)
+            kwargs['expires_at'] = _utc_now_naive() + timedelta(hours=24)
         super().__init__(**kwargs)
 
     @property
     def is_expired(self) -> bool:
         """Check if the payment code has expired."""
-        return datetime.now(timezone.utc) > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED]
+        return _utc_now_naive() > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED]
 
     def mark_as_sent(self):
         """Mark payment as sent by admin."""
         self.status = PaymentStatus.AWAITING_CONFIRMATION
-        self.sent_at = datetime.now(timezone.utc)
+        self.sent_at = _utc_now_naive()
 
     def confirm(self):
         """Confirm payment received by booster."""
         self.status = PaymentStatus.CONFIRMED
-        self.confirmed_at = datetime.now(timezone.utc)
+        self.confirmed_at = _utc_now_naive()
 
     def cancel(self):
         """Cancel the payment."""

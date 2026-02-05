@@ -48,7 +48,7 @@ class Notification(Base):
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
     read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -89,7 +89,7 @@ class PushSubscription(Base):
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

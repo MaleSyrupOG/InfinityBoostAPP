@@ -8,6 +8,11 @@ from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
 
 
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime for TIMESTAMP WITHOUT TIME ZONE columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class UserRole(str, enum.Enum):
     CUSTOMER = "customer"
     BOOSTER = "booster"
@@ -63,10 +68,10 @@ class User(Base):
     average_rating: Mapped[float | None] = mapped_column(nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=_utc_now_naive
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+        DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
 
     # Relationships

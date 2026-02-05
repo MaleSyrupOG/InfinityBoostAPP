@@ -18,7 +18,7 @@ class UserCreate(UserBase):
 
 
 class UserUpdate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: has UserRole enum that fails FastAPI validate_python in strict mode
 
     battle_tag: str | None = None
     email: str | None = None

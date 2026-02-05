@@ -7,6 +7,15 @@ from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
 
 
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime.
+
+    asyncpg 0.31+ rejects timezone-aware datetimes for TIMESTAMP WITHOUT
+    TIME ZONE columns.  All model defaults must use naive UTC values.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class OrderStatus(str, enum.Enum):
     PENDING = "pending"          # Waiting for payment
     CONFIRMED = "confirmed"      # Payment received, waiting for booster
@@ -102,10 +111,10 @@ class Order(Base):
 
     # Timestamps (created_at indexed for sorting)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), index=True
+        DateTime, default=_utc_now_naive, index=True
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+        DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -168,7 +177,7 @@ class OrderRoll(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
     roll_value: Mapped[int] = mapped_column(BigInteger)  # Random roll value 1-100
-    rolled_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    rolled_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="rolls")

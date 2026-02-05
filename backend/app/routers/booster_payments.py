@@ -29,7 +29,7 @@ router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
 # === Schemas ===
 
 class InitiatePaymentRequest(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-UUID coercion in strict mode
 
     booster_id: UUID
     amount: int

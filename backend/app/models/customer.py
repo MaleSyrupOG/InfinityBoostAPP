@@ -38,7 +38,7 @@ class Review(Base):
     would_recommend: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     # Relationships
@@ -64,7 +64,7 @@ class Referral(Base):
     reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)
     reward_amount: Mapped[int] = mapped_column(Integer, default=0)  # Gold reward
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     # Relationships
@@ -89,7 +89,7 @@ class SavedCharacter(Base):
     character_class: Mapped[str | None] = mapped_column(String(30), nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     # Relationships
@@ -112,7 +112,7 @@ class OrderProgress(Base):
     message: Mapped[str] = mapped_column(String(500))
     progress_percent: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 0-100
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(timezone.utc)
+        DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     # Relationships
