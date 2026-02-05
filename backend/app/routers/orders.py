@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
@@ -14,12 +14,15 @@ from app.database import get_db
 
 logger = logging.getLogger(__name__)
 from app.models.order import Order, OrderStatus, OrderRoll
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import _utc_now_naive
 from app.models.service import Service
 from app.models.user import User, UserRole
 from app.models.marketing import Bundle, BundleItem, Affiliate
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
-    OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse
+    OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
+    OrderBoosterResponse, OrderBoosterListResponse
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
@@ -384,7 +387,28 @@ async def update_order(
     if data.status is not None:
         order.status = data.status
         if data.status == OrderStatus.COMPLETED:
-            order.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            order.completed_at = _utc_now_naive()
+
+            # Complete all active/accepted OrderBooster records
+            await db.execute(
+                update(OrderBooster)
+                .where(
+                    OrderBooster.order_id == order.id,
+                    OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE])
+                )
+                .values(status=OrderBoosterStatus.COMPLETED, completed_at=_utc_now_naive())
+            )
+
+            # Decline any boosters still in INVITED state (they never participated)
+            await db.execute(
+                update(OrderBooster)
+                .where(
+                    OrderBooster.order_id == order.id,
+                    OrderBooster.status == OrderBoosterStatus.INVITED
+                )
+                .values(status=OrderBoosterStatus.DECLINED)
+            )
+
             # Process affiliate commission
             if order.total_gold and order.total_gold > 0:
                 await marketing_service.process_affiliate_commission(
@@ -393,6 +417,21 @@ async def update_order(
 
     if data.booster_id is not None and user.role == UserRole.ADMIN:
         order.booster_id = data.booster_id
+
+        # Dual-write: create OrderBooster record for lead
+        order_booster = OrderBooster(
+            order_id=order.id,
+            booster_id=data.booster_id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.ACTIVE,
+            invited_at=_utc_now_naive(),
+            accepted_at=_utc_now_naive(),
+        )
+        db.add(order_booster)
+
+        # Set assembly state for multi-booster orders
+        if order.required_boosters > 1 and order.assembly_status is None:
+            order.assembly_status = AssemblyStatus.ASSEMBLING
 
     if data.notes is not None:
         order.notes = data.notes
@@ -428,7 +467,27 @@ async def complete_order(
         raise HTTPException(status_code=403, detail="Not assigned to this order")
 
     order.status = OrderStatus.COMPLETED
-    order.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    order.completed_at = _utc_now_naive()
+
+    # Complete all active/accepted OrderBooster records
+    await db.execute(
+        update(OrderBooster)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE])
+        )
+        .values(status=OrderBoosterStatus.COMPLETED, completed_at=_utc_now_naive())
+    )
+
+    # Decline any boosters still in INVITED state (they never participated)
+    await db.execute(
+        update(OrderBooster)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status == OrderBoosterStatus.INVITED
+        )
+        .values(status=OrderBoosterStatus.DECLINED)
+    )
 
     # Process affiliate commission if customer was referred
     if order.total_gold and order.total_gold > 0:
@@ -525,7 +584,7 @@ async def start_roll(
 
     # Set roll end time and change status
     order.status = OrderStatus.ROLLING
-    order.roll_ends_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=data.roll_duration_minutes)
+    order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
     await db.refresh(order)
@@ -564,7 +623,7 @@ async def roll_on_order(
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
 
     # Check if roll period has ended
-    if order.roll_ends_at and datetime.now(timezone.utc).replace(tzinfo=None) > order.roll_ends_at:
+    if order.roll_ends_at and _utc_now_naive() > order.roll_ends_at:
         raise HTTPException(status_code=400, detail="Roll period has ended")
 
     # Check if user already rolled
@@ -691,9 +750,27 @@ async def end_roll(
     # Assign order to winner
     order.booster_id = winning_roll.booster_id
     order.roll_winner_id = winning_roll.booster_id
-    order.status = OrderStatus.IN_PROGRESS
-    order.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
     order.roll_ends_at = None
+
+    # Dual-write: create OrderBooster record for lead booster
+    from app.services.assembly_service import AssemblyService
+    order_booster = OrderBooster(
+        order_id=order.id,
+        booster_id=winning_roll.booster_id,
+        role=BoosterRole.LEAD,
+        status=OrderBoosterStatus.ACTIVE,
+        invited_at=_utc_now_naive(),
+        accepted_at=_utc_now_naive(),
+    )
+    db.add(order_booster)
+
+    # Multi-booster orders enter assembly instead of starting immediately
+    if order.required_boosters > 1:
+        await AssemblyService().begin_assembly(db, order)
+        order.status = OrderStatus.CONFIRMED  # Stay confirmed until group assembled
+    else:
+        order.status = OrderStatus.IN_PROGRESS
+        order.started_at = _utc_now_naive()
 
     await db.commit()
     await db.refresh(order)
@@ -769,3 +846,46 @@ async def get_active_rolls(
         responses.append(response)
 
     return responses
+
+
+@router.get("/{order_id}/boosters", response_model=OrderBoosterListResponse)
+async def get_order_boosters(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get all boosters assigned to this order."""
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Access check: admin, customer, or assigned booster
+    is_admin = user.role == UserRole.ADMIN
+    is_customer = order.customer_id == user.id
+    is_booster = order.booster_id == user.id
+    if not (is_admin or is_customer or is_booster):
+        raise HTTPException(status_code=403, detail="Not authorized to view this order's boosters")
+
+    boosters_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.order_id == order.id)
+        .order_by(OrderBooster.invited_at)
+    )
+    boosters = boosters_result.scalars().all()
+
+    filled_slots = sum(
+        1 for b in boosters
+        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+    )
+
+    return OrderBoosterListResponse(
+        order_id=order.id,
+        order_number=order.order_number,
+        required_boosters=order.required_boosters,
+        assembly_status=order.assembly_status,
+        boosters=[OrderBoosterResponse.model_validate(b) for b in boosters],
+        filled_slots=filled_slots,
+        remaining_slots=max(0, order.required_boosters - filled_slots),
+    )
