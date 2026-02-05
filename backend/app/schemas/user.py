@@ -28,6 +28,7 @@ class UserUpdate(BaseModel):
     ban_reason: str | None = None
     email_order_updates: bool | None = None
     email_marketing: bool | None = None
+    wow_roles: list[str] | None = None
 
 
 class UserResponse(UserBase):
@@ -47,6 +48,7 @@ class UserResponse(UserBase):
     average_rating: float | None = None
     email_order_updates: bool = True
     email_marketing: bool = False
+    wow_roles: list[str] | None = None
     created_at: datetime
     updated_at: datetime
 

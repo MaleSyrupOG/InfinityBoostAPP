@@ -3,7 +3,7 @@ from uuid import UUID
 from datetime import datetime
 import re
 import html
-from app.models.order import OrderStatus, Faction, Region
+from app.models.order import OrderStatus, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.schemas.user import UserResponse
 from app.schemas.service import ServiceResponse
 
@@ -98,6 +98,20 @@ class OrderRollResponse(BaseModel):
     rolled_at: datetime
 
 
+class OrderBoosterResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_id: UUID
+    booster_id: UUID
+    role: BoosterRole
+    status: OrderBoosterStatus
+    payout_amount: int | None = None
+    invited_at: datetime
+    accepted_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
 class OrderResponse(OrderBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,6 +131,10 @@ class OrderResponse(OrderBase):
     # Roll system fields
     roll_ends_at: datetime | None = None
     roll_count: int = 0
+    # Multi-booster assembly fields
+    assembly_status: AssemblyStatus | None = None
+    required_boosters: int = 1
+    role_template_override: dict | None = None
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
@@ -128,6 +146,7 @@ class OrderDetailResponse(OrderResponse):
     customer: UserResponse
     booster: UserResponse | None
     service: ServiceResponse
+    order_boosters: list[OrderBoosterResponse] = []
 
 
 class OrderListResponse(BaseModel):
@@ -166,3 +185,19 @@ class RollWinnerResponse(BaseModel):
     winner_username: str | None
     winning_roll: int | None
     all_rolls: list[OrderRollResponse]
+
+
+class AssemblyApproveRequest(BaseModel):
+    """Request to approve assembled group and start the order."""
+    model_config = ConfigDict(strict=True)
+
+
+class OrderBoosterListResponse(BaseModel):
+    """Response showing all boosters in a multi-booster order."""
+    order_id: UUID
+    order_number: str
+    required_boosters: int
+    assembly_status: AssemblyStatus | None = None
+    boosters: list[OrderBoosterResponse]
+    filled_slots: int
+    remaining_slots: int

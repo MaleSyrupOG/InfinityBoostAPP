@@ -36,6 +36,8 @@ class ServiceBase(BaseModel):
     is_active: bool = True
     image_url: str | None = None
     sort_order: int = 0
+    default_boosters_required: int = 1
+    role_template: dict | None = None
 
 
 class ServiceCreate(ServiceBase):
@@ -57,6 +59,8 @@ class ServiceUpdate(BaseModel):
     is_active: bool | None = None
     image_url: str | None = None
     sort_order: int | None = None
+    default_boosters_required: int | None = None
+    role_template: dict | None = None
 
 
 class ServiceResponse(ServiceBase):
