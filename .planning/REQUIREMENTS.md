@@ -58,13 +58,13 @@ Requirements for this milestone. Each maps to roadmap phases.
 
 ### Code Quality
 
-- [ ] **QUAL-01**: AdminDashboard.tsx split into separate tab components with shared state management
-- [ ] **QUAL-02**: api.ts split into domain-specific API modules (orders, users, admin, services, payments, etc.)
-- [ ] **QUAL-03**: Test infrastructure set up with pytest-asyncio, test database, and fixtures
-- [ ] **QUAL-04**: Auth flow tests: Discord OAuth exchange, JWT creation/validation, role-based access control
-- [ ] **QUAL-05**: Payment flow tests: payment confirmation, payout calculation, double-payment prevention
-- [ ] **QUAL-06**: Order lifecycle tests: creation, status transitions, assignment, completion, cancellation
-- [ ] **QUAL-07**: SLA monitoring tests: breach detection, alert dispatch, threshold configuration
+- [x] **QUAL-01**: AdminDashboard.tsx split into separate tab components with shared state management
+- [x] **QUAL-02**: api.ts split into domain-specific API modules (orders, users, admin, services, payments, etc.)
+- [x] **QUAL-03**: Test infrastructure set up with pytest-asyncio, test database, and fixtures
+- [x] **QUAL-04**: Auth flow tests: Discord OAuth exchange, JWT creation/validation, role-based access control
+- [x] **QUAL-05**: Payment flow tests: payment confirmation, payout calculation, double-payment prevention
+- [x] **QUAL-06**: Order lifecycle tests: creation, status transitions, assignment, completion, cancellation
+- [x] **QUAL-07**: SLA monitoring tests: breach detection, alert dispatch, threshold configuration
 
 ### Multi-Booster Orders
 
@@ -158,13 +158,13 @@ Deferred to future release. Tracked but not in current roadmap.
 | FDEP-07 | Phase 6 | Complete |
 | FDEP-08 | Phase 6 | Complete |
 | FDEP-09 | Phase 6 | Complete |
-| QUAL-01 | Phase 7 | Pending |
-| QUAL-02 | Phase 7 | Pending |
-| QUAL-03 | Phase 7 | Pending |
-| QUAL-04 | Phase 7 | Pending |
-| QUAL-05 | Phase 7 | Pending |
-| QUAL-06 | Phase 7 | Pending |
-| QUAL-07 | Phase 7 | Pending |
+| QUAL-01 | Phase 7 | Complete |
+| QUAL-02 | Phase 7 | Complete |
+| QUAL-03 | Phase 7 | Complete |
+| QUAL-04 | Phase 7 | Complete |
+| QUAL-05 | Phase 7 | Complete |
+| QUAL-06 | Phase 7 | Complete |
+| QUAL-07 | Phase 7 | Complete |
 | MBOOST-01 | Phase 8 | Pending |
 | MBOOST-02 | Phase 8 | Pending |
 | MBOOST-03 | Phase 8 | Pending |

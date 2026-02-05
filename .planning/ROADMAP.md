@@ -18,7 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Backend Dependencies (Breaking)** - Upgrade FastAPI, Pydantic, uvicorn, httpx, replace python-jose with PyJWT
 - [x] **Phase 5: Frontend Dependencies (Safe)** - Upgrade TanStack Query, TypeScript, Vite plugin, axios, PostCSS
 - [x] **Phase 6: React 19 Migration** - Upgrade React 18 to 19, react-router-dom to react-router v7, update types
-- [ ] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
+- [x] **Phase 7: Code Quality & Testing** - Split monolithic components, establish test infrastructure, add critical path tests
 - [ ] **Phase 8: Multi-Booster Data Model** - Junction table, required_boosters field, group assembly state machine
 - [ ] **Phase 9: Multi-Booster Recruitment & Discord** - Lead booster recruitment, invitation flow, Discord integration
 - [ ] **Phase 10: Multi-Booster Payouts & Completion** - Payout calculations, admin dashboard, backward compatibility, frontend display
@@ -135,11 +135,11 @@ Plans:
 **Plans**: 5 plans
 
 Plans:
-- [ ] 07-01-PLAN.md -- AdminDashboard.tsx tab extraction (14 tabs to pages/admin/tabs/)
-- [ ] 07-02-PLAN.md -- api.ts module split with barrel exports (14 domain modules to services/api/)
-- [ ] 07-03-PLAN.md -- Test infrastructure (pytest-asyncio, conftest.py, async DB fixtures, JWT factories)
-- [ ] 07-04-PLAN.md -- Auth security edge case tests and payment flow tests
-- [ ] 07-05-PLAN.md -- Order lifecycle tests and SLA monitoring tests
+- [x] 07-01-PLAN.md -- AdminDashboard.tsx tab extraction (14 tabs to pages/admin/tabs/)
+- [x] 07-02-PLAN.md -- api.ts module split with barrel exports (14 domain modules to services/api/)
+- [x] 07-03-PLAN.md -- Test infrastructure (pytest-asyncio, conftest.py, async DB fixtures, JWT factories)
+- [x] 07-04-PLAN.md -- Auth security edge case tests and payment flow tests
+- [x] 07-05-PLAN.md -- Order lifecycle tests and SLA monitoring tests
 
 ### Phase 8: Multi-Booster Data Model
 **Goal**: Database schema supports multi-booster orders with backward-compatible dual-write for existing single-booster flows
