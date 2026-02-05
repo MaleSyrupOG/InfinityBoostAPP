@@ -185,12 +185,13 @@ Plans:
   2. Admin dashboard order detail shows all group members with individual payout amounts and payment status
   3. Existing single-booster orders (leveling, achievements, PvP 2v2) complete with unchanged payout logic and no regressions
   4. Frontend order detail page displays group composition, member roles, and slot status for multi-booster orders
-**Plans**: TBD
+**Plans**: 4 plans
 
 Plans:
-- [ ] 10-01: Equal payout split calculation and payment endpoints
-- [ ] 10-02: Admin dashboard multi-booster display
-- [ ] 10-03: Frontend order detail group composition and backward compatibility validation
+- [ ] 10-01-PLAN.md -- Migration 004 (payment_status), PaymentStatus enum, payout calculation constant, payout locking in start_order/complete_order, OrderBoosterResponse extension
+- [ ] 10-02-PLAN.md -- Admin earnings refactor for multi-booster, per-booster payment endpoints, bot.py 0.7 fix
+- [ ] 10-03-PLAN.md -- Frontend types (Order + OrderBooster), GroupComposition component, OrderLookup + BoosterDashboard integration
+- [ ] 10-04-PLAN.md -- Admin BoosterPaysTab per-booster payment tracking, OrdersTab multi-booster display
 
 ## Progress
 
@@ -208,7 +209,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 7. Code Quality & Testing | 5/5 | Complete | 2026-02-05 |
 | 8. Multi-Booster Data Model | 4/4 | Complete | 2026-02-05 |
 | 9. Multi-Booster Recruitment & Discord | 5/5 | Complete | 2026-02-05 |
-| 10. Multi-Booster Payouts & Completion | 0/3 | Not started | - |
+| 10. Multi-Booster Payouts & Completion | 0/4 | Not started | - |
 
 ---
 *Roadmap created: 2026-02-03*
