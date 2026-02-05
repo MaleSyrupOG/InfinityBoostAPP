@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 11 of 14 (Layout Foundation & Routing)
-Plan: 2 of 4 in current phase (11-01, 11-03 complete)
+Plan: 3 of 4 in current phase (11-01, 11-02, 11-03 complete)
 Status: In progress
-Last activity: 2026-02-05 -- Completed 11-03-PLAN.md
+Last activity: 2026-02-05 -- Completed 11-02-PLAN.md
 
-Progress: [█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 12% (2/16 plans)
+Progress: [███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 19% (3/16 plans)
 
 ## Performance Metrics
 
@@ -28,8 +28,9 @@ Progress: [█████░░░░░░░░░░░░░░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 2
+- Plans completed: 3
 - 11-01: 4 min (admin layout shell)
+- 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
 
 ## Accumulated Context
@@ -46,6 +47,8 @@ v2.0 pending decisions: sidebar nav, recharts, URL-based routing, shared DataTab
 | D3 | Trend arrows are Minus placeholders | Phase 14 will add real trend data | 11-01 |
 | D4 | Used .data.orders.length for pending order count | API returns {orders: [...]} wrapper, not flat array | 11-03 |
 | D5 | All 4 cards always visible with "All clear" at zero | LOCKED decision from plan -- consistent layout | 11-03 |
+| D6 | Admin routes as absolute siblings (path="/admin") | Ensures admin pages render in AdminLayout, not public Layout | 11-02 |
+| D7 | StatsTab uses staleTime without refetchInterval | Reads from shared ['admin-stats'] cache populated by AdminStatsBar polling | 11-02 |
 
 ### Pending Todos
 
@@ -72,6 +75,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-05T22:57:33Z
-Stopped at: Completed 11-03-PLAN.md
+Last session: 2026-02-05T22:57:41Z
+Stopped at: Completed 11-02-PLAN.md
 Resume file: None
