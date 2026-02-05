@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 12 of 14 (Shared Components)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase
 Status: In progress
-Last activity: 2026-02-06 -- Completed 12-01-PLAN.md (DataTable & Admin Utilities)
+Last activity: 2026-02-06 -- Completed 12-02-PLAN.md (Toast & Confirm Components)
 
-Progress: [███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 31% (5/16 plans)
+Progress: [█████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░] 38% (6/16 plans)
 
 ## Performance Metrics
 
@@ -28,12 +28,13 @@ Progress: [███████████░░░░░░░░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 5
+- Plans completed: 6
 - 11-01: 4 min (admin layout shell)
 - 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
 - 11-04: ~15 min (build verification, bug fix, VPS deployment, human checkpoint)
 - 12-01: 4 min (DataTable generic component + shared admin utilities)
+- 12-02: 3 min (ToastProvider, ConfirmAction, CSS animations)
 - Requirements completed: 7/29 (NAV-01 through NAV-05, CMD-01, CMD-02)
 
 ## Accumulated Context
@@ -56,6 +57,10 @@ v2.0 pending decisions: recharts, shared DataTable, SlidePanel (approved in PROJ
 | D9 | ChevronLeft/ChevronRight for DataTable pagination nav | Consistent with lucide-react icon set used elsewhere | 12-01 |
 | D10 | Skeleton widths are fixed array not random | Deterministic rendering for snapshot compatibility | 12-01 |
 | D11 | Actions column uses stopPropagation | Prevents onRowClick from firing on action button clicks | 12-01 |
+| D12 | Toast portal at z-[100], modal at z-[90-91] | Toasts always visible over modals | 12-02 |
+| D13 | Max 3 toasts with FIFO eviction | Oldest dismissed first to prevent screen clutter | 12-02 |
+| D14 | Confirm button red outline not solid red | border-2 border-red-500 per locked design spec | 12-02 |
+| D15 | Slide-panel-in CSS pre-added in 12-02 | Avoids index.css conflict with Plan 12-03 | 12-02 |
 
 ### Pending Todos
 
@@ -85,10 +90,13 @@ None.
 
 ### Shared Components (Phase 12):
 - `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export
+- `frontend/src/components/admin/shared/ToastProvider.tsx` - Toast context provider with createPortal, FIFO queue, auto-dismiss
+- `frontend/src/components/admin/shared/useToast.ts` - Toast hook with provider guard
+- `frontend/src/components/admin/shared/ConfirmAction.tsx` - Confirmation modal with type-to-confirm and danger/warning variants
 - `frontend/src/utils/admin.ts` - Shared formatDate, formatGold, statusConfig, assemblyStatusConfig
 
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 12-01-PLAN.md
+Stopped at: Completed 12-02-PLAN.md
 Resume file: None
