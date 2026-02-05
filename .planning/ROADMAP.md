@@ -129,13 +129,13 @@ Plans:
   3. Non-admin users navigating to any `/admin/*` URL are redirected before any admin UI is visible (no flash of sidebar or page content)
   4. Sidebar collapses to icon-only mode on desktop and becomes a slide-over drawer on mobile viewports
   5. Admin landing page (`/admin`) shows action items with counts (pending orders, unpaid boosters, open applications, SLA breaches) and quick navigation to each
-**Plans**: ~4 plans
+**Plans**: 4 plans
 
 Plans:
-- [ ] 11-01-PLAN.md -- AdminLayout, AdminSidebar, AdminTopbar components with auth guard and stats cards
-- [ ] 11-02-PLAN.md -- Route migration (14 tabs to lazy-loaded route pages under /admin/*)
-- [ ] 11-03-PLAN.md -- CommandCenter landing page with action items and stats overview
-- [ ] 11-04-PLAN.md -- Sidebar responsive behavior (collapse on desktop, drawer on mobile) and cross-page verification
+- [ ] 11-01-PLAN.md -- AdminLayout shell, AdminSidebar (collapse/drawer), AdminStatsBar (10s polling), AdminBreadcrumb, PageSkeleton, lucide-react install
+- [ ] 11-02-PLAN.md -- App.tsx route migration (15 nested routes under AdminLayout), StatsTab useQuery refactor, vite.config.ts manual chunks update
+- [ ] 11-03-PLAN.md -- CommandCenter landing page with 4 action item cards (pending orders, unpaid boosters, open applications, SLA breaches)
+- [ ] 11-04-PLAN.md -- Build verification, integration fixes, and human verification checkpoint for all Phase 11 success criteria
 
 ### Phase 12: Shared Components
 **Goal**: Reusable UI components exist that provide consistent table display, detail panels, confirmations, feedback, and date filtering across all admin pages
