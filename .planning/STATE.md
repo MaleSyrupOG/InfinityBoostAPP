@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-03)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 7 in progress - Code Quality & Testing.
+**Current focus:** Phase 8 in progress - Multi-Booster Data Model.
 
 ## Current Position
 
-Phase: 7 of 10 (Code Quality & Testing)
-Plan: 5 of 5 in current phase
-Status: Phase complete
-Last activity: 2026-02-05 -- Completed 07-05-PLAN.md (Order Lifecycle & SLA Monitoring Tests)
+Phase: 8 of 10 (Multi-Booster Data Model)
+Plan: 1 of 4 in current phase
+Status: In progress
+Last activity: 2026-02-05 -- Completed 08-01-PLAN.md (Alembic Migration & ORM Models)
 
-Progress: [██████████████████████████░░░░] ~78% (21 plans of ~27 estimated total)
+Progress: [███████████████████████████░░░] ~81% (22 plans of ~27 estimated total)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 21
+- Total plans completed: 22
 - Average duration: ~5.7 min
-- Total execution time: ~2 hours
+- Total execution time: ~2 hours 5 min
 
 **By Phase:**
 
@@ -34,10 +34,11 @@ Progress: [███████████████████████
 | 05 - Frontend Dependencies (Safe) | 1/1 | ~6 min | ~6 min |
 | 06 - React 19 Migration | 2/2 | ~9 min | ~4.5 min |
 | 07 - Code Quality & Testing | 5/5 | ~66 min | ~13.2 min |
+| 08 - Multi-Booster Data Model | 1/4 | ~5 min | ~5 min |
 
 **Recent Trend:**
-- Last 5 plans: 07-02 (~5 min), 07-01 (~8 min), 07-03 (~8 min), 07-04 (~45 min), 07-05 (~8 min)
-- Trend: Test plans take longer due to real DB interaction; 07-05 was faster thanks to patterns established in 07-04.
+- Last 5 plans: 07-03 (~8 min), 07-04 (~45 min), 07-05 (~8 min), 08-01 (~5 min)
+- Trend: Schema/model plans are fast (~5 min); test plans take longer due to real DB interaction.
 
 *Updated after each plan completion*
 
@@ -117,10 +118,15 @@ Recent decisions affecting current work:
 - [07-04-D5]: test_nonexistent_user_id_returns_404 (not 401) matching actual app behavior
 - [07-05-D1]: Time simulation via backdated model fields instead of monkeypatching datetime.now
 - [07-05-D2]: SLA config isolation via deactivate-all-then-create pattern (get_sla_config uses scalar_one_or_none)
+- [08-01-D1]: All enum columns use create_type=False with explicit name= matching PostgreSQL type name (enums created by Alembic, not SQLAlchemy)
+- [08-01-D2]: required_boosters and default_boosters_required use server_default="1" for backward compatibility with existing rows
+- [08-01-D3]: Backfill maps order status to OrderBooster status: completed->completed, in_progress/rolling->active, else->accepted
+- [08-01-D4]: OrderBooster placed in order.py (same file as Order) to avoid circular imports and match existing pattern
 
 ### Pending Todos
 
 - Stamp Alembic baseline on production: `alembic stamp 001_baseline` inside backend container
+- Run 002_multi_booster migration on production after deploying Phase 8 code
 
 ### Blockers/Concerns
 
@@ -131,6 +137,6 @@ Recent decisions affecting current work:
 
 ## Session Continuity
 
-Last session: 2026-02-05T11:22:00Z
-Stopped at: Completed 07-05-PLAN.md -- Phase 7 complete (Order Lifecycle & SLA Monitoring Tests)
+Last session: 2026-02-05T12:22:00Z
+Stopped at: Completed 08-01-PLAN.md -- Alembic Migration & ORM Models
 Resume file: None

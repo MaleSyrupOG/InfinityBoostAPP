@@ -152,7 +152,7 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 08-01-PLAN.md -- Alembic migration and ORM models (enums, OrderBooster table, new columns on orders/services/users, backfill)
+- [x] 08-01-PLAN.md -- Alembic migration and ORM models (enums, OrderBooster table, new columns on orders/services/users, backfill)
 - [ ] 08-02-PLAN.md -- Pydantic schemas for multi-booster fields and AssemblyService state machine
 - [ ] 08-03-PLAN.md -- Dual-write in bot end-roll, admin assign, orders update, and assembly API endpoints
 - [ ] 08-04-PLAN.md -- Multi-booster integration tests (models, assembly service, dual-write API)
@@ -204,10 +204,10 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 10
 | 5. Frontend Dependencies (Safe) | 1/1 | Complete | 2026-02-04 |
 | 6. React 19 Migration | 2/2 | Complete | 2026-02-04 |
 | 7. Code Quality & Testing | 5/5 | Complete | 2026-02-05 |
-| 8. Multi-Booster Data Model | 0/4 | Planned | - |
+| 8. Multi-Booster Data Model | 1/4 | In progress | - |
 | 9. Multi-Booster Recruitment & Discord | 0/3 | Not started | - |
 | 10. Multi-Booster Payouts & Completion | 0/3 | Not started | - |
 
 ---
 *Roadmap created: 2026-02-03*
-*Last updated: 2026-02-05 after Phase 8 planning*
+*Last updated: 2026-02-05 after 08-01 completion*
