@@ -42,7 +42,7 @@ Progress: [███████████████████████
 - 13-03: 5 min (BoosterPaysTab + AdvertiserPaysTab unified payment workflow)
 - 13-04: 6 min (OrdersTab split-view + OrderDetail full page)
 - 13-05: 12 min (remaining 7 pages + final audit + human checkpoint)
-- 14-01: ~3 min (recharts install + chart theme constants)
+- 14-01: 5 min (recharts install, chart theme, RevenueChart, ServicePopularityChart, PeakHoursHeatmap, AnalyticsTab rewrite)
 - 14-02: 3 min (trend indicators on stat cards)
 - Requirements completed: 25/29 (NAV-01 through NAV-05, CMD-01 through CMD-03, COMP-01 through COMP-09, PAGE-01 through PAGE-04, PLSH-01 through PLSH-03)
 
@@ -70,6 +70,8 @@ v2.0 pending decisions: recharts (approved in PROJECT.md).
 | D32 | TrendIndicator uses double-period subtraction for previous period | Avoids additional API endpoints | 14-02 |
 | D33 | Today card compares to daily average over selected period | No historical daily snapshots available | 14-02 |
 | D34 | Pending card uses total order trend with inverted polarity | No historical pending count available | 14-02 |
+| D35 | Use render functions for recharts v3 tooltip content | TooltipProps v3 omits active/payload; render function pattern avoids type conflicts | 14-01 |
+| D36 | CSS grid for heatmap, not recharts | No native recharts heatmap; CSS grid is simpler for fixed 7x24 layout | 14-01 |
 
 ### Pending Todos
 
@@ -97,6 +99,12 @@ None.
 ### Route Configuration:
 - `frontend/src/App.tsx` - 17 lazy imports, nested /admin route tree (orders/:id added in 13-04)
 
+### Chart Components (Phase 14):
+- `frontend/src/components/admin/charts/chartTheme.ts` - Shared chart colors, margins, tooltip styles, animation duration
+- `frontend/src/components/admin/charts/RevenueChart.tsx` - AreaChart with gold gradient and comparison tooltip
+- `frontend/src/components/admin/charts/ServicePopularityChart.tsx` - Horizontal BarChart for top 10 services by revenue
+- `frontend/src/components/admin/charts/PeakHoursHeatmap.tsx` - CSS grid 7x24 heatmap with gold intensity scale
+
 ### Shared Components (Phase 12):
 - `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export
 - `frontend/src/components/admin/shared/ToastProvider.tsx` - Toast context provider with createPortal, FIFO queue
@@ -111,5 +119,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 14-02-PLAN.md (Trend Indicators)
+Stopped at: Completed 14-01-PLAN.md (Analytics Charts) and 14-02-PLAN.md (Trend Indicators)
 Resume file: None
