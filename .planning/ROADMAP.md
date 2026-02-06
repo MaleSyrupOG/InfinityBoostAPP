@@ -184,12 +184,12 @@ Plans:
   3. All charts use the wow-gold/midnight theme (gold accents on dark backgrounds) with consistent tooltip styling
   4. Stat cards (Total Orders, Today, Pending, Revenue) show trend indicators comparing current period vs previous period (e.g., "+12% vs last week")
   5. Sidebar navigation items show notification badge counts for actionable items (pending applications, unpaid boosters) that update via polling
-**Plans**: ~3 plans
+**Plans**: 3 plans
 
 Plans:
-- [ ] 14-01-PLAN.md -- recharts installation, chart theme constants, and AnalyticsPage charts (revenue trend, service popularity, peak hours heatmap)
-- [ ] 14-02-PLAN.md -- Stat card trend indicators with period comparison logic
-- [ ] 14-03-PLAN.md -- Sidebar notification badges with polling counts and tablet responsiveness verification
+- [ ] 14-01-PLAN.md -- recharts installation, chart theme constants, and AnalyticsTab charts (revenue AreaChart, service popularity horizontal BarChart, peak hours CSS grid heatmap)
+- [ ] 14-02-PLAN.md -- Stat card trend indicators with period comparison logic and week/month selector
+- [ ] 14-03-PLAN.md -- Sidebar notification badges with useActionableCounts hook and human verification checkpoint
 
 ## Progress
 
