@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router'
+import { Routes, Route, Navigate } from 'react-router'
 import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
 
@@ -7,7 +7,6 @@ const Home = lazy(() => import('./pages/Home'))
 const Services = lazy(() => import('./pages/Services'))
 const OrderLookup = lazy(() => import('./pages/OrderLookup'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
-const BoosterDashboard = lazy(() => import('./pages/BoosterDashboard'))
 const AdvertiserDashboard = lazy(() => import('./pages/AdvertiserDashboard'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
@@ -20,6 +19,12 @@ const AuthCallback = lazy(() => import('./pages/AuthCallback'))
 const TermsOfService = lazy(() => import('./pages/TermsOfService'))
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const LegalNotice = lazy(() => import('./pages/LegalNotice'))
+
+// Booster layout and pages (lazy-loaded, code-split)
+const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
+const RollingPage = lazy(() => import('./pages/booster/RollingPage'))
+const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
+const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
 
 // Admin layout and pages (lazy-loaded, code-split)
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
@@ -67,12 +72,19 @@ function App() {
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="booster" element={<BoosterDashboard />} />
           <Route path="advertiser" element={<AdvertiserDashboard />} />
           <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />
           <Route path="legal" element={<LegalNotice />} />
+        </Route>
+
+        {/* Booster dashboard with sidebar layout (separate from public layout) */}
+        <Route path="/booster" element={<BoosterLayout />}>
+          <Route index element={<Navigate to="/booster/rolling" replace />} />
+          <Route path="rolling" element={<RollingPage />} />
+          <Route path="orders" element={<MyOrdersPage />} />
+          <Route path="earnings" element={<EarningsPage />} />
         </Route>
 
         {/* Admin dashboard with sidebar layout (separate from public layout) */}

@@ -1,0 +1,144 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAuth } from '../../context/AuthContext'
+import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
+import { formatGold, getStatusColor } from './shared/boosterHelpers'
+import RollCountdown from './shared/RollCountdown'
+import OrderDetailPanel from './shared/OrderDetailPanel'
+
+export default function RollingPage() {
+  const { user, isAuthenticated } = useAuth()
+  const queryClient = useQueryClient()
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+
+  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+
+  // Fetch orders in rolling state
+  const { data: rollingOrdersData, isLoading: rollingLoading } = useQuery({
+    queryKey: ['rolling-orders'],
+    queryFn: () => ordersApi.getActiveRolls(),
+    enabled,
+    refetchInterval: 5000,
+  })
+
+  // Fetch tracking for selected order
+  const { data: trackingData } = useQuery({
+    queryKey: ['tracking', selectedOrder?.id],
+    queryFn: () => customerExperienceApi.getTracking(selectedOrder!.id),
+    enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
+  })
+
+  // Fetch screenshots for selected order
+  const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
+    queryKey: ['screenshots', selectedOrder?.id],
+    queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
+    enabled: !!selectedOrder,
+  })
+
+  // Update tracking mutation
+  const updateTrackingMutation = useMutation({
+    mutationFn: ({ orderId, step }: { orderId: string; step: string }) =>
+      customerExperienceApi.updateTracking(orderId, step),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+    },
+  })
+
+  // Upload screenshot mutation
+  const uploadScreenshotMutation = useMutation({
+    mutationFn: ({ orderId, file, caption }: { orderId: string; file: File; caption?: string }) =>
+      customerExperienceApi.uploadScreenshot(orderId, file, caption),
+    onSuccess: () => {
+      refetchScreenshots()
+    },
+  })
+
+  const rollingOrders: Order[] = rollingOrdersData?.data || []
+  const tracking: LiveTracking | undefined = trackingData?.data
+  const screenshots = screenshotsData?.data || []
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Orders List */}
+      <div className="lg:col-span-1">
+        <div className="card p-4">
+          <h2 className="text-lg font-bold mb-4">
+            {'\uD83C\uDFB2'} Orders Open for Roll
+          </h2>
+
+          {rollingLoading && (
+            <div className="text-center py-8 text-gray-400">Loading...</div>
+          )}
+
+          {!rollingLoading && rollingOrders.length === 0 && (
+            <div className="text-center py-8 text-gray-400">
+              <div className="text-4xl mb-2">{'\uD83C\uDFB2'}</div>
+              <p>No orders currently rolling</p>
+              <p className="text-sm mt-2">Check back soon!</p>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {rollingOrders.map((order) => (
+              <div
+                key={order.id}
+                onClick={() => setSelectedOrder(order)}
+                className={`p-4 rounded-lg cursor-pointer transition-all border-2 ${
+                  selectedOrder?.id === order.id
+                    ? 'bg-purple-500/20 border-purple-500'
+                    : 'bg-midnight-void/50 border-transparent hover:border-purple-500/50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-wow-gold">{order.order_number}</div>
+                    <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-medium text-green-400">
+                      {formatGold(Math.floor(order.total_gold * 0.65))}
+                    </div>
+                    <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(order.status)}`}>
+                      {'\uD83C\uDFB2'} ROLLING
+                    </span>
+                  </div>
+                </div>
+                {order.roll_ends_at && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-gray-500">Time left:</span>
+                    <RollCountdown endTime={order.roll_ends_at} />
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-xs text-gray-500 mt-1">
+                  <span>{order.character_realm} ({order.region.toUpperCase()})</span>
+                  <span>{order.roll_count || 0} rolls</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Order Details & Actions */}
+      <div className="lg:col-span-2">
+        {!selectedOrder ? (
+          <div className="card p-8 text-center">
+            <div className="text-4xl mb-4">{'\uD83D\uDC48'}</div>
+            <h3 className="text-lg font-bold mb-2">Select an Order</h3>
+            <p className="text-gray-400">Click on an order to view details and take action</p>
+          </div>
+        ) : (
+          <OrderDetailPanel
+            selectedOrder={selectedOrder}
+            userId={user!.id}
+            tracking={tracking}
+            screenshots={screenshots}
+            updateTrackingMutation={updateTrackingMutation}
+            uploadScreenshotMutation={uploadScreenshotMutation}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
