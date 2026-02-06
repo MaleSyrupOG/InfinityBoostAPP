@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 13 of 14 (Page Refactoring)
-Plan: 2 of 5 in current phase
+Plan: 3 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-06 -- Completed 13-02-PLAN.md (UsersTab + ApplicationsTab refactoring)
+Last activity: 2026-02-06 -- Completed 13-03-PLAN.md (BoosterPaysTab + AdvertiserPaysTab refactoring)
 
-Progress: [██████████████████████████░░░░░░░░░░░░░░░░░] 63% (10/16 plans)
+Progress: [████████████████████████████░░░░░░░░░░░░░░░] 69% (11/16 plans)
 
 ## Performance Metrics
 
@@ -39,6 +39,7 @@ Progress: [███████████████████████
 - 12-04: 3 min (DateRangePicker, barrel index, vite chunk fix, human checkpoint)
 - 13-01: 3 min (TransactionsTab + AuditLogTab DataTable + SlidePanel refactoring)
 - 13-02: 4 min (UsersTab + ApplicationsTab DataTable + SlidePanel + ConfirmAction refactoring)
+- 13-03: 5 min (BoosterPaysTab + AdvertiserPaysTab DataTable + SlidePanel + useToast refactoring)
 - Requirements completed: 16/29 (NAV-01 through NAV-05, CMD-01, CMD-02, COMP-01 through COMP-09)
 
 ## Accumulated Context
@@ -76,6 +77,8 @@ v2.0 pending decisions: recharts (approved in PROJECT.md).
 | D24 | Ban dialog is custom modal, not ConfirmAction | ConfirmAction only supports type-to-confirm; ban needs textarea for reason | 13-02 |
 | D25 | Admin notes textarea in SlidePanel footer for application review | Groups action controls together in footer for review workflow | 13-02 |
 | D26 | Stats cards show skeleton during loading instead of conditional render | Prevents layout shift when stats load; better UX | 13-02 |
+| D27 | Removed recordPayoutMutation (legacy payout modal replaced by payment code flow) | Payment code workflow via SlidePanel replaces direct payout modal | 13-03 |
+| D28 | Replaced inline SVG clipboard icon with lucide-react Copy/Check | Consistent with project's lucide-react icon set | 13-03 |
 
 ### Pending Todos
 
@@ -93,6 +96,8 @@ None.
 - `frontend/src/pages/admin/tabs/AuditLogTab.tsx` - DataTable + SlidePanel, action/resource dropdown filters (13-01)
 - `frontend/src/pages/admin/tabs/UsersTab.tsx` - DataTable + SlidePanel + ConfirmAction, role filter, ban dialog, toast feedback (13-02)
 - `frontend/src/pages/admin/tabs/ApplicationsTab.tsx` - 2x DataTable + 2x SlidePanel + 2x ConfirmAction, stats skeleton, toast feedback (13-02)
+- `frontend/src/pages/admin/tabs/BoosterPaysTab.tsx` - DataTable + SlidePanel + useToast, summary bar, DateRangePicker, skeleton, unified badges (13-03)
+- `frontend/src/pages/admin/tabs/AdvertiserPaysTab.tsx` - DataTable + SlidePanel + useToast, summary bar, DateRangePicker, unified badges (13-03)
 
 ## Key Source Files
 
@@ -123,5 +128,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 13-02-PLAN.md (UsersTab + ApplicationsTab refactoring)
+Stopped at: Completed 13-03-PLAN.md (BoosterPaysTab + AdvertiserPaysTab refactoring)
 Resume file: None
