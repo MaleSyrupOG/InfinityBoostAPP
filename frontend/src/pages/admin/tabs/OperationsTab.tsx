@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../../../services/api'
+import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 
 const categoryOptions = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -14,11 +15,13 @@ const categoryOptions = [
 export default function OperationsTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
+  const { addToast } = useToast()
   const [slaDays, setSLADays] = useState(30)
   const [disputeStatusFilter, setDisputeStatusFilter] = useState<string>('')
   const [selectedDispute, setSelectedDispute] = useState<Dispute | null>(null)
-  const [isCreatingSLA, setIsCreatingSLA] = useState(false)
+  const [slaPanel, setSlaPanel] = useState<'create' | 'edit' | null>(null)
   const [editingSLAConfig, setEditingSLAConfig] = useState<SLAConfig | null>(null)
+  const [deleteSLATarget, setDeleteSLATarget] = useState<string | null>(null)
 
   // Operations queries
   const { data: slaStatsData, isLoading: slaStatsLoading } = useQuery({
@@ -33,7 +36,7 @@ export default function OperationsTab() {
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
-  const { data: slaBreachesData } = useQuery({
+  const { data: slaBreachesData, isLoading: slaBreachesLoading } = useQuery({
     queryKey: ['sla-breaches'],
     queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
     enabled: isAuthenticated && user?.role === 'admin',
@@ -69,7 +72,11 @@ export default function OperationsTab() {
       operationsApi.createSLAConfig(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
-      setIsCreatingSLA(false)
+      setSlaPanel(null)
+      addToast({ type: 'success', title: 'SLA rule created' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to create SLA rule', message: err.response?.data?.detail || err.message })
     },
   })
 
@@ -78,7 +85,12 @@ export default function OperationsTab() {
       operationsApi.updateSLAConfig(configId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
+      setSlaPanel(null)
       setEditingSLAConfig(null)
+      addToast({ type: 'success', title: 'SLA rule updated' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to update SLA rule', message: err.response?.data?.detail || err.message })
     },
   })
 
@@ -86,6 +98,11 @@ export default function OperationsTab() {
     mutationFn: (configId: string) => operationsApi.deleteSLAConfig(configId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sla-configs'] })
+      setDeleteSLATarget(null)
+      addToast({ type: 'success', title: 'SLA rule deleted' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to delete SLA rule', message: err.response?.data?.detail || err.message })
     },
   })
 
@@ -95,6 +112,10 @@ export default function OperationsTab() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['disputes'] })
       queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
+      addToast({ type: 'success', title: 'Dispute status updated' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to update dispute', message: err.response?.data?.detail || err.message })
     },
   })
 
@@ -105,15 +126,179 @@ export default function OperationsTab() {
       queryClient.invalidateQueries({ queryKey: ['disputes'] })
       queryClient.invalidateQueries({ queryKey: ['dispute-stats'] })
       setSelectedDispute(null)
+      addToast({ type: 'success', title: 'Dispute resolved' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to resolve dispute', message: err.response?.data?.detail || err.message })
     },
   })
+
+  // DataTable column definitions
+  const breachColumns: Column<SLABreach>[] = [
+    {
+      key: 'order_number',
+      header: 'Order',
+      sortable: true,
+      render: (breach) => (
+        <span className="font-medium">{breach.order_number || breach.order_id.slice(0, 8)}</span>
+      ),
+    },
+    {
+      key: 'breach_type',
+      header: 'Type',
+      sortable: true,
+      render: (breach) => <span className="capitalize">{breach.breach_type}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      sortable: true,
+      render: (breach) => (
+        <span className={`px-2 py-1 rounded text-xs ${
+          breach.status === 'breached' ? 'bg-red-500/20 text-red-400' :
+          breach.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
+          'bg-green-500/20 text-green-400'
+        }`}>
+          {breach.status}
+        </span>
+      ),
+    },
+    {
+      key: 'expected_by',
+      header: 'Expected By',
+      sortable: true,
+      render: (breach) => (
+        <span className="text-gray-400">{new Date(breach.expected_by).toLocaleString()}</span>
+      ),
+    },
+    {
+      key: 'time_over_minutes',
+      header: 'Over By',
+      sortable: true,
+      render: (breach) => (
+        <span className="text-red-400">
+          {breach.time_over_minutes ? `+${breach.time_over_minutes}min` : '-'}
+        </span>
+      ),
+    },
+  ]
+
+  const disputeColumns: Column<Dispute>[] = [
+    {
+      key: 'order_number',
+      header: 'Order',
+      sortable: true,
+      render: (dispute) => <span className="font-medium">{dispute.order_number || '-'}</span>,
+    },
+    {
+      key: 'customer_name',
+      header: 'Customer',
+      sortable: true,
+      render: (dispute) => <span>{dispute.customer_name || 'Unknown'}</span>,
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      sortable: true,
+      render: (dispute) => <span className="capitalize">{dispute.category.replace('_', ' ')}</span>,
+    },
+    {
+      key: 'subject',
+      header: 'Subject',
+      render: (dispute) => (
+        <span className="max-w-[200px] truncate block">{dispute.subject}</span>
+      ),
+    },
+    {
+      key: 'priority',
+      header: 'Priority',
+      sortable: true,
+      render: (dispute) => (
+        <span className={`px-2 py-1 rounded text-xs ${
+          dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
+          dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
+          'bg-gray-500/20 text-gray-400'
+        }`}>
+          {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      sortable: true,
+      render: (dispute) => (
+        <span className={`px-2 py-1 rounded text-xs ${
+          dispute.status === 'resolved' ? 'bg-green-500/20 text-green-400' :
+          dispute.status === 'open' ? 'bg-yellow-500/20 text-yellow-400' :
+          dispute.status === 'escalated' ? 'bg-red-500/20 text-red-400' :
+          'bg-blue-500/20 text-blue-400'
+        }`}>
+          {dispute.status.replace('_', ' ')}
+        </span>
+      ),
+    },
+  ]
+
+  const shiftColumns: Column<BoosterShift>[] = [
+    {
+      key: 'booster_name',
+      header: 'Booster',
+      sortable: true,
+      render: (shift) => <span className="font-medium">{shift.booster_name || 'Unknown'}</span>,
+    },
+    {
+      key: 'start_time',
+      header: 'Start',
+      sortable: true,
+      render: (shift) => <span>{new Date(shift.start_time).toLocaleString()}</span>,
+    },
+    {
+      key: 'end_time',
+      header: 'End',
+      sortable: true,
+      render: (shift) => <span>{new Date(shift.end_time).toLocaleString()}</span>,
+    },
+    {
+      key: 'specialties',
+      header: 'Specialties',
+      render: (shift) => (
+        <span>{shift.specialties.length > 0 ? shift.specialties.join(', ') : 'Any'}</span>
+      ),
+    },
+    {
+      key: 'orders_taken',
+      header: 'Orders',
+      sortable: true,
+      render: (shift) => <span>{shift.orders_taken}/{shift.max_orders}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      sortable: true,
+      render: (shift) => (
+        <span className={`px-2 py-1 rounded text-xs ${
+          shift.status === 'available' ? 'bg-green-500/20 text-green-400' :
+          shift.status === 'booked' ? 'bg-blue-500/20 text-blue-400' :
+          shift.status === 'completed' ? 'bg-gray-500/20 text-gray-400' :
+          'bg-red-500/20 text-red-400'
+        }`}>
+          {shift.status}
+        </span>
+      ),
+    },
+  ]
+
+  const breaches: SLABreach[] = slaBreachesData?.data?.breaches || []
+  const disputes: Dispute[] = disputesData?.data?.disputes || []
+  const shifts: BoosterShift[] = shiftsData?.data?.shifts || []
 
   return (
     <>
       <div className="space-y-6">
         {/* SLA Overview */}
         <div className="card p-6">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h3 className="text-lg font-bold">SLA Monitoring</h3>
             <div className="flex items-center gap-4">
               <select
@@ -126,7 +311,10 @@ export default function OperationsTab() {
                 <option value={90}>Last 90 days</option>
               </select>
               <button
-                onClick={() => setIsCreatingSLA(true)}
+                onClick={() => {
+                  setEditingSLAConfig(null)
+                  setSlaPanel('create')
+                }}
                 className="btn-primary text-sm"
               >
                 + Add SLA Rule
@@ -135,7 +323,16 @@ export default function OperationsTab() {
           </div>
 
           {/* SLA Stats */}
-          {slaStatsData?.data && (
+          {slaStatsLoading ? (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+              {[...Array(4)].map((_, i) => (
+                <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
+                  <div className="h-7 w-16 bg-wow-accent/40 rounded mx-auto mb-2" />
+                  <div className="h-3 w-20 bg-wow-accent/30 rounded mx-auto" />
+                </div>
+              ))}
+            </div>
+          ) : slaStatsData?.data ? (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
               <div className="bg-midnight-deep rounded-lg p-4 text-center">
                 <div className="text-2xl font-bold text-blue-400">{slaStatsData.data.total_orders}</div>
@@ -158,8 +355,7 @@ export default function OperationsTab() {
                 <div className="text-xs text-gray-400">By Type (Assign/Start/Complete)</div>
               </div>
             </div>
-          )}
-          {slaStatsLoading && <div className="text-center text-gray-400 py-4">Loading SLA stats...</div>}
+          ) : null}
 
           {/* SLA Configs */}
           <h4 className="text-sm font-bold text-gray-400 mb-3">Active SLA Rules</h4>
@@ -180,7 +376,10 @@ export default function OperationsTab() {
                   </div>
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setEditingSLAConfig(config)}
+                      onClick={() => {
+                        setEditingSLAConfig(config)
+                        setSlaPanel('edit')
+                      }}
                       className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
                       title="Edit"
                     >
@@ -189,11 +388,7 @@ export default function OperationsTab() {
                       </svg>
                     </button>
                     <button
-                      onClick={() => {
-                        if (confirm('Are you sure you want to delete this SLA rule?')) {
-                          deleteSLAConfigMutation.mutate(config.id)
-                        }
-                      }}
+                      onClick={() => setDeleteSLATarget(config.id)}
                       className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-red-500/10 rounded transition-colors"
                       title="Delete"
                     >
@@ -211,42 +406,15 @@ export default function OperationsTab() {
 
           {/* Recent Breaches */}
           <h4 className="text-sm font-bold text-gray-400 mb-3">Recent SLA Breaches</h4>
-          {slaBreachesData?.data?.breaches && slaBreachesData.data.breaches.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-gray-400 border-b border-gray-700">
-                    <th className="pb-2 pr-4">Order</th>
-                    <th className="pb-2 pr-4">Type</th>
-                    <th className="pb-2 pr-4">Status</th>
-                    <th className="pb-2 pr-4">Expected By</th>
-                    <th className="pb-2">Over By</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {slaBreachesData.data.breaches.slice(0, 10).map((breach: SLABreach) => (
-                    <tr key={breach.id} className="border-b border-gray-700/50">
-                      <td className="py-2 pr-4 font-medium">{breach.order_number || breach.order_id.slice(0, 8)}</td>
-                      <td className="py-2 pr-4 capitalize">{breach.breach_type}</td>
-                      <td className="py-2 pr-4">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          breach.status === 'breached' ? 'bg-red-500/20 text-red-400' :
-                          breach.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
-                          'bg-green-500/20 text-green-400'
-                        }`}>
-                          {breach.status}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-4 text-gray-400">{new Date(breach.expected_by).toLocaleString()}</td>
-                      <td className="py-2 text-red-400">{breach.time_over_minutes ? `+${breach.time_over_minutes}min` : '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-gray-500 text-sm">No SLA breaches recorded.</p>
-          )}
+          <DataTable
+            columns={breachColumns}
+            data={breaches}
+            isLoading={slaBreachesLoading}
+            searchPlaceholder="Search breaches..."
+            searchKeys={['order_number' as keyof SLABreach]}
+            emptyMessage="No SLA breaches"
+            emptyDescription="No SLA breaches recorded."
+          />
         </div>
 
         {/* Booster Recommendation Algorithm */}
@@ -291,7 +459,7 @@ export default function OperationsTab() {
 
         {/* Disputes Section */}
         <div className="card p-6">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <h3 className="text-lg font-bold">Disputes</h3>
             <select
               value={disputeStatusFilter}
@@ -330,169 +498,90 @@ export default function OperationsTab() {
           )}
 
           {/* Disputes Table */}
-          {disputesData?.data?.disputes && disputesData.data.disputes.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-gray-400 border-b border-gray-700">
-                    <th className="pb-2 pr-4">Order</th>
-                    <th className="pb-2 pr-4">Customer</th>
-                    <th className="pb-2 pr-4">Category</th>
-                    <th className="pb-2 pr-4">Subject</th>
-                    <th className="pb-2 pr-4">Priority</th>
-                    <th className="pb-2 pr-4">Status</th>
-                    <th className="pb-2">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {disputesData.data.disputes.map((dispute: Dispute) => (
-                    <tr key={dispute.id} className="border-b border-gray-700/50">
-                      <td className="py-2 pr-4 font-medium">{dispute.order_number || '-'}</td>
-                      <td className="py-2 pr-4">{dispute.customer_name || 'Unknown'}</td>
-                      <td className="py-2 pr-4 capitalize">{dispute.category.replace('_', ' ')}</td>
-                      <td className="py-2 pr-4 max-w-[200px] truncate">{dispute.subject}</td>
-                      <td className="py-2 pr-4">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          dispute.priority === 3 ? 'bg-red-500/20 text-red-400' :
-                          dispute.priority === 2 ? 'bg-yellow-500/20 text-yellow-400' :
-                          'bg-gray-500/20 text-gray-400'
-                        }`}>
-                          {dispute.priority === 3 ? 'High' : dispute.priority === 2 ? 'Medium' : 'Low'}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-4">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          dispute.status === 'resolved' ? 'bg-green-500/20 text-green-400' :
-                          dispute.status === 'open' ? 'bg-yellow-500/20 text-yellow-400' :
-                          dispute.status === 'escalated' ? 'bg-red-500/20 text-red-400' :
-                          'bg-blue-500/20 text-blue-400'
-                        }`}>
-                          {dispute.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-2">
-                        <button
-                          onClick={() => setSelectedDispute(dispute)}
-                          className="text-wow-gold hover:underline text-sm"
-                        >
-                          View
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-gray-500 text-sm">No disputes found.</p>
-          )}
-          {disputesLoading && <div className="text-center text-gray-400 py-4">Loading disputes...</div>}
+          <DataTable
+            columns={disputeColumns}
+            data={disputes}
+            isLoading={disputesLoading}
+            searchPlaceholder="Search disputes..."
+            searchKeys={['order_number' as keyof Dispute, 'customer_name' as keyof Dispute, 'subject' as keyof Dispute]}
+            onRowClick={(dispute) => setSelectedDispute(dispute)}
+            emptyMessage="No disputes found"
+            emptyDescription="No disputes match the current filter."
+          />
         </div>
 
         {/* Booster Shifts */}
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Booster Shifts</h3>
-          {shiftsData?.data?.shifts && shiftsData.data.shifts.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-gray-400 border-b border-gray-700">
-                    <th className="pb-2 pr-4">Booster</th>
-                    <th className="pb-2 pr-4">Start</th>
-                    <th className="pb-2 pr-4">End</th>
-                    <th className="pb-2 pr-4">Specialties</th>
-                    <th className="pb-2 pr-4">Orders</th>
-                    <th className="pb-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shiftsData.data.shifts.map((shift: BoosterShift) => (
-                    <tr key={shift.id} className="border-b border-gray-700/50">
-                      <td className="py-2 pr-4 font-medium">{shift.booster_name || 'Unknown'}</td>
-                      <td className="py-2 pr-4">{new Date(shift.start_time).toLocaleString()}</td>
-                      <td className="py-2 pr-4">{new Date(shift.end_time).toLocaleString()}</td>
-                      <td className="py-2 pr-4">
-                        {shift.specialties.length > 0 ? shift.specialties.join(', ') : 'Any'}
-                      </td>
-                      <td className="py-2 pr-4">{shift.orders_taken}/{shift.max_orders}</td>
-                      <td className="py-2">
-                        <span className={`px-2 py-1 rounded text-xs ${
-                          shift.status === 'available' ? 'bg-green-500/20 text-green-400' :
-                          shift.status === 'booked' ? 'bg-blue-500/20 text-blue-400' :
-                          shift.status === 'completed' ? 'bg-gray-500/20 text-gray-400' :
-                          'bg-red-500/20 text-red-400'
-                        }`}>
-                          {shift.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-gray-500 text-sm">No shifts scheduled. Boosters can create shifts from their dashboard.</p>
-          )}
-          {shiftsLoading && <div className="text-center text-gray-400 py-4">Loading shifts...</div>}
+          <DataTable
+            columns={shiftColumns}
+            data={shifts}
+            isLoading={shiftsLoading}
+            searchPlaceholder="Search shifts..."
+            searchKeys={['booster_name' as keyof BoosterShift]}
+            emptyMessage="No shifts scheduled"
+            emptyDescription="Boosters can create shifts from their dashboard."
+          />
         </div>
       </div>
 
-      {/* Create SLA Config Modal */}
-      {isCreatingSLA && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="card p-6 max-w-md w-full">
-            <h2 className="text-xl font-bold mb-4">Create SLA Rule</h2>
-            <form onSubmit={(e) => {
-              e.preventDefault()
-              const formData = new FormData(e.currentTarget)
-              createSLAConfigMutation.mutate({
-                category: formData.get('category') as string || undefined,
-                max_assignment_time: parseInt(formData.get('max_assignment_time') as string) || 60,
-                max_start_time: parseInt(formData.get('max_start_time') as string) || 120,
-                max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
-              })
-            }}>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Category (leave empty for global)</label>
-                  <select name="category" className="select w-full">
-                    <option value="">Global (All Services)</option>
-                    {categoryOptions.map(cat => (
-                      <option key={cat.value} value={cat.value}>{cat.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
-                  <input type="number" name="max_assignment_time" defaultValue={60} min={5} className="input w-full" />
-                </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
-                  <input type="number" name="max_start_time" defaultValue={120} min={5} className="input w-full" />
-                </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-                  <input type="number" name="max_completion_time" placeholder="Leave empty for no limit" min={30} className="input w-full" />
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 mt-6">
-                <button type="button" onClick={() => setIsCreatingSLA(false)} className="btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary" disabled={createSLAConfigMutation.isPending}>
-                  {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Rule'}
-                </button>
-              </div>
-            </form>
+      {/* SLA Create/Edit SlidePanel */}
+      <SlidePanel
+        isOpen={slaPanel === 'create'}
+        onClose={() => setSlaPanel(null)}
+        title="Create SLA Rule"
+        width="md"
+      >
+        <form onSubmit={(e) => {
+          e.preventDefault()
+          const formData = new FormData(e.currentTarget)
+          createSLAConfigMutation.mutate({
+            category: formData.get('category') as string || undefined,
+            max_assignment_time: parseInt(formData.get('max_assignment_time') as string) || 60,
+            max_start_time: parseInt(formData.get('max_start_time') as string) || 120,
+            max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
+          })
+        }} className="space-y-4">
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Category (leave empty for global)</label>
+            <select name="category" className="select w-full">
+              <option value="">Global (All Services)</option>
+              {categoryOptions.map(cat => (
+                <option key={cat.value} value={cat.value}>{cat.label}</option>
+              ))}
+            </select>
           </div>
-        </div>
-      )}
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
+            <input type="number" name="max_assignment_time" defaultValue={60} min={5} className="input w-full" />
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
+            <input type="number" name="max_start_time" defaultValue={120} min={5} className="input w-full" />
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
+            <input type="number" name="max_completion_time" placeholder="Leave empty for no limit" min={30} className="input w-full" />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setSlaPanel(null)} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={createSLAConfigMutation.isPending}>
+              {createSLAConfigMutation.isPending ? 'Creating...' : 'Create Rule'}
+            </button>
+          </div>
+        </form>
+      </SlidePanel>
 
-      {/* Edit SLA Config Modal */}
-      {editingSLAConfig && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="card p-6 max-w-md w-full">
-            <h2 className="text-xl font-bold mb-4">Edit SLA Rule</h2>
+      <SlidePanel
+        isOpen={slaPanel === 'edit' && !!editingSLAConfig}
+        onClose={() => { setSlaPanel(null); setEditingSLAConfig(null) }}
+        title="Edit SLA Rule"
+        width="md"
+      >
+        {editingSLAConfig && (
+          <>
             <p className="text-sm text-gray-400 mb-4">
               {editingSLAConfig.is_global ? 'Global Default' : editingSLAConfig.category ? `Category: ${editingSLAConfig.category}` : `Service: ${editingSLAConfig.service_id?.slice(0, 8)}...`}
             </p>
@@ -509,33 +598,31 @@ export default function OperationsTab() {
                   critical_threshold: parseInt(formData.get('critical_threshold') as string),
                 },
               })
-            }}>
-              <div className="space-y-4">
+            }} className="space-y-4">
+              <div>
+                <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
+                <input type="number" name="max_assignment_time" defaultValue={editingSLAConfig.max_assignment_time} min={5} className="input w-full" required />
+              </div>
+              <div>
+                <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
+                <input type="number" name="max_start_time" defaultValue={editingSLAConfig.max_start_time} min={5} className="input w-full" required />
+              </div>
+              <div>
+                <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
+                <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Leave empty for no limit" min={30} className="input w-full" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Assignment Time (minutes)</label>
-                  <input type="number" name="max_assignment_time" defaultValue={editingSLAConfig.max_assignment_time} min={5} className="input w-full" required />
+                  <label className="block text-sm text-gray-400 mb-1">Warning Threshold (%)</label>
+                  <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required />
                 </div>
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Start Time (minutes)</label>
-                  <input type="number" name="max_start_time" defaultValue={editingSLAConfig.max_start_time} min={5} className="input w-full" required />
-                </div>
-                <div>
-                  <label className="block text-sm text-gray-400 mb-1">Max Completion Time (minutes, optional)</label>
-                  <input type="number" name="max_completion_time" defaultValue={editingSLAConfig.max_completion_time || ''} placeholder="Leave empty for no limit" min={30} className="input w-full" />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Warning Threshold (%)</label>
-                    <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required />
-                  </div>
-                  <div>
-                    <label className="block text-sm text-gray-400 mb-1">Critical Threshold (%)</label>
-                    <input type="number" name="critical_threshold" defaultValue={editingSLAConfig.critical_threshold} min={50} max={99} className="input w-full" required />
-                  </div>
+                  <label className="block text-sm text-gray-400 mb-1">Critical Threshold (%)</label>
+                  <input type="number" name="critical_threshold" defaultValue={editingSLAConfig.critical_threshold} min={50} max={99} className="input w-full" required />
                 </div>
               </div>
-              <div className="flex justify-end gap-3 mt-6">
-                <button type="button" onClick={() => setEditingSLAConfig(null)} className="btn-secondary">
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => { setSlaPanel(null); setEditingSLAConfig(null) }} className="btn-secondary">
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary" disabled={updateSLAConfigMutation.isPending}>
@@ -543,27 +630,22 @@ export default function OperationsTab() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SlidePanel>
 
-      {/* Dispute Detail Modal */}
-      {selectedDispute && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <h2 className="text-xl font-bold">{selectedDispute.subject}</h2>
-                <p className="text-sm text-gray-400">Order: {selectedDispute.order_number || selectedDispute.order_id}</p>
-              </div>
-              <button onClick={() => setSelectedDispute(null)} className="text-gray-400 hover:text-white">
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
+      {/* Dispute Detail SlidePanel */}
+      <SlidePanel
+        isOpen={!!selectedDispute}
+        onClose={() => setSelectedDispute(null)}
+        title={selectedDispute?.subject || 'Dispute Detail'}
+        width="lg"
+      >
+        {selectedDispute && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-400">Order: {selectedDispute.order_number || selectedDispute.order_id}</p>
 
-            <div className="grid grid-cols-2 gap-4 mb-4 text-sm">
+            <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <span className="text-gray-400">Customer:</span>
                 <span className="ml-2">{selectedDispute.customer_name || 'Unknown'}</span>
@@ -667,8 +749,22 @@ export default function OperationsTab() {
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </SlidePanel>
+
+      {/* Delete SLA Confirmation */}
+      <ConfirmAction
+        isOpen={!!deleteSLATarget}
+        onCancel={() => setDeleteSLATarget(null)}
+        onConfirm={() => {
+          if (deleteSLATarget) deleteSLAConfigMutation.mutate(deleteSLATarget)
+        }}
+        title="Delete SLA Rule"
+        message="Are you sure you want to delete this SLA rule? This action cannot be undone."
+        confirmLabel="Delete"
+        variant="danger"
+        isPending={deleteSLAConfigMutation.isPending}
+      />
     </>
   )
 }
