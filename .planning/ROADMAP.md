@@ -115,7 +115,7 @@ Plans:
 - [x] **Phase 11: Layout Foundation & Routing** - Sidebar navigation, URL routing, auth guard, command center, lazy-loaded pages
 - [x] **Phase 12: Shared Components** - DataTable, SlidePanel, ConfirmAction, useToast, CSV export, date range picker, skeleton loading
 - [x] **Phase 13: Page Refactoring** - Adopt shared components across all admin pages, unified payment workflow, split-view orders
-- [ ] **Phase 14: Analytics & Polish** - Recharts integration, trend indicators, notification badges, tablet responsiveness
+- [x] **Phase 14: Analytics & Polish** - Recharts integration, trend indicators, notification badges, tablet responsiveness
 
 ## Phase Details
 
@@ -187,9 +187,9 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] 14-01-PLAN.md -- recharts installation, chart theme constants, and AnalyticsTab charts (revenue AreaChart, service popularity horizontal BarChart, peak hours CSS grid heatmap)
-- [ ] 14-02-PLAN.md -- Stat card trend indicators with period comparison logic and week/month selector
-- [ ] 14-03-PLAN.md -- Sidebar notification badges with useActionableCounts hook and human verification checkpoint
+- [x] 14-01-PLAN.md -- recharts installation, chart theme constants, and AnalyticsTab charts (revenue AreaChart, service popularity horizontal BarChart, peak hours CSS grid heatmap)
+- [x] 14-02-PLAN.md -- Stat card trend indicators with period comparison logic and week/month selector
+- [x] 14-03-PLAN.md -- Sidebar notification badges with useActionableCounts hook and human verification checkpoint
 
 ## Progress
 
@@ -211,7 +211,7 @@ Phases execute in numeric order: 11 -> 12 -> 13 -> 14
 | 11. Layout Foundation & Routing | v2.0 | 4/4 | Complete | 2026-02-06 |
 | 12. Shared Components | v2.0 | 4/4 | Complete | 2026-02-06 |
 | 13. Page Refactoring | v2.0 | 5/5 | Complete | 2026-02-06 |
-| 14. Analytics & Polish | v2.0 | 0/3 | Not started | - |
+| 14. Analytics & Polish | v2.0 | 3/3 | Complete | 2026-02-06 |
 
 ---
 *Roadmap created: 2026-02-03*

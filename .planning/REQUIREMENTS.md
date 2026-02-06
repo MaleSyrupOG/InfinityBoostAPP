@@ -14,13 +14,13 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 - [x] **NAV-03**: Auth guard at AdminLayout level redirects non-admin users before rendering any admin UI
 - [x] **NAV-04**: Sidebar collapses to icon-only on desktop and becomes slide-over drawer on mobile
 - [x] **NAV-05**: All 14 admin pages are lazy-loaded via React.lazy + Suspense (not eagerly imported)
-- [ ] **NAV-06**: Sidebar items show notification badges for actionable counts (pending applications, unpaid boosters)
+- [x] **NAV-06**: Sidebar items show notification badges for actionable counts (pending applications, unpaid boosters)
 
 ### Command Center
 
 - [x] **CMD-01**: Admin landing page (`/admin`) shows action items panel with counts and quick navigation to pending orders, unpaid boosters, open applications, SLA breaches
 - [x] **CMD-02**: Stats cards (Total Orders, Today, Pending, Revenue) are persistent across all admin pages in the layout
-- [ ] **CMD-03**: Stat cards show trend indicators comparing current period vs previous period
+- [x] **CMD-03**: Stat cards show trend indicators comparing current period vs previous period
 
 ### Shared Components
 
@@ -43,10 +43,10 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 
 ### Analytics
 
-- [ ] **ANLT-01**: Revenue tab shows interactive line/area chart for daily/weekly/monthly revenue trend (replaces CSS bar charts)
-- [ ] **ANLT-02**: Service popularity shows interactive horizontal bar chart ranked by revenue
-- [ ] **ANLT-03**: Peak hours shows heatmap visualization (day x hour)
-- [ ] **ANLT-04**: Charts use the existing wow-gold/midnight theme with tooltips and axis labels
+- [x] **ANLT-01**: Revenue tab shows interactive line/area chart for daily/weekly/monthly revenue trend (replaces CSS bar charts)
+- [x] **ANLT-02**: Service popularity shows interactive horizontal bar chart ranked by revenue
+- [x] **ANLT-03**: Peak hours shows heatmap visualization (day x hour)
+- [x] **ANLT-04**: Charts use the existing wow-gold/midnight theme with tooltips and axis labels
 
 ### Polish
 
@@ -102,10 +102,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | NAV-03 | Phase 11 | Complete |
 | NAV-04 | Phase 11 | Complete |
 | NAV-05 | Phase 11 | Complete |
-| NAV-06 | Phase 14 | Pending |
+| NAV-06 | Phase 14 | Complete |
 | CMD-01 | Phase 11 | Complete |
 | CMD-02 | Phase 11 | Complete |
-| CMD-03 | Phase 14 | Pending |
+| CMD-03 | Phase 14 | Complete |
 | COMP-01 | Phase 12 | Complete |
 | COMP-02 | Phase 12 | Complete |
 | COMP-03 | Phase 12 | Complete |
@@ -115,17 +115,17 @@ Deferred to future release. Tracked but not in current roadmap.
 | COMP-07 | Phase 12 | Complete |
 | COMP-08 | Phase 12 | Complete |
 | COMP-09 | Phase 12 | Complete |
-| PAGE-01 | Phase 13 | Pending |
-| PAGE-02 | Phase 13 | Pending |
-| PAGE-03 | Phase 13 | Pending |
-| PAGE-04 | Phase 13 | Pending |
-| PLSH-01 | Phase 13 | Pending |
-| PLSH-02 | Phase 13 | Pending |
-| PLSH-03 | Phase 13 | Pending |
-| ANLT-01 | Phase 14 | Pending |
-| ANLT-02 | Phase 14 | Pending |
-| ANLT-03 | Phase 14 | Pending |
-| ANLT-04 | Phase 14 | Pending |
+| PAGE-01 | Phase 13 | Complete |
+| PAGE-02 | Phase 13 | Complete |
+| PAGE-03 | Phase 13 | Complete |
+| PAGE-04 | Phase 13 | Complete |
+| PLSH-01 | Phase 13 | Complete |
+| PLSH-02 | Phase 13 | Complete |
+| PLSH-03 | Phase 13 | Complete |
+| ANLT-01 | Phase 14 | Complete |
+| ANLT-02 | Phase 14 | Complete |
+| ANLT-03 | Phase 14 | Complete |
+| ANLT-04 | Phase 14 | Complete |
 
 **Coverage:**
 - v2 requirements: 29 total
@@ -134,4 +134,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-05*
-*Last updated: 2026-02-06 after Phase 12 completion*
+*Last updated: 2026-02-06 after Phase 14 completion (all v2 requirements complete)*

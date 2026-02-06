@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-02-05)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 14 -- Analytics & Polish
+**Current focus:** Milestone v2.0 COMPLETE
 
 ## Current Position
 
-Phase: 14 of 14 (Analytics & Polish)
-Plan: 2 of 3 in current phase
-Status: In progress
-Last activity: 2026-02-06 -- Completed 14-02-PLAN.md (Trend Indicators)
+Phase: 14 of 14 (Analytics & Polish) -- COMPLETE
+Plan: 3 of 3 in current phase -- COMPLETE
+Status: Milestone v2.0 complete
+Last activity: 2026-02-06 -- Completed 14-03-PLAN.md (Sidebar Badges), Phase 14 approved, deployed to production
 
-Progress: [████████████████████████████████████████████░] 94% (15/16 plans)
+Progress: [████████████████████████████████████████████████] 100% (16/16 plans)
 
 ## Performance Metrics
 
@@ -28,7 +28,7 @@ Progress: [███████████████████████
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 15
+- Plans completed: 16
 - 11-01: 4 min (admin layout shell)
 - 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
@@ -44,14 +44,18 @@ Progress: [███████████████████████
 - 13-05: 12 min (remaining 7 pages + final audit + human checkpoint)
 - 14-01: 5 min (recharts install, chart theme, RevenueChart, ServicePopularityChart, PeakHoursHeatmap, AnalyticsTab rewrite)
 - 14-02: 3 min (trend indicators on stat cards)
-- Requirements completed: 25/29 (NAV-01 through NAV-05, CMD-01 through CMD-03, COMP-01 through COMP-09, PAGE-01 through PAGE-04, PLSH-01 through PLSH-03)
+- 14-03: 3 min (sidebar notification badges with useActionableCounts hook)
+- Average duration: ~4.8 min
+- Total execution time: ~76 min
+- Phases: 4/4 complete
+- Requirements completed: 29/29 (all v2 requirements complete)
 
 ## Accumulated Context
 
 ### Decisions
 
 Decisions from v1.0 are logged in PROJECT.md Key Decisions table.
-v2.0 pending decisions: recharts (approved in PROJECT.md).
+v2.0 decisions: recharts (approved in PROJECT.md).
 
 | ID | Decision | Rationale | Plan |
 |----|----------|-----------|------|
@@ -87,7 +91,7 @@ None.
 
 ### Admin Layout Components (Phase 11):
 - `frontend/src/components/admin/AdminLayout.tsx` - Auth-guarded layout shell, wraps ToastProvider
-- `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 15 items, collapse, mobile drawer
+- `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 15 items, collapse, mobile drawer, notification badges
 - `frontend/src/components/admin/AdminStatsBar.tsx` - 4 stat cards with 10s polling + TrendIndicator + period selector
 - `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
 - `frontend/src/components/admin/PageSkeleton.tsx` - Suspense fallback skeleton
@@ -105,6 +109,9 @@ None.
 - `frontend/src/components/admin/charts/ServicePopularityChart.tsx` - Horizontal BarChart for top 10 services by revenue
 - `frontend/src/components/admin/charts/PeakHoursHeatmap.tsx` - CSS grid 7x24 heatmap with gold intensity scale
 
+### Hooks (Phase 14):
+- `frontend/src/hooks/useActionableCounts.ts` - Sidebar badge counts with 10s polling (pending orders, open apps, unpaid boosters)
+
 ### Shared Components (Phase 12):
 - `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export
 - `frontend/src/components/admin/shared/ToastProvider.tsx` - Toast context provider with createPortal, FIFO queue
@@ -119,5 +126,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 14-01-PLAN.md (Analytics Charts) and 14-02-PLAN.md (Trend Indicators)
+Stopped at: v2.0 milestone complete -- all 14 phases shipped, deployed to production
 Resume file: None
