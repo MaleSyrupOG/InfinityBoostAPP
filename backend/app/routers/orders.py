@@ -11,6 +11,7 @@ import os
 import random
 
 from app.database import get_db
+from app.websocket import manager
 
 logger = logging.getLogger(__name__)
 from app.models.order import Order, OrderStatus, OrderRoll
@@ -625,6 +626,14 @@ async def start_roll(
     await db.commit()
     await db.refresh(order)
 
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+        }
+    })
+
     # Notify bot to announce roll in Discord
     service_name = order.service.name if order.service else "[Unknown Service]"
     background_tasks.add_task(
@@ -678,6 +687,14 @@ async def roll_on_order(
     )
     db.add(new_roll)
     await db.commit()
+
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+        }
+    })
 
     # Refresh to get updated rolls
     await db.refresh(order)
@@ -770,6 +787,14 @@ async def end_roll(
         await db.commit()
         await db.refresh(order)
 
+        await manager.broadcast({
+            "type": "rolling_update",
+            "data": {
+                "order_id": str(order.id),
+                "order_number": order.order_number,
+            }
+        })
+
         return RollWinnerResponse(
             order_id=order.id,
             order_number=order.order_number,
@@ -810,6 +835,14 @@ async def end_roll(
 
     await db.commit()
     await db.refresh(order)
+
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+        }
+    })
 
     # Build roll responses
     roll_responses = [

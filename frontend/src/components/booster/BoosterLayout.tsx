@@ -1,6 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { useOrderWebSocket } from '../../hooks/useWebSocket'
 import BoosterSidebar from './BoosterSidebar'
 import BoosterHeader from './BoosterHeader'
 import BoosterStatsBar from './BoosterStatsBar'
@@ -11,6 +12,7 @@ function BoosterLayout() {
   const { user, isLoading, isAuthenticated } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  useOrderWebSocket()
 
   if (isLoading) {
     return null

@@ -45,7 +45,6 @@ function BoosterStatsBar() {
     queryKey: ['rolling-orders'],
     queryFn: () => ordersApi.getActiveRolls(),
     enabled,
-    refetchInterval: 5000,
   })
 
   const activeCount = inProgressData?.data?.orders?.length ?? 0

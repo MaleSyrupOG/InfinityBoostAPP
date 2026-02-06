@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 interface WebSocketMessage {
-  type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned' | 'order_completed'
+  type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned' | 'order_completed' | 'rolling_update'
   data: {
     order_id?: string
     order_number?: string
@@ -64,6 +64,12 @@ export function useOrderWebSocket() {
             queryClient.invalidateQueries({ queryKey: ['my-orders'] })
             queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
             queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+            break
+
+          case 'rolling_update':
+            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
             break
 
           case 'new_order':

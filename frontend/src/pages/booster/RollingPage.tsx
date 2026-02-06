@@ -18,7 +18,6 @@ export default function RollingPage() {
     queryKey: ['rolling-orders'],
     queryFn: () => ordersApi.getActiveRolls(),
     enabled,
-    refetchInterval: 5000,
   })
 
   // Fetch tracking for selected order

@@ -145,7 +145,6 @@ function BoosterSidebar({
     queryKey: ['rolling-orders'],
     queryFn: () => ordersApi.getActiveRolls(),
     enabled,
-    refetchInterval: 5000,
   })
 
   const rollingCount = rollingData?.data?.length ?? 0
