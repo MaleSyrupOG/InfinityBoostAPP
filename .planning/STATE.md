@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 13 of 14 (Page Refactoring)
-Plan: 1 of 5 in current phase
+Plan: 2 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-06 -- Completed 13-01-PLAN.md (TransactionsTab + AuditLogTab refactoring)
+Last activity: 2026-02-06 -- Completed 13-02-PLAN.md (UsersTab + ApplicationsTab refactoring)
 
-Progress: [██████████████████████░░░░░░░░░░░░░░░░░░░░░] 56% (9/16 plans)
+Progress: [██████████████████████████░░░░░░░░░░░░░░░░░] 63% (10/16 plans)
 
 ## Performance Metrics
 
@@ -38,6 +38,7 @@ Progress: [██████████████████████░
 - 12-03: 1 min (SlidePanel component + shared scroll lock)
 - 12-04: 3 min (DateRangePicker, barrel index, vite chunk fix, human checkpoint)
 - 13-01: 3 min (TransactionsTab + AuditLogTab DataTable + SlidePanel refactoring)
+- 13-02: 4 min (UsersTab + ApplicationsTab DataTable + SlidePanel + ConfirmAction refactoring)
 - Requirements completed: 16/29 (NAV-01 through NAV-05, CMD-01, CMD-02, COMP-01 through COMP-09)
 
 ## Accumulated Context
@@ -72,6 +73,9 @@ v2.0 pending decisions: recharts (approved in PROJECT.md).
 | D21 | Stats cards get dedicated StatsCardSkeleton component | DataTable handles its own skeleton; stats cards above need separate loading state | 13-01 |
 | D22 | AuditLogTab fetches limit=500 with client-side pagination | Server-side pagination removed; DataTable handles client-side pagination/sort/search | 13-01 |
 | D23 | TransactionDetail and AuditLogDetail as local components | Keeps SlidePanel content organized without separate files for simple detail views | 13-01 |
+| D24 | Ban dialog is custom modal, not ConfirmAction | ConfirmAction only supports type-to-confirm; ban needs textarea for reason | 13-02 |
+| D25 | Admin notes textarea in SlidePanel footer for application review | Groups action controls together in footer for review workflow | 13-02 |
+| D26 | Stats cards show skeleton during loading instead of conditional render | Prevents layout shift when stats load; better UX | 13-02 |
 
 ### Pending Todos
 
@@ -87,6 +91,8 @@ None.
 ### Refactored Pages (Phase 13):
 - `frontend/src/pages/admin/tabs/TransactionsTab.tsx` - DataTable + SlidePanel, stats cards with skeleton loading (13-01)
 - `frontend/src/pages/admin/tabs/AuditLogTab.tsx` - DataTable + SlidePanel, action/resource dropdown filters (13-01)
+- `frontend/src/pages/admin/tabs/UsersTab.tsx` - DataTable + SlidePanel + ConfirmAction, role filter, ban dialog, toast feedback (13-02)
+- `frontend/src/pages/admin/tabs/ApplicationsTab.tsx` - 2x DataTable + 2x SlidePanel + 2x ConfirmAction, stats skeleton, toast feedback (13-02)
 
 ## Key Source Files
 
@@ -117,5 +123,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 13-01-PLAN.md (TransactionsTab + AuditLogTab refactoring)
+Stopped at: Completed 13-02-PLAN.md (UsersTab + ApplicationsTab refactoring)
 Resume file: None
