@@ -22,8 +22,7 @@ const games = [
     name: 'World of Warcraft',
     expansion: 'Midnight',
     image: 'https://i.redd.it/946pcwwaf1df1.png',
-    available: false,
-    comingSoon: true,
+    available: true,
   },
 ]
 
@@ -355,12 +354,6 @@ ${customOrderForm.description}
                   <p className="text-wow-gold text-lg sm:text-xl font-semibold">
                     {game.expansion}
                   </p>
-
-                  {game.comingSoon && (
-                    <span className="mt-3 inline-block bg-purple-600/80 text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit">
-                      Coming Soon
-                    </span>
-                  )}
 
                   {game.available && (
                     <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors">
