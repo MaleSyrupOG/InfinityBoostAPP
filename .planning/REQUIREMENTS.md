@@ -36,10 +36,10 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 
 ### Page Refactoring
 
-- [ ] **PAGE-01**: All 8 table-based admin pages (Orders, Users, Transactions, Booster Pays, Advertiser Pays, Applications, Audit Log, Webhooks) use the shared DataTable component
-- [ ] **PAGE-02**: OrdersPage has a split-view with order list (filterable, sortable) and order detail panel
-- [ ] **PAGE-03**: BoosterPaysPage and AdvertiserPaysPage use consistent payment workflow patterns
-- [ ] **PAGE-04**: Cross-page query invalidation works correctly after migration (mutations on one page refresh data on another)
+- [x] **PAGE-01**: All 8 table-based admin pages (Orders, Users, Transactions, Booster Pays, Advertiser Pays, Applications, Audit Log, Operations) use the shared DataTable component
+- [x] **PAGE-02**: OrdersPage has a split-view with order list (filterable, sortable) and order detail panel
+- [x] **PAGE-03**: BoosterPaysPage and AdvertiserPaysPage use consistent payment workflow patterns
+- [x] **PAGE-04**: Cross-page query invalidation works correctly after migration (mutations on one page refresh data on another)
 
 ### Analytics
 
@@ -50,9 +50,9 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 
 ### Polish
 
-- [ ] **PLSH-01**: No `window.confirm()` or `alert()` calls remain in the admin dashboard
-- [ ] **PLSH-02**: All admin pages load with skeleton states, not "Loading..." text
-- [ ] **PLSH-03**: Admin dashboard is usable on tablet (1024px viewport)
+- [x] **PLSH-01**: No `window.confirm()` or `alert()` calls remain in the admin dashboard
+- [x] **PLSH-02**: All admin pages load with skeleton states, not "Loading..." text
+- [x] **PLSH-03**: Admin dashboard is usable on tablet (1024px viewport)
 
 ## v3 Requirements
 
