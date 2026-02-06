@@ -165,14 +165,14 @@ Plans:
   3. BoosterPaysPage and AdvertiserPaysPage share consistent payment workflow patterns (same column layouts, status badges, action buttons)
   4. Mutations on one page correctly refresh data on another (e.g., confirming payment on BoosterPaysPage refreshes TransactionsPage data when navigated to)
   5. No `window.confirm()` or `alert()` calls remain anywhere in the admin dashboard, and all pages show skeleton loading states instead of "Loading..." text
-**Plans**: ~5 plans
+**Plans**: 5 plans
 
 Plans:
-- [ ] 13-01-PLAN.md -- Simple read-only page refactors (TransactionsPage, AuditLogPage, WebhooksPage, ReviewsPage)
-- [ ] 13-02-PLAN.md -- UsersPage and ApplicationsPage refactors (DataTable + ConfirmAction adoption)
-- [ ] 13-03-PLAN.md -- Payment pages refactors (BoosterPaysPage, AdvertiserPaysPage unified workflow)
-- [ ] 13-04-PLAN.md -- OrdersPage split-view with SlidePanel detail and cross-page invalidation verification
-- [ ] 13-05-PLAN.md -- Remaining pages (StatsPage, BulkImportPage, OperationsPage, ServicesPage) and confirm/alert audit
+- [ ] 13-01-PLAN.md -- TransactionsTab and AuditLogTab DataTable + SlidePanel refactoring (read-only pattern validation)
+- [ ] 13-02-PLAN.md -- UsersTab and ApplicationsTab DataTable + ConfirmAction + SlidePanel refactoring (CRUD pattern)
+- [ ] 13-03-PLAN.md -- BoosterPaysTab and AdvertiserPaysTab unified payment workflow (DataTable + DateRangePicker + useToast)
+- [ ] 13-04-PLAN.md -- OrdersTab split-view with SlidePanel detail, OrderDetail full page, cross-page invalidation
+- [ ] 13-05-PLAN.md -- Remaining pages (Webhooks, Reviews, Stats, BulkImport, Operations, Services, Analytics) + final audit + human checkpoint
 
 ### Phase 14: Analytics & Polish
 **Goal**: Analytics page shows interactive charts with the platform theme, stat cards show trend context, and sidebar badges surface actionable counts at a glance
