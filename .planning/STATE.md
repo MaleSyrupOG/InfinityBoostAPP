@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-05)
 ## Current Position
 
 Phase: 13 of 14 (Page Refactoring)
-Plan: 3 of 5 in current phase
+Plan: 4 of 5 in current phase
 Status: In progress
-Last activity: 2026-02-06 -- Completed 13-03-PLAN.md (BoosterPaysTab + AdvertiserPaysTab refactoring)
+Last activity: 2026-02-06 -- Completed 13-04-PLAN.md (OrdersTab split-view + OrderDetail full page)
 
-Progress: [████████████████████████████░░░░░░░░░░░░░░░] 69% (11/16 plans)
+Progress: [██████████████████████████████░░░░░░░░░░░░░] 75% (12/16 plans)
 
 ## Performance Metrics
 
@@ -28,7 +28,7 @@ Progress: [███████████████████████
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 8
+- Plans completed: 12
 - 11-01: 4 min (admin layout shell)
 - 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
@@ -40,6 +40,7 @@ Progress: [███████████████████████
 - 13-01: 3 min (TransactionsTab + AuditLogTab DataTable + SlidePanel refactoring)
 - 13-02: 4 min (UsersTab + ApplicationsTab DataTable + SlidePanel + ConfirmAction refactoring)
 - 13-03: 5 min (BoosterPaysTab + AdvertiserPaysTab DataTable + SlidePanel + useToast refactoring)
+- 13-04: 6 min (OrdersTab split-view + OrderDetail full page)
 - Requirements completed: 16/29 (NAV-01 through NAV-05, CMD-01, CMD-02, COMP-01 through COMP-09)
 
 ## Accumulated Context
@@ -79,6 +80,9 @@ v2.0 pending decisions: recharts (approved in PROJECT.md).
 | D26 | Stats cards show skeleton during loading instead of conditional render | Prevents layout shift when stats load; better UX | 13-02 |
 | D27 | Removed recordPayoutMutation (legacy payout modal replaced by payment code flow) | Payment code workflow via SlidePanel replaces direct payout modal | 13-03 |
 | D28 | Replaced inline SVG clipboard icon with lucide-react Copy/Check | Consistent with project's lucide-react icon set | 13-03 |
+| D29 | Expand button in panel body top-right navigates to /admin/orders/:id | SlidePanel has no headerExtra prop; placing expand next to status badge is natural | 13-04 |
+| D30 | OrderDetail uses 3-column grid layout | Timeline, Details+Financials, Composition+Payments for full-page width utilization | 13-04 |
+| D31 | Inline forms over modals for payment/assign | Payment and assign forms appear inline in both SlidePanel and full page | 13-04 |
 
 ### Pending Todos
 
@@ -98,6 +102,8 @@ None.
 - `frontend/src/pages/admin/tabs/ApplicationsTab.tsx` - 2x DataTable + 2x SlidePanel + 2x ConfirmAction, stats skeleton, toast feedback (13-02)
 - `frontend/src/pages/admin/tabs/BoosterPaysTab.tsx` - DataTable + SlidePanel + useToast, summary bar, DateRangePicker, skeleton, unified badges (13-03)
 - `frontend/src/pages/admin/tabs/AdvertiserPaysTab.tsx` - DataTable + SlidePanel + useToast, summary bar, DateRangePicker, unified badges (13-03)
+- `frontend/src/pages/admin/tabs/OrdersTab.tsx` - DataTable + SlidePanel split-view, vertical timeline, GroupComposition, per-booster payments, ConfirmAction cancel, cross-page invalidation (13-04)
+- `frontend/src/pages/admin/OrderDetail.tsx` - Full-page order detail at /admin/orders/:id, 3-column grid, same mutations (13-04)
 
 ## Key Source Files
 
@@ -108,11 +114,12 @@ None.
 - `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
 - `frontend/src/components/admin/PageSkeleton.tsx` - Suspense fallback skeleton
 
-### Admin Pages (Phase 11):
+### Admin Pages (Phase 11 + 13):
 - `frontend/src/pages/admin/CommandCenter.tsx` - Admin landing page with 4 action item cards
+- `frontend/src/pages/admin/OrderDetail.tsx` - Full-page order detail at /admin/orders/:id
 
 ### Route Configuration (Phase 11):
-- `frontend/src/App.tsx` - 16 lazy imports, nested /admin route tree
+- `frontend/src/App.tsx` - 17 lazy imports, nested /admin route tree (orders/:id added in 13-04)
 
 ### Shared Components (Phase 12):
 - `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export (426 lines)
@@ -128,5 +135,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 13-03-PLAN.md (BoosterPaysTab + AdvertiserPaysTab refactoring)
+Stopped at: Completed 13-04-PLAN.md (OrdersTab split-view + OrderDetail full page)
 Resume file: None
