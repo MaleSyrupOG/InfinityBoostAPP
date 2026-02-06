@@ -20,6 +20,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { useActionableCounts } from '../../hooks/useActionableCounts'
 
 interface AdminSidebarProps {
   collapsed: boolean
@@ -33,6 +34,7 @@ interface NavItem {
   to: string
   icon: LucideIcon
   end?: boolean
+  badge?: number
 }
 
 interface NavSection {
@@ -88,16 +90,48 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ]
 
+const BADGE_ROUTE_MAP: Record<string, keyof ReturnType<typeof useActionableCounts>> = {
+  '/admin/orders': 'pendingOrders',
+  '/admin/people/applications': 'openApplications',
+  '/admin/payments/booster': 'unpaidBoosters',
+}
+
+function formatBadge(count: number): string {
+  return count > 99 ? '99+' : String(count)
+}
+
+function Badge({ count, collapsed }: { count: number; collapsed: boolean }) {
+  if (count <= 0) return null
+
+  const label = formatBadge(count)
+
+  if (collapsed) {
+    return (
+      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none px-1">
+        {label}
+      </span>
+    )
+  }
+
+  return (
+    <span className="ml-auto min-w-[20px] h-5 flex items-center justify-center rounded-full bg-red-500 text-white text-[11px] font-bold leading-none px-1.5">
+      {label}
+    </span>
+  )
+}
+
 function NavContent({
   collapsed,
   onItemClick,
+  sections,
 }: {
   collapsed: boolean
   onItemClick?: () => void
+  sections: NavSection[]
 }) {
   return (
     <nav className="flex-1 overflow-y-auto py-2">
-      {NAV_SECTIONS.map((section) => (
+      {sections.map((section) => (
         <div key={section.title}>
           {!collapsed && (
             <div className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-4 mt-4 mb-1">
@@ -126,10 +160,16 @@ function NavContent({
                   {isActive && (
                     <span className="absolute left-0 top-0 bottom-0 w-0.5 bg-wow-gold rounded-r" />
                   )}
-                  <span title={collapsed ? item.label : undefined}>
+                  <span className="relative" title={collapsed ? item.label : undefined}>
                     <item.icon size={18} />
+                    {collapsed && item.badge !== undefined && (
+                      <Badge count={item.badge} collapsed={true} />
+                    )}
                   </span>
                   {!collapsed && <span>{item.label}</span>}
+                  {!collapsed && item.badge !== undefined && (
+                    <Badge count={item.badge} collapsed={false} />
+                  )}
                 </>
               )}
             </NavLink>
@@ -146,6 +186,16 @@ function AdminSidebar({
   mobileOpen,
   onCloseMobile,
 }: AdminSidebarProps) {
+  const counts = useActionableCounts()
+
+  const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.map((item) => {
+      const countKey = BADGE_ROUTE_MAP[item.to]
+      return countKey ? { ...item, badge: counts[countKey] } : item
+    }),
+  }))
+
   return (
     <>
       {/* Desktop sidebar */}
@@ -177,7 +227,7 @@ function AdminSidebar({
           </button>
         </div>
 
-        <NavContent collapsed={collapsed} />
+        <NavContent collapsed={collapsed} sections={sections} />
       </aside>
 
       {/* Mobile backdrop */}
@@ -211,7 +261,7 @@ function AdminSidebar({
           </button>
         </div>
 
-        <NavContent collapsed={false} onItemClick={onCloseMobile} />
+        <NavContent collapsed={false} onItemClick={onCloseMobile} sections={sections} />
       </aside>
     </>
   )
