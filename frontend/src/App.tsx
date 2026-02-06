@@ -38,6 +38,7 @@ const ServicesTab = lazy(() => import('./pages/admin/tabs/ServicesTab'))
 const WebhooksTab = lazy(() => import('./pages/admin/tabs/WebhooksTab'))
 const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
 const StatsTab = lazy(() => import('./pages/admin/tabs/StatsTab'))
+const OrderDetail = lazy(() => import('./pages/admin/OrderDetail'))
 
 // Loading spinner for lazy-loaded components
 function PageLoader() {
@@ -78,6 +79,7 @@ function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<CommandCenter />} />
           <Route path="orders" element={<OrdersTab />} />
+          <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="orders/import" element={<BulkImportTab />} />
           <Route path="payments/booster" element={<BoosterPaysTab />} />
           <Route path="payments/advertiser" element={<AdvertiserPaysTab />} />
