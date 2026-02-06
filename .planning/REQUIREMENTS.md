@@ -24,15 +24,15 @@ Requirements for admin dashboard redesign. Each maps to roadmap phases.
 
 ### Shared Components
 
-- [ ] **COMP-01**: ConfirmAction component replaces all `window.confirm()` calls with styled inline confirmation UI
-- [ ] **COMP-02**: useToast hook provides success/error feedback for all mutations (replaces silent success and `alert()` calls)
-- [ ] **COMP-03**: DataTable component supports column sorting (click header to toggle asc/desc)
-- [ ] **COMP-04**: DataTable component supports pagination with configurable page size (25/50/100)
-- [ ] **COMP-05**: DataTable component supports per-table text search filtering
-- [ ] **COMP-06**: DataTable component supports CSV export of filtered data
-- [ ] **COMP-07**: DataTable displays loading skeleton states (not "Loading..." text)
-- [ ] **COMP-08**: SlidePanel component provides right-sliding detail views for complex entities (order detail, user profile)
-- [ ] **COMP-09**: Date range picker component for filtering transactions and analytics by time period
+- [x] **COMP-01**: ConfirmAction component replaces all `window.confirm()` calls with styled inline confirmation UI
+- [x] **COMP-02**: useToast hook provides success/error feedback for all mutations (replaces silent success and `alert()` calls)
+- [x] **COMP-03**: DataTable component supports column sorting (click header to toggle asc/desc)
+- [x] **COMP-04**: DataTable component supports pagination with configurable page size (25/50/100)
+- [x] **COMP-05**: DataTable component supports per-table text search filtering
+- [x] **COMP-06**: DataTable component supports CSV export of filtered data
+- [x] **COMP-07**: DataTable displays loading skeleton states (not "Loading..." text)
+- [x] **COMP-08**: SlidePanel component provides right-sliding detail views for complex entities (order detail, user profile)
+- [x] **COMP-09**: Date range picker component for filtering transactions and analytics by time period
 
 ### Page Refactoring
 
@@ -106,15 +106,15 @@ Deferred to future release. Tracked but not in current roadmap.
 | CMD-01 | Phase 11 | Complete |
 | CMD-02 | Phase 11 | Complete |
 | CMD-03 | Phase 14 | Pending |
-| COMP-01 | Phase 12 | Pending |
-| COMP-02 | Phase 12 | Pending |
-| COMP-03 | Phase 12 | Pending |
-| COMP-04 | Phase 12 | Pending |
-| COMP-05 | Phase 12 | Pending |
-| COMP-06 | Phase 12 | Pending |
-| COMP-07 | Phase 12 | Pending |
-| COMP-08 | Phase 12 | Pending |
-| COMP-09 | Phase 12 | Pending |
+| COMP-01 | Phase 12 | Complete |
+| COMP-02 | Phase 12 | Complete |
+| COMP-03 | Phase 12 | Complete |
+| COMP-04 | Phase 12 | Complete |
+| COMP-05 | Phase 12 | Complete |
+| COMP-06 | Phase 12 | Complete |
+| COMP-07 | Phase 12 | Complete |
+| COMP-08 | Phase 12 | Complete |
+| COMP-09 | Phase 12 | Complete |
 | PAGE-01 | Phase 13 | Pending |
 | PAGE-02 | Phase 13 | Pending |
 | PAGE-03 | Phase 13 | Pending |
@@ -134,4 +134,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-02-05*
-*Last updated: 2026-02-05 after roadmap creation*
+*Last updated: 2026-02-06 after Phase 12 completion*

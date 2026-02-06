@@ -113,7 +113,7 @@ Plans:
 **Scope:** Frontend-only. No backend changes. No Alembic migrations. Only recharts as new npm dependency.
 
 - [x] **Phase 11: Layout Foundation & Routing** - Sidebar navigation, URL routing, auth guard, command center, lazy-loaded pages
-- [ ] **Phase 12: Shared Components** - DataTable, SlidePanel, ConfirmAction, useToast, CSV export, date range picker, skeleton loading
+- [x] **Phase 12: Shared Components** - DataTable, SlidePanel, ConfirmAction, useToast, CSV export, date range picker, skeleton loading
 - [ ] **Phase 13: Page Refactoring** - Adopt shared components across all admin pages, unified payment workflow, split-view orders
 - [ ] **Phase 14: Analytics & Polish** - Recharts integration, trend indicators, notification badges, tablet responsiveness
 
@@ -150,10 +150,10 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 12-01-PLAN.md -- DataTable generic component (sort, pagination, search, skeleton, CSV export) + shared utils extraction (formatDate, formatGold, statusConfig)
-- [ ] 12-02-PLAN.md -- ToastProvider + useToast hook + ConfirmAction modal + all CSS animations + AdminLayout ToastProvider wrapping
-- [ ] 12-03-PLAN.md -- SlidePanel component with sticky header/footer, keyboard dismiss, backdrop, shared scroll lock
-- [ ] 12-04-PLAN.md -- DateRangePicker component with presets + barrel index + build verification checkpoint
+- [x] 12-01-PLAN.md -- DataTable generic component (sort, pagination, search, skeleton, CSV export) + shared utils extraction (formatDate, formatGold, statusConfig)
+- [x] 12-02-PLAN.md -- ToastProvider + useToast hook + ConfirmAction modal + all CSS animations + AdminLayout ToastProvider wrapping
+- [x] 12-03-PLAN.md -- SlidePanel component with sticky header/footer, keyboard dismiss, backdrop, shared scroll lock
+- [x] 12-04-PLAN.md -- DateRangePicker component with presets + barrel index + build verification checkpoint
 
 ### Phase 13: Page Refactoring
 **Goal**: All admin pages use shared components with consistent UX patterns, orders have a split-view with detail panel, and payment pages share a unified workflow
@@ -209,7 +209,7 @@ Phases execute in numeric order: 11 -> 12 -> 13 -> 14
 | 9. Multi-Booster Recruitment & Discord | v1.0 | 5/5 | Complete | 2026-02-05 |
 | 10. Multi-Booster Payouts & Completion | v1.0 | 4/4 | Complete | 2026-02-05 |
 | 11. Layout Foundation & Routing | v2.0 | 4/4 | Complete | 2026-02-06 |
-| 12. Shared Components | v2.0 | 0/4 | Not started | - |
+| 12. Shared Components | v2.0 | 4/4 | Complete | 2026-02-06 |
 | 13. Page Refactoring | v2.0 | 0/5 | Not started | - |
 | 14. Analytics & Polish | v2.0 | 0/3 | Not started | - |
 

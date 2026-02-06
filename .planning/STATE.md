@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-02-05)
 
 **Core value:** Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid -- reliably, with full visibility for admins.
-**Current focus:** Phase 12 -- Shared Components
+**Current focus:** Phase 13 -- Page Refactoring
 
 ## Current Position
 
-Phase: 12 of 14 (Shared Components)
-Plan: 3 of 4 in current phase
-Status: In progress
-Last activity: 2026-02-06 -- Completed 12-03-PLAN.md (SlidePanel Component)
+Phase: 13 of 14 (Page Refactoring)
+Plan: 0 of 5 in current phase (not started)
+Status: Ready to plan
+Last activity: 2026-02-06 -- Completed Phase 12 (Shared Components)
 
-Progress: [██████████████████░░░░░░░░░░░░░░░░░░░░░░░░░] 44% (7/16 plans)
+Progress: [████████████████████░░░░░░░░░░░░░░░░░░░░░░░] 50% (8/16 plans)
 
 ## Performance Metrics
 
@@ -28,7 +28,7 @@ Progress: [██████████████████░░░░░
 
 **Current Milestone (v2.0):**
 - Total plans estimated: 16 (across 4 phases)
-- Plans completed: 7
+- Plans completed: 8
 - 11-01: 4 min (admin layout shell)
 - 11-02: 3 min (admin route migration with lazy loading)
 - 11-03: 2 min (command center landing page)
@@ -36,14 +36,15 @@ Progress: [██████████████████░░░░░
 - 12-01: 4 min (DataTable generic component + shared admin utilities)
 - 12-02: 3 min (ToastProvider, ConfirmAction, CSS animations)
 - 12-03: 1 min (SlidePanel component + shared scroll lock)
-- Requirements completed: 7/29 (NAV-01 through NAV-05, CMD-01, CMD-02)
+- 12-04: 3 min (DateRangePicker, barrel index, vite chunk fix, human checkpoint)
+- Requirements completed: 16/29 (NAV-01 through NAV-05, CMD-01, CMD-02, COMP-01 through COMP-09)
 
 ## Accumulated Context
 
 ### Decisions
 
 Decisions from v1.0 are logged in PROJECT.md Key Decisions table.
-v2.0 pending decisions: recharts, shared DataTable, SlidePanel (approved in PROJECT.md).
+v2.0 pending decisions: recharts (approved in PROJECT.md).
 
 | ID | Decision | Rationale | Plan |
 |----|----------|-----------|------|
@@ -62,8 +63,11 @@ v2.0 pending decisions: recharts, shared DataTable, SlidePanel (approved in PROJ
 | D13 | Max 3 toasts with FIFO eviction | Oldest dismissed first to prevent screen clutter | 12-02 |
 | D14 | Confirm button red outline not solid red | border-2 border-red-500 per locked design spec | 12-02 |
 | D15 | Slide-panel-in CSS pre-added in 12-02 | Avoids index.css conflict with Plan 12-03 | 12-02 |
-| D16 | Shared scrollLock.ts ref counter for body overflow | Prevents scroll restore race between stacked overlays (SlidePanel + ConfirmAction) | 12-03 |
-| D17 | SlidePanel z-[80] below ConfirmAction z-[91] | Confirm dialog handles Escape first when stacked over SlidePanel | 12-03 |
+| D16 | Shared scrollLock.ts ref counter for body overflow | Prevents scroll restore race between stacked overlays | 12-03 |
+| D17 | SlidePanel z-[80] below ConfirmAction z-[91] | Confirm dialog handles Escape first when stacked | 12-03 |
+| D18 | Native date input for DateRangePicker custom ranges | No calendar library needed, native picker sufficient | 12-04 |
+| D19 | Barrel index exports lockScroll/unlockScroll | Available for future overlay components | 12-04 |
+| D20 | Function-based manualChunks for node_modules only | File-based entries caused circular chunk (admin -> customer -> vendor-react) | 12-04 |
 
 ### Pending Todos
 
@@ -79,7 +83,7 @@ None.
 ## Key Source Files
 
 ### Admin Layout Components (Phase 11):
-- `frontend/src/components/admin/AdminLayout.tsx` - Auth-guarded layout shell
+- `frontend/src/components/admin/AdminLayout.tsx` - Auth-guarded layout shell, wraps ToastProvider
 - `frontend/src/components/admin/AdminSidebar.tsx` - 6-section nav with 15 items, collapse, mobile drawer
 - `frontend/src/components/admin/AdminStatsBar.tsx` - 4 stat cards with 10s polling
 - `frontend/src/components/admin/AdminBreadcrumb.tsx` - 15-route breadcrumb map
@@ -92,16 +96,18 @@ None.
 - `frontend/src/App.tsx` - 16 lazy imports, nested /admin route tree
 
 ### Shared Components (Phase 12):
-- `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export
+- `frontend/src/components/admin/shared/DataTable.tsx` - Generic sortable/paginated/searchable table with CSV export (426 lines)
 - `frontend/src/components/admin/shared/ToastProvider.tsx` - Toast context provider with createPortal, FIFO queue, auto-dismiss
 - `frontend/src/components/admin/shared/useToast.ts` - Toast hook with provider guard
 - `frontend/src/components/admin/shared/ConfirmAction.tsx` - Confirmation modal with type-to-confirm and danger/warning variants
-- `frontend/src/components/admin/shared/SlidePanel.tsx` - Right-sliding detail panel with createPortal, responsive width, sticky header/footer
-- `frontend/src/components/admin/shared/scrollLock.ts` - Ref-counted body scroll lock shared between overlay components
+- `frontend/src/components/admin/shared/SlidePanel.tsx` - Right-sliding detail panel, responsive width, sticky header/footer
+- `frontend/src/components/admin/shared/DateRangePicker.tsx` - Date range filter with 5 presets and custom inputs
+- `frontend/src/components/admin/shared/scrollLock.ts` - Ref-counted body scroll lock
+- `frontend/src/components/admin/shared/index.ts` - Barrel re-exports for all shared components
 - `frontend/src/utils/admin.ts` - Shared formatDate, formatGold, statusConfig, assemblyStatusConfig
 
 ## Session Continuity
 
 Last session: 2026-02-06
-Stopped at: Completed 12-03-PLAN.md
+Stopped at: Phase 12 complete, Phase 13 ready to plan
 Resume file: None
