@@ -1,0 +1,95 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { advertiserApi } from '../../services/api'
+import { useAuth } from '../../context/AuthContext'
+import { formatGold, formatDate, getStatusColor } from './shared/advertiserHelpers'
+import type { AdvertiserOrder } from '../../services/api'
+
+function MyOrdersPage() {
+  const { isAuthenticated, user } = useAuth()
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('')
+
+  const hasAccess = isAuthenticated && (
+    user?.role === 'advertiser' || user?.role === 'admin' ||
+    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+  )
+
+  const { data: ordersData, isLoading: ordersLoading } = useQuery({
+    queryKey: ['advertiser-orders', orderStatusFilter],
+    queryFn: () => advertiserApi.getMyOrders({ status: orderStatusFilter || undefined }),
+    enabled: hasAccess,
+  })
+
+  const orders = ordersData?.data?.orders || []
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-4">
+        <h2 className="text-xl font-bold">Orders You Created</h2>
+        <select
+          value={orderStatusFilter}
+          onChange={(e) => setOrderStatusFilter(e.target.value)}
+          className="bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="pending">Pending</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="rolling">Rolling</option>
+          <option value="in_progress">In Progress</option>
+          <option value="completed">Completed</option>
+        </select>
+      </div>
+
+      {ordersLoading ? (
+        <div className="text-center py-8 text-gray-400">Loading orders...</div>
+      ) : orders.length === 0 ? (
+        <div className="text-center py-8 text-gray-400">
+          No orders found. Create your first order!
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="text-left text-gray-400 border-b border-gray-700">
+                <th className="pb-3 pr-4">Order</th>
+                <th className="pb-3 pr-4">Service</th>
+                <th className="pb-3 pr-4">Customer</th>
+                <th className="pb-3 pr-4">Status</th>
+                <th className="pb-3 pr-4 text-right">Gold</th>
+                <th className="pb-3 text-right">Your Cut (30%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order: AdvertiserOrder) => (
+                <tr key={order.id} className="border-b border-gray-700/50">
+                  <td className="py-3 pr-4">
+                    <div className="font-mono text-wow-gold">{order.order_number}</div>
+                    <div className="text-xs text-gray-500">{formatDate(order.created_at)}</div>
+                  </td>
+                  <td className="py-3 pr-4">
+                    <div className="text-sm">{order.service_name || '[Custom]'}</div>
+                    <div className="text-xs text-gray-500">
+                      {order.character_name} - {order.character_realm}
+                    </div>
+                  </td>
+                  <td className="py-3 pr-4 text-sm">{order.customer_name}</td>
+                  <td className="py-3 pr-4">
+                    <span className={`text-xs px-2 py-1 rounded ${getStatusColor(order.status)}`}>
+                      {order.status.toUpperCase()}
+                    </span>
+                  </td>
+                  <td className="py-3 pr-4 text-right font-medium">{formatGold(order.total_gold)}</td>
+                  <td className="py-3 text-right font-medium text-green-400">
+                    {formatGold(order.advertiser_cut)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default MyOrdersPage

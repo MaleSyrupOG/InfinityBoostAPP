@@ -1,0 +1,252 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
+import { useAuth } from '../../context/AuthContext'
+import { formatGold } from './shared/advertiserHelpers'
+import type { Service, Bundle } from '../../services/api'
+
+function CreateOrderPage() {
+  const { isAuthenticated, user } = useAuth()
+  const queryClient = useQueryClient()
+
+  const hasAccess = isAuthenticated && (
+    user?.role === 'advertiser' || user?.role === 'admin' ||
+    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+  )
+
+  const [createForm, setCreateForm] = useState({
+    customer_discord_id: '',
+    service_id: '',
+    service_name: '',
+    character_name: '',
+    character_realm: '',
+    character_class: '',
+    faction: 'horde' as 'alliance' | 'horde',
+    region: 'eu' as 'eu' | 'us' | 'kr' | 'tw',
+    total_gold: 0,
+    notes: '',
+  })
+
+  const { data: servicesData } = useQuery({
+    queryKey: ['services'],
+    queryFn: () => servicesApi.list(),
+    enabled: hasAccess,
+  })
+
+  const { data: bundlesData } = useQuery({
+    queryKey: ['bundles', createForm.region],
+    queryFn: () => marketingApi.getBundles(createForm.region),
+    enabled: hasAccess,
+  })
+
+  const services: Service[] = servicesData?.data || []
+  const bundles: Bundle[] = bundlesData?.data?.bundles || []
+
+  const createOrderMutation = useMutation({
+    mutationFn: advertiserApi.createOrder,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['advertiser-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
+      setCreateForm({
+        customer_discord_id: '',
+        service_id: '',
+        service_name: '',
+        character_name: '',
+        character_realm: '',
+        character_class: '',
+        faction: 'horde',
+        region: 'eu',
+        total_gold: 0,
+        notes: '',
+      })
+      alert('Order created successfully!')
+    },
+    onError: (error: any) => {
+      alert(error.response?.data?.detail || 'Failed to create order')
+    },
+  })
+
+  const handleCreateOrder = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!createForm.customer_discord_id || !createForm.character_name || !createForm.character_realm || createForm.total_gold <= 0) {
+      alert('Please fill in all required fields')
+      return
+    }
+    createOrderMutation.mutate({
+      customer_discord_id: createForm.customer_discord_id,
+      service_id: createForm.service_id || undefined,
+      service_name: createForm.service_name || undefined,
+      character_name: createForm.character_name,
+      character_realm: createForm.character_realm,
+      character_class: createForm.character_class || undefined,
+      faction: createForm.faction,
+      region: createForm.region,
+      total_gold: createForm.total_gold,
+      notes: createForm.notes || undefined,
+    })
+  }
+
+  return (
+    <div>
+      <h2 className="text-xl font-bold mb-4">Book Order for Customer</h2>
+      <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
+        <div>
+          <label className="block text-sm text-gray-400 mb-1">Customer Discord ID *</label>
+          <input
+            type="text"
+            value={createForm.customer_discord_id}
+            onChange={(e) => setCreateForm({ ...createForm, customer_discord_id: e.target.value })}
+            placeholder="123456789012345678"
+            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            required
+          />
+          <p className="text-xs text-gray-500 mt-1">Right-click user in Discord, Copy User ID</p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Service or Bundle (optional)</label>
+            <select
+              value={createForm.service_id}
+              onChange={(e) => {
+                const value = e.target.value
+                if (value.startsWith('bundle:')) {
+                  const bundleId = value.replace('bundle:', '')
+                  const bundle = bundles.find(b => b.id === bundleId)
+                  if (bundle) {
+                    setCreateForm({
+                      ...createForm,
+                      service_id: '',
+                      service_name: `[BUNDLE] ${bundle.name}`,
+                      total_gold: bundle.price,
+                    })
+                  }
+                } else {
+                  setCreateForm({ ...createForm, service_id: value, service_name: '' })
+                }
+              }}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            >
+              <option value="">Custom Order</option>
+              {services.length > 0 && (
+                <optgroup label="Services">
+                  {services.map((service) => (
+                    <option key={service.id} value={service.id}>{service.name}</option>
+                  ))}
+                </optgroup>
+              )}
+              {bundles.length > 0 && (
+                <optgroup label="Bundles">
+                  {bundles.map((bundle) => (
+                    <option key={bundle.id} value={`bundle:${bundle.id}`}>
+                      {bundle.name} ({formatGold(bundle.price)})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Custom Service Name</label>
+            <input
+              type="text"
+              value={createForm.service_name}
+              onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
+              placeholder="e.g., Heroic Raid Clear"
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              disabled={!!createForm.service_id || createForm.service_name.startsWith('[BUNDLE]')}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Character Name *</label>
+            <input
+              type="text"
+              value={createForm.character_name}
+              onChange={(e) => setCreateForm({ ...createForm, character_name: e.target.value })}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Realm *</label>
+            <input
+              type="text"
+              value={createForm.character_realm}
+              onChange={(e) => setCreateForm({ ...createForm, character_realm: e.target.value })}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4">
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Region</label>
+            <select
+              value={createForm.region}
+              onChange={(e) => setCreateForm({ ...createForm, region: e.target.value as any })}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            >
+              <option value="eu">EU</option>
+              <option value="us">US</option>
+              <option value="kr">KR</option>
+              <option value="tw">TW</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Faction</label>
+            <select
+              value={createForm.faction}
+              onChange={(e) => setCreateForm({ ...createForm, faction: e.target.value as any })}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+            >
+              <option value="horde">Horde</option>
+              <option value="alliance">Alliance</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm text-gray-400 mb-1">Total Gold *</label>
+            <input
+              type="number"
+              value={createForm.total_gold}
+              onChange={(e) => setCreateForm({ ...createForm, total_gold: parseInt(e.target.value) || 0 })}
+              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
+              min="1"
+              required
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm text-gray-400 mb-1">Notes (optional)</label>
+          <textarea
+            value={createForm.notes}
+            onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
+            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 h-24"
+            placeholder="Any additional details..."
+          />
+        </div>
+
+        <div className="pt-2">
+          <button
+            type="submit"
+            disabled={createOrderMutation.isPending}
+            className="bg-wow-gold text-black font-bold px-6 py-2 rounded hover:bg-yellow-500 disabled:opacity-50"
+          >
+            {createOrderMutation.isPending ? 'Creating...' : 'Create Order'}
+          </button>
+          {createForm.total_gold > 0 && (
+            <span className="ml-4 text-gray-400">
+              Your earnings: <span className="text-green-400 font-bold">{formatGold(Math.floor(createForm.total_gold * 0.30))}</span>
+            </span>
+          )}
+        </div>
+      </form>
+    </div>
+  )
+}
+
+export default CreateOrderPage

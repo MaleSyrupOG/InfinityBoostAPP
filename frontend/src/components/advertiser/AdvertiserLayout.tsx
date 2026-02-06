@@ -1,0 +1,54 @@
+import { useState, Suspense } from 'react'
+import { Outlet, Navigate } from 'react-router'
+import { useAuth } from '../../context/AuthContext'
+import AdvertiserSidebar from './AdvertiserSidebar'
+import AdvertiserHeader from './AdvertiserHeader'
+import AdvertiserStatsBar from './AdvertiserStatsBar'
+import AdvertiserBreadcrumb from './AdvertiserBreadcrumb'
+import AdvertiserPageSkeleton from './AdvertiserPageSkeleton'
+
+function AdvertiserLayout() {
+  const { user, isLoading, isAuthenticated } = useAuth()
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+
+  if (isLoading) {
+    return null
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/" replace />
+  }
+
+  const hasAdvertiserAccess = user?.role === 'advertiser' || user?.role === 'admin' ||
+    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+
+  if (!hasAdvertiserAccess) {
+    return <Navigate to="/" replace />
+  }
+
+  return (
+    <div className="flex h-screen bg-wow-bg overflow-hidden">
+      <AdvertiserSidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileDrawerOpen}
+        onCloseMobile={() => setMobileDrawerOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <AdvertiserHeader onOpenMobile={() => setMobileDrawerOpen(true)} />
+        <AdvertiserStatsBar />
+        <AdvertiserBreadcrumb />
+
+        <main className="flex-1 overflow-y-auto p-6">
+          <Suspense fallback={<AdvertiserPageSkeleton />}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+export default AdvertiserLayout
