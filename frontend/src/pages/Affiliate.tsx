@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { marketingApi, AffiliateProfile } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
+import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
 
 const affiliateSEO = (
   <SEO
@@ -64,14 +65,104 @@ function Affiliate() {
     return (
       <>
         {affiliateSEO}
-        <div className="py-12">
-          <div className="container mx-auto px-4 text-center">
-            <div className="text-6xl mb-4">🤝</div>
-            <h1 className="text-3xl font-bold mb-4">Affiliate Program</h1>
-            <p className="text-gray-400 mb-6">
-              Please log in to access the affiliate program.
-            </p>
-          </div>
+        <div>
+          {/* Hero */}
+          <section className="relative py-16 sm:py-24 overflow-hidden midnight-hero">
+            <div className="absolute inset-0 void-particles opacity-40" />
+            <div className="absolute top-1/3 left-1/4 w-64 h-64 bg-midnight-purple/20 rounded-full blur-3xl void-pulse" />
+
+            <div className="container mx-auto px-4 relative z-10 text-center">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-midnight-purple to-midnight-ethereal rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg shadow-midnight-purple/30">
+                <Users className="w-8 h-8 sm:w-10 sm:h-10 text-white" />
+              </div>
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4">
+                Earn <span className="text-wow-gold text-glow-gold">Gold</span> by Referring Friends
+              </h1>
+              <p className="text-midnight-silver/80 text-base sm:text-lg max-w-2xl mx-auto mb-8">
+                Share your unique affiliate link, earn commission on every order your friends place.
+                No minimum payout, real-time tracking, completely free to join.
+              </p>
+              <a
+                href="https://discord.com/api/oauth2/authorize"
+                onClick={(e) => {
+                  e.preventDefault()
+                  const params = new URLSearchParams({
+                    client_id: import.meta.env.VITE_DISCORD_CLIENT_ID || '',
+                    redirect_uri: import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`,
+                    response_type: 'code',
+                    scope: 'identify email',
+                  })
+                  window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+                }}
+                className="btn-primary text-base sm:text-lg px-8 py-3 inline-flex items-center gap-2 shadow-lg shadow-wow-gold/20"
+              >
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z" />
+                </svg>
+                Login with Discord to Start Earning
+              </a>
+            </div>
+            <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-wow-bg to-transparent" />
+          </section>
+
+          {/* How It Works */}
+          <section className="py-12 sm:py-20">
+            <div className="container mx-auto px-4">
+              <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">How It Works</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 max-w-4xl mx-auto">
+                {[
+                  { icon: Link2, title: 'Share Your Link', description: 'Get a unique referral link and custom code to share with friends and communities.' },
+                  { icon: ShoppingCart, title: 'Friends Order', description: 'When someone uses your link and places an order, it gets tracked automatically.' },
+                  { icon: Coins, title: 'You Earn', description: 'Receive gold commission for each completed referral. Use it as discount on your orders.' },
+                ].map((step, index) => {
+                  const Icon = step.icon
+                  return (
+                    <div key={step.title} className="text-center relative">
+                      {index < 2 && (
+                        <div className="hidden sm:block absolute top-6 left-[calc(50%+2rem)] w-[calc(100%-4rem)] border-t-2 border-dashed border-midnight-purple/40" />
+                      )}
+                      <div className="relative z-10">
+                        <div className="w-12 h-12 sm:w-14 sm:h-14 bg-gradient-to-br from-midnight-purple to-midnight-ethereal rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg shadow-midnight-purple/30">
+                          <Icon className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-bold mb-2">{step.title}</h3>
+                      <p className="text-sm text-midnight-silver/70">{step.description}</p>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+
+          <div className="midnight-divider" />
+
+          {/* Benefits */}
+          <section className="py-12 sm:py-20 bg-wow-card relative overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-b from-midnight-void/30 to-transparent" />
+            <div className="container mx-auto px-4 relative">
+              <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">Why Join?</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 max-w-5xl mx-auto">
+                {[
+                  { icon: CircleDollarSign, title: 'Passive Income', description: 'Earn gold commission on every referral order without any effort after sharing.' },
+                  { icon: Wallet, title: 'No Minimum', description: 'Use your earnings as a discount immediately. No minimum balance required.' },
+                  { icon: Hash, title: 'Custom Code', description: 'Set a memorable custom referral code that represents you or your community.' },
+                  { icon: BarChart3, title: 'Real-time Dashboard', description: 'Track clicks, conversions, and earnings in a live dashboard after enrolling.' },
+                ].map((benefit) => {
+                  const Icon = benefit.icon
+                  return (
+                    <div key={benefit.title} className="card ethereal-glow border border-midnight-purple/20 p-5 text-center">
+                      <div className="w-11 h-11 bg-gradient-to-br from-wow-gold/20 to-amber-600/20 rounded-full flex items-center justify-center mx-auto mb-3">
+                        <Icon className="w-5 h-5 text-wow-gold" />
+                      </div>
+                      <h3 className="font-bold text-white mb-1">{benefit.title}</h3>
+                      <p className="text-xs text-midnight-silver/70">{benefit.description}</p>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
         </div>
       </>
     )

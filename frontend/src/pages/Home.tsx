@@ -1,22 +1,150 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router'
+import { KeyRound, Swords, Trophy, TrendingUp, Search, Coins, Rocket, Star } from 'lucide-react'
 import FlashSaleBanner from '../components/FlashSaleBanner'
 import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
 
+function CountUpStat({ value, label }: { value: string; label: string }) {
+  const [display, setDisplay] = useState(value)
+  const ref = useRef<HTMLDivElement>(null)
+  const hasAnimated = useRef(false)
+
+  const animate = useCallback(() => {
+    if (hasAnimated.current) return
+    hasAnimated.current = true
+
+    // Parse value patterns
+    if (value === '24/7') {
+      setDisplay('24/7')
+      return
+    }
+
+    const kMatch = value.match(/^(\d+)K\+$/)
+    if (kMatch) {
+      const target = parseInt(kMatch[1], 10)
+      animateNumber(0, target, 1500, (n) => setDisplay(`${n}K+`))
+      return
+    }
+
+    const decimalMatch = value.match(/^(\d+\.\d+)$/)
+    if (decimalMatch) {
+      const target = parseFloat(decimalMatch[1])
+      animateDecimal(0, target, 1500, (n) => setDisplay(n.toFixed(1)))
+      return
+    }
+
+    const intSuffixMatch = value.match(/^(\d+)\+$/)
+    if (intSuffixMatch) {
+      const target = parseInt(intSuffixMatch[1], 10)
+      animateNumber(0, target, 1500, (n) => setDisplay(`${n}+`))
+      return
+    }
+  }, [value])
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          animate()
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.3 }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [animate])
+
+  return (
+    <div ref={ref} className="text-center">
+      <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-wow-gold mb-1 sm:mb-2">
+        {display}
+      </div>
+      <div className="text-sm sm:text-base text-midnight-silver/70">{label}</div>
+      {value !== '24/7' && (
+        <TrendingUp className="w-4 h-4 text-green-400 mx-auto mt-1" />
+      )}
+    </div>
+  )
+}
+
+function animateNumber(from: number, to: number, duration: number, onUpdate: (n: number) => void) {
+  const start = performance.now()
+  function step(now: number) {
+    const elapsed = now - start
+    const progress = Math.min(elapsed / duration, 1)
+    const eased = 1 - Math.pow(1 - progress, 3) // ease-out cubic
+    const current = Math.round(from + (to - from) * eased)
+    onUpdate(current)
+    if (progress < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
+function animateDecimal(from: number, to: number, duration: number, onUpdate: (n: number) => void) {
+  const start = performance.now()
+  function step(now: number) {
+    const elapsed = now - start
+    const progress = Math.min(elapsed / duration, 1)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    const current = from + (to - from) * eased
+    onUpdate(current)
+    if (progress < 1) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+
+const testimonials = [
+  {
+    initials: 'DK',
+    color: 'bg-purple-500',
+    username: 'DarkKnight#1234',
+    rating: 5,
+    text: 'Got my Mythic+ 20 done in under an hour. Booster was friendly, communicated the whole time. Will use again.',
+  },
+  {
+    initials: 'SS',
+    color: 'bg-blue-500',
+    username: 'ShadowStep#5678',
+    rating: 5,
+    text: 'Reached 2100 PvP rating faster than expected. The booster knew exactly what to do. Gold well spent.',
+  },
+  {
+    initials: 'MR',
+    color: 'bg-green-500',
+    username: 'MoonRise#9012',
+    rating: 5,
+    text: 'Heroic raid clear was smooth. Got 3 upgrades from personal loot. The affiliate discount was a nice bonus too.',
+  },
+]
+
 function Home() {
   const features = [
     {
-      icon: '🔑',
+      icon: KeyRound,
+      iconColor: 'text-yellow-400',
+      gradientFrom: 'from-yellow-500/20',
+      gradientTo: 'to-amber-600/20',
       title: 'Mythic+ Dungeons',
       description: 'Get your weekly keys done with our professional boosters.',
     },
     {
-      icon: '⚔️',
+      icon: Swords,
+      iconColor: 'text-red-400',
+      gradientFrom: 'from-red-500/20',
+      gradientTo: 'to-orange-600/20',
       title: 'Raid Boosts',
       description: 'Clear raids on any difficulty with guaranteed loot.',
     },
     {
-      icon: '🏆',
+      icon: Trophy,
+      iconColor: 'text-emerald-400',
+      gradientFrom: 'from-emerald-500/20',
+      gradientTo: 'to-teal-600/20',
       title: 'PvP Services',
       description: 'Achieve any rating from 1800 to Gladiator.',
     },
@@ -27,6 +155,24 @@ function Home() {
     { value: '500+', label: 'Active Boosters' },
     { value: '4.9', label: 'Average Rating' },
     { value: '24/7', label: 'Support' },
+  ]
+
+  const howItWorks = [
+    {
+      icon: Search,
+      title: 'Choose Your Service',
+      description: 'Browse our catalog and select the boost you need.',
+    },
+    {
+      icon: Coins,
+      title: 'Pay with Gold',
+      description: 'Trade gold to our character in-game. Safe and simple.',
+    },
+    {
+      icon: Rocket,
+      title: 'Get Boosted',
+      description: 'Our pro players complete your order. Track progress in real-time.',
+    },
   ]
 
   return (
@@ -49,7 +195,7 @@ function Home() {
             </div>
 
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold mb-6">
-              <span className="text-wow-gold">Infinity</span>{' '}
+              <span className="text-wow-gold text-glow-gold">Infinity</span>{' '}
               <span className="bg-gradient-to-r from-midnight-ethereal to-midnight-silver bg-clip-text text-transparent">Boost</span>
             </h1>
 
@@ -94,10 +240,7 @@ function Home() {
         <div className="container mx-auto px-4 relative">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-8">
             {stats.map((stat) => (
-              <div key={stat.label} className="text-center">
-                <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-wow-gold mb-1 sm:mb-2">{stat.value}</div>
-                <div className="text-sm sm:text-base text-midnight-silver/70">{stat.label}</div>
-              </div>
+              <CountUpStat key={stat.label} value={stat.value} label={stat.label} />
             ))}
           </div>
         </div>
@@ -114,16 +257,21 @@ function Home() {
             Professional boosting services to prepare you for the coming darkness
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-            {features.map((feature) => (
-              <div
-                key={feature.title}
-                className="card ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1"
-              >
-                <div className="text-2xl sm:text-4xl mb-2 sm:mb-4">{feature.icon}</div>
-                <h3 className="text-base sm:text-xl font-bold mb-1 sm:mb-2 text-white">{feature.title}</h3>
-                <p className="text-sm sm:text-base text-midnight-silver/70">{feature.description}</p>
-              </div>
-            ))}
+            {features.map((feature, index) => {
+              const Icon = feature.icon
+              return (
+                <div
+                  key={feature.title}
+                  className={`card ethereal-glow hover:border-midnight-ethereal/50 border border-midnight-purple/20 transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 animate-fade-in-up animate-stagger-${index + 1}`}
+                >
+                  <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br ${feature.gradientFrom} ${feature.gradientTo} flex items-center justify-center mb-3 sm:mb-4`}>
+                    <Icon className={`w-6 h-6 sm:w-7 sm:h-7 ${feature.iconColor}`} />
+                  </div>
+                  <h3 className="text-base sm:text-xl font-bold mb-1 sm:mb-2 text-white">{feature.title}</h3>
+                  <p className="text-sm sm:text-base text-midnight-silver/70">{feature.description}</p>
+                </div>
+              )
+            })}
           </div>
         </div>
       </section>
@@ -136,33 +284,68 @@ function Home() {
         <div className="container mx-auto px-4 relative">
           <h2 className="text-2xl sm:text-3xl font-bold text-center mb-8 sm:mb-12">How It Works</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-8 max-w-4xl mx-auto">
-            <div className="text-center">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-midnight-purple to-midnight-ethereal text-white rounded-full flex items-center justify-center text-lg sm:text-xl font-bold mx-auto mb-3 sm:mb-4 shadow-lg shadow-midnight-purple/30">
-                1
+            {howItWorks.map((step, index) => {
+              const Icon = step.icon
+              return (
+                <div
+                  key={step.title}
+                  className={`text-center relative animate-fade-in-up animate-stagger-${index + 1}`}
+                >
+                  {/* Connector line (hidden on mobile and last item) */}
+                  {index < howItWorks.length - 1 && (
+                    <div className="hidden sm:block absolute top-6 left-[calc(50%+2rem)] w-[calc(100%-4rem)] border-t-2 border-dashed border-midnight-purple/40" />
+                  )}
+
+                  <div className="relative z-10">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 bg-gradient-to-br from-midnight-purple to-midnight-ethereal rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4 shadow-lg shadow-midnight-purple/30">
+                      <Icon className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
+                    </div>
+                  </div>
+                  <div className="border border-midnight-purple/20 rounded-lg p-4 mt-2 bg-midnight-void/20">
+                    <h3 className="text-base sm:text-lg font-bold mb-2">{step.title}</h3>
+                    <p className="text-sm sm:text-base text-midnight-silver/70">
+                      {step.description}
+                    </p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Divider */}
+      <div className="midnight-divider" />
+
+      {/* Testimonials Section */}
+      <section className="py-12 sm:py-20 relative">
+        <div className="container mx-auto px-4">
+          <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">What Our Customers Say</h2>
+          <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
+            Real feedback from our community of satisfied players
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 max-w-5xl mx-auto">
+            {testimonials.map((t, index) => (
+              <div
+                key={t.username}
+                className={`card ethereal-glow border border-midnight-purple/20 p-5 sm:p-6 animate-fade-in-up animate-stagger-${index + 1}`}
+              >
+                <div className="flex items-center gap-3 mb-4">
+                  <div className={`w-10 h-10 ${t.color} rounded-full flex items-center justify-center text-white font-bold text-sm`}>
+                    {t.initials}
+                  </div>
+                  <div>
+                    <div className="font-semibold text-white text-sm">{t.username}</div>
+                    <div className="flex gap-0.5">
+                      {Array.from({ length: t.rating }).map((_, i) => (
+                        <Star key={i} className="w-3.5 h-3.5 fill-wow-gold text-wow-gold" />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-sm text-midnight-silver/70 leading-relaxed">{t.text}</p>
               </div>
-              <h3 className="text-base sm:text-lg font-bold mb-2">Choose Your Service</h3>
-              <p className="text-sm sm:text-base text-midnight-silver/70">
-                Browse our catalog and select the boost you need.
-              </p>
-            </div>
-            <div className="text-center">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-midnight-purple to-midnight-ethereal text-white rounded-full flex items-center justify-center text-lg sm:text-xl font-bold mx-auto mb-3 sm:mb-4 shadow-lg shadow-midnight-purple/30">
-                2
-              </div>
-              <h3 className="text-base sm:text-lg font-bold mb-2">Pay with Gold</h3>
-              <p className="text-sm sm:text-base text-midnight-silver/70">
-                Trade gold to our character in-game. Safe and simple.
-              </p>
-            </div>
-            <div className="text-center">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-midnight-purple to-midnight-ethereal text-white rounded-full flex items-center justify-center text-lg sm:text-xl font-bold mx-auto mb-3 sm:mb-4 shadow-lg shadow-midnight-purple/30">
-                3
-              </div>
-              <h3 className="text-base sm:text-lg font-bold mb-2">Get Boosted</h3>
-              <p className="text-sm sm:text-base text-midnight-silver/70">
-                Our pro players complete your order. Track progress in real-time.
-              </p>
-            </div>
+            ))}
           </div>
         </div>
       </section>

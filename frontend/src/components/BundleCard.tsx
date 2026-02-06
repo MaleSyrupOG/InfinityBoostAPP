@@ -24,7 +24,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
   const savings = originalPrice - bundle.price
 
   return (
-    <div className="card p-4 hover:border-wow-gold/50 transition-colors group">
+    <div className="card p-4 hover:border-wow-gold/50 transition-colors group flex flex-col min-h-[420px]">
       {/* Bundle Image */}
       {bundle.image_url ? (
         <div className="relative h-32 mb-4 rounded-lg overflow-hidden">
@@ -56,7 +56,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
       </p>
 
       {/* Included Services */}
-      <div className="mb-4">
+      <div className="mb-4 flex-1">
         <span className="text-xs text-gray-500 uppercase tracking-wide">Includes:</span>
         <ul className="mt-1 space-y-1">
           {bundle.items.slice(0, 3).map((item) => (
@@ -77,7 +77,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
       </div>
 
       {/* Pricing */}
-      <div className="border-t border-gray-700 pt-3">
+      <div className="border-t border-gray-700 pt-3 mt-auto">
         <div className="flex items-center justify-between mb-2">
           <div>
             <span className="text-gray-500 line-through text-sm mr-2">

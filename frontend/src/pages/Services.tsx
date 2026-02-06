@@ -317,20 +317,20 @@ ${customOrderForm.description}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-4xl mx-auto">
-            {games.map((game) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto justify-center">
+            {games.map((game, index) => (
               <div
                 key={game.id}
                 onClick={() => handleGameSelect(game.id)}
                 className={`group relative rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
                   game.available
                     ? 'cursor-pointer hover:scale-105 hover:shadow-2xl hover:shadow-wow-gold/20 hover:ring-2 hover:ring-wow-gold'
-                    : 'cursor-not-allowed opacity-60'
+                    : 'cursor-not-allowed'
                 }`}
               >
                 {/* Background image using inline style for reliability */}
                 <div
-                  className="absolute inset-0"
+                  className={`absolute inset-0 ${!game.available ? 'grayscale' : ''}`}
                   style={{
                     backgroundImage: `url("${game.image}")`,
                     backgroundSize: 'cover',
@@ -342,9 +342,27 @@ ${customOrderForm.description}
                 <div
                   className="absolute inset-0"
                   style={{
-                    background: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 50%, transparent 100%)'
+                    background: game.available
+                      ? 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 50%, transparent 100%)'
+                      : 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.3) 100%)'
                   }}
                 />
+
+                {/* POPULAR badge on first game */}
+                {index === 0 && game.available && (
+                  <div className="absolute top-3 right-3 z-20 bg-wow-gold text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-lg">
+                    POPULAR
+                  </div>
+                )}
+
+                {/* Coming Soon overlay for disabled games */}
+                {!game.available && (
+                  <div className="absolute inset-0 z-10 flex items-center justify-center">
+                    <div className="bg-black/60 backdrop-blur-sm border border-white/10 rounded-lg px-4 py-2">
+                      <span className="text-white/70 font-semibold text-sm">Coming Soon</span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Content */}
                 <div className="relative z-10 h-full flex flex-col justify-end p-6">
@@ -356,13 +374,29 @@ ${customOrderForm.description}
                   </p>
 
                   {game.available && (
-                    <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors">
+                    <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors shimmer-on-hover">
                       Browse Services
                     </span>
                   )}
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* More games coming soon */}
+          <div className="text-center mt-8">
+            <p className="text-midnight-silver/50 text-sm">
+              More games coming soon. Stay tuned on our{' '}
+              <a
+                href="https://discord.gg/sNNhdhGRXB"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-midnight-ethereal hover:text-wow-gold transition-colors"
+              >
+                Discord
+              </a>{' '}
+              for announcements.
+            </p>
           </div>
         </div>
       </div>
@@ -714,7 +748,7 @@ ${customOrderForm.description}
               {filteredServices.map((service) => (
                 <div
                   key={service.id}
-                  className="card hover:border-wow-gold border border-transparent transition-all sm:hover:transform sm:hover:scale-105 overflow-hidden p-4 sm:p-6"
+                  className="card service-card-glow border border-midnight-purple/20 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-lg hover:shadow-wow-gold/10 hover:border-wow-gold/40 p-4 sm:p-6"
                 >
                   {/* Service Image */}
                   {service.image_url ? (

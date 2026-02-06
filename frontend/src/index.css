@@ -223,3 +223,92 @@ body {
 .animate-slide-panel-in {
   animation: slide-panel-in 0.3s ease-out forwards;
 }
+
+/* Text glow for gold headings */
+.text-glow-gold {
+  text-shadow: 0 0 20px rgba(255, 209, 0, 0.4), 0 0 40px rgba(255, 209, 0, 0.2);
+}
+
+/* Staggered entrance animations */
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.5s ease-out forwards;
+  opacity: 0;
+}
+
+.animate-stagger-1 { animation-delay: 0.1s; }
+.animate-stagger-2 { animation-delay: 0.2s; }
+.animate-stagger-3 { animation-delay: 0.3s; }
+.animate-stagger-4 { animation-delay: 0.4s; }
+
+/* Service card gold glow top accent line */
+.service-card-glow {
+  position: relative;
+  overflow: hidden;
+}
+
+.service-card-glow::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 209, 0, 0.6), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.service-card-glow:hover::after {
+  opacity: 1;
+}
+
+/* Shimmer animation for badges/buttons */
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.shimmer-on-hover {
+  position: relative;
+  overflow: hidden;
+}
+
+.shimmer-on-hover:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+  animation: shimmer-sweep 0.8s ease-in-out;
+}
+
+/* Step connector line for How It Works */
+.step-connector {
+  position: relative;
+}
+
+.step-connector::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: -1rem;
+  width: 2rem;
+  height: 0;
+  border-top: 2px dashed rgba(168, 85, 247, 0.4);
+}
+
+@media (max-width: 639px) {
+  .step-connector::after {
+    display: none;
+  }
+}
