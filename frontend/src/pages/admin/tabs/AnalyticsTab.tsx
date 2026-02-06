@@ -3,6 +3,66 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
 
+function ChartSkeleton({ height = 'h-[200px]' }: { height?: string }) {
+  return (
+    <div className="card p-6">
+      <div className="h-5 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {[...Array(4)].map((_, i) => (
+          <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse">
+            <div className="h-7 w-20 bg-wow-accent/40 rounded mx-auto mb-2" />
+            <div className="h-3 w-16 bg-wow-accent/30 rounded mx-auto" />
+          </div>
+        ))}
+      </div>
+      <div className={`${height} bg-wow-accent/20 animate-pulse rounded`} />
+    </div>
+  )
+}
+
+function ServiceSkeleton() {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="card p-6">
+        <div className="h-5 w-32 bg-wow-accent/50 animate-pulse rounded mb-4" />
+        <div className="space-y-3">
+          {[...Array(5)].map((_, i) => (
+            <div key={i} className="flex items-center justify-between animate-pulse">
+              <div className="flex items-center gap-3">
+                <div className="h-6 w-8 bg-wow-accent/40 rounded" />
+                <div>
+                  <div className="h-4 w-32 bg-wow-accent/40 rounded mb-1" />
+                  <div className="h-3 w-20 bg-wow-accent/30 rounded" />
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="h-4 w-16 bg-wow-accent/40 rounded mb-1" />
+                <div className="h-3 w-12 bg-wow-accent/30 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card p-6">
+        <div className="h-5 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
+        <div className="space-y-3">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="animate-pulse">
+              <div className="flex justify-between mb-1">
+                <div className="h-4 w-24 bg-wow-accent/40 rounded" />
+                <div className="h-4 w-32 bg-wow-accent/30 rounded" />
+              </div>
+              <div className="w-full bg-gray-700 rounded-full h-2">
+                <div className="bg-wow-accent/40 h-2 rounded-full" style={{ width: `${60 - i * 12}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function AnalyticsTab() {
   const { user, isAuthenticated } = useAuth()
   const [analyticsDays, setAnalyticsDays] = useState(30)
@@ -50,7 +110,9 @@ export default function AnalyticsTab() {
       </div>
 
       {/* Revenue Overview */}
-      {revenueData?.data && (
+      {revenueLoading ? (
+        <ChartSkeleton height="h-40" />
+      ) : revenueData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Revenue Overview</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -105,13 +167,12 @@ export default function AnalyticsTab() {
             </div>
           </div>
         </div>
-      )}
-      {revenueLoading && (
-        <div className="card p-6 text-center text-gray-400">Loading revenue data...</div>
-      )}
+      ) : null}
 
       {/* Service Popularity */}
-      {servicePopularityData?.data && (
+      {popularityLoading ? (
+        <ServiceSkeleton />
+      ) : servicePopularityData?.data ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Top Services */}
           <div className="card p-6">
@@ -168,13 +229,25 @@ export default function AnalyticsTab() {
             </div>
           </div>
         </div>
-      )}
-      {popularityLoading && (
-        <div className="card p-6 text-center text-gray-400">Loading service data...</div>
-      )}
+      ) : null}
 
       {/* Peak Hours Analysis */}
-      {peakHoursData?.data && (
+      {peakHoursLoading ? (
+        <div className="card p-6">
+          <div className="h-5 w-44 bg-wow-accent/50 animate-pulse rounded mb-4" />
+          <div className="grid grid-cols-2 gap-4 mb-6">
+            {[...Array(2)].map((_, i) => (
+              <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
+                <div className="h-8 w-8 bg-wow-accent/40 rounded mx-auto mb-2" />
+                <div className="h-6 w-16 bg-wow-accent/40 rounded mx-auto mb-1" />
+                <div className="h-3 w-20 bg-wow-accent/30 rounded mx-auto" />
+              </div>
+            ))}
+          </div>
+          <div className="h-32 bg-wow-accent/20 animate-pulse rounded mb-6" />
+          <div className="h-24 bg-wow-accent/20 animate-pulse rounded" />
+        </div>
+      ) : peakHoursData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Peak Hours Analysis</h3>
           <div className="grid grid-cols-2 gap-4 mb-6">
@@ -233,13 +306,31 @@ export default function AnalyticsTab() {
             })}
           </div>
         </div>
-      )}
-      {peakHoursLoading && (
-        <div className="card p-6 text-center text-gray-400">Loading peak hours data...</div>
-      )}
+      ) : null}
 
       {/* Customer Retention */}
-      {retentionData?.data && (
+      {retentionLoading ? (
+        <div className="card p-6">
+          <div className="h-5 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="bg-midnight-deep rounded-lg p-4 animate-pulse text-center">
+                <div className="h-7 w-16 bg-wow-accent/40 rounded mx-auto mb-2" />
+                <div className="h-3 w-20 bg-wow-accent/30 rounded mx-auto" />
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="bg-gray-700/50 rounded-lg p-3 animate-pulse text-center">
+                <div className="h-6 w-10 bg-wow-accent/40 rounded mx-auto mb-1" />
+                <div className="h-3 w-16 bg-wow-accent/30 rounded mx-auto" />
+              </div>
+            ))}
+          </div>
+          <div className="h-32 bg-wow-accent/20 animate-pulse rounded" />
+        </div>
+      ) : retentionData?.data ? (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4">Customer Retention</h3>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -331,10 +422,7 @@ export default function AnalyticsTab() {
             </>
           )}
         </div>
-      )}
-      {retentionLoading && (
-        <div className="card p-6 text-center text-gray-400">Loading retention data...</div>
-      )}
+      ) : null}
     </div>
   )
 }

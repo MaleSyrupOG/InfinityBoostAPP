@@ -27,7 +27,23 @@ export default function StatsTab() {
   }
 
   if (isLoading) {
-    return <div className="text-center py-8 text-gray-400">Loading stats...</div>
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+        <div className="card p-4 sm:p-6">
+          <div className="h-6 w-40 bg-wow-accent/50 animate-pulse rounded mb-4" />
+          <div className="space-y-3">
+            {[...Array(5)].map((_, i) => (
+              <div key={i} className="h-8 bg-wow-accent/30 animate-pulse rounded" />
+            ))}
+          </div>
+        </div>
+        <div className="card p-4 sm:p-6">
+          <div className="h-6 w-24 bg-wow-accent/50 animate-pulse rounded mb-4" />
+          <div className="h-12 w-48 bg-wow-accent/40 animate-pulse rounded mb-2" />
+          <div className="h-4 w-56 bg-wow-accent/30 animate-pulse rounded" />
+        </div>
+      </div>
+    )
   }
 
   return (

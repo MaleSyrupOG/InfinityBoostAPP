@@ -1,9 +1,11 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
+import { useToast } from '../../../components/admin/shared'
 
 export default function BulkImportTab() {
   const queryClient = useQueryClient()
+  const { addToast } = useToast()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [importResult, setImportResult] = useState<any>(null)
 
@@ -17,9 +19,18 @@ export default function BulkImportTab() {
     onSuccess: (res) => {
       setImportResult(res.data)
       queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+      addToast({
+        type: 'success',
+        title: 'Import complete',
+        message: `${res.data.successful} of ${res.data.total_rows} orders imported successfully`,
+      })
     },
     onError: (err: any) => {
-      alert('Import failed: ' + (err.response?.data?.detail || err.message))
+      addToast({
+        type: 'error',
+        title: 'Import failed',
+        message: err.response?.data?.detail || err.message,
+      })
     },
   })
 
