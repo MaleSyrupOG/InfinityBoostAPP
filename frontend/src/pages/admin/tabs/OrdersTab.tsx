@@ -1,28 +1,20 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, User } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
+import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard } from 'lucide-react'
 
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
-  confirmed: { label: 'Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
-  rolling: { label: 'Rolling', color: 'text-purple-400', bg: 'bg-purple-400/20' },
-  in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
-  completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
-  cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
-}
-
-const assemblyStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  assembling: { label: 'Assembling', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
-  ready: { label: 'Ready', color: 'text-blue-400', bg: 'bg-blue-400/20' },
-  in_progress: { label: 'In Progress', color: 'text-green-400', bg: 'bg-green-400/20' },
-  completed: { label: 'Completed', color: 'text-gray-400', bg: 'bg-gray-400/20' },
-}
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 const isCustomOrder = (order: Order) => order.total_gold === 0
-const formatGold = (amount: number) => amount.toLocaleString()
-const formatOrderPrice = (order: Order) => {
+
+function formatOrderPrice(order: Order): string {
   if (isCustomOrder(order)) return 'Price TBD'
   return `${formatGold(order.total_gold)}g`
 }
@@ -38,13 +30,116 @@ function getFilledBoosterCount(order: Order): number {
   ).length
 }
 
+// ---------------------------------------------------------------------------
+// Timeline types & builder
+// ---------------------------------------------------------------------------
+
+interface TimelineStep {
+  label: string
+  timestamp: string | null
+  active: boolean
+  completed: boolean
+  cancelled?: boolean
+}
+
+function buildTimeline(order: Order): TimelineStep[] {
+  const steps: TimelineStep[] = [
+    {
+      label: 'Created',
+      timestamp: order.created_at,
+      active: order.status === 'pending',
+      completed: true,
+    },
+    {
+      label: 'Confirmed',
+      timestamp: order.status !== 'pending' && order.status !== 'cancelled' ? order.updated_at : null,
+      active: order.status === 'confirmed',
+      completed: ['confirmed', 'rolling', 'in_progress', 'completed'].includes(order.status),
+    },
+    {
+      label: 'Assigned',
+      timestamp: order.booster_id ? order.updated_at : null,
+      active: order.status === 'rolling',
+      completed: ['in_progress', 'completed'].includes(order.status) && !!order.booster_id,
+    },
+    {
+      label: 'In Progress',
+      timestamp: order.status === 'in_progress' || order.status === 'completed' ? order.updated_at : null,
+      active: order.status === 'in_progress',
+      completed: order.status === 'completed',
+    },
+  ]
+
+  if (order.status === 'cancelled') {
+    steps.push({
+      label: 'Cancelled',
+      timestamp: order.updated_at,
+      active: true,
+      completed: false,
+      cancelled: true,
+    })
+  } else {
+    steps.push({
+      label: 'Completed',
+      timestamp: order.completed_at,
+      active: false,
+      completed: order.status === 'completed',
+    })
+  }
+
+  return steps
+}
+
+// ---------------------------------------------------------------------------
+// Detail row helper (consistent with other refactored tabs)
+// ---------------------------------------------------------------------------
+
+function DetailRow({
+  label,
+  value,
+  children,
+  mono,
+  gold,
+  green,
+  className,
+}: {
+  label: string
+  value?: string
+  children?: React.ReactNode
+  mono?: boolean
+  gold?: boolean
+  green?: boolean
+  className?: string
+}) {
+  const valueClass = className ?? (gold ? 'text-wow-gold' : green ? 'text-green-400' : 'text-white')
+  return (
+    <div className="flex justify-between items-center">
+      <span className="text-gray-400 text-sm">{label}</span>
+      {children ?? <span className={`text-sm ${mono ? 'font-mono' : ''} ${valueClass}`}>{value}</span>}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
 export default function OrdersTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const { addToast } = useToast()
+
+  // Panel & UI state
   const [statusFilter, setStatusFilter] = useState<string>('')
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [assigningOrder, setAssigningOrder] = useState<Order | null>(null)
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null)
+  const [panelOrder, setPanelOrder] = useState<Order | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
+  const [showPaymentForm, setShowPaymentForm] = useState(false)
+  const [showAssignForm, setShowAssignForm] = useState(false)
+
+  // -------------------------------------------------------------------------
+  // Queries
+  // -------------------------------------------------------------------------
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({
     queryKey: ['admin-orders', statusFilter],
@@ -59,25 +154,49 @@ export default function OrdersTab() {
   })
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
-    queryKey: ['booster-recommendations', assigningOrder?.id],
-    queryFn: () => operationsApi.getBoosterRecommendations(assigningOrder!.id),
-    enabled: !!assigningOrder,
+    queryKey: ['booster-recommendations', panelOrder?.id],
+    queryFn: () => operationsApi.getBoosterRecommendations(panelOrder!.id),
+    enabled: !!panelOrder && showAssignForm,
   })
 
-  const updateOrderMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { status?: string } }) =>
-      ordersApi.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
-    },
-  })
+  const orders: Order[] = ordersData?.data?.orders || []
+  const boosters: User[] = boostersData?.data || []
+  const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
+
+  // -------------------------------------------------------------------------
+  // Sync panel order from fresh data after mutations
+  // -------------------------------------------------------------------------
+
+  useEffect(() => {
+    if (!panelOrder) return
+    const fresh = orders.find((o) => o.id === panelOrder.id)
+    if (fresh) {
+      setPanelOrder(fresh)
+    }
+  }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // -------------------------------------------------------------------------
+  // Cross-page invalidation helper
+  // -------------------------------------------------------------------------
+
+  function invalidateAll() {
+    queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+    queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+    queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+  }
+
+  // -------------------------------------------------------------------------
+  // Mutations
+  // -------------------------------------------------------------------------
 
   const completeOrderMutation = useMutation({
     mutationFn: (id: string) => ordersApi.complete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+      invalidateAll()
+      addToast({ type: 'success', title: 'Order completed' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Complete failed', message: error.message })
     },
   })
 
@@ -88,8 +207,12 @@ export default function OrdersTab() {
         type: 'payment',
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-      setSelectedOrder(null)
+      invalidateAll()
+      setShowPaymentForm(false)
+      addToast({ type: 'success', title: 'Payment recorded' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Payment failed', message: error.message })
     },
   })
 
@@ -97,14 +220,184 @@ export default function OrdersTab() {
     mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
       adminApi.assignBooster(orderId, boosterId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-      setAssigningOrder(null)
+      invalidateAll()
+      setShowAssignForm(false)
+      addToast({ type: 'success', title: 'Booster assigned' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Assign failed', message: error.message })
     },
   })
 
-  const orders: Order[] = ordersData?.data?.orders || []
-  const boosters: User[] = boostersData?.data || []
-  const boosterMap = new Map(boosters.map(b => [b.id, b]))
+  const cancelOrderMutation = useMutation({
+    mutationFn: (id: string) =>
+      ordersApi.update(id, { status: 'cancelled' }),
+    onSuccess: () => {
+      invalidateAll()
+      setCancelTarget(null)
+      addToast({ type: 'success', title: 'Order cancelled' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Cancel failed', message: error.message })
+    },
+  })
+
+  // -------------------------------------------------------------------------
+  // DataTable columns
+  // -------------------------------------------------------------------------
+
+  const columns: Column<Order>[] = useMemo(
+    () => [
+      {
+        key: 'order_number',
+        header: 'ID',
+        sortable: true,
+        render: (row) => <span className="font-mono text-sm">{row.order_number}</span>,
+        csvValue: (row) => row.order_number,
+      },
+      {
+        key: 'service_name',
+        header: 'Service',
+        sortable: true,
+        render: (row) => (
+          <span className="text-sm">{row.service_name ?? 'Unknown'}</span>
+        ),
+        csvValue: (row) => row.service_name ?? '',
+      },
+      {
+        key: 'customer_discord_username',
+        header: 'Customer',
+        sortable: true,
+        render: (row) => (
+          <div className="flex items-center space-x-2">
+            {row.customer_discord_avatar && (
+              <img src={row.customer_discord_avatar} alt="" className="w-6 h-6 rounded-full" />
+            )}
+            <span className="text-sm">{row.customer_discord_username || 'Unknown'}</span>
+          </div>
+        ),
+        csvValue: (row) => row.customer_discord_username ?? '',
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        sortable: true,
+        render: (row) => {
+          const cfg = statusConfig[row.status]
+          const assemblyCfg = row.assembly_status ? assemblyStatusConfig[row.assembly_status] : null
+          return (
+            <div className="flex flex-col gap-1">
+              <span className={`px-2 py-0.5 rounded text-xs font-medium inline-block w-fit ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
+                {cfg?.label ?? row.status}
+              </span>
+              {assemblyCfg && (
+                <span className={`px-2 py-0.5 rounded text-xs inline-block w-fit ${assemblyCfg.bg} ${assemblyCfg.color}`}>
+                  {assemblyCfg.label}
+                </span>
+              )}
+            </div>
+          )
+        },
+        csvValue: (row) => row.status,
+      },
+      {
+        key: 'booster_id',
+        header: 'Booster',
+        sortable: false,
+        render: (row) => {
+          if (isMultiBoosterOrder(row)) {
+            const filled = getFilledBoosterCount(row)
+            return (
+              <span className="px-2 py-0.5 rounded text-xs bg-purple-500/20 text-purple-400 font-medium">
+                {filled}/{row.required_boosters} boosters
+              </span>
+            )
+          }
+          if (row.booster_id) {
+            const b = boosterMap.get(row.booster_id)
+            return (
+              <div className="flex items-center space-x-2">
+                {b?.discord_avatar && (
+                  <img src={b.discord_avatar} alt="" className="w-5 h-5 rounded-full" />
+                )}
+                <span className="text-blue-400 text-sm">{b?.discord_username ?? 'Unknown'}</span>
+              </div>
+            )
+          }
+          return <span className="text-gray-500 text-sm">Unassigned</span>
+        },
+        csvValue: (row) => {
+          if (isMultiBoosterOrder(row)) return `${getFilledBoosterCount(row)}/${row.required_boosters}`
+          return boosterMap.get(row.booster_id ?? '')?.discord_username ?? 'Unassigned'
+        },
+      },
+      {
+        key: 'created_at',
+        header: 'Date',
+        sortable: true,
+        render: (row) => <span className="text-sm text-gray-400">{formatDate(row.created_at)}</span>,
+        csvValue: (row) => row.created_at,
+      },
+    ],
+    [boosterMap],
+  )
+
+  // -------------------------------------------------------------------------
+  // Panel footer (admin actions)
+  // -------------------------------------------------------------------------
+
+  function panelFooter(order: Order) {
+    const canConfirmPayment = order.status === 'pending'
+    const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+    const canComplete = order.status === 'in_progress'
+    const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
+
+    return (
+      <div className="flex flex-wrap gap-2">
+        {canConfirmPayment && (
+          <button
+            onClick={() => setShowPaymentForm(true)}
+            className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+          >
+            <CreditCard size={14} />
+            Confirm Payment
+          </button>
+        )}
+        {canAssign && (
+          <button
+            onClick={() => setShowAssignForm(true)}
+            className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+          >
+            <UserPlus size={14} />
+            Assign Booster
+          </button>
+        )}
+        {canComplete && (
+          <button
+            onClick={() => completeOrderMutation.mutate(order.id)}
+            disabled={completeOrderMutation.isPending}
+            className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+          >
+            <CheckCircle size={14} />
+            Complete
+          </button>
+        )}
+        {canCancel && (
+          <button
+            onClick={() => setCancelTarget(order)}
+            className="text-sm border border-red-500 text-red-400 px-4 py-2 rounded font-medium hover:bg-red-500/20 transition-colors flex items-center gap-1.5 ml-auto"
+          >
+            <XCircle size={14} />
+            Cancel Order
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
 
   return (
     <>
@@ -125,363 +418,361 @@ export default function OrdersTab() {
           </select>
         </div>
 
-        {ordersLoading ? (
-          <div className="text-center py-8 text-gray-400">Loading...</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="text-left text-gray-400 border-b border-gray-700">
-                  <th className="pb-3 pr-4">Order</th>
-                  <th className="pb-3 pr-4">Customer</th>
-                  <th className="pb-3 pr-4">Character</th>
-                  <th className="pb-3 pr-4">Status</th>
-                  <th className="pb-3 pr-4">Booster</th>
-                  <th className="pb-3 pr-4">Total/Paid</th>
-                  <th className="pb-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {orders.map((order) => {
-                  const multiBooster = isMultiBoosterOrder(order)
-                  const isExpanded = expandedOrderId === order.id
-                  const filledCount = getFilledBoosterCount(order)
-                  const assemblyStyle = order.assembly_status
-                    ? assemblyStatusConfig[order.assembly_status]
-                    : null
-
-                  return (
-                    <tr key={order.id} className="border-b border-gray-800">
-                      <td className="py-4 pr-4 font-mono align-top">{order.order_number}</td>
-                      <td className="py-4 pr-4 align-top">
-                        <div className="flex items-center space-x-2">
-                          {order.customer_discord_avatar && (
-                            <img
-                              src={order.customer_discord_avatar}
-                              alt=""
-                              className="w-6 h-6 rounded-full"
-                            />
-                          )}
-                          <span>{order.customer_discord_username || 'Unknown'}</span>
-                        </div>
-                      </td>
-                      <td className="py-4 pr-4 align-top">
-                        {order.character_name}-{order.character_realm}
-                      </td>
-                      <td className="py-4 pr-4 align-top">
-                        <div className="flex flex-col gap-1.5">
-                          <span className={`px-2 py-1 rounded text-sm inline-block w-fit ${statusConfig[order.status]?.bg || 'bg-gray-400/20'} ${statusConfig[order.status]?.color || 'text-gray-400'}`}>
-                            {statusConfig[order.status]?.label || order.status}
-                          </span>
-                          {assemblyStyle && (
-                            <span className={`px-2 py-0.5 rounded text-xs inline-block w-fit ${assemblyStyle.bg} ${assemblyStyle.color}`}>
-                              {assemblyStyle.label}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-4 pr-4 align-top">
-                        {multiBooster ? (
-                          <div>
-                            <button
-                              onClick={() => setExpandedOrderId(isExpanded ? null : order.id)}
-                              className="flex items-center gap-1.5 text-sm hover:text-blue-400 transition-colors"
-                            >
-                              <span className="px-2 py-0.5 rounded text-xs bg-purple-500/20 text-purple-400 font-medium">
-                                {filledCount}/{order.required_boosters} boosters
-                              </span>
-                              <svg
-                                className={`w-3.5 h-3.5 text-gray-400 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={2}
-                              >
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                              </svg>
-                            </button>
-                            {isExpanded && (
-                              <div className="mt-3">
-                                <GroupComposition
-                                  orderBoosters={order.order_boosters || []}
-                                  requiredBoosters={order.required_boosters || 1}
-                                  assemblyStatus={order.assembly_status}
-                                  showPayouts={true}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        ) : order.booster_id ? (
-                          <div className="flex items-center space-x-2">
-                            {boosterMap.get(order.booster_id)?.discord_avatar && (
-                              <img
-                                src={boosterMap.get(order.booster_id)?.discord_avatar || ''}
-                                alt=""
-                                className="w-6 h-6 rounded-full"
-                              />
-                            )}
-                            <span className="text-blue-400">
-                              {boosterMap.get(order.booster_id)?.discord_username || 'Unknown'}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-gray-500">Unassigned</span>
-                        )}
-                      </td>
-                      <td className="py-4 pr-4 align-top">
-                        <div className={isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}>
-                          {formatOrderPrice(order)}
-                        </div>
-                        <div className="text-xs text-gray-400">
-                          Paid: {formatGold(order.gold_paid)}g
-                        </div>
-                      </td>
-                      <td className="py-4 align-top">
-                        <div className="flex space-x-2">
-                          {order.status === 'pending' && isCustomOrder(order) && (
-                            <button
-                              onClick={() => setSelectedOrder(order)}
-                              className="text-xs bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded"
-                            >
-                              Set Price
-                            </button>
-                          )}
-                          {order.status === 'pending' && !isCustomOrder(order) && (
-                            <button
-                              onClick={() => setSelectedOrder(order)}
-                              className="text-xs bg-green-600 hover:bg-green-700 px-2 py-1 rounded"
-                            >
-                              Confirm Pay
-                            </button>
-                          )}
-                          {!order.booster_id && order.status !== 'cancelled' && order.status !== 'completed' && (
-                            <button
-                              onClick={() => setAssigningOrder(order)}
-                              className="text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
-                            >
-                              Assign
-                            </button>
-                          )}
-                          {order.status === 'in_progress' && (
-                            <button
-                              onClick={() => completeOrderMutation.mutate(order.id)}
-                              className="text-xs bg-wow-gold text-black px-2 py-1 rounded"
-                            >
-                              Complete
-                            </button>
-                          )}
-                          {order.status !== 'cancelled' && order.status !== 'completed' && (
-                            <button
-                              onClick={() =>
-                                updateOrderMutation.mutate({
-                                  id: order.id,
-                                  data: { status: 'cancelled' },
-                                })
-                              }
-                              className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable<Order>
+          columns={columns}
+          data={orders}
+          isLoading={ordersLoading}
+          searchPlaceholder="Search by order, customer, or service..."
+          searchKeys={['order_number', 'customer_discord_username', 'service_name']}
+          onRowClick={setPanelOrder}
+          emptyMessage="No orders found"
+          emptyDescription="Try adjusting your status filter"
+          exportFilename="orders"
+        />
       </div>
 
-      {/* Payment Modal */}
-      {selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-wow-card rounded-lg p-6 max-w-md w-full">
-            <h2 className="text-xl font-bold mb-4">Confirm Payment</h2>
-            <p className="text-gray-400 mb-4">
-              Order: <span className="text-white">{selectedOrder.order_number}</span>
-            </p>
-            <p className="text-gray-400 mb-4">
-              Current Total: <span className="text-wow-gold">{formatGold(selectedOrder.total_gold)}g</span> |
-              Paid: <span className="text-green-400">{formatGold(selectedOrder.gold_paid)}g</span> |
-              Remaining: <span className="text-yellow-400">{formatGold(selectedOrder.total_gold - selectedOrder.gold_paid)}g</span>
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                const form = e.target as HTMLFormElement
-                const formData = new FormData(form)
-                const totalGoldValue = formData.get('total_gold') as string
-                const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
-                  order_id: selectedOrder.id,
-                  gold_amount: parseInt(formData.get('amount') as string),
-                  character_received: formData.get('character') as string,
-                  realm_received: formData.get('realm') as string,
-                }
-                if (totalGoldValue && parseInt(totalGoldValue) !== selectedOrder.total_gold) {
-                  data.total_gold = parseInt(totalGoldValue)
-                }
-                recordPaymentMutation.mutate(data)
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <label className="block text-sm mb-1">Total Gold for Order (negotiated price)</label>
-                <input
-                  type="number"
-                  name="total_gold"
-                  defaultValue={selectedOrder.total_gold}
-                  className="input"
-                  placeholder="Leave as-is or enter new total"
-                />
-                <p className="text-xs text-gray-500 mt-1">Change this if the final price differs from the original (affects booster 65% cut)</p>
+      {/* Order Detail SlidePanel */}
+      <SlidePanel
+        isOpen={panelOrder !== null}
+        onClose={() => {
+          setPanelOrder(null)
+          setShowPaymentForm(false)
+          setShowAssignForm(false)
+        }}
+        title={`Order ${panelOrder?.order_number ?? ''}`}
+        width="lg"
+        footer={panelOrder ? panelFooter(panelOrder) : undefined}
+      >
+        {panelOrder && (
+          <div className="space-y-6">
+            {/* Top row: expand button + status */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className={`px-2.5 py-1 rounded text-sm font-medium ${statusConfig[panelOrder.status]?.bg ?? 'bg-gray-400/20'} ${statusConfig[panelOrder.status]?.color ?? 'text-gray-400'}`}>
+                  {statusConfig[panelOrder.status]?.label ?? panelOrder.status}
+                </span>
+                {panelOrder.assembly_status && assemblyStatusConfig[panelOrder.assembly_status] && (
+                  <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[panelOrder.assembly_status].bg} ${assemblyStatusConfig[panelOrder.assembly_status].color}`}>
+                    {assemblyStatusConfig[panelOrder.assembly_status].label}
+                  </span>
+                )}
               </div>
-              <div>
-                <label className="block text-sm mb-1">Gold Amount Received Now</label>
-                <input
-                  type="number"
-                  name="amount"
-                  defaultValue={selectedOrder.total_gold - selectedOrder.gold_paid}
-                  className="input"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-1">Character Received</label>
-                <input type="text" name="character" className="input" required placeholder="CharacterName" />
-              </div>
-              <div>
-                <label className="block text-sm mb-1">Realm</label>
-                <input type="text" name="realm" className="input" required placeholder="Realm" />
-              </div>
-              <div className="flex space-x-3">
-                <button type="button" onClick={() => setSelectedOrder(null)} className="btn-secondary flex-1">
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary flex-1">
-                  Confirm
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Assign Booster Modal */}
-      {assigningOrder && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-          <div className="card p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <h2 className="text-xl font-bold">Assign Booster</h2>
-                <p className="text-sm text-gray-400">
-                  Order: {assigningOrder.order_number} &bull; {assigningOrder.character_name}-{assigningOrder.character_realm}
-                </p>
-              </div>
-              <button onClick={() => setAssigningOrder(null)} className="text-gray-400 hover:text-white">
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
+              <button
+                onClick={() => navigate(`/admin/orders/${panelOrder.id}`)}
+                className="p-1.5 rounded hover:bg-wow-accent/50 text-gray-400 hover:text-white transition-colors"
+                title="Open full page view"
+              >
+                <Maximize2 size={18} />
               </button>
             </div>
 
-            {/* Recommendations Info */}
-            {recommendationsData?.data && (
-              <div className="bg-midnight-deep rounded-lg p-3 mb-4 text-sm">
-                <p className="text-gray-400">
-                  Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
-                  {recommendationsData.data.service_category && (
-                    <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
-                  )}
-                </p>
-                <p className="text-gray-400">
-                  Available boosters: <span className="text-green-400">{recommendationsData.data.total_available}</span>
-                </p>
-              </div>
-            )}
-
-            {/* Recommendations List */}
-            {recommendationsLoading ? (
-              <div className="text-center py-8 text-gray-400">Loading recommendations...</div>
-            ) : recommendationsData?.data?.recommendations.length === 0 ? (
-              <div className="text-center py-8 text-gray-400">No boosters available</div>
-            ) : (
-              <div className="space-y-2">
-                <div className="text-sm text-gray-400 mb-3">
-                  Boosters ranked by score (specialty, rating, workload, availability, response time)
-                </div>
-                {recommendationsData?.data?.recommendations.map((rec, index) => (
-                  <div
-                    key={rec.booster_id}
-                    className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
-                      rec.flags.top_choice
-                        ? 'bg-green-500/10 border border-green-500/30'
-                        : rec.is_eligible
-                        ? 'bg-wow-accent hover:bg-wow-accent/80'
-                        : 'bg-gray-800/50 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3">
-                      <div className="text-lg font-bold text-gray-500 w-6">#{index + 1}</div>
-                      {rec.booster_avatar ? (
-                        <img src={rec.booster_avatar} alt="" className="w-10 h-10 rounded-full" />
-                      ) : (
-                        <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center">
-                          <span className="text-gray-400">{rec.booster_name?.[0]?.toUpperCase()}</span>
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold">{rec.booster_name}</span>
-                          {rec.flags.top_choice && (
-                            <span className="text-xs px-2 py-0.5 bg-green-500/20 text-green-400 rounded">Top Choice</span>
-                          )}
-                          {rec.flags.recommended && !rec.flags.top_choice && (
-                            <span className="text-xs px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded">Recommended</span>
-                          )}
-                          {rec.has_specialty && (
-                            <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded">Specialty</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3 text-xs text-gray-400 mt-1">
-                          <span>Score: <span className="text-white">{rec.score}</span></span>
-                          <span>Rating: <span className="text-yellow-400">{rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span></span>
-                          <span>Orders: <span className={rec.flags.capacity_warning ? 'text-orange-400' : 'text-white'}>{rec.current_orders}/{rec.max_concurrent}</span></span>
-                          {rec.is_on_shift && <span className="text-green-400">On Shift</span>}
-                        </div>
-                        {!rec.is_eligible && (
-                          <div className="text-xs text-red-400 mt-1">
-                            {rec.at_capacity && 'At capacity'}
-                            {rec.below_min_rating && 'Below minimum rating'}
-                          </div>
+            {/* Vertical Timeline */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Timeline</h3>
+              <div className="space-y-0">
+                {buildTimeline(panelOrder).map((step, idx, arr) => {
+                  const isLast = idx === arr.length - 1
+                  return (
+                    <div key={step.label} className="flex gap-3">
+                      {/* Vertical line + dot */}
+                      <div className="flex flex-col items-center">
+                        <div
+                          className={`w-3 h-3 rounded-full shrink-0 mt-0.5 ${
+                            step.cancelled
+                              ? 'bg-red-400'
+                              : step.completed
+                                ? 'bg-green-400'
+                                : step.active
+                                  ? 'bg-blue-400 animate-pulse'
+                                  : 'bg-gray-600'
+                          }`}
+                        />
+                        {!isLast && (
+                          <div className={`w-0.5 flex-1 min-h-[24px] ${step.completed ? 'bg-green-400/40' : 'bg-gray-700'}`} />
+                        )}
+                      </div>
+                      {/* Label + timestamp */}
+                      <div className="pb-4">
+                        <p className={`text-sm font-medium ${
+                          step.cancelled
+                            ? 'text-red-400'
+                            : step.completed || step.active
+                              ? 'text-white'
+                              : 'text-gray-500'
+                        }`}>
+                          {step.label}
+                        </p>
+                        {step.timestamp && (
+                          <p className="text-xs text-gray-500 mt-0.5">{formatDate(step.timestamp)}</p>
                         )}
                       </div>
                     </div>
-                    <button
-                      onClick={() => assignBoosterMutation.mutate({ orderId: assigningOrder.id, boosterId: rec.booster_id })}
-                      disabled={!rec.is_eligible || assignBoosterMutation.isPending}
-                      className={`px-4 py-2 rounded text-sm font-semibold transition-colors ${
-                        rec.is_eligible
-                          ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                          : 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {assignBoosterMutation.isPending ? 'Assigning...' : 'Assign'}
-                    </button>
-                  </div>
-                ))}
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Order Details */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Details</h3>
+              <div className="space-y-3">
+                <DetailRow label="Service" value={panelOrder.service_name ?? 'Unknown'} />
+                <DetailRow label="Character" value={`${panelOrder.character_name}-${panelOrder.character_realm}`} />
+                <DetailRow label="Faction" value={panelOrder.faction.toUpperCase()} />
+                <DetailRow label="Region" value={panelOrder.region.toUpperCase()} />
+                {panelOrder.notes && <DetailRow label="Notes" value={panelOrder.notes} />}
+              </div>
+            </div>
+
+            {/* Price Summary */}
+            <div>
+              <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Financials</h3>
+              <div className="space-y-3">
+                <DetailRow label="Total Price" value={formatOrderPrice(panelOrder)} gold={!isCustomOrder(panelOrder)} className={isCustomOrder(panelOrder) ? 'text-purple-400' : undefined} />
+                <DetailRow label="Gold Paid" value={`${formatGold(panelOrder.gold_paid)}g`} green />
+                <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}g`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />
+                <DetailRow label="Booster" value={
+                  panelOrder.booster_id
+                    ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'
+                    : 'Unassigned'
+                } />
+              </div>
+            </div>
+
+            {/* GroupComposition for multi-booster orders */}
+            {isMultiBoosterOrder(panelOrder) && (
+              <GroupComposition
+                orderBoosters={panelOrder.order_boosters || []}
+                requiredBoosters={panelOrder.required_boosters || 1}
+                assemblyStatus={panelOrder.assembly_status}
+                showPayouts={true}
+              />
+            )}
+
+            {/* Per-booster payment breakdown */}
+            {panelOrder.order_boosters && panelOrder.order_boosters.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Booster Payments</h3>
+                <div className="space-y-2">
+                  {panelOrder.order_boosters
+                    .filter((b) => b.status.toLowerCase() !== 'declined')
+                    .map((ob) => (
+                      <div key={ob.id} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
+                        <div className="flex items-center space-x-2">
+                          {ob.booster_discord_avatar && (
+                            <img src={ob.booster_discord_avatar} alt="" className="w-6 h-6 rounded-full" />
+                          )}
+                          <span className="text-sm">{ob.booster_discord_username ?? 'Unknown'}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {ob.payout_amount != null && (
+                            <span className="text-sm text-wow-gold font-medium">
+                              {formatGold(ob.payout_amount)}g
+                            </span>
+                          )}
+                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                            ob.payment_status === 'paid'
+                              ? 'bg-green-500/20 text-green-400'
+                              : 'bg-red-500/20 text-red-400'
+                          }`}>
+                            {ob.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </div>
               </div>
             )}
 
-            <div className="flex justify-end mt-6">
-              <button onClick={() => setAssigningOrder(null)} className="btn-secondary">
-                Cancel
-              </button>
-            </div>
+            {/* Inline Payment Form */}
+            {showPaymentForm && (
+              <div className="border border-gray-700 rounded-lg p-4">
+                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Record Payment</h3>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const form = e.target as HTMLFormElement
+                    const formData = new FormData(form)
+                    const totalGoldValue = formData.get('total_gold') as string
+                    const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
+                      order_id: panelOrder.id,
+                      gold_amount: parseInt(formData.get('amount') as string),
+                      character_received: formData.get('character') as string,
+                      realm_received: formData.get('realm') as string,
+                    }
+                    if (totalGoldValue && parseInt(totalGoldValue) !== panelOrder.total_gold) {
+                      data.total_gold = parseInt(totalGoldValue)
+                    }
+                    recordPaymentMutation.mutate(data)
+                  }}
+                  className="space-y-3"
+                >
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Total Gold for Order</label>
+                    <input
+                      type="number"
+                      name="total_gold"
+                      defaultValue={panelOrder.total_gold}
+                      className="input w-full"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster 65% cut)</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
+                    <input
+                      type="number"
+                      name="amount"
+                      defaultValue={panelOrder.total_gold - panelOrder.gold_paid}
+                      className="input w-full"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Character Received</label>
+                    <input type="text" name="character" className="input w-full" required placeholder="CharacterName" />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Realm</label>
+                    <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPaymentForm(false)}
+                      className="flex-1 text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={recordPaymentMutation.isPending}
+                      className="flex-1 text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+                    >
+                      {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Inline Assign Booster Form */}
+            {showAssignForm && (
+              <div className="border border-gray-700 rounded-lg p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Assign Booster</h3>
+                  <button
+                    onClick={() => setShowAssignForm(false)}
+                    className="text-xs text-gray-400 hover:text-white transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                {/* Recommendations Info */}
+                {recommendationsData?.data && (
+                  <div className="bg-midnight-deep rounded-lg p-3 mb-3 text-sm">
+                    <p className="text-gray-400">
+                      Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
+                      {recommendationsData.data.service_category && (
+                        <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
+                      )}
+                    </p>
+                    <p className="text-gray-400">
+                      Available: <span className="text-green-400">{recommendationsData.data.total_available}</span>
+                    </p>
+                  </div>
+                )}
+
+                {recommendationsLoading ? (
+                  <div className="space-y-2">
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <div key={i} className="h-16 bg-wow-accent/50 animate-pulse rounded-lg" />
+                    ))}
+                  </div>
+                ) : recommendationsData?.data?.recommendations.length === 0 ? (
+                  <div className="text-center py-6 text-gray-400 text-sm">No boosters available</div>
+                ) : (
+                  <div className="space-y-2 max-h-[400px] overflow-y-auto">
+                    {recommendationsData?.data?.recommendations.map((rec, index) => (
+                      <div
+                        key={rec.booster_id}
+                        className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
+                          rec.flags.top_choice
+                            ? 'bg-green-500/10 border border-green-500/30'
+                            : rec.is_eligible
+                              ? 'bg-wow-accent hover:bg-wow-accent/80'
+                              : 'bg-gray-800/50 opacity-60'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-3 min-w-0">
+                          <div className="text-sm font-bold text-gray-500 w-5 shrink-0">#{index + 1}</div>
+                          {rec.booster_avatar ? (
+                            <img src={rec.booster_avatar} alt="" className="w-8 h-8 rounded-full shrink-0" />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
+                              <span className="text-gray-400 text-sm">{rec.booster_name?.[0]?.toUpperCase()}</span>
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-sm truncate">{rec.booster_name}</span>
+                              {rec.flags.top_choice && (
+                                <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">Top</span>
+                              )}
+                              {rec.has_specialty && (
+                                <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Spec</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
+                              <span>Score: {rec.score}</span>
+                              <span>Rating: {rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span>
+                              <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders}/{rec.max_concurrent}</span>
+                            </div>
+                            {!rec.is_eligible && (
+                              <div className="text-xs text-red-400 mt-0.5">
+                                {rec.at_capacity && 'At capacity'}
+                                {rec.below_min_rating && 'Below min rating'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => assignBoosterMutation.mutate({ orderId: panelOrder.id, boosterId: rec.booster_id })}
+                          disabled={!rec.is_eligible || assignBoosterMutation.isPending}
+                          className={`px-3 py-1.5 rounded text-xs font-semibold shrink-0 transition-colors ${
+                            rec.is_eligible
+                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                              : 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {assignBoosterMutation.isPending ? '...' : 'Assign'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </SlidePanel>
+
+      {/* Cancel Confirmation */}
+      <ConfirmAction
+        isOpen={cancelTarget !== null}
+        onConfirm={() => {
+          if (cancelTarget) {
+            cancelOrderMutation.mutate(cancelTarget.id)
+          }
+        }}
+        onCancel={() => setCancelTarget(null)}
+        title="Cancel Order"
+        message={`Are you sure you want to cancel order ${cancelTarget?.order_number ?? ''}? This action cannot be undone.`}
+        confirmLabel="Cancel Order"
+        variant="danger"
+        requireConfirmText="CANCEL"
+        isPending={cancelOrderMutation.isPending}
+      />
     </>
   )
 }
