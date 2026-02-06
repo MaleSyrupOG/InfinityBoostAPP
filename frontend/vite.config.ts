@@ -18,25 +18,15 @@ export default defineConfig({
     // Code splitting configuration for optimal bundle sizes
     rollupOptions: {
       output: {
-        manualChunks: {
-          // Vendor chunks - split large dependencies
-          'vendor-react': ['react', 'react-dom', 'react-router'],
-          'vendor-utils': ['axios', '@tanstack/react-query'],
-          // Feature chunks - split by feature area
-          'admin': [
-            './src/components/admin/AdminLayout.tsx',
-          ],
-          'booster': [
-            './src/pages/BoosterDashboard.tsx',
-          ],
-          'customer': [
-            './src/pages/Dashboard.tsx',
-            './src/pages/OrderLookup.tsx',
-          ],
-          'marketing': [
-            './src/pages/Bundles.tsx',
-            './src/pages/Affiliate.tsx',
-          ],
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-dom') || id.includes('react-router') || id.includes('/react/')) {
+              return 'vendor-react'
+            }
+            if (id.includes('axios') || id.includes('@tanstack/react-query')) {
+              return 'vendor-utils'
+            }
+          }
         },
       },
     },
