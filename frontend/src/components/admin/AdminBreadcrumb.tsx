@@ -46,8 +46,8 @@ function AdminBreadcrumb() {
   const routeInfo = ROUTE_MAP[pathname] ?? deriveFromPathname(pathname)
 
   return (
-    <div className="px-6 py-3 border-b border-wow-accent/30">
-      <div className="flex items-center gap-2 text-sm text-gray-400 mb-1">
+    <div className="px-6 py-2 border-b border-wow-accent/30">
+      <div className="flex items-center gap-2 text-xs text-gray-400">
         <span>Admin</span>
         {routeInfo.breadcrumb.map((segment, index) => (
           <span key={segment} className="flex items-center gap-2">
@@ -64,7 +64,6 @@ function AdminBreadcrumb() {
           </span>
         ))}
       </div>
-      <h1 className="text-lg font-semibold text-white">{routeInfo.title}</h1>
     </div>
   )
 }

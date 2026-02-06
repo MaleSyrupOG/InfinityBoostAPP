@@ -205,18 +205,8 @@ function AdminSidebar({
           collapsed ? 'w-16' : 'w-64',
         ].join(' ')}
       >
-        {/* Logo area */}
-        <div
-          className={[
-            'flex items-center border-b border-wow-accent/30 h-14 shrink-0',
-            collapsed ? 'justify-center px-2' : 'justify-between px-4',
-          ].join(' ')}
-        >
-          {!collapsed && (
-            <span className="text-wow-gold font-bold text-lg tracking-tight">
-              Infinity Boost
-            </span>
-          )}
+        {/* Collapse toggle */}
+        <div className="flex items-center justify-center border-b border-wow-accent/30 h-14 shrink-0 px-2">
           <button
             type="button"
             onClick={onToggleCollapse}
