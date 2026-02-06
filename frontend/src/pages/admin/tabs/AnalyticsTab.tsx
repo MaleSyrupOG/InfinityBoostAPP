@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
+import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
+import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
+import { PeakHoursHeatmap } from '../../../components/admin/charts/PeakHoursHeatmap'
 
 function ChartSkeleton({ height = 'h-[200px]' }: { height?: string }) {
   return (
@@ -142,29 +145,10 @@ export default function AnalyticsTab() {
             </div>
           </div>
 
-          {/* Daily Revenue Chart (simple bar chart) */}
+          {/* Daily Revenue Chart */}
           <div className="mt-4">
             <h4 className="text-sm text-gray-400 mb-2">Daily Revenue</h4>
-            <div className="flex items-end h-40 gap-1 overflow-x-auto">
-              {revenueData.data.daily.slice(-30).map((day) => {
-                const maxRevenue = Math.max(...revenueData.data.daily.map(d => d.revenue))
-                const height = maxRevenue > 0 ? (day.revenue / maxRevenue) * 100 : 0
-                return (
-                  <div
-                    key={day.date}
-                    className="flex-1 min-w-[8px] group relative"
-                  >
-                    <div
-                      className="bg-wow-gold/80 hover:bg-wow-gold rounded-t transition-all"
-                      style={{ height: `${height}%`, minHeight: day.revenue > 0 ? '4px' : '0' }}
-                    />
-                    <div className="opacity-0 group-hover:opacity-100 absolute bottom-full left-1/2 -translate-x-1/2 mb-1 bg-black/90 text-xs px-2 py-1 rounded whitespace-nowrap z-10">
-                      {day.date}: {day.revenue.toLocaleString()}g
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+            <RevenueChart data={revenueData.data.daily} />
           </div>
         </div>
       ) : null}
@@ -176,29 +160,8 @@ export default function AnalyticsTab() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Top Services */}
           <div className="card p-6">
-            <h3 className="text-lg font-bold mb-4">Top Services</h3>
-            <div className="space-y-3">
-              {servicePopularityData.data.services.slice(0, 10).map((service, i) => (
-                <div key={service.service_id} className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className={`text-lg font-bold ${i < 3 ? 'text-wow-gold' : 'text-gray-500'}`}>
-                      #{i + 1}
-                    </span>
-                    <div>
-                      <div className="font-medium">{service.name}</div>
-                      <div className="text-xs text-gray-500">{service.category}</div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-sm text-wow-gold">{service.total_revenue.toLocaleString()}g</div>
-                    <div className="text-xs text-gray-400">{service.total_orders} orders</div>
-                  </div>
-                </div>
-              ))}
-              {servicePopularityData.data.services.length === 0 && (
-                <p className="text-gray-400 text-center py-4">No service data</p>
-              )}
-            </div>
+            <h3 className="text-lg font-bold mb-4">Top Services by Revenue</h3>
+            <ServicePopularityChart services={servicePopularityData.data.services} />
           </div>
 
           {/* Category Breakdown */}
@@ -263,48 +226,9 @@ export default function AnalyticsTab() {
             </div>
           </div>
 
-          {/* Hourly Distribution */}
-          <h4 className="text-sm text-gray-400 mb-2">Orders by Hour</h4>
-          <div className="flex items-end h-32 gap-1 mb-6">
-            {peakHoursData.data.by_hour.map((hour) => {
-              const maxOrders = Math.max(...peakHoursData.data.by_hour.map(h => h.orders))
-              const height = maxOrders > 0 ? (hour.orders / maxOrders) * 100 : 0
-              return (
-                <div
-                  key={hour.hour}
-                  className="flex-1 group relative"
-                  title={`${hour.hour_label}: ${hour.orders} orders`}
-                >
-                  <div
-                    className="bg-blue-500/80 hover:bg-blue-500 rounded-t transition-all"
-                    style={{ height: `${height}%`, minHeight: hour.orders > 0 ? '4px' : '0' }}
-                  />
-                  <div className="text-[10px] text-gray-500 text-center mt-1">
-                    {hour.hour % 4 === 0 ? hour.hour_label.slice(0, 2) : ''}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Day of Week Distribution */}
-          <h4 className="text-sm text-gray-400 mb-2">Orders by Day</h4>
-          <div className="flex items-end h-24 gap-2">
-            {peakHoursData.data.by_day.map((day) => {
-              const maxOrders = Math.max(...peakHoursData.data.by_day.map(d => d.orders))
-              const height = maxOrders > 0 ? (day.orders / maxOrders) * 100 : 0
-              return (
-                <div key={day.day} className="flex-1 text-center">
-                  <div
-                    className="bg-purple-500/80 hover:bg-purple-500 rounded-t transition-all mx-auto"
-                    style={{ height: `${height}%`, minHeight: day.orders > 0 ? '4px' : '0', width: '80%' }}
-                  />
-                  <div className="text-xs text-gray-400 mt-1">{day.day_name.slice(0, 3)}</div>
-                  <div className="text-xs text-gray-500">{day.orders}</div>
-                </div>
-              )
-            })}
-          </div>
+          {/* Orders Heatmap */}
+          <h4 className="text-sm text-gray-400 mb-2">Orders by Day & Hour</h4>
+          <PeakHoursHeatmap data={peakHoursData.data.heatmap} />
         </div>
       ) : null}
 
