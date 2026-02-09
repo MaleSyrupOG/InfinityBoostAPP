@@ -7,6 +7,21 @@ body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
+h1, h2 {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+/* Subtle dot grid background texture */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(165, 180, 252, 0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
 .btn-primary {
   @apply bg-wow-gold text-black font-bold py-2 px-4 rounded hover:bg-yellow-400 transition-colors;
 }
@@ -229,6 +244,150 @@ body {
   text-shadow: 0 0 20px rgba(255, 209, 0, 0.4), 0 0 40px rgba(255, 209, 0, 0.2);
 }
 
+/* Text shimmer animation (gold-to-white cycling gradient) */
+@keyframes text-shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+.text-shimmer {
+  background: linear-gradient(
+    90deg,
+    #FFD100 0%,
+    #fff 25%,
+    #FFD100 50%,
+    #fff 75%,
+    #FFD100 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: text-shimmer 4s linear infinite;
+}
+
+/* Scroll reveal animations */
+.scroll-hidden {
+  opacity: 0;
+  transform: translateY(30px);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+.scroll-hidden.from-left {
+  transform: translateX(-30px);
+}
+
+.scroll-hidden.from-right {
+  transform: translateX(30px);
+}
+
+.scroll-hidden.from-fade {
+  transform: none;
+}
+
+.scroll-revealed {
+  opacity: 1;
+  transform: translateY(0) translateX(0);
+  transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+}
+
+/* Card interactive hover effect */
+.card-interactive {
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.card-interactive:hover {
+  transform: scale(1.025) translateY(-2px);
+}
+
+/* Rarity border system */
+.rarity-common {
+  border-color: rgba(156, 163, 175, 0.3);
+}
+
+.rarity-common:hover {
+  border-color: rgba(156, 163, 175, 0.6);
+  box-shadow: 0 0 15px rgba(156, 163, 175, 0.1);
+}
+
+.rarity-rare {
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+.rarity-rare:hover {
+  border-color: rgba(96, 165, 250, 0.6);
+  box-shadow: 0 0 20px rgba(96, 165, 250, 0.15);
+}
+
+.rarity-epic {
+  border-color: rgba(168, 85, 247, 0.3);
+}
+
+.rarity-epic:hover {
+  border-color: rgba(168, 85, 247, 0.6);
+  box-shadow: 0 0 25px rgba(168, 85, 247, 0.2);
+}
+
+.rarity-legendary {
+  border-color: rgba(255, 209, 0, 0.4);
+}
+
+.rarity-legendary:hover {
+  border-color: rgba(255, 209, 0, 0.7);
+  box-shadow: 0 0 30px rgba(255, 209, 0, 0.25);
+}
+
+/* Category-specific glow classes */
+.glow-mythicplus:hover {
+  box-shadow: 0 0 20px rgba(255, 209, 0, 0.15);
+}
+
+.glow-raid:hover {
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.15);
+}
+
+.glow-pvp:hover {
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.15);
+}
+
+.glow-leveling:hover {
+  box-shadow: 0 0 20px rgba(96, 165, 250, 0.15);
+}
+
+/* Pulse glow for savings badges */
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(34, 197, 94, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(34, 197, 94, 0.5), 0 0 40px rgba(34, 197, 94, 0.2);
+  }
+}
+
+.pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Live indicator green pulse dot */
+@keyframes live-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(1.5);
+  }
+}
+
+.live-dot {
+  animation: live-pulse 1.5s ease-in-out infinite;
+}
+
 /* Staggered entrance animations */
 @keyframes fade-in-up {
   from {
@@ -290,6 +449,40 @@ body {
   inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
   animation: shimmer-sweep 0.8s ease-in-out;
+}
+
+/* Infinity Loader Animations */
+@keyframes infinity-draw {
+  0% {
+    stroke-dashoffset: 300;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes infinity-glow {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.infinity-draw-path {
+  stroke-dasharray: 150;
+  stroke-dashoffset: 300;
+  animation: infinity-draw 2s ease-in-out infinite;
+}
+
+.infinity-glow-path {
+  animation: infinity-glow 2s ease-in-out infinite;
+  opacity: 0.3;
+}
+
+.infinity-loader {
+  display: inline-block;
 }
 
 /* Step connector line for How It Works */

@@ -4,6 +4,7 @@ import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold, formatDate, getStatusColor } from './shared/advertiserHelpers'
 import type { AdvertiserOrder } from '../../services/api'
+import EmptyState from '../../components/EmptyState'
 
 function MyOrdersPage() {
   const { isAuthenticated, user } = useAuth()
@@ -43,9 +44,11 @@ function MyOrdersPage() {
       {ordersLoading ? (
         <div className="text-center py-8 text-gray-400">Loading orders...</div>
       ) : orders.length === 0 ? (
-        <div className="text-center py-8 text-gray-400">
-          No orders found. Create your first order!
-        </div>
+        <EmptyState
+          variant="orders"
+          title="No Orders Found"
+          description="You haven't created any orders yet. Create your first order to get started!"
+        />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full">

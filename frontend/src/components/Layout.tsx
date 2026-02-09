@@ -69,7 +69,7 @@ function Layout() {
                 <img
                   src="/logo.png"
                   alt="Infinity Boost"
-                  className="w-8 h-8 sm:w-10 sm:h-10"
+                  className="w-8 h-8 sm:w-10 sm:h-10 transition-transform duration-500 hover:rotate-[360deg]"
                 />
                 <div className="flex items-center space-x-1">
                   <span className="text-wow-gold text-xl sm:text-2xl font-bold">Infinity</span>
@@ -347,11 +347,10 @@ function Layout() {
         )}
       </main>
 
-      {/* Footer Divider */}
-      <div className="midnight-divider" />
-
       {/* Footer */}
-      <footer className="bg-wow-card border-t border-midnight-purple/20 pt-10 pb-6">
+      <footer className="relative border-t border-midnight-purple/20 pt-8 pb-5" style={{ background: 'linear-gradient(180deg, #0c0b1a 0%, #080812 100%)' }}>
+        {/* Gradient top-border accent */}
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-midnight-purple to-transparent" />
         <div className="container mx-auto px-4">
           {/* 4-column grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 mb-8">

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { marketingApi } from '../services/api'
 import BundleCard from '../components/BundleCard'
 import { SEO } from '../components/SEO'
+import InfinityLoader from '../components/InfinityLoader'
 
 function Bundles() {
   const { data, isLoading } = useQuery({
@@ -31,8 +32,8 @@ function Bundles() {
         </div>
 
         {isLoading ? (
-          <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-wow-gold mx-auto mb-4"></div>
+          <div className="text-center py-12 flex flex-col items-center gap-4">
+            <InfinityLoader size="lg" color="gold" />
             <p className="text-gray-400">Loading bundles...</p>
           </div>
         ) : bundles.length === 0 ? (

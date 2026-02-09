@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { formatGold } from './shared/boosterHelpers'
 import OrderDetailPanel from './shared/OrderDetailPanel'
+import EmptyState from '../../components/EmptyState'
 
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
@@ -76,10 +77,11 @@ export default function MyOrdersPage() {
           )}
 
           {!myOrdersLoading && myOrdersInProgress.length === 0 && myOrdersCompleted.length === 0 && (
-            <div className="text-center py-8 text-gray-400">
-              <div className="text-4xl mb-2">{'\uD83D\uDCCB'}</div>
-              <p>No active orders assigned to you</p>
-            </div>
+            <EmptyState
+              variant="orders"
+              title="No Orders Yet"
+              description="No active orders assigned to you. Roll for orders to get started!"
+            />
           )}
 
           <div className="space-y-3">
@@ -168,10 +170,12 @@ export default function MyOrdersPage() {
       {/* Order Details & Actions */}
       <div className="lg:col-span-2">
         {!selectedOrder ? (
-          <div className="card p-8 text-center">
-            <div className="text-4xl mb-4">{'\uD83D\uDC48'}</div>
-            <h3 className="text-lg font-bold mb-2">Select an Order</h3>
-            <p className="text-gray-400">Click on an order to view details and take action</p>
+          <div className="card p-8">
+            <EmptyState
+              variant="generic"
+              title="Select an Order"
+              description="Click on an order from the list to view details and take action"
+            />
           </div>
         ) : (
           <OrderDetailPanel

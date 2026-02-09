@@ -4,6 +4,7 @@ import { marketingApi, AffiliateProfile } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
+import InfinityLoader from '../components/InfinityLoader'
 
 const affiliateSEO = (
   <SEO
@@ -171,8 +172,8 @@ function Affiliate() {
   if (isLoading) {
     return (
       <div className="py-12">
-        <div className="container mx-auto px-4 text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-wow-gold mx-auto"></div>
+        <div className="container mx-auto px-4 flex flex-col items-center gap-4">
+          <InfinityLoader size="lg" color="gold" />
         </div>
       </div>
     )

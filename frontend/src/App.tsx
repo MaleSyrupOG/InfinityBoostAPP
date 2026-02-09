@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router'
 import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
+import InfinityLoader from './components/InfinityLoader'
 
 // Lazy load pages for better initial load performance
 const Home = lazy(() => import('./pages/Home'))
@@ -50,11 +51,11 @@ const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
 const StatsTab = lazy(() => import('./pages/admin/tabs/StatsTab'))
 const OrderDetail = lazy(() => import('./pages/admin/OrderDetail'))
 
-// Loading spinner for lazy-loaded components
 function PageLoader() {
   return (
-    <div className="min-h-[50vh] flex items-center justify-center">
-      <div className="text-wow-gold text-xl animate-pulse">Loading...</div>
+    <div className="min-h-[50vh] flex flex-col items-center justify-center gap-4">
+      <InfinityLoader size="lg" color="gold" />
+      <span className="text-midnight-silver/60 text-sm">Loading...</span>
     </div>
   )
 }

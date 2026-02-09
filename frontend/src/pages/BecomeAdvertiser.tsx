@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../services/api'
 import { SEO } from '../components/SEO'
+import InfinityLoader from '../components/InfinityLoader'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -138,8 +139,10 @@ function BecomeAdvertiser() {
       <div className="py-12">
         <div className="container mx-auto px-4 text-center">
           <div className="card p-8">
-            <div className="animate-spin w-12 h-12 border-4 border-purple-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-            <p className="text-gray-400">Checking application status...</p>
+            <div className="flex flex-col items-center gap-4">
+              <InfinityLoader size="lg" color="purple" />
+              <p className="text-gray-400">Checking application status...</p>
+            </div>
           </div>
         </div>
       </div>

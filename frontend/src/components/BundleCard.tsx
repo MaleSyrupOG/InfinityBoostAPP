@@ -24,7 +24,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
   const savings = originalPrice - bundle.price
 
   return (
-    <div className="card p-4 hover:border-wow-gold/50 transition-colors group flex flex-col min-h-[420px]">
+    <div className="card card-interactive p-4 hover:border-wow-gold/50 transition-colors group flex flex-col min-h-[420px]">
       {/* Bundle Image */}
       {bundle.image_url ? (
         <div className="relative h-32 mb-4 rounded-lg overflow-hidden">

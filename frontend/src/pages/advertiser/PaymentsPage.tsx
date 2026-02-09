@@ -4,6 +4,7 @@ import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold, formatDate } from './shared/advertiserHelpers'
 import type { AdvertiserPayment } from '../../services/api'
+import EmptyState from '../../components/EmptyState'
 
 function PaymentsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -130,9 +131,11 @@ function PaymentsPage() {
           )}
 
           {(!payments?.pending?.length && !payments?.confirmed?.length) && (
-            <div className="text-center py-8 text-gray-400">
-              No payment history yet.
-            </div>
+            <EmptyState
+              variant="earnings"
+              title="No Payments Yet"
+              description="Your payment history will appear here once you start receiving payments."
+            />
           )}
 
           {/* Total Earned */}

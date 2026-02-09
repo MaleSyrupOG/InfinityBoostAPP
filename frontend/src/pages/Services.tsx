@@ -4,7 +4,9 @@ import { servicesApi, marketingApi, ordersApi, Service, Bundle } from '../servic
 import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
+import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
+import InfinityLoader from '../components/InfinityLoader'
 import { useNavigate } from 'react-router'
 
 // Available games - image path relative to public folder
@@ -714,10 +716,7 @@ ${customOrderForm.description}
                 >
                   {customOrderSubmitting ? (
                     <span className="flex items-center justify-center gap-2">
-                      <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                      </svg>
+                      <InfinityLoader size="sm" color="gold" />
                       Submitting...
                     </span>
                   ) : (
@@ -746,55 +745,17 @@ ${customOrderForm.description}
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
               {filteredServices.map((service) => (
-                <div
+                <ServiceCard
                   key={service.id}
-                  className="card service-card-glow border border-midnight-purple/20 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-lg hover:shadow-wow-gold/10 hover:border-wow-gold/40 p-4 sm:p-6"
-                >
-                  {/* Service Image */}
-                  {service.image_url ? (
-                    <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
-                      <img
-                        src={`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}${service.image_url}`}
-                        alt={service.name}
-                        className="w-full h-32 sm:h-40 object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
-                      <span className="absolute top-2 right-2 text-xs bg-wow-accent/90 px-2 py-1 rounded">
-                        {categories.find((c) => c.id === service.category)?.name}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between mb-3 sm:mb-4">
-                      <span className="text-xl sm:text-2xl">
-                        {categories.find((c) => c.id === service.category)?.icon || '🎮'}
-                      </span>
-                      <span className="text-xs bg-wow-accent px-2 py-1 rounded">
-                        {categories.find((c) => c.id === service.category)?.name}
-                      </span>
-                    </div>
-                  )}
-
-                  <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
-                  <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">{service.description}</p>
-
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-wow-gold text-lg sm:text-xl font-bold">
-                        {formatGold(getPrice(service))}g
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {selectedRegion.toUpperCase()} Server
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => handleOrder(service)}
-                      className="btn-primary text-sm sm:text-base px-3 sm:px-4"
-                      disabled={!isAuthenticated}
-                    >
-                      {isAuthenticated ? 'Order' : 'Login'}
-                    </button>
-                  </div>
-                </div>
+                  service={service}
+                  categoryName={categories.find((c) => c.id === service.category)?.name}
+                  categoryIcon={categories.find((c) => c.id === service.category)?.icon}
+                  formattedPrice={formatGold(getPrice(service))}
+                  regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                  onOrder={handleOrder}
+                  isAuthenticated={isAuthenticated}
+                  apiUrl={import.meta.env.VITE_API_URL}
+                />
               ))}
             </div>
           </>

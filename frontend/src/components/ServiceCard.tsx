@@ -1,0 +1,96 @@
+import { Service } from '../services/api'
+
+interface ServiceCardProps {
+  service: Service
+  categoryName?: string
+  categoryIcon?: string
+  formattedPrice: string
+  regionLabel: string
+  onOrder: (service: Service) => void
+  isAuthenticated: boolean
+  apiUrl?: string
+}
+
+type RarityTier = 'common' | 'rare' | 'epic' | 'legendary'
+
+function getRarityTier(priceEu: number): RarityTier {
+  if (priceEu >= 1000000) return 'legendary'
+  if (priceEu >= 500000) return 'epic'
+  if (priceEu >= 200000) return 'rare'
+  return 'common'
+}
+
+function getCategoryGlow(category: string): string {
+  switch (category) {
+    case 'MYTHIC_PLUS': return 'glow-mythicplus'
+    case 'RAID': return 'glow-raid'
+    case 'PVP': return 'glow-pvp'
+    case 'LEVELING': return 'glow-leveling'
+    default: return ''
+  }
+}
+
+export default function ServiceCard({
+  service,
+  categoryName,
+  categoryIcon,
+  formattedPrice,
+  regionLabel,
+  onOrder,
+  isAuthenticated,
+  apiUrl,
+}: ServiceCardProps) {
+  const rarity = getRarityTier(service.price_eu)
+  const glowClass = getCategoryGlow(service.category)
+
+  return (
+    <div
+      className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 rarity-${rarity} ${glowClass}`}
+    >
+      {/* Service Image */}
+      {service.image_url ? (
+        <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
+          <img
+            src={`${apiUrl || 'http://localhost:8000'}${service.image_url}`}
+            alt={service.name}
+            className="w-full h-32 sm:h-40 object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
+          <span className="absolute top-2 right-2 text-xs bg-wow-accent/90 px-2 py-1 rounded">
+            {categoryName}
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between mb-3 sm:mb-4">
+          <span className="text-xl sm:text-2xl">
+            {categoryIcon || '🎮'}
+          </span>
+          <span className="text-xs bg-wow-accent px-2 py-1 rounded">
+            {categoryName}
+          </span>
+        </div>
+      )}
+
+      <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
+      <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">{service.description}</p>
+
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-wow-gold text-lg sm:text-xl font-bold">
+            {formattedPrice}g
+          </div>
+          <div className="text-xs text-gray-500">
+            {regionLabel}
+          </div>
+        </div>
+        <button
+          onClick={() => onOrder(service)}
+          className="btn-primary text-sm sm:text-base px-3 sm:px-4"
+          disabled={!isAuthenticated}
+        >
+          {isAuthenticated ? 'Order' : 'Login'}
+        </button>
+      </div>
+    </div>
+  )
+}

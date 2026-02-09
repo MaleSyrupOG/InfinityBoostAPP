@@ -5,6 +5,7 @@ import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../ser
 import { formatGold, getStatusColor } from './shared/boosterHelpers'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
+import EmptyState from '../../components/EmptyState'
 
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
@@ -71,11 +72,11 @@ export default function RollingPage() {
           )}
 
           {!rollingLoading && rollingOrders.length === 0 && (
-            <div className="text-center py-8 text-gray-400">
-              <div className="text-4xl mb-2">{'\uD83C\uDFB2'}</div>
-              <p>No orders currently rolling</p>
-              <p className="text-sm mt-2">Check back soon!</p>
-            </div>
+            <EmptyState
+              variant="rolling"
+              title="No Orders Rolling"
+              description="No orders are currently open for roll. Check back soon!"
+            />
           )}
 
           <div className="space-y-3">
@@ -122,10 +123,12 @@ export default function RollingPage() {
       {/* Order Details & Actions */}
       <div className="lg:col-span-2">
         {!selectedOrder ? (
-          <div className="card p-8 text-center">
-            <div className="text-4xl mb-4">{'\uD83D\uDC48'}</div>
-            <h3 className="text-lg font-bold mb-2">Select an Order</h3>
-            <p className="text-gray-400">Click on an order to view details and take action</p>
+          <div className="card p-8">
+            <EmptyState
+              variant="generic"
+              title="Select an Order"
+              description="Click on an order from the list to view details and take action"
+            />
           </div>
         ) : (
           <OrderDetailPanel

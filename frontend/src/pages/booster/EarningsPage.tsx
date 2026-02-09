@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { boosterPaymentsApi } from '../../services/api'
+import EmptyState from '../../components/EmptyState'
 
 export default function EarningsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -142,9 +143,11 @@ export default function EarningsPage() {
             ))}
           </div>
         ) : (
-          <div className="text-center py-8 text-gray-400">
-            No confirmed payments yet
-          </div>
+          <EmptyState
+            variant="earnings"
+            title="No Payments Yet"
+            description="Complete orders and confirm payments to see your earnings history here."
+          />
         )}
       </div>
     </div>

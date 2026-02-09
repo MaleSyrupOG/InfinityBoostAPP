@@ -3,6 +3,8 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { marketingApi, ordersApi } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import InfinityLoader from '../components/InfinityLoader'
+import { Shield, Zap, MessageCircle } from 'lucide-react'
 
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
@@ -76,8 +78,8 @@ function BundleDetail() {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-wow-gold mx-auto mb-4"></div>
+          <div className="text-center flex flex-col items-center gap-4">
+            <InfinityLoader size="lg" color="gold" />
             <p className="text-gray-400">Loading bundle...</p>
           </div>
         </div>
@@ -136,9 +138,14 @@ function BundleDetail() {
               <div className="absolute top-4 left-4 bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full">
                 BUNDLE DEAL
               </div>
-              <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full">
+              <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
                 SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
               </div>
+              {bundle.times_purchased >= 5 && (
+                <div className="absolute bottom-4 left-4 bg-wow-gold text-black text-xs font-bold px-3 py-1.5 rounded-full shadow-lg">
+                  MOST POPULAR
+                </div>
+              )}
             </div>
 
             {/* Description */}
@@ -212,11 +219,19 @@ function BundleDetail() {
                   <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}g</div>
                 </div>
               </div>
-              <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center">
+              <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
                 <span className="text-green-400 font-bold text-lg">
                   You save {formatGold(savings)}g ({bundle.discount_value}% off)!
                 </span>
               </div>
+
+              {/* Live purchase indicator */}
+              {bundle.times_purchased > 0 && (
+                <div className="flex items-center justify-center gap-2 mt-3 text-sm text-gray-400">
+                  <span className="w-2 h-2 bg-green-400 rounded-full live-dot" />
+                  <span>{bundle.times_purchased} players bought this bundle</span>
+                </div>
+              )}
             </div>
 
             {/* Region Selector */}
@@ -346,16 +361,16 @@ function BundleDetail() {
 
             {/* Trust badges */}
             <div className="mt-6 grid grid-cols-3 gap-4 text-center">
-              <div className="p-3">
-                <div className="text-2xl mb-1">🔒</div>
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
                 <div className="text-xs text-gray-400">Secure Payment</div>
               </div>
-              <div className="p-3">
-                <div className="text-2xl mb-1">⚡</div>
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <Zap className="w-6 h-6 text-yellow-400 mx-auto mb-1.5" />
                 <div className="text-xs text-gray-400">Fast Delivery</div>
               </div>
-              <div className="p-3">
-                <div className="text-2xl mb-1">💬</div>
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
                 <div className="text-xs text-gray-400">24/7 Support</div>
               </div>
             </div>
