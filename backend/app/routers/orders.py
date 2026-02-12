@@ -7,9 +7,9 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
 import httpx
-import os
 import random
 
+from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
 
@@ -32,9 +32,10 @@ from app.services.marketing_service import marketing_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
+FRONTEND_URL = _settings.frontend_url
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):

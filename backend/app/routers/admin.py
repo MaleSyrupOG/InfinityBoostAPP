@@ -7,10 +7,10 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 import httpx
-import os
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus
@@ -28,8 +28,9 @@ from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
 from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 

@@ -10,18 +10,19 @@ from datetime import datetime
 import re
 import html
 import httpx
-import os
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
 from app.services.auth import get_current_user
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/customer", tags=["Customer"])
 

@@ -6,12 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
 from datetime import datetime, timezone
-import os
 import secrets
 import httpx
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
@@ -27,8 +27,9 @@ from app.services.auth import get_admin_user
 
 router = APIRouter(tags=["Advertiser Applications"])
 
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+_settings = get_settings()
+BOT_API_KEY = _settings.bot_api_key
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):

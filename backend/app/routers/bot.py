@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime, timedelta, timezone
-import os
 import secrets
 
+from app.config import get_settings
 from app.database import get_db
 from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
@@ -27,13 +27,14 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
 router = APIRouter(prefix="/bot", tags=["Bot Integration"])
 
-# Simple API key auth for bot
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+# Bot API key from centralized settings (no insecure fallback)
+BOT_API_KEY = _settings.bot_api_key
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):

@@ -1,5 +1,4 @@
 """Advertiser payment endpoints with secure code verification."""
-import os
 import json
 import httpx
 from uuid import UUID
@@ -10,6 +9,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ConfigDict
 
+from app.config import get_settings
 from app.database import get_db
 from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
 from app.models.user import User, UserRole
@@ -17,8 +17,9 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 from app.models.order import Order
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/advertiser-payments", tags=["Advertiser Payments"])
 

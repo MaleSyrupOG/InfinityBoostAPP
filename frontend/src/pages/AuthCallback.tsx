@@ -46,10 +46,8 @@ function AuthCallback() {
         if (referralCode) {
           try {
             await marketingApi.trackReferral(referralCode, window.location.href)
-            console.log(`[Referral] Successfully tracked referral with code: ${referralCode}`)
-          } catch (err) {
+          } catch {
             // Silently fail - user might already be referred or code invalid
-            console.log(`[Referral] Could not track referral: ${err}`)
           } finally {
             clearStoredReferralCode()
           }

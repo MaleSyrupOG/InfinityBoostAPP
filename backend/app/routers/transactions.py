@@ -5,11 +5,11 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timezone
 import httpx
-import os
 import logging
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus
@@ -23,8 +23,9 @@ from app.schemas.transaction import (
 )
 from app.services.auth import get_current_user, get_admin_user
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 

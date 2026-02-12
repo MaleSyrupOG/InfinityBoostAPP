@@ -67,7 +67,6 @@ export async function subscribeToPush(): Promise<boolean> {
     // Request permission first
     const permission = await requestPermission()
     if (permission !== 'granted') {
-      console.log('Notification permission denied')
       return false
     }
 
@@ -107,11 +106,9 @@ export async function subscribeToPush(): Promise<boolean> {
       device_name: getDeviceName()
     })
 
-    console.log('Successfully subscribed to push notifications')
     return true
 
-  } catch (error) {
-    console.error('Failed to subscribe to push:', error)
+  } catch {
     return false
   }
 }
@@ -138,11 +135,9 @@ export async function unsubscribeFromPush(): Promise<boolean> {
       })
     }
 
-    console.log('Successfully unsubscribed from push notifications')
     return true
 
-  } catch (error) {
-    console.error('Failed to unsubscribe from push:', error)
+  } catch {
     return false
   }
 }
@@ -160,8 +155,7 @@ export async function isSubscribed(): Promise<boolean> {
     const subscription = await registration.pushManager.getSubscription()
     return subscription !== null
 
-  } catch (error) {
-    console.error('Failed to check subscription status:', error)
+  } catch {
     return false
   }
 }

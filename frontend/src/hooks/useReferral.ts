@@ -35,7 +35,6 @@ export function storeReferralCode(code: string): void {
   const expiryTime = new Date().getTime() + (REFERRAL_EXPIRY_DAYS * 24 * 60 * 60 * 1000)
   localStorage.setItem(REFERRAL_STORAGE_KEY, code.toUpperCase())
   localStorage.setItem(REFERRAL_EXPIRY_KEY, expiryTime.toString())
-  console.log(`[Referral] Stored referral code: ${code.toUpperCase()} (expires in ${REFERRAL_EXPIRY_DAYS} days)`)
 }
 
 /**

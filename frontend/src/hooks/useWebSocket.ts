@@ -50,7 +50,6 @@ export function useOrderWebSocket() {
     const ws = new WebSocket(url)
 
     ws.onopen = () => {
-      console.log('WebSocket connected')
       setIsConnected(true)
     }
 
@@ -116,7 +115,6 @@ export function useOrderWebSocket() {
     }
 
     ws.onclose = () => {
-      console.log('WebSocket disconnected')
       setIsConnected(false)
       reconnectTimeoutRef.current = setTimeout(() => {
         connect()

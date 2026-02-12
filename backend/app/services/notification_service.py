@@ -6,18 +6,19 @@ from sqlalchemy import select
 from uuid import UUID
 from datetime import datetime
 import httpx
-import os
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.models.notification import Notification, NotificationType
 from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole
 from app.websocket import manager
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
+FRONTEND_URL = _settings.frontend_url
 
 
 # Status change titles and messages

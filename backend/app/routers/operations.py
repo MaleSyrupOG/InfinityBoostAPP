@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.upload_validation import validate_evidence_upload
 from app.models.user import User
@@ -514,8 +515,9 @@ async def create_dispute(
 
     # Trigger Discord webhook to create dispute ticket
     try:
-        BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-        BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+        _s = get_settings()
+        BOT_WEBHOOK_URL = _s.bot_webhook_url
+        BOT_API_KEY = _s.bot_api_key
 
         # Get booster discord ID if assigned
         booster_discord_id = None
@@ -633,8 +635,9 @@ async def resolve_dispute(
         order_number = order.order_number if order else "Unknown"
 
         # Send webhook to bot
-        BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-        BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+        _s = get_settings()
+        BOT_WEBHOOK_URL = _s.bot_webhook_url
+        BOT_API_KEY = _s.bot_api_key
 
         async with httpx.AsyncClient() as client:
             await client.post(

@@ -14,6 +14,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+from app.config import get_settings
 from app.database import get_db
 from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
@@ -23,8 +24,9 @@ from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.services.auth import get_current_user
 from app.services.notification_service import notify_admins_order_ready_for_completion
 
-BOT_WEBHOOK_URL = os.getenv("BOT_WEBHOOK_URL", "http://bot:8080")
-BOT_API_KEY = os.getenv("BOT_API_KEY", "bot-secret-key")
+_settings = get_settings()
+BOT_WEBHOOK_URL = _settings.bot_webhook_url
+BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(tags=["Customer Experience"])
 
