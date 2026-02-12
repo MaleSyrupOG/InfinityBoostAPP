@@ -12,6 +12,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 from app.config import get_settings
+from app.middleware import rate_limit_submissions
 from app.database import get_db
 from app.models.booster_application import BoosterApplication, BoosterApplicationStatus
 from app.models.user import User, UserRole
@@ -46,7 +47,8 @@ def verify_bot_key(x_bot_key: str = Header(...)):
 @router.post("/booster-applications", response_model=BoosterApplicationResponse)
 async def submit_application(
     data: BoosterApplicationCreate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_submissions),
 ):
     """Submit a booster application (public endpoint)."""
     # Check if user already has booster role

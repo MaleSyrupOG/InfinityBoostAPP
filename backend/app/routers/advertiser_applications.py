@@ -12,6 +12,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 from app.config import get_settings
+from app.middleware import rate_limit_submissions
 from app.database import get_db
 from app.models.advertiser_application import AdvertiserApplication, AdvertiserApplicationStatus
 from app.models.user import User, UserRole
@@ -46,7 +47,8 @@ def verify_bot_key(x_bot_key: str = Header(...)):
 @router.post("/advertiser-applications", response_model=AdvertiserApplicationResponse)
 async def submit_application(
     data: AdvertiserApplicationCreate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_submissions),
 ):
     """Submit an advertiser application (public endpoint)."""
     # Check if user already has advertiser role

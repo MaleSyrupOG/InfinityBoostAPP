@@ -447,9 +447,12 @@ async def import_services(
         ]
     }
     """
-    # Read and parse JSON file
+    # Read and parse JSON file (10 MB limit to prevent memory exhaustion)
+    MAX_IMPORT_SIZE = 10 * 1024 * 1024
     try:
         content = await file.read()
+        if len(content) > MAX_IMPORT_SIZE:
+            raise HTTPException(status_code=400, detail="File too large (max 10 MB)")
         data = json.loads(content.decode('utf-8'))
     except json.JSONDecodeError as e:
         raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")

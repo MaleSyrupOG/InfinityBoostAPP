@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, update
 from sqlalchemy.orm import selectinload
@@ -8,8 +8,10 @@ from uuid import UUID
 from datetime import datetime, timedelta, timezone
 import httpx
 import random
+import secrets
 
 from app.config import get_settings
+from app.middleware import rate_limit_orders
 from app.database import get_db
 from app.websocket import manager
 
@@ -224,7 +226,8 @@ async def create_order(
     data: OrderCreate,
     background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_orders)
 ):
     """Create a new order."""
     service = None
@@ -876,10 +879,18 @@ async def end_roll(
     )
 
 
+def _verify_bot_key(x_bot_key: str = Header(...)):
+    """Verify bot API key for bot-only endpoints."""
+    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        raise HTTPException(status_code=401, detail="Invalid bot API key")
+    return True
+
+
 @router.post("/{order_id}/mark-cancellation-dm-sent")
 async def mark_cancellation_dm_sent(
     order_id: UUID,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(_verify_bot_key),
 ):
     """Mark that cancellation DM has been sent for this order (called by bot)."""
     result = await db.execute(select(Order).where(Order.id == order_id))

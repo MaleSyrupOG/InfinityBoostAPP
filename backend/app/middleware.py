@@ -13,11 +13,76 @@ import logging
 import time
 from typing import Callable
 
+from fastapi import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
 logger = logging.getLogger("app")
+
+
+# ---------------------------------------------------------------------------
+# RouteRateLimiter  (FastAPI dependency, not middleware)
+# ---------------------------------------------------------------------------
+
+
+class RouteRateLimiter:
+    """Per-route, per-IP rate limiter usable as a FastAPI dependency.
+
+    Usage::
+
+        _auth_limiter = RouteRateLimiter(requests_per_minute=10)
+
+        @router.post("/login")
+        async def login(... , _rl=Depends(_auth_limiter)):
+            ...
+
+    Each instance maintains its own counter dict so different routes can
+    have independent limits.  Stale entries are lazily evicted when the
+    dict exceeds ``max_entries``.
+    """
+
+    _WINDOW: float = 60.0
+
+    def __init__(self, requests_per_minute: int, max_entries: int = 10_000) -> None:
+        self.limit = requests_per_minute
+        self.max_entries = max_entries
+        self._hits: dict[str, list[float]] = {}
+
+    async def __call__(self, request: Request) -> None:
+        ip = _extract_client_ip(request)
+        now = time.monotonic()
+        cutoff = now - self._WINDOW
+
+        recent = [t for t in self._hits.get(ip, []) if t > cutoff]
+
+        if len(recent) >= self.limit:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+
+        recent.append(now)
+        self._hits[ip] = recent
+
+        # Lazy eviction when at capacity
+        if len(self._hits) > self.max_entries:
+            stale = [k for k, v in self._hits.items() if all(t <= cutoff for t in v)]
+            for k in stale:
+                del self._hits[k]
+
+
+def _extract_client_ip(request: Request) -> str:
+    """Extract client IP from request, preferring X-Forwarded-For."""
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+# Pre-configured limiters for common tiers
+rate_limit_auth = RouteRateLimiter(requests_per_minute=10)
+rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
+rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
+rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
+rate_limit_orders = RouteRateLimiter(requests_per_minute=15)
 
 # ---------------------------------------------------------------------------
 # BoundedRateLimiter

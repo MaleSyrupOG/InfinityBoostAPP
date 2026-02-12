@@ -15,6 +15,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 from app.config import get_settings
+from app.middleware import rate_limit_uploads
 from app.database import get_db
 from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
@@ -545,7 +546,8 @@ async def list_order_screenshots(
     return response
 
 
-@router.post("/orders/{order_id}/screenshots", response_model=OrderScreenshotResponse)
+@router.post("/orders/{order_id}/screenshots", response_model=OrderScreenshotResponse,
+              dependencies=[Depends(rate_limit_uploads)])
 async def upload_order_screenshot(
     order_id: UUID,
     file: UploadFile = File(...),
@@ -587,7 +589,7 @@ async def upload_order_screenshot(
     async with aiofiles.open(filepath, "wb") as f:
         await f.write(content)
 
-    image_url = f"/api/uploads/screenshots/{filename}"
+    image_url = f"/uploads/screenshots/{filename}"
 
     screenshot = OrderScreenshot(
         order_id=order_id,
@@ -669,10 +671,13 @@ async def delete_order_screenshot(
     if screenshot.booster_id != user.id and user.role != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
 
-    # Delete file
-    filepath = f"/app{screenshot.image_url}"
-    if os.path.exists(filepath):
-        os.remove(filepath)
+    # Delete file - validate path stays within upload directory to prevent traversal
+    from pathlib import Path
+    safe_base = Path(UPLOAD_DIR).resolve()
+    filename_only = Path(screenshot.image_url).name
+    filepath = (safe_base / filename_only).resolve()
+    if str(filepath).startswith(str(safe_base)) and filepath.exists():
+        filepath.unlink()
 
     await db.delete(screenshot)
     await db.commit()

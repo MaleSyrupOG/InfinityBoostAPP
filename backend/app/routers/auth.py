@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.middleware import rate_limit_auth
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.schemas.user import UserResponse, TokenResponse, UserUpdate
@@ -27,7 +28,8 @@ async def discord_callback(
     code: str,
     request: Request,
     redirect_uri: str | None = None,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_auth),
 ):
     """Exchange Discord OAuth code for JWT token."""
     from app.main import login_tracker
