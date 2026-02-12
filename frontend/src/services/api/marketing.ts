@@ -127,8 +127,8 @@ export interface SeasonalEvent {
 
 export const marketingApi = {
   // Bundles
-  getBundles: (region: string = 'eu') =>
-    api.get<{ bundles: Bundle[] }>('/marketing/bundles', { params: { region } }),
+  getBundles: (region: string = 'eu', game_id?: string) =>
+    api.get<{ bundles: Bundle[] }>('/marketing/bundles', { params: { region, game_id } }),
   getBundle: (id: string, region: string = 'eu') =>
     api.get<Bundle>(`/marketing/bundles/${id}`, { params: { region } }),
   createBundle: (data: {
