@@ -53,7 +53,6 @@ export default function ServicesTab() {
   const [deleteServiceTarget, setDeleteServiceTarget] = useState<string | null>(null)
   const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
-  const [bundleGameFilter, setBundleGameFilter] = useState<string>('all')
   const [bundleFormGameId, setBundleFormGameId] = useState<string>('')
 
   const { data: gamesData } = useQuery({
@@ -249,11 +248,11 @@ export default function ServicesTab() {
       : allServices.filter(s => s.game_id === gameFilter)
   const availableGames: Game[] = gamesData?.data || []
   const allBundles = bundlesData?.data?.bundles || []
-  const bundles = bundleGameFilter === 'all'
+  const bundles = gameFilter === 'all'
     ? allBundles
-    : bundleGameFilter === 'unassigned'
+    : gameFilter === 'unassigned'
       ? allBundles.filter((b: any) => !b.game_id)
-      : allBundles.filter((b: any) => b.game_id === bundleGameFilter)
+      : allBundles.filter((b: any) => b.game_id === gameFilter)
 
   const isServiceFormOpen = isCreatingService || !!editingService
   const isBundleFormOpen = isCreatingBundle || !!editingBundle
@@ -407,22 +406,7 @@ export default function ServicesTab() {
         {/* Bundles Section */}
         <div className="mt-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg sm:text-xl font-bold">Bundles</h2>
-              <select
-                value={bundleGameFilter}
-                onChange={(e) => setBundleGameFilter(e.target.value)}
-                className="select text-sm py-1"
-              >
-                <option value="all">All Games</option>
-                <option value="unassigned">Unassigned</option>
-                {availableGames.map(g => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <h2 className="text-lg sm:text-xl font-bold">Bundles</h2>
             <button
               onClick={() => { setBundleFormGameId(''); setIsCreatingBundle(true) }}
               className="btn-primary"
