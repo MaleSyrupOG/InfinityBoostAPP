@@ -8,6 +8,10 @@ export { api } from './api/client'
 export { authApi } from './api/auth'
 export type { User } from './api/auth'
 
+// Games
+export { gamesApi } from './api/games'
+export type { Game, CreateGameData } from './api/games'
+
 // Services
 export { servicesApi } from './api/services'
 export type { Service, ServiceOption, CreateServiceData } from './api/services'

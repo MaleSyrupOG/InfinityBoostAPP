@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { servicesApi, marketingApi, ordersApi, Service, Bundle } from '../services/api'
+import { servicesApi, marketingApi, ordersApi, gamesApi, Service, Bundle, Game } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
@@ -9,24 +9,7 @@ import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { useNavigate } from 'react-router'
 
-// Available games - image path relative to public folder
-// To use a local image: save it to frontend/public/ and use path like '/yourimage.jpg'
-const games = [
-  {
-    id: 'wow-tww',
-    name: 'World of Warcraft',
-    expansion: 'The War Within',
-    image: '/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png',
-    available: true,
-  },
-  {
-    id: 'wow-midnight',
-    name: 'World of Warcraft',
-    expansion: 'Midnight',
-    image: 'https://i.redd.it/946pcwwaf1df1.png',
-    available: true,
-  },
-]
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 const categories = [
   { id: 'all', name: 'All Services', icon: '🎮' },
@@ -56,6 +39,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '2',
@@ -72,6 +57,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '3',
@@ -88,6 +75,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '4',
@@ -104,6 +93,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '5',
@@ -120,6 +111,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '6',
@@ -136,6 +129,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '7',
@@ -152,6 +147,8 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
   {
     id: '8',
@@ -168,17 +165,33 @@ const sampleServices: Service[] = [
     default_boosters_required: 1,
     created_at: '',
     options: [],
+    game_id: null,
+    game: null,
   },
 ]
 
 function Services() {
-  const [selectedGame, setSelectedGame] = useState<string | null>(null)
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [selectedRegion, setSelectedRegion] = useState<'eu' | 'us'>('eu')
   const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+
+  // Fetch games from API
+  const { data: gamesResponse, isLoading: gamesLoading } = useQuery({
+    queryKey: ['games'],
+    queryFn: () => gamesApi.list(),
+    staleTime: 60_000,
+  })
+  const games: Game[] = gamesResponse?.data || []
+
+  const resolveImageUrl = (url: string | null) => {
+    if (!url) return null
+    if (url.startsWith('http')) return url
+    return `${API_URL}${url}`
+  }
 
   // Custom order form state
   const [customOrderForm, setCustomOrderForm] = useState({
@@ -251,10 +264,13 @@ ${customOrderForm.description}
   }
 
   const { data: apiServices, isLoading } = useQuery({
-    queryKey: ['services', selectedCategory],
+    queryKey: ['services', selectedCategory, selectedGameId],
     queryFn: () =>
-      servicesApi.list(selectedCategory !== 'all' && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' ? selectedCategory : undefined),
-    enabled: selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && selectedGame !== null,
+      servicesApi.list(
+        selectedCategory !== 'all' && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' ? selectedCategory : undefined,
+        selectedGameId || undefined,
+      ),
+    enabled: selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && selectedGameId !== null,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
@@ -264,7 +280,7 @@ ${customOrderForm.description}
   const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
     queryKey: ['bundles'],
     queryFn: () => marketingApi.getBundles(),
-    enabled: (selectedCategory === 'bundles' || selectedCategory === 'all') && selectedGame !== null,
+    enabled: (selectedCategory === 'bundles' || selectedCategory === 'all') && selectedGameId !== null,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
@@ -297,18 +313,18 @@ ${customOrderForm.description}
 
   const handleGameSelect = (gameId: string) => {
     const game = games.find(g => g.id === gameId)
-    if (game?.available) {
-      setSelectedGame(gameId)
+    if (game?.is_active) {
+      setSelectedGameId(gameId)
     }
   }
 
   const handleBackToGames = () => {
-    setSelectedGame(null)
+    setSelectedGameId(null)
     setSelectedCategory('all')
   }
 
   // Game Selection View
-  if (!selectedGame) {
+  if (!selectedGameId) {
     return (
       <div className="py-8 sm:py-12">
         <div className="container mx-auto px-4">
@@ -319,71 +335,83 @@ ${customOrderForm.description}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto justify-center">
-            {games.map((game, index) => (
-              <div
-                key={game.id}
-                onClick={() => handleGameSelect(game.id)}
-                className={`group relative rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
-                  game.available
-                    ? 'cursor-pointer hover:scale-105 hover:shadow-2xl hover:shadow-wow-gold/20 hover:ring-2 hover:ring-wow-gold'
-                    : 'cursor-not-allowed'
-                }`}
-              >
-                {/* Background image using inline style for reliability */}
+          {gamesLoading ? (
+            <div className="flex justify-center py-12">
+              <InfinityLoader size="lg" color="gold" />
+            </div>
+          ) : games.length === 0 ? (
+            <div className="text-center py-12 text-gray-400">
+              No games available at the moment. Check back soon!
+            </div>
+          ) : (
+            <div className={`grid grid-cols-1 ${games.length > 1 ? 'md:grid-cols-2' : ''} gap-6 max-w-3xl mx-auto justify-center`}>
+              {games.map((game, index) => (
                 <div
-                  className={`absolute inset-0 ${!game.available ? 'grayscale' : ''}`}
-                  style={{
-                    backgroundImage: `url("${game.image}")`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }}
-                />
+                  key={game.id}
+                  onClick={() => handleGameSelect(game.id)}
+                  className={`group relative rounded-xl h-64 sm:h-80 overflow-hidden transition-all duration-300 bg-black ${
+                    game.is_active
+                      ? 'cursor-pointer hover:scale-105 hover:shadow-2xl hover:shadow-wow-gold/20 hover:ring-2 hover:ring-wow-gold'
+                      : 'cursor-not-allowed'
+                  }`}
+                >
+                  {/* Background image */}
+                  <div
+                    className={`absolute inset-0 ${!game.is_active ? 'grayscale' : ''}`}
+                    style={{
+                      backgroundImage: `url("${resolveImageUrl(game.image_url) || ''}")`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                    }}
+                  />
 
-                {/* Dark gradient overlay for text readability */}
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background: game.available
-                      ? 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 50%, transparent 100%)'
-                      : 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.3) 100%)'
-                  }}
-                />
+                  {/* Dark gradient overlay */}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: game.is_active
+                        ? 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.3) 50%, transparent 100%)'
+                        : 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.5) 50%, rgba(0,0,0,0.3) 100%)'
+                    }}
+                  />
 
-                {/* POPULAR badge on first game */}
-                {index === 0 && game.available && (
-                  <div className="absolute top-3 right-3 z-20 bg-wow-gold text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-lg">
-                    POPULAR
-                  </div>
-                )}
-
-                {/* Coming Soon overlay for disabled games */}
-                {!game.available && (
-                  <div className="absolute inset-0 z-10 flex items-center justify-center">
-                    <div className="bg-black/60 backdrop-blur-sm border border-white/10 rounded-lg px-4 py-2">
-                      <span className="text-white/70 font-semibold text-sm">Coming Soon</span>
+                  {/* POPULAR badge on first game */}
+                  {index === 0 && game.is_active && (
+                    <div className="absolute top-3 right-3 z-20 bg-wow-gold text-black text-xs font-bold px-2.5 py-1 rounded-full shadow-lg">
+                      POPULAR
                     </div>
-                  </div>
-                )}
-
-                {/* Content */}
-                <div className="relative z-10 h-full flex flex-col justify-end p-6">
-                  <h2 className="text-xl sm:text-2xl font-bold text-white mb-1">
-                    {game.name}
-                  </h2>
-                  <p className="text-wow-gold text-lg sm:text-xl font-semibold">
-                    {game.expansion}
-                  </p>
-
-                  {game.available && (
-                    <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors shimmer-on-hover">
-                      Browse Services
-                    </span>
                   )}
+
+                  {/* Coming Soon overlay for disabled games */}
+                  {!game.is_active && (
+                    <div className="absolute inset-0 z-10 flex items-center justify-center">
+                      <div className="bg-black/60 backdrop-blur-sm border border-white/10 rounded-lg px-4 py-2">
+                        <span className="text-white/70 font-semibold text-sm">Coming Soon</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Content */}
+                  <div className="relative z-10 h-full flex flex-col justify-end p-6">
+                    <h2 className="text-xl sm:text-2xl font-bold text-white mb-1">
+                      {game.name}
+                    </h2>
+                    {game.subtitle && (
+                      <p className="text-wow-gold text-lg sm:text-xl font-semibold">
+                        {game.subtitle}
+                      </p>
+                    )}
+
+                    {game.is_active && (
+                      <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors shimmer-on-hover">
+                        Browse Services
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
           {/* More games coming soon */}
           <div className="text-center mt-8">
@@ -406,7 +434,7 @@ ${customOrderForm.description}
   }
 
   // Services View
-  const currentGame = games.find(g => g.id === selectedGame)
+  const currentGame = games.find(g => g.id === selectedGameId)
 
   return (
     <>
@@ -432,8 +460,12 @@ ${customOrderForm.description}
           <div className="text-center">
             <div className="inline-flex items-center gap-2 bg-wow-accent/50 rounded-full px-4 py-1 mb-3">
               <span className="text-wow-gold font-semibold">{currentGame?.name}</span>
-              <span className="text-gray-400">|</span>
-              <span className="text-white">{currentGame?.expansion}</span>
+              {currentGame?.subtitle && (
+                <>
+                  <span className="text-gray-400">|</span>
+                  <span className="text-white">{currentGame.subtitle}</span>
+                </>
+              )}
             </div>
             <h1 className="text-2xl sm:text-4xl font-bold mb-3 sm:mb-4">Our Services</h1>
             <p className="text-sm sm:text-base text-gray-400 max-w-2xl mx-auto">

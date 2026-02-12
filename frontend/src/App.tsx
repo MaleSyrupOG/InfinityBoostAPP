@@ -45,6 +45,7 @@ const ApplicationsTab = lazy(() => import('./pages/admin/tabs/ApplicationsTab'))
 const ReviewsTab = lazy(() => import('./pages/admin/tabs/ReviewsTab'))
 const AnalyticsTab = lazy(() => import('./pages/admin/tabs/AnalyticsTab'))
 const OperationsTab = lazy(() => import('./pages/admin/tabs/OperationsTab'))
+const GamesTab = lazy(() => import('./pages/admin/tabs/GamesTab'))
 const ServicesTab = lazy(() => import('./pages/admin/tabs/ServicesTab'))
 const WebhooksTab = lazy(() => import('./pages/admin/tabs/WebhooksTab'))
 const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
@@ -114,7 +115,10 @@ function App() {
           <Route path="people/reviews" element={<ReviewsTab />} />
           <Route path="analytics/revenue" element={<AnalyticsTab />} />
           <Route path="analytics/operations" element={<OperationsTab />} />
-          <Route path="system/services" element={<ServicesTab />} />
+          <Route path="catalog/games" element={<GamesTab />} />
+          <Route path="catalog/services" element={<ServicesTab />} />
+          {/* Redirect old system/services path */}
+          <Route path="system/services" element={<Navigate to="/admin/catalog/services" replace />} />
           <Route path="system/webhooks" element={<WebhooksTab />} />
           <Route path="system/audit" element={<AuditLogTab />} />
           <Route path="stats" element={<StatsTab />} />

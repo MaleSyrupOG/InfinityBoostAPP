@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, ForeignKey
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -51,15 +51,25 @@ class Service(Base):
     role_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     invitation_timeout_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Game association
+    game_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("games.id", ondelete="SET NULL"), nullable=True
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     # Relationships
+    game: Mapped["Game | None"] = relationship("Game", back_populates="services")
     options: Mapped[list["ServiceOption"]] = relationship(
         "ServiceOption", back_populates="service", cascade="all, delete-orphan"
     )
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="service")
+
+    __table_args__ = (
+        Index("idx_services_game_id", "game_id"),
+    )
 
     def get_price(self, region: str) -> int:
         prices = {

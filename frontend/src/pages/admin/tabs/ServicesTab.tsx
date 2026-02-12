@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
-import { servicesApi, marketingApi, Service, CreateServiceData } from '../../../services/api'
+import { servicesApi, marketingApi, gamesApi, Service, CreateServiceData, Game } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -52,6 +52,14 @@ export default function ServicesTab() {
   const [isCreatingBundle, setIsCreatingBundle] = useState(false)
   const [deleteServiceTarget, setDeleteServiceTarget] = useState<string | null>(null)
   const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
+  const [gameFilter, setGameFilter] = useState<string>('all')
+
+  const { data: gamesData } = useQuery({
+    queryKey: ['admin-games-list'],
+    queryFn: () => gamesApi.listAll(),
+    enabled: isAuthenticated && user?.role === 'admin',
+    staleTime: 30_000,
+  })
 
   const { data: servicesData, isLoading: servicesLoading, refetch: refetchServices } = useQuery({
     queryKey: ['admin-services'],
@@ -231,7 +239,13 @@ export default function ServicesTab() {
     uploadImageMutation.mutate({ id: serviceId, file })
   }
 
-  const services: Service[] = servicesData?.data || []
+  const allServices: Service[] = servicesData?.data || []
+  const services = gameFilter === 'all'
+    ? allServices
+    : gameFilter === 'unassigned'
+      ? allServices.filter(s => !s.game_id)
+      : allServices.filter(s => s.game_id === gameFilter)
+  const availableGames: Game[] = gamesData?.data || []
   const bundles = bundlesData?.data?.bundles || []
 
   const isServiceFormOpen = isCreatingService || !!editingService
@@ -241,7 +255,22 @@ export default function ServicesTab() {
     <>
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <h2 className="text-lg sm:text-xl font-bold">Services</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg sm:text-xl font-bold">Services</h2>
+            <select
+              value={gameFilter}
+              onChange={(e) => setGameFilter(e.target.value)}
+              className="select text-sm py-1"
+            >
+              <option value="all">All Games</option>
+              <option value="unassigned">Unassigned</option>
+              {availableGames.map(g => (
+                <option key={g.id} value={g.id}>
+                  {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setShowServiceImport(true)}
@@ -315,6 +344,11 @@ export default function ServicesTab() {
                     <p className="text-sm text-gray-400">
                       {categoryOptions.find(c => c.value === service.category)?.label}
                     </p>
+                    {service.game && (
+                      <p className="text-xs text-purple-400 mt-0.5">
+                        {service.game.name}{service.game.subtitle ? ` - ${service.game.subtitle}` : ''}
+                      </p>
+                    )}
                     <p className="text-wow-gold text-sm mt-1">
                       EU: {service.price_eu.toLocaleString()}g
                     </p>
@@ -583,6 +617,7 @@ export default function ServicesTab() {
             e.preventDefault()
             const form = e.target as HTMLFormElement
             const formData = new FormData(form)
+            const gameIdValue = formData.get('game_id') as string
             const serviceData = {
               name: formData.get('name') as string,
               category: formData.get('category') as string,
@@ -594,6 +629,7 @@ export default function ServicesTab() {
               is_active: (formData.get('is_active') as string) === 'true',
               sort_order: parseInt(formData.get('sort_order') as string) || 0,
               default_boosters_required: parseInt(formData.get('default_boosters_required') as string) || 1,
+              game_id: gameIdValue && gameIdValue !== '' ? gameIdValue : null,
             }
             if (editingService) {
               updateServiceMutation.mutate({ id: editingService.id, data: serviceData })
@@ -614,6 +650,18 @@ export default function ServicesTab() {
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Game</label>
+            <select name="game_id" className="select" defaultValue={editingService?.game_id || ''}>
+              <option value="">No game assigned</option>
+              {availableGames.map(g => (
+                <option key={g.id} value={g.id}>
+                  {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Assign this service to a game for frontend grouping</p>
           </div>
           <div>
             <label className="block text-sm mb-1">Description</label>

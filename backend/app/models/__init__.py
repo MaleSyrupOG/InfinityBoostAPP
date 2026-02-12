@@ -1,4 +1,5 @@
 from app.models.user import User, UserRole
+from app.models.game import Game
 from app.models.service import Service, ServiceCategory, ServiceOption
 from app.models.order import (
     Order, OrderStatus, Faction, Region, BoostStep,
@@ -32,6 +33,7 @@ from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentSt
 
 __all__ = [
     "User", "UserRole",
+    "Game",
     "Service", "ServiceCategory", "ServiceOption",
     "Order", "OrderStatus", "Faction", "Region", "BoostStep",
     "OrderBooster", "BoosterRole", "OrderBoosterStatus", "AssemblyStatus", "OrderRoll",

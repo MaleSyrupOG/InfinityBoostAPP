@@ -49,6 +49,7 @@ _start_time = time.monotonic()
 
 from app.database import init_db
 from app.routers import auth_router, services_router, orders_router, admin_router, bot_router, transactions_router, notifications_router
+from app.routers.games import router as games_router
 from app.routers.customer import router as customer_router
 from app.routers.booster_applications import router as booster_applications_router
 from app.routers.advertiser_applications import router as advertiser_applications_router
@@ -107,6 +108,7 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
         "/push/",
         "/transactions",
         "/ws/",
+        "/games",      # Admin edits need real-time updates
         "/services",   # Admin edits need real-time updates
         "/marketing",  # Bundles, affiliates need real-time updates
     ]
@@ -466,6 +468,7 @@ app.add_middleware(
 
 # Include routers
 app.include_router(auth_router)
+app.include_router(games_router)
 app.include_router(services_router)
 app.include_router(orders_router)
 app.include_router(admin_router)

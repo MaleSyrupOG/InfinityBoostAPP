@@ -18,6 +18,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   X,
+  Gamepad2,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -81,9 +82,15 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    title: 'CATALOG',
+    items: [
+      { label: 'Games', to: '/admin/catalog/games', icon: Gamepad2 },
+      { label: 'Services', to: '/admin/catalog/services', icon: Settings },
+    ],
+  },
+  {
     title: 'SYSTEM',
     items: [
-      { label: 'Services', to: '/admin/system/services', icon: Settings },
       { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
       { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
     ],

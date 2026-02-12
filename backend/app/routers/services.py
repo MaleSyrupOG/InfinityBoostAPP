@@ -36,14 +36,20 @@ router = APIRouter(prefix="/services", tags=["Services"])
 @router.get("", response_model=list[ServiceResponse])
 async def list_services(
     category: ServiceCategory | None = None,
+    game_id: UUID | None = None,
     active_only: bool = True,
     db: AsyncSession = Depends(get_db)
 ):
-    """List all services, optionally filtered by category."""
-    query = select(Service).options(selectinload(Service.options))
+    """List all services, optionally filtered by category and/or game."""
+    query = select(Service).options(
+        selectinload(Service.options),
+        selectinload(Service.game),
+    )
 
     if category:
         query = query.where(Service.category == category)
+    if game_id:
+        query = query.where(Service.game_id == game_id)
     if active_only:
         query = query.where(Service.is_active == True)
 
@@ -59,7 +65,7 @@ async def get_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
     """Get a specific service by ID."""
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options))
+        .options(selectinload(Service.options), selectinload(Service.game))
         .where(Service.id == service_id)
     )
     service = result.scalar_one_or_none()
@@ -87,7 +93,8 @@ async def create_service(
         price_tw=data.price_tw,
         is_active=data.is_active,
         image_url=data.image_url,
-        sort_order=data.sort_order
+        sort_order=data.sort_order,
+        game_id=data.game_id,
     )
     db.add(service)
     await db.flush()
@@ -112,10 +119,10 @@ async def create_service(
     await db.commit()
     await db.refresh(service)
 
-    # Reload with options
+    # Reload with options and game
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options))
+        .options(selectinload(Service.options), selectinload(Service.game))
         .where(Service.id == service.id)
     )
     service = result.scalar_one()
@@ -133,7 +140,7 @@ async def update_service(
     """Update a service (admin only)."""
     result = await db.execute(
         select(Service)
-        .options(selectinload(Service.options))
+        .options(selectinload(Service.options), selectinload(Service.game))
         .where(Service.id == service_id)
     )
     service = result.scalar_one_or_none()
@@ -147,7 +154,14 @@ async def update_service(
         setattr(service, field, value)
 
     await db.commit()
-    await db.refresh(service)
+
+    # Reload to pick up game relationship changes
+    result = await db.execute(
+        select(Service)
+        .options(selectinload(Service.options), selectinload(Service.game))
+        .where(Service.id == service_id)
+    )
+    service = result.scalar_one()
 
     return ServiceResponse.model_validate(service)
 

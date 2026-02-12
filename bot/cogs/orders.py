@@ -46,12 +46,27 @@ class APIClient:
             logger.error("API connection error: %s", e)
             return None
 
-    async def fetch_services(self) -> list:
-        """Fetch all active services from the API."""
+    async def fetch_games(self) -> list:
+        """Fetch active games from the API."""
         try:
+            async with self._session.get("/games") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return []
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return []
+
+    async def fetch_services(self, game_id: str = None) -> list:
+        """Fetch all active services from the API, optionally filtered by game."""
+        try:
+            params = {"active_only": "true"}
+            if game_id:
+                params["game_id"] = game_id
+
             async with self._session.get(
                 "/services",
-                params={"active_only": "true"},
+                params=params,
             ) as resp:
                 if resp.status == 200:
                     return await resp.json()
@@ -370,21 +385,36 @@ class OrdersCog(commands.Cog):
 
     @app_commands.command(name="order", description="Create a new boost order")
     async def create_order(self, interaction: discord.Interaction):
-        """Opens service selection then order modal"""
+        """Opens game selection → service selection → order modal"""
         await interaction.response.defer(ephemeral=True)
-        services = await self.api.fetch_services()
+        games = await self.api.fetch_games()
 
-        if not services:
-            await interaction.followup.send(
-                "No services available at the moment. Please try again later.",
-                ephemeral=True
+        if not games or len(games) <= 1:
+            # No games or single game: go straight to service selection
+            game_id = games[0]["id"] if games else None
+            services = await self.api.fetch_services(game_id=game_id)
+
+            if not services:
+                await interaction.followup.send(
+                    "No services available at the moment. Please try again later.",
+                    ephemeral=True
+                )
+                return
+
+            view = ServiceSelectView(self, services)
+            embed = discord.Embed(
+                title="Select a Service",
+                description="Choose the service you want to order:",
+                color=discord.Color.gold()
             )
+            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
             return
 
-        view = ServiceSelectView(self, services)
+        # Multiple games: show game selection first
+        view = GameSelectForOrderView(self, games)
         embed = discord.Embed(
-            title="Select a Service",
-            description="Choose the service you want to order:",
+            title="🎮 Select a Game",
+            description="Choose the game you want to order a boost for:",
             color=discord.Color.gold()
         )
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
@@ -806,21 +836,35 @@ class CreateOrderView(discord.ui.View):
         custom_id="create_order_button"
     )
     async def create_order_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Fetch services and show selection
         await interaction.response.defer(ephemeral=True)
-        services = await self.cog.api.fetch_services()
+        games = await self.cog.api.fetch_games()
 
-        if not services:
-            await interaction.followup.send(
-                "No services available at the moment. Use the Custom Order button instead!",
-                ephemeral=True
+        if not games or len(games) <= 1:
+            # No games or single game: go straight to service selection
+            game_id = games[0]["id"] if games else None
+            services = await self.cog.api.fetch_services(game_id=game_id)
+
+            if not services:
+                await interaction.followup.send(
+                    "No services available at the moment. Use the Custom Order button instead!",
+                    ephemeral=True
+                )
+                return
+
+            view = ServiceSelectView(self.cog, services)
+            embed = discord.Embed(
+                title="Select a Service",
+                description="Choose the service you want to order:",
+                color=discord.Color.gold()
             )
+            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
             return
 
-        view = ServiceSelectView(self.cog, services)
+        # Multiple games: show game selection first
+        view = GameSelectForOrderView(self.cog, games)
         embed = discord.Embed(
-            title="Select a Service",
-            description="Choose the service you want to order:",
+            title="🎮 Select a Game",
+            description="Choose the game you want to order a boost for:",
             color=discord.Color.gold()
         )
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
@@ -981,6 +1025,55 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
                 )
         except Exception as e:
             logger.error("[CustomOrderModal] Error creating payment ticket: %s", e)
+
+
+class GameSelectForOrderView(discord.ui.View):
+    """Dropdown to select a game before browsing services for ordering."""
+
+    def __init__(self, cog, games: list):
+        super().__init__(timeout=300)
+        self.cog = cog
+
+        options = []
+        for game in games[:25]:
+            label = game["name"]
+            subtitle = game.get("subtitle", "")
+            if subtitle:
+                label = f"{label} - {subtitle}"
+            desc = (game.get("description") or "")[:100]
+            options.append(
+                discord.SelectOption(
+                    label=label[:100],
+                    value=game["id"],
+                    description=desc or None,
+                    emoji="🎮",
+                )
+            )
+
+        select = discord.ui.Select(placeholder="Choose a game...", options=options)
+        select.callback = self.game_selected
+        self.add_item(select)
+
+    async def game_selected(self, interaction: discord.Interaction):
+        game_id = interaction.data["values"][0]
+        services = await self.cog.api.fetch_services(game_id=game_id)
+
+        if not services:
+            embed = discord.Embed(
+                title="No Services Available",
+                description="No services are available for this game at the moment.",
+                color=discord.Color.red(),
+            )
+            await interaction.response.edit_message(embed=embed, view=None)
+            return
+
+        view = ServiceSelectView(self.cog, services)
+        embed = discord.Embed(
+            title="Select a Service",
+            description="Choose the service you want to order:",
+            color=discord.Color.gold(),
+        )
+        await interaction.response.edit_message(embed=embed, view=view)
 
 
 class ServiceSelectView(discord.ui.View):

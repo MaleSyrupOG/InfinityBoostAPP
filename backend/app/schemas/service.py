@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict
 from uuid import UUID
 from datetime import datetime
 from app.models.service import ServiceCategory, OptionType
+from app.schemas.game import GameResponse
 
 
 class ServiceOptionCreate(BaseModel):
@@ -39,6 +40,7 @@ class ServiceBase(BaseModel):
     default_boosters_required: int = 1
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None
+    game_id: UUID | None = None
 
 
 class ServiceCreate(ServiceBase):
@@ -63,6 +65,17 @@ class ServiceUpdate(BaseModel):
     default_boosters_required: int | None = None
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None
+    game_id: UUID | None = None
+
+
+class GameBrief(BaseModel):
+    """Minimal game info embedded in service responses."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    slug: str
+    subtitle: str | None = None
 
 
 class ServiceResponse(ServiceBase):
@@ -71,3 +84,4 @@ class ServiceResponse(ServiceBase):
     id: UUID
     created_at: datetime
     options: list[ServiceOptionResponse] = []
+    game: GameBrief | None = None

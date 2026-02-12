@@ -13,8 +13,10 @@ export interface Service {
   image_url: string | null
   sort_order: number
   default_boosters_required: number
+  game_id: string | null
   created_at: string
   options: ServiceOption[]
+  game: GameBrief | null
 }
 
 export interface ServiceOption {
@@ -31,6 +33,13 @@ export interface ServiceOption {
   sort_order: number
 }
 
+export interface GameBrief {
+  id: string
+  name: string
+  slug: string
+  subtitle: string | null
+}
+
 export interface CreateServiceData {
   name: string
   category: string
@@ -43,13 +52,14 @@ export interface CreateServiceData {
   image_url?: string
   sort_order?: number
   default_boosters_required?: number
+  game_id?: string | null
 }
 
 export const servicesApi = {
-  list: (category?: string) =>
-    api.get('/services', { params: { category, active_only: true } }),
-  listAll: (category?: string) =>
-    api.get('/services', { params: { category, active_only: false } }),
+  list: (category?: string, game_id?: string) =>
+    api.get('/services', { params: { category, game_id, active_only: true } }),
+  listAll: (category?: string, game_id?: string) =>
+    api.get('/services', { params: { category, game_id, active_only: false } }),
   get: (id: string) => api.get(`/services/${id}`),
   create: (data: CreateServiceData) => api.post('/services', data),
   update: (id: string, data: Partial<CreateServiceData>) =>
