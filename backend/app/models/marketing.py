@@ -7,6 +7,10 @@ from sqlalchemy import String, Enum, DateTime, Text, Integer, Float, ForeignKey,
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
 from app.database import Base
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.game import Game
 
 
 # ==================== BUNDLE DEALS ====================
@@ -41,6 +45,11 @@ class Bundle(Base):
     max_purchases: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None = unlimited
     times_purchased: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Game association
+    game_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("games.id", ondelete="SET NULL"), nullable=True
+    )
+
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -48,6 +57,7 @@ class Bundle(Base):
     items: Mapped[list["BundleItem"]] = relationship(
         "BundleItem", back_populates="bundle", cascade="all, delete-orphan"
     )
+    game: Mapped["Game | None"] = relationship("Game")
 
     def get_price(self, region: str) -> int:
         prices = {"eu": self.price_eu, "us": self.price_us, "kr": self.price_kr, "tw": self.price_tw}

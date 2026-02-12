@@ -40,6 +40,7 @@ class BundleCreate(BaseModel):
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     max_purchases: Optional[int] = None
+    game_id: Optional[str] = None
 
 
 class BundleUpdate(BaseModel):
@@ -57,6 +58,7 @@ class BundleUpdate(BaseModel):
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     max_purchases: Optional[int] = None
+    game_id: Optional[str] = None
 
 
 class BundleItemResponse(BaseModel):
@@ -85,6 +87,7 @@ class BundleResponse(BaseModel):
     times_purchased: int
     items: list[BundleItemResponse]
     is_available: bool
+    game_id: Optional[str]
 
 
 # Flash Sale schemas
@@ -217,10 +220,13 @@ class SeasonalEventResponse(BaseModel):
 @router.get("/bundles", response_model=dict)
 async def get_bundles(
     region: str = Query(default="eu"),
+    game_id: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all active bundles."""
+    """Get all active bundles, optionally filtered by game."""
     bundles = await marketing_service.get_active_bundles(db, region)
+    if game_id:
+        bundles = [b for b in bundles if str(b.game_id) == game_id]
     return {
         "bundles": [
             {
@@ -239,6 +245,7 @@ async def get_bundles(
                 "max_purchases": b.max_purchases,
                 "times_purchased": b.times_purchased,
                 "is_available": b.is_available(),
+                "game_id": str(b.game_id) if b.game_id else None,
                 "items": [
                     {
                         "id": str(item.id),
@@ -257,11 +264,14 @@ async def get_bundles(
 
 @router.get("/bundles/all", response_model=dict)
 async def get_all_bundles(
+    game_id: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_admin_user)
 ):
-    """Get all bundles including inactive (admin only)."""
+    """Get all bundles including inactive (admin only), optionally filtered by game."""
     bundles = await marketing_service.get_all_bundles(db)
+    if game_id:
+        bundles = [b for b in bundles if str(b.game_id) == game_id]
     return {
         "bundles": [
             {
@@ -291,6 +301,7 @@ async def get_all_bundles(
                     for item in b.items
                 ],
                 "is_available": b.is_available(),
+                "game_id": str(b.game_id) if b.game_id else None,
                 "created_at": b.created_at.isoformat() if b.created_at else None
             }
             for b in bundles
@@ -318,6 +329,7 @@ async def get_bundle(
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
         "is_available": bundle.is_available(),
+        "game_id": str(bundle.game_id) if bundle.game_id else None,
         "items": [
             {
                 "id": str(item.id),
@@ -355,7 +367,8 @@ async def create_bundle(
         image_url=data.image_url,
         starts_at=data.starts_at,
         ends_at=data.ends_at,
-        max_purchases=data.max_purchases
+        max_purchases=data.max_purchases,
+        game_id=uuid.UUID(data.game_id) if data.game_id else None
     )
     return {"id": str(bundle.id), "message": "Bundle created successfully"}
 
@@ -378,6 +391,7 @@ async def update_bundle(
     if data.price_tw is not None:
         region_prices["tw"] = data.price_tw
 
+    game_id_value = data.game_id if data.game_id is not None else "UNSET"
     bundle = await marketing_service.update_bundle(
         db=db,
         bundle_id=uuid.UUID(bundle_id),
@@ -391,7 +405,8 @@ async def update_bundle(
         is_active=data.is_active,
         starts_at=data.starts_at,
         ends_at=data.ends_at,
-        max_purchases=data.max_purchases
+        max_purchases=data.max_purchases,
+        game_id=game_id_value
     )
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")

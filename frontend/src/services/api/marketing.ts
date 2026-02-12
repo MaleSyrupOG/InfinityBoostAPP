@@ -26,6 +26,7 @@ export interface Bundle {
   max_purchases: number | null
   times_purchased: number
   is_available: boolean
+  game_id: string | null
   items: BundleItem[]
 }
 
@@ -144,6 +145,7 @@ export const marketingApi = {
     starts_at?: string
     ends_at?: string
     max_purchases?: number
+    game_id?: string | null
   }) => api.post('/marketing/bundles', data),
   getAllBundles: () =>
     api.get<{ bundles: Bundle[] }>('/marketing/bundles/all'),
@@ -162,6 +164,7 @@ export const marketingApi = {
     starts_at?: string | null
     ends_at?: string | null
     max_purchases?: number | null
+    game_id?: string | null
   }) => api.put(`/marketing/bundles/${id}`, data),
   deleteBundle: (id: string) =>
     api.delete(`/marketing/bundles/${id}`),

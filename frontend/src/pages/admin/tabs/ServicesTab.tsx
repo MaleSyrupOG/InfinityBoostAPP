@@ -53,6 +53,8 @@ export default function ServicesTab() {
   const [deleteServiceTarget, setDeleteServiceTarget] = useState<string | null>(null)
   const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
+  const [bundleGameFilter, setBundleGameFilter] = useState<string>('all')
+  const [bundleFormGameId, setBundleFormGameId] = useState<string>('')
 
   const { data: gamesData } = useQuery({
     queryKey: ['admin-games-list'],
@@ -246,7 +248,12 @@ export default function ServicesTab() {
       ? allServices.filter(s => !s.game_id)
       : allServices.filter(s => s.game_id === gameFilter)
   const availableGames: Game[] = gamesData?.data || []
-  const bundles = bundlesData?.data?.bundles || []
+  const allBundles = bundlesData?.data?.bundles || []
+  const bundles = bundleGameFilter === 'all'
+    ? allBundles
+    : bundleGameFilter === 'unassigned'
+      ? allBundles.filter((b: any) => !b.game_id)
+      : allBundles.filter((b: any) => b.game_id === bundleGameFilter)
 
   const isServiceFormOpen = isCreatingService || !!editingService
   const isBundleFormOpen = isCreatingBundle || !!editingBundle
@@ -400,9 +407,24 @@ export default function ServicesTab() {
         {/* Bundles Section */}
         <div className="mt-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h2 className="text-lg sm:text-xl font-bold">Bundles</h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-lg sm:text-xl font-bold">Bundles</h2>
+              <select
+                value={bundleGameFilter}
+                onChange={(e) => setBundleGameFilter(e.target.value)}
+                className="select text-sm py-1"
+              >
+                <option value="all">All Games</option>
+                <option value="unassigned">Unassigned</option>
+                {availableGames.map(g => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
-              onClick={() => setIsCreatingBundle(true)}
+              onClick={() => { setBundleFormGameId(''); setIsCreatingBundle(true) }}
               className="btn-primary"
             >
               + Add Bundle
@@ -433,6 +455,14 @@ export default function ServicesTab() {
                     <div className="flex-1">
                       <h3 className="font-bold">{bundle.name}</h3>
                       <p className="text-sm text-gray-400 line-clamp-2">{bundle.description}</p>
+                      {bundle.game_id && (() => {
+                        const game = availableGames.find(g => g.id === bundle.game_id)
+                        return game ? (
+                          <p className="text-xs text-purple-400 mt-0.5">
+                            {game.name}{game.subtitle ? ` - ${game.subtitle}` : ''}
+                          </p>
+                        ) : null
+                      })()}
                       <p className="text-wow-gold text-sm mt-1">
                         EU: {bundle.price_eu?.toLocaleString()}g
                       </p>
@@ -456,7 +486,7 @@ export default function ServicesTab() {
                   </div>
                   <div className="flex gap-2 mt-3">
                     <button
-                      onClick={() => setEditingBundle(bundle)}
+                      onClick={() => { setBundleFormGameId(bundle.game_id || ''); setEditingBundle(bundle) }}
                       className="flex-1 text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
                     >
                       Edit
@@ -742,6 +772,7 @@ export default function ServicesTab() {
               price_tw: parseInt(formData.get('price_tw') as string) || 0,
               image_url: formData.get('image_url') as string || undefined,
               max_purchases: parseInt(formData.get('max_purchases') as string) || undefined,
+              game_id: bundleFormGameId || null,
             }
             if (editingBundle) {
               updateBundleMutation.mutate({
@@ -768,6 +799,22 @@ export default function ServicesTab() {
           <div>
             <label className="block text-sm mb-1">Image URL (optional)</label>
             <input type="text" name="image_url" className="input" defaultValue={editingBundle?.image_url || ''} placeholder="https://example.com/image.jpg" />
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Game</label>
+            <select
+              value={bundleFormGameId}
+              onChange={(e) => setBundleFormGameId(e.target.value)}
+              className="select"
+            >
+              <option value="">No game assigned</option>
+              {availableGames.map(g => (
+                <option key={g.id} value={g.id}>
+                  {g.name}{g.subtitle ? ` - ${g.subtitle}` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Assign this bundle to a game. Filters the service list below.</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -823,24 +870,60 @@ export default function ServicesTab() {
           )}
           <div>
             <label className="block text-sm mb-1">Included Services</label>
-            <div className="bg-wow-accent rounded p-3 max-h-48 overflow-y-auto">
-              {services.length === 0 ? (
-                <p className="text-gray-400 text-sm">No services available</p>
-              ) : (
-                services.filter(s => s.is_active).map(service => (
-                  <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
-                    <input
-                      type="checkbox"
-                      name="service_ids"
-                      value={service.id}
-                      defaultChecked={editingBundle?.items?.some((item: any) => item.service_id === service.id)}
-                      className="rounded"
-                    />
-                    <span>{service.name}</span>
-                    <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
-                  </label>
+            <div className="bg-wow-accent rounded p-3 max-h-64 overflow-y-auto">
+              {(() => {
+                const activeServices = allServices.filter(s => s.is_active)
+                const filteredServices = bundleFormGameId
+                  ? activeServices.filter(s => s.game_id === bundleFormGameId)
+                  : activeServices
+                if (filteredServices.length === 0) {
+                  return <p className="text-gray-400 text-sm">No services available{bundleFormGameId ? ' for this game' : ''}</p>
+                }
+                const gameGroups = new Map<string, Service[]>()
+                for (const s of filteredServices) {
+                  const gameLabel = s.game
+                    ? `${s.game.name}${s.game.subtitle ? ` - ${s.game.subtitle}` : ''}`
+                    : 'Unassigned'
+                  if (!gameGroups.has(gameLabel)) gameGroups.set(gameLabel, [])
+                  gameGroups.get(gameLabel)!.push(s)
+                }
+                const groups = Array.from(gameGroups.entries())
+                if (groups.length === 1) {
+                  return groups[0][1].map(service => (
+                    <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                      <input
+                        type="checkbox"
+                        name="service_ids"
+                        value={service.id}
+                        defaultChecked={editingBundle?.items?.some((item: any) => item.service_id === service.id)}
+                        className="rounded"
+                      />
+                      <span>{service.name}</span>
+                      <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                    </label>
+                  ))
+                }
+                return groups.map(([gameLabel, gameServices]) => (
+                  <div key={gameLabel} className="mb-2">
+                    <div className="text-xs font-semibold text-purple-400 uppercase tracking-wider px-2 py-1 border-b border-gray-700 mb-1">
+                      {gameLabel}
+                    </div>
+                    {gameServices.map(service => (
+                      <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                        <input
+                          type="checkbox"
+                          name="service_ids"
+                          value={service.id}
+                          defaultChecked={editingBundle?.items?.some((item: any) => item.service_id === service.id)}
+                          className="rounded"
+                        />
+                        <span>{service.name}</span>
+                        <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                      </label>
+                    ))}
+                  </div>
                 ))
-              )}
+              })()}
             </div>
           </div>
           <div className="flex space-x-3 pt-2">

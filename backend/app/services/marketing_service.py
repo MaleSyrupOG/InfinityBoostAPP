@@ -54,7 +54,8 @@ class MarketingService:
         service_items: list[dict], region_prices: dict,
         image_url: str | None = None,
         starts_at: datetime | None = None, ends_at: datetime | None = None,
-        max_purchases: int | None = None
+        max_purchases: int | None = None,
+        game_id: uuid.UUID | None = None
     ) -> Bundle:
         """Create a new bundle deal."""
         bundle = Bundle(
@@ -69,7 +70,8 @@ class MarketingService:
             price_tw=region_prices.get("tw", 0),
             starts_at=starts_at,
             ends_at=ends_at,
-            max_purchases=max_purchases
+            max_purchases=max_purchases,
+            game_id=game_id
         )
         db.add(bundle)
         await db.flush()
@@ -105,7 +107,8 @@ class MarketingService:
         service_items: list[dict] | None = None, region_prices: dict | None = None,
         image_url: str | None = None, is_active: bool | None = None,
         starts_at: datetime | None = None, ends_at: datetime | None = None,
-        max_purchases: int | None = None
+        max_purchases: int | None = None,
+        game_id: uuid.UUID | str | None = "UNSET"
     ) -> Bundle | None:
         """Update an existing bundle."""
         bundle = await self.get_bundle_by_id(db, bundle_id)
@@ -130,6 +133,8 @@ class MarketingService:
             bundle.ends_at = ends_at
         if max_purchases is not None:
             bundle.max_purchases = max_purchases
+        if game_id != "UNSET":
+            bundle.game_id = uuid.UUID(game_id) if isinstance(game_id, str) and game_id else game_id
         if region_prices:
             if "eu" in region_prices:
                 bundle.price_eu = region_prices["eu"]
