@@ -38,6 +38,11 @@ def upgrade() -> None:
         );
     """)
 
+    # Ensure created_at has a server default (may be missing if table was auto-created)
+    op.execute("""
+        ALTER TABLE games ALTER COLUMN created_at SET DEFAULT now();
+    """)
+
     # Add game_id FK to services
     op.add_column("services", sa.Column(
         "game_id",
@@ -49,7 +54,7 @@ def upgrade() -> None:
 
     # Seed: Insert "World of Warcraft: Midnight" and assign all existing services to it
     op.execute("""
-        INSERT INTO games (id, name, slug, subtitle, description, image_url, is_active, sort_order)
+        INSERT INTO games (id, name, slug, subtitle, description, image_url, is_active, sort_order, created_at)
         VALUES (
             gen_random_uuid(),
             'World of Warcraft',
@@ -58,8 +63,10 @@ def upgrade() -> None:
             'The next chapter of Azeroth awaits. Explore the revamped world in WoW Midnight.',
             'https://i.redd.it/946pcwwaf1df1.png',
             true,
-            0
-        );
+            0,
+            now()
+        )
+        ON CONFLICT (slug) DO NOTHING;
     """)
 
     # Assign all existing services to the Midnight game
