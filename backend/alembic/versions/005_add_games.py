@@ -23,19 +23,20 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Create games table
-    op.create_table(
-        "games",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("name", sa.String(100), nullable=False),
-        sa.Column("slug", sa.String(50), nullable=False, unique=True),
-        sa.Column("subtitle", sa.String(100), nullable=True),
-        sa.Column("description", sa.Text, nullable=True),
-        sa.Column("image_url", sa.String(500), nullable=True),
-        sa.Column("is_active", sa.Boolean, server_default=sa.text("true"), nullable=False),
-        sa.Column("sort_order", sa.Integer, server_default=sa.text("0"), nullable=False),
-        sa.Column("created_at", sa.DateTime, server_default=sa.text("now()"), nullable=False),
-    )
+    # Create games table (IF NOT EXISTS handles pre-existing table from auto-create)
+    op.execute("""
+        CREATE TABLE IF NOT EXISTS games (
+            id UUID DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            slug VARCHAR(50) NOT NULL UNIQUE,
+            subtitle VARCHAR(100),
+            description TEXT,
+            image_url VARCHAR(500),
+            is_active BOOLEAN DEFAULT true NOT NULL,
+            sort_order INTEGER DEFAULT 0 NOT NULL,
+            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now() NOT NULL
+        );
+    """)
 
     # Add game_id FK to services
     op.add_column("services", sa.Column(
