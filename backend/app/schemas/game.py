@@ -1,26 +1,43 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 
 
 class GameCreate(BaseModel):
-    name: str
-    slug: str
-    subtitle: str | None = None
-    description: str | None = None
-    image_url: str | None = None
+    name: str = Field(..., max_length=100)
+    slug: str = Field(..., max_length=100)
+    subtitle: str | None = Field(None, max_length=200)
+    description: str | None = Field(None, max_length=2000)
+    image_url: str | None = Field(None, max_length=500)
     is_active: bool = True
-    sort_order: int = 0
+    sort_order: int = Field(0, ge=0, le=9999)
+
+    @field_validator('slug')
+    @classmethod
+    def validate_slug(cls, v):
+        import re
+        if not re.match(r'^[a-z0-9-]+$', v):
+            raise ValueError("Slug must contain only lowercase letters, digits, and hyphens")
+        return v
 
 
 class GameUpdate(BaseModel):
-    name: str | None = None
-    slug: str | None = None
-    subtitle: str | None = None
-    description: str | None = None
-    image_url: str | None = None
+    name: str | None = Field(None, max_length=100)
+    slug: str | None = Field(None, max_length=100)
+    subtitle: str | None = Field(None, max_length=200)
+    description: str | None = Field(None, max_length=2000)
+    image_url: str | None = Field(None, max_length=500)
     is_active: bool | None = None
-    sort_order: int | None = None
+    sort_order: int | None = Field(None, ge=0, le=9999)
+
+    @field_validator('slug')
+    @classmethod
+    def validate_slug(cls, v):
+        if v is not None:
+            import re
+            if not re.match(r'^[a-z0-9-]+$', v):
+                raise ValueError("Slug must contain only lowercase letters, digits, and hyphens")
+        return v
 
 
 class GameResponse(BaseModel):

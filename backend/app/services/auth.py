@@ -31,6 +31,13 @@ def decode_token(token: str) -> dict:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         return payload
     except InvalidTokenError:
+        # During key rotation, try previous key as fallback
+        if settings.previous_secret_key:
+            try:
+                payload = jwt.decode(token, settings.previous_secret_key, algorithms=[settings.algorithm])
+                return payload
+            except InvalidTokenError:
+                pass
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token"

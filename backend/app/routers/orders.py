@@ -118,6 +118,8 @@ async def list_orders(
                 Order.status == OrderStatus.ROLLING
             )
         )
+    elif user.role == UserRole.ADVERTISER:
+        query = query.where(Order.advertiser_id == user.id)
     # Admins see all (when my_orders=false)
 
     if status:
@@ -137,6 +139,8 @@ async def list_orders(
                 Order.status == OrderStatus.ROLLING
             )
         )
+    elif user.role == UserRole.ADVERTISER:
+        count_query = count_query.where(Order.advertiser_id == user.id)
     if status:
         count_query = count_query.where(Order.status == status)
     count_result = await db.execute(select(func.count()).select_from(count_query.subquery()))
@@ -192,8 +196,12 @@ async def get_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Check access
+    # Check access - role-based IDOR prevention
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     return OrderDetailResponse.model_validate(order)
@@ -214,9 +222,13 @@ async def lookup_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Customers can only see their own orders, admins/boosters can see any
+    # Role-based access control
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
-        raise HTTPException(status_code=403, detail="You can only view your own orders")
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
 
     return OrderResponse.model_validate(order)
 
@@ -397,6 +409,10 @@ async def update_order(
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    # Booster can only update orders assigned to them
+    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
 
     # Update fields
     if data.status is not None:
@@ -881,9 +897,13 @@ async def end_roll(
 
 def _verify_bot_key(x_bot_key: str = Header(...)):
     """Verify bot API key for bot-only endpoints."""
-    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
-        raise HTTPException(status_code=401, detail="Invalid bot API key")
-    return True
+    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        return True
+    # During key rotation, accept previous key as fallback
+    previous_key = _settings.previous_bot_api_key
+    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
+        return True
+    raise HTTPException(status_code=401, detail="Invalid bot API key")
 
 
 @router.post("/{order_id}/mark-cancellation-dm-sent")
@@ -916,6 +936,7 @@ async def get_active_rolls(
         .options(selectinload(Order.rolls))
         .where(Order.status == OrderStatus.ROLLING)
         .order_by(Order.roll_ends_at.asc())
+        .limit(100)
     )
     orders = result.scalars().all()
 

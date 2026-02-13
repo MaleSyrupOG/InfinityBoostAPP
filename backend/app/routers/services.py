@@ -262,8 +262,8 @@ async def upload_service_image(
     content = await file.read()
     try:
         ext = validate_image_upload(content)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid image format")
 
     # Generate unique filename using validated extension
     filename = f"{uuid_lib.uuid4()}.{ext}"
@@ -454,10 +454,10 @@ async def import_services(
         if len(content) > MAX_IMPORT_SIZE:
             raise HTTPException(status_code=400, detail="File too large (max 10 MB)")
         data = json.loads(content.decode('utf-8'))
-    except json.JSONDecodeError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")
-    except (UnicodeDecodeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=f"Error reading file: {str(e)}")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid data format")
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid data format")
 
     # Validate structure
     if "services" not in data:
@@ -593,7 +593,7 @@ async def import_services(
             results["errors"].append({
                 "index": idx,
                 "name": service_data.get("name", "Unknown"),
-                "error": str(e)
+                "error": "Invalid data format"
             })
 
     # Commit all changes

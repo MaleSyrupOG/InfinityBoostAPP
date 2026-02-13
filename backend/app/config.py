@@ -27,9 +27,11 @@ class Settings(BaseSettings):
 
     # Bot API Key (REQUIRED - generate with: openssl rand -hex 32)
     bot_api_key: str
+    previous_bot_api_key: str = ""  # For zero-downtime rotation
 
     # JWT (REQUIRED - generate with: openssl rand -hex 32)
     secret_key: str
+    previous_secret_key: str = ""  # For zero-downtime rotation
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24  # 24 hours (reduced from 7 days for security)
 
@@ -51,3 +53,8 @@ class Settings(BaseSettings):
 @lru_cache()
 def get_settings() -> Settings:
     return Settings()
+
+
+def refresh_settings():
+    """Clear cached settings to pick up new environment values."""
+    get_settings.cache_clear()

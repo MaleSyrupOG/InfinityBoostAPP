@@ -1,22 +1,30 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.service import ServiceCategory, OptionType
 from app.schemas.game import GameResponse
+from app.validation import validate_dict_size
 
 
 class ServiceOptionCreate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
-    name: str
+    name: str = Field(..., max_length=200)
     option_type: OptionType
     choices: dict | None = None
     min_value: int | None = None
     max_value: int | None = None
-    price_per_unit: int | None = None
-    boolean_price: int | None = None
+    price_per_unit: int | None = Field(None, ge=0)
+    boolean_price: int | None = Field(None, ge=0)
     is_required: bool = False
-    sort_order: int = 0
+    sort_order: int = Field(0, ge=0, le=9999)
+
+    @field_validator('choices')
+    @classmethod
+    def validate_choices(cls, v):
+        if v is not None:
+            return validate_dict_size(v, max_bytes=10240)
+        return v
 
 
 class ServiceOptionResponse(ServiceOptionCreate):
@@ -27,20 +35,27 @@ class ServiceOptionResponse(ServiceOptionCreate):
 
 
 class ServiceBase(BaseModel):
-    name: str
+    name: str = Field(..., max_length=200)
     category: ServiceCategory
-    description: str
-    price_eu: int = 0
-    price_us: int = 0
-    price_kr: int = 0
-    price_tw: int = 0
+    description: str = Field(..., max_length=5000)
+    price_eu: int = Field(0, ge=0)
+    price_us: int = Field(0, ge=0)
+    price_kr: int = Field(0, ge=0)
+    price_tw: int = Field(0, ge=0)
     is_active: bool = True
-    image_url: str | None = None
-    sort_order: int = 0
+    image_url: str | None = Field(None, max_length=500)
+    sort_order: int = Field(0, ge=0, le=9999)
     default_boosters_required: int = 1
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None
     game_id: UUID | None = None
+
+    @field_validator('role_template')
+    @classmethod
+    def validate_role_template(cls, v):
+        if v is not None:
+            return validate_dict_size(v, max_bytes=10240)
+        return v
 
 
 class ServiceCreate(ServiceBase):
@@ -52,20 +67,27 @@ class ServiceCreate(ServiceBase):
 class ServiceUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: has ServiceCategory enum
 
-    name: str | None = None
+    name: str | None = Field(None, max_length=200)
     category: ServiceCategory | None = None
-    description: str | None = None
-    price_eu: int | None = None
-    price_us: int | None = None
-    price_kr: int | None = None
-    price_tw: int | None = None
+    description: str | None = Field(None, max_length=5000)
+    price_eu: int | None = Field(None, ge=0)
+    price_us: int | None = Field(None, ge=0)
+    price_kr: int | None = Field(None, ge=0)
+    price_tw: int | None = Field(None, ge=0)
     is_active: bool | None = None
-    image_url: str | None = None
-    sort_order: int | None = None
+    image_url: str | None = Field(None, max_length=500)
+    sort_order: int | None = Field(None, ge=0, le=9999)
     default_boosters_required: int | None = None
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None
     game_id: UUID | None = None
+
+    @field_validator('role_template')
+    @classmethod
+    def validate_role_template(cls, v):
+        if v is not None:
+            return validate_dict_size(v, max_bytes=10240)
+        return v
 
 
 class GameBrief(BaseModel):

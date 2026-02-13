@@ -47,6 +47,8 @@ async def get_stats(
 @router.get("/users", response_model=list[UserResponse])
 async def list_users(
     role: UserRole | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -55,6 +57,7 @@ async def list_users(
     if role:
         query = query.where(User.role == role)
     query = query.order_by(User.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
     users = result.scalars().all()
@@ -89,6 +92,8 @@ async def update_user(
 @router.get("/boosters", response_model=list[UserResponse])
 async def list_boosters(
     available_only: bool = False,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -98,6 +103,8 @@ async def list_boosters(
     )
     if available_only:
         query = query.where(User.is_available == True)
+
+    query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
     boosters = result.scalars().all()
@@ -257,6 +264,8 @@ async def record_transaction(
 @router.get("/transactions", response_model=list[TransactionResponse])
 async def list_transactions(
     order_id: UUID | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -264,6 +273,8 @@ async def list_transactions(
     query = select(Transaction).order_by(Transaction.created_at.desc())
     if order_id:
         query = query.where(Transaction.order_id == order_id)
+
+    query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
     transactions = result.scalars().all()
@@ -446,7 +457,7 @@ async def get_booster_earnings(
 @router.patch("/order-boosters/{order_booster_id}/payment-status")
 async def update_booster_payment_status(
     order_booster_id: UUID,
-    payment_status: str = Body(..., embed=True),
+    payment_status: str = Body(..., embed=True, max_length=20),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -596,6 +607,8 @@ async def get_advertiser_earnings(
 
 @router.get("/reviews")
 async def list_all_reviews(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -606,6 +619,7 @@ async def list_all_reviews(
         selectinload(Review.booster),
         selectinload(Review.order).selectinload(Order.service)
     ).order_by(Review.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(query)
     reviews = result.scalars().all()
 
@@ -669,7 +683,7 @@ async def list_all_reviews(
 async def ban_user(
     user_id: UUID,
     ban: bool = True,
-    reason: str | None = None,
+    reason: str | None = Query(None, max_length=500),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):

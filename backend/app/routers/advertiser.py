@@ -155,9 +155,9 @@ async def get_my_earnings(
     db: AsyncSession = Depends(get_db)
 ):
     """Get earnings summary for this advertiser."""
-    # Get all orders by this advertiser
+    # Get all orders by this advertiser (capped for safety)
     result = await db.execute(
-        select(Order).where(Order.advertiser_id == user.id)
+        select(Order).where(Order.advertiser_id == user.id).limit(1000)
     )
     orders = result.scalars().all()
 

@@ -1,16 +1,8 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 from datetime import datetime
 from uuid import UUID
-import html
 from app.models.booster_application import BoosterApplicationStatus, PaymentPreference
-
-
-def sanitize_string(value: str, max_length: int = 500) -> str:
-    """Sanitize input string to prevent XSS."""
-    if not value:
-        return value
-    sanitized = html.escape(value.strip())
-    return sanitized[:max_length]
+from app.validation import sanitize_string, validate_discord_id, validate_url
 
 
 class BoosterApplicationCreate(BaseModel):
@@ -30,10 +22,10 @@ class BoosterApplicationCreate(BaseModel):
 
     @field_validator('discord_id')
     @classmethod
-    def validate_discord_id(cls, v):
+    def validate_discord_id_field(cls, v):
         if not v or not v.strip():
             raise ValueError("Discord ID is required")
-        return v.strip()
+        return validate_discord_id(v)
 
     @field_validator('discord_username')
     @classmethod
@@ -85,15 +77,15 @@ class BoosterApplicationCreate(BaseModel):
     @field_validator('raiderio_url')
     @classmethod
     def validate_raiderio(cls, v):
-        if v and 'raider.io' not in v.lower():
-            raise ValueError("Invalid Raider.io URL")
+        if v:
+            v = validate_url(v, allowed_domains=["raider.io"])
         return sanitize_string(v, max_length=500) if v else None
 
     @field_validator('warcraftlogs_url')
     @classmethod
     def validate_warcraftlogs(cls, v):
-        if v and 'warcraftlogs.com' not in v.lower():
-            raise ValueError("Invalid Warcraftlogs URL")
+        if v:
+            v = validate_url(v, allowed_domains=["warcraftlogs.com"])
         return sanitize_string(v, max_length=500) if v else None
 
 

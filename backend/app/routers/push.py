@@ -8,7 +8,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 
 from app.database import get_db
@@ -23,11 +23,11 @@ class PushSubscriptionCreate(BaseModel):
     """Schema for creating a push subscription."""
     model_config = ConfigDict(strict=True)
 
-    endpoint: str
-    p256dh_key: str
-    auth_key: str
-    user_agent: str | None = None
-    device_name: str | None = None
+    endpoint: str = Field(..., max_length=2048)
+    p256dh_key: str = Field(..., max_length=500)
+    auth_key: str = Field(..., max_length=500)
+    user_agent: str | None = Field(None, max_length=500)
+    device_name: str | None = Field(None, max_length=100)
 
 
 class PushSubscriptionUpdate(BaseModel):

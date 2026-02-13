@@ -29,18 +29,18 @@ router = APIRouter(prefix="/operations", tags=["Operations"])
 class ShiftCreate(BaseModel):
     start_time: datetime
     end_time: datetime
-    specialties: list[str] = []
-    max_orders: int = 3
-    notes: Optional[str] = None
+    specialties: list[str] = Field(default=[], max_length=20)
+    max_orders: int = Field(3, ge=1, le=50)
+    notes: Optional[str] = Field(None, max_length=1000)
 
 
 class ShiftUpdate(BaseModel):
     start_time: Optional[datetime] = None
     end_time: Optional[datetime] = None
     status: Optional[ShiftStatus] = None
-    specialties: Optional[list[str]] = None
-    max_orders: Optional[int] = None
-    notes: Optional[str] = None
+    specialties: Optional[list[str]] = Field(None, max_length=20)
+    max_orders: Optional[int] = Field(None, ge=1, le=50)
+    notes: Optional[str] = Field(None, max_length=1000)
 
 
 class AutoAssignConfigUpdate(BaseModel):
@@ -59,7 +59,7 @@ class DisputeCreate(BaseModel):
     order_id: uuid.UUID
     category: DisputeCategory
     subject: str = Field(..., min_length=3, max_length=200)
-    description: str = Field(..., min_length=10)
+    description: str = Field(..., min_length=10, max_length=5000)
     priority: int = Field(1, ge=1, le=3)
 
 
@@ -70,12 +70,12 @@ class DisputeStatusUpdate(BaseModel):
 
 class DisputeResolve(BaseModel):
     resolution_type: DisputeResolution
-    resolution_notes: str = Field(..., min_length=10)
+    resolution_notes: str = Field(..., min_length=10, max_length=5000)
     refund_amount: Optional[int] = Field(None, ge=0)
 
 
 class DisputeMessageCreate(BaseModel):
-    message: str = Field(..., min_length=1)
+    message: str = Field(..., min_length=1, max_length=5000)
     is_internal: bool = False
 
 
@@ -174,7 +174,10 @@ async def create_shift(
     current_user: User = Depends(get_current_user)
 ):
     """Create a new shift. Boosters create their own, admins can create for anyone."""
-    target_booster = booster_id if current_user.role.value == "admin" and booster_id else current_user.id
+    from app.models.user import UserRole
+    if current_user.role not in (UserRole.BOOSTER, UserRole.ADMIN):
+        raise HTTPException(status_code=403, detail="Only boosters and admins can create shifts")
+    target_booster = booster_id if current_user.role == UserRole.ADMIN and booster_id else current_user.id
 
     shift = await operations_service.create_shift(
         db,
@@ -203,11 +206,19 @@ async def update_shift(
     current_user: User = Depends(get_current_user)
 ):
     """Update a shift."""
+    from sqlalchemy import select as sa_select
+    from app.models.operations import BoosterShift
+    from app.models.user import UserRole
+    # Fetch shift first to check ownership
+    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
+    shift = result.scalar_one_or_none()
+    if not shift:
+        raise HTTPException(status_code=404, detail="Shift not found")
+    if current_user.role != UserRole.ADMIN and shift.booster_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
     shift = await operations_service.update_shift(
         db, shift_id, **data.model_dump(exclude_none=True)
     )
-    if not shift:
-        raise HTTPException(status_code=404, detail="Shift not found")
 
     return {"message": "Shift updated", "id": str(shift.id)}
 
@@ -219,6 +230,15 @@ async def delete_shift(
     current_user: User = Depends(get_current_user)
 ):
     """Delete a shift."""
+    from sqlalchemy import select as sa_select
+    from app.models.operations import BoosterShift
+    from app.models.user import UserRole
+    result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
+    shift = result.scalar_one_or_none()
+    if not shift:
+        raise HTTPException(status_code=404, detail="Shift not found")
+    if current_user.role != UserRole.ADMIN and shift.booster_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
     success = await operations_service.delete_shift(db, shift_id)
     if not success:
         raise HTTPException(status_code=404, detail="Shift not found")
@@ -368,10 +388,27 @@ async def get_my_disputes(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get current user's disputes."""
-    disputes = await operations_service.get_disputes(
-        db, status=status, customer_id=current_user.id, limit=20
+    """Get current user's disputes (as customer or booster)."""
+    from sqlalchemy import select as sa_select, or_
+    from app.models.operations import Dispute
+    from sqlalchemy.orm import selectinload
+
+    # Users see disputes they're involved in (as customer or booster)
+    query = sa_select(Dispute).options(
+        selectinload(Dispute.order),
     )
+    query = query.where(
+        or_(
+            Dispute.customer_id == current_user.id,
+            Dispute.booster_id == current_user.id,
+        )
+    )
+    if status:
+        query = query.where(Dispute.status == status)
+    query = query.order_by(Dispute.created_at.desc()).limit(20)
+    result = await db.execute(query)
+    disputes = result.scalars().all()
+
     return {
         "disputes": [
             {
@@ -672,6 +709,14 @@ async def add_dispute_message(
     current_user: User = Depends(get_current_user)
 ):
     """Add a message to a dispute."""
+    # Verify participant access
+    dispute = await operations_service.get_dispute(db, dispute_id)
+    if not dispute:
+        raise HTTPException(status_code=404, detail="Dispute not found")
+    is_admin = current_user.role.value == "admin"
+    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
+    if not is_admin and not is_participant:
+        raise HTTPException(status_code=403, detail="Access denied")
     # Internal notes only for admins
     if data.is_internal and current_user.role.value != "admin":
         raise HTTPException(status_code=403, detail="Only admins can add internal notes")
@@ -695,6 +740,14 @@ async def add_dispute_evidence(
     current_user: User = Depends(get_current_user)
 ):
     """Upload evidence for a dispute."""
+    # Verify participant access
+    dispute = await operations_service.get_dispute(db, dispute_id)
+    if not dispute:
+        raise HTTPException(status_code=404, detail="Dispute not found")
+    is_admin = current_user.role.value == "admin"
+    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
+    if not is_admin and not is_participant:
+        raise HTTPException(status_code=403, detail="Access denied")
     # Read file content and validate via magic bytes
     content = await file.read()
     try:

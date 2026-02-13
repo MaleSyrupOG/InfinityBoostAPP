@@ -1,10 +1,10 @@
 """Bot-specific API endpoints for Discord bot integration."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
 import secrets
 
@@ -39,26 +39,30 @@ BOT_API_KEY = _settings.bot_api_key
 
 def verify_bot_key(x_bot_key: str = Header(...)):
     # Use constant-time comparison to prevent timing attacks
-    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
-        raise HTTPException(status_code=401, detail="Invalid bot API key")
-    return True
+    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        return True
+    # During key rotation, accept previous key as fallback
+    previous_key = _settings.previous_bot_api_key
+    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
+        return True
+    raise HTTPException(status_code=401, detail="Invalid bot API key")
 
 
 class BotOrderCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    discord_id: str
-    discord_username: str
-    discord_avatar: str | None = None
-    service_id: str | None = None  # Use existing service ID
-    service_name: str  # Fallback for display
-    character_name: str
-    character_realm: str
-    region: str
-    faction: str = "horde"
-    notes: str | None = None
-    total_gold: int
-    advertiser_discord_id: str | None = None  # Discord ID of advertiser who booked this order
+    discord_id: str = Field(..., max_length=50)
+    discord_username: str = Field(..., max_length=100)
+    discord_avatar: str | None = Field(None, max_length=500)
+    service_id: str | None = Field(None, max_length=100)
+    service_name: str = Field(..., max_length=200)
+    character_name: str = Field(..., max_length=50)
+    character_realm: str = Field(..., max_length=100)
+    region: str = Field(..., max_length=10)
+    faction: str = Field("horde", max_length=10)
+    notes: str | None = Field(None, max_length=2000)
+    total_gold: int = Field(..., gt=0, le=999_999_999)
+    advertiser_discord_id: str | None = Field(None, max_length=50)
 
 
 class BotOrderResponse(BaseModel):
@@ -83,14 +87,14 @@ class BotOrderResponse(BaseModel):
 class BotOrderUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    status: str | None = None
-    booster_discord_id: str | None = None
-    booster_discord_username: str | None = None
-    booster_discord_avatar: str | None = None
-    gold_paid: int | None = None
-    total_gold: int | None = None  # Allow updating total gold (price negotiation)
-    discord_channel_id: str | None = None
-    notes: str | None = None
+    status: str | None = Field(None, max_length=50)
+    booster_discord_id: str | None = Field(None, max_length=50)
+    booster_discord_username: str | None = Field(None, max_length=100)
+    booster_discord_avatar: str | None = Field(None, max_length=500)
+    gold_paid: int | None = Field(None, ge=0, le=999_999_999)
+    total_gold: int | None = Field(None, gt=0, le=999_999_999)
+    discord_channel_id: str | None = Field(None, max_length=50)
+    notes: str | None = Field(None, max_length=2000)
 
 
 @router.post("/orders", response_model=BotOrderResponse)
@@ -293,7 +297,7 @@ async def get_bot_order(
 async def list_bot_orders(
     status: str | None = None,
     customer_discord_id: str | None = None,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -500,9 +504,9 @@ async def get_or_create_user(
 class BotProgressCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    booster_discord_id: str
-    message: str
-    progress_percent: int | None = None
+    booster_discord_id: str = Field(..., max_length=50)
+    message: str = Field(..., max_length=2000)
+    progress_percent: int | None = Field(None, ge=0, le=100)
 
 
 @router.post("/orders/{order_number}/progress")
@@ -611,19 +615,19 @@ async def get_user_referral_code(
 class BotTransactionCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    order_number: str
-    gold_amount: int
-    type: str = "payment"  # payment, payout, refund
-    paid_by_discord_id: str | None = None
-    paid_by_character: str | None = None
-    paid_by_realm: str | None = None
-    character_received: str
-    realm_received: str
-    payment_method: str = "trade"
-    confirmed_by_discord_id: str
-    notes: str | None = None
-    screenshot_url: str | None = None
-    total_gold: int | None = None  # Allow updating the order's total gold (for price negotiation)
+    order_number: str = Field(..., max_length=20)
+    gold_amount: int = Field(..., gt=0, le=999_999_999)
+    type: str = Field("payment", max_length=20)
+    paid_by_discord_id: str | None = Field(None, max_length=50)
+    paid_by_character: str | None = Field(None, max_length=50)
+    paid_by_realm: str | None = Field(None, max_length=100)
+    character_received: str = Field(..., max_length=50)
+    realm_received: str = Field(..., max_length=100)
+    payment_method: str = Field("trade", max_length=20)
+    confirmed_by_discord_id: str = Field(..., max_length=50)
+    notes: str | None = Field(None, max_length=2000)
+    screenshot_url: str | None = Field(None, max_length=500)
+    total_gold: int | None = Field(None, gt=0, le=999_999_999)
 
 
 @router.post("/transactions")
@@ -1014,7 +1018,7 @@ async def get_booster_orders(
 class StartRollBotRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    roll_duration_minutes: int = 5
+    roll_duration_minutes: int = Field(5, ge=1, le=1440)
 
 
 class RollBotRequest(BaseModel):
@@ -1327,6 +1331,7 @@ async def bot_get_rolling_orders(
         select(Order)
         .where(Order.status == OrderStatus.ROLLING)
         .order_by(Order.roll_ends_at.asc())
+        .limit(100)
     )
     orders = result.scalars().all()
 
@@ -1566,7 +1571,8 @@ async def bot_invite_boosters(
                 "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
             })
         except ValueError as exc:
-            errors.append({"discord_id": discord_id, "error": str(exc)})
+            logger.warning("Invite booster %s failed: %s", discord_id, exc)
+            errors.append({"discord_id": discord_id, "error": "Invitation failed"})
 
     await db.commit()
     return {"invited": invited, "errors": errors}
@@ -1598,7 +1604,8 @@ async def bot_accept_invitation(
     try:
         await assembly_service.accept_invitation(db, ob)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        logger.warning("Accept invitation %s failed: %s", order_booster_id, exc)
+        raise HTTPException(status_code=400, detail="Cannot accept invitation")
 
     # Flush so the in-memory assembly_status change is persisted before refresh
     await db.flush()
@@ -1641,7 +1648,8 @@ async def bot_decline_invitation(
     try:
         await assembly_service.decline_invitation(db, ob)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        logger.warning("Decline invitation %s failed: %s", order_booster_id, exc)
+        raise HTTPException(status_code=400, detail="Cannot decline invitation")
 
     await db.commit()
 
@@ -1677,7 +1685,8 @@ async def bot_leave_group(
     try:
         await assembly_service.leave_group(db, order, ob.booster_id)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        logger.warning("Leave group for booster %s failed: %s", ob.booster_id, exc)
+        raise HTTPException(status_code=400, detail="Cannot leave group")
 
     await db.commit()
 
@@ -1717,7 +1726,8 @@ async def bot_start_order(
     try:
         await assembly_service.start_order(db, order, lead_user.id)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        logger.warning("Start order %s failed: %s", order_number, exc)
+        raise HTTPException(status_code=400, detail="Cannot start order")
 
     await db.commit()
 
@@ -1842,7 +1852,8 @@ async def bot_expire_invitation(
     try:
         await assembly_service.expire_invitation(db, ob)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        logger.warning("Expire invitation %s failed: %s", order_booster_id, exc)
+        raise HTTPException(status_code=400, detail="Cannot expire invitation")
 
     await db.commit()
 

@@ -1,10 +1,11 @@
 """Booster payment endpoints with secure code verification."""
 import logging
 import json
+import secrets
 import httpx
 from uuid import UUID
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
@@ -25,6 +26,17 @@ BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
+
+
+def _verify_bot_key(x_bot_key: str = Header(...)):
+    """Verify bot API key for bot-only endpoints."""
+    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+        return True
+    # During key rotation, accept previous key as fallback
+    previous_key = _settings.previous_bot_api_key
+    if previous_key and secrets.compare_digest(x_bot_key, previous_key):
+        return True
+    raise HTTPException(status_code=401, detail="Invalid bot API key")
 
 
 # === Schemas ===
@@ -507,7 +519,8 @@ async def confirm_payment(
 async def bot_confirm_payment(
     discord_id: str,
     payment_code: str,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(_verify_bot_key),
 ):
     """
     Confirm payment via Discord bot.
@@ -520,7 +533,7 @@ async def bot_confirm_payment(
     user = result.scalar_one_or_none()
 
     if not user:
-        return {"success": False, "error": "User not found"}
+        return {"success": False, "error": "Invalid request"}
 
     # Normalize code
     code = payment_code.strip().upper()
@@ -532,21 +545,21 @@ async def bot_confirm_payment(
     payment = result.scalar_one_or_none()
 
     if not payment:
-        return {"success": False, "error": "Invalid payment code"}
+        return {"success": False, "error": "Invalid request"}
 
     if payment.booster_id != user.id:
-        return {"success": False, "error": "This payment code is not for you"}
+        return {"success": False, "error": "Invalid request"}
 
     if payment.status == PaymentStatus.CONFIRMED:
-        return {"success": False, "error": "Payment already confirmed"}
+        return {"success": False, "error": "Invalid request"}
 
     if payment.status == PaymentStatus.CANCELLED:
-        return {"success": False, "error": "Payment was cancelled"}
+        return {"success": False, "error": "Invalid request"}
 
     if payment.is_expired:
         payment.expire()
         await db.commit()
-        return {"success": False, "error": "Payment code has expired"}
+        return {"success": False, "error": "Invalid request"}
 
     # Confirm
     payment.confirm()
@@ -593,7 +606,8 @@ async def bot_confirm_payment(
 @router.get("/bot/pending/{discord_id}")
 async def bot_get_pending_payments(
     discord_id: str,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(_verify_bot_key),
 ):
     """Get pending payments for a booster (for Discord bot notifications)."""
     # Find user

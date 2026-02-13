@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -25,9 +25,9 @@ def get_client_ip(request: Request) -> str:
 
 @router.post("/discord", response_model=TokenResponse)
 async def discord_callback(
-    code: str,
     request: Request,
-    redirect_uri: str | None = None,
+    code: str = Query(..., max_length=100),
+    redirect_uri: str | None = Query(None, max_length=500),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_auth),
 ):

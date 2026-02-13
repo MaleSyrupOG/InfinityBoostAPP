@@ -36,6 +36,7 @@ class MarketingService:
                 )
             )
             .order_by(Bundle.sort_order)
+            .limit(100)
         )
         return list(result.scalars().all())
 
@@ -181,6 +182,7 @@ class MarketingService:
             select(Bundle)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
             .order_by(Bundle.sort_order, Bundle.created_at.desc())
+            .limit(100)
         )
         return list(result.scalars().all())
 
@@ -200,6 +202,7 @@ class MarketingService:
                 )
             )
             .order_by(FlashSale.homepage_priority.desc(), FlashSale.ends_at)
+            .limit(100)
         )
         return list(result.scalars().all())
 
@@ -552,6 +555,7 @@ class MarketingService:
                     SeasonalEvent.ends_at > now
                 )
             )
+            .limit(100)
         )
         return list(result.scalars().all())
 

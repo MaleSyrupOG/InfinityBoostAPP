@@ -275,8 +275,12 @@ async def get_order_transactions(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Check access
+    # Check access - role-based IDOR prevention
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Get transactions

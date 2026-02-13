@@ -1,34 +1,10 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 from uuid import UUID
 from datetime import datetime
-import re
-import html
 from app.models.order import OrderStatus, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.schemas.user import UserResponse
 from app.schemas.service import ServiceResponse
-
-
-def sanitize_string(value: str, max_length: int = 500) -> str:
-    """Sanitize string input to prevent XSS and limit length."""
-    if not value:
-        return value
-    # HTML escape to prevent XSS
-    sanitized = html.escape(value.strip())
-    # Limit length
-    return sanitized[:max_length]
-
-
-def validate_wow_name(value: str) -> str:
-    """Validate WoW character/realm names (alphanumeric, spaces, apostrophes, hyphens, underscores)."""
-    if not value:
-        return value
-    # WoW names can contain letters, numbers, spaces, apostrophes, hyphens, underscores
-    sanitized = value.strip()
-    if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
-        raise ValueError("Name contains invalid characters")
-    if len(sanitized) > 50:
-        raise ValueError("Name is too long (max 50 characters)")
-    return sanitized
+from app.validation import sanitize_string, validate_wow_name, validate_dict_size
 
 
 class OrderBase(BaseModel):
@@ -60,6 +36,13 @@ class OrderBase(BaseModel):
         if v is None:
             return v
         return sanitize_string(v, max_length=2000)
+
+    @field_validator('selected_options')
+    @classmethod
+    def validate_selected_options(cls, v):
+        if v is not None:
+            return validate_dict_size(v, max_bytes=10240)
+        return v
 
 
 class OrderCreate(OrderBase):
@@ -212,6 +195,13 @@ class InviteBoostersRequest(BaseModel):
     model_config = ConfigDict()
 
     booster_discord_ids: list[str]
+
+    @field_validator('booster_discord_ids')
+    @classmethod
+    def validate_booster_ids(cls, v):
+        if len(v) > 50:
+            raise ValueError("Cannot invite more than 50 boosters at once")
+        return v
 
 
 class InviteBoostersResponse(BaseModel):

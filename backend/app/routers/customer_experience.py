@@ -1,10 +1,10 @@
 """Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
 import os
@@ -39,13 +39,13 @@ UPLOAD_DIR = "/app/uploads/screenshots"
 class OrderFavoriteCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str
+    name: str = Field(..., max_length=100)
     service_id: UUID
-    character_name: str
-    character_realm: str
-    character_class: str | None = None
-    faction: str
-    region: str
+    character_name: str = Field(..., max_length=50)
+    character_realm: str = Field(..., max_length=100)
+    character_class: str | None = Field(None, max_length=50)
+    faction: str = Field(..., max_length=10)
+    region: str = Field(..., max_length=10)
     selected_options: dict | None = None
 
 
@@ -551,7 +551,7 @@ async def list_order_screenshots(
 async def upload_order_screenshot(
     order_id: UUID,
     file: UploadFile = File(...),
-    caption: str | None = None,
+    caption: str | None = Query(None, max_length=500),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -570,8 +570,8 @@ async def upload_order_screenshot(
     content = await file.read()
     try:
         ext = validate_image_upload(content)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid image format")
 
     # Check screenshot limit per order (max 20)
     count_result = await db.execute(
@@ -629,7 +629,7 @@ async def upload_order_screenshot(
                         "booster_name": user.discord_username,
                         "caption": caption,
                         "screenshot_count": screenshot_count,
-                        "image_path": filepath,  # Full path for bot to read
+                        "image_url": image_url,
                         "image_filename": filename,
                     },
                     headers={"X-Bot-Key": BOT_API_KEY},

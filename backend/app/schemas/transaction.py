@@ -1,28 +1,28 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 from datetime import datetime
 from app.models.transaction import TransactionType, PaymentMethod
 
 
 class TransactionBase(BaseModel):
-    gold_amount: int
-    character_received: str
-    realm_received: str
-    notes: str | None = None
+    gold_amount: int = Field(..., gt=0, le=999_999_999)
+    character_received: str = Field(..., max_length=50)
+    realm_received: str = Field(..., max_length=100)
+    notes: str | None = Field(None, max_length=2000)
 
 
 class TransactionCreate(TransactionBase):
     model_config = ConfigDict()  # strict=True removed: has UUID and Enum fields that fail FastAPI validate_python in strict mode
 
     order_id: UUID | None = None
-    order_number: str | None = None  # Alternative to order_id
+    order_number: str | None = Field(None, max_length=20)
     type: TransactionType = TransactionType.PAYMENT
-    paid_by_discord_id: str | None = None
-    paid_by_character: str | None = None
-    paid_by_realm: str | None = None
+    paid_by_discord_id: str | None = Field(None, max_length=50)
+    paid_by_character: str | None = Field(None, max_length=50)
+    paid_by_realm: str | None = Field(None, max_length=100)
     payment_method: PaymentMethod = PaymentMethod.TRADE
-    screenshot_url: str | None = None
-    total_gold: int | None = None  # Allow updating the order's total gold (for price negotiation)
+    screenshot_url: str | None = Field(None, max_length=500)
+    total_gold: int | None = Field(None, gt=0, le=999_999_999)
 
 
 class TransactionResponse(TransactionBase):

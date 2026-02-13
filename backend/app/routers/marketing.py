@@ -27,38 +27,38 @@ class BundleItemCreate(BaseModel):
 
 
 class BundleCreate(BaseModel):
-    name: str
-    description: str
+    name: str = Field(..., max_length=200)
+    description: str = Field(..., max_length=2000)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int
+    discount_value: int = Field(..., ge=0)
     service_items: list[BundleItemCreate]
-    price_eu: int = 0
-    price_us: int = 0
-    price_kr: int = 0
-    price_tw: int = 0
-    image_url: Optional[str] = None
+    price_eu: int = Field(0, ge=0)
+    price_us: int = Field(0, ge=0)
+    price_kr: int = Field(0, ge=0)
+    price_tw: int = Field(0, ge=0)
+    image_url: Optional[str] = Field(None, max_length=500)
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
-    max_purchases: Optional[int] = None
-    game_id: Optional[str] = None
+    max_purchases: Optional[int] = Field(None, ge=0)
+    game_id: Optional[str] = Field(None, max_length=100)
 
 
 class BundleUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=200)
+    description: Optional[str] = Field(None, max_length=2000)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = None
+    discount_value: Optional[int] = Field(None, ge=0)
     service_items: Optional[list[BundleItemCreate]] = None
-    price_eu: Optional[int] = None
-    price_us: Optional[int] = None
-    price_kr: Optional[int] = None
-    price_tw: Optional[int] = None
-    image_url: Optional[str] = None
+    price_eu: Optional[int] = Field(None, ge=0)
+    price_us: Optional[int] = Field(None, ge=0)
+    price_kr: Optional[int] = Field(None, ge=0)
+    price_tw: Optional[int] = Field(None, ge=0)
+    image_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
-    max_purchases: Optional[int] = None
-    game_id: Optional[str] = None
+    max_purchases: Optional[int] = Field(None, ge=0)
+    game_id: Optional[str] = Field(None, max_length=100)
 
 
 class BundleItemResponse(BaseModel):
@@ -92,19 +92,19 @@ class BundleResponse(BaseModel):
 
 # Flash Sale schemas
 class FlashSaleCreate(BaseModel):
-    name: str
-    description: Optional[str] = None
-    banner_image_url: Optional[str] = None
+    name: str = Field(..., max_length=200)
+    description: Optional[str] = Field(None, max_length=2000)
+    banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int
+    discount_value: int = Field(..., ge=0)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
-    category: Optional[str] = None
+    category: Optional[str] = Field(None, max_length=100)
     service_ids: Optional[list[str]] = None
     starts_at: datetime
     ends_at: datetime
-    max_uses: Optional[int] = None
+    max_uses: Optional[int] = Field(None, ge=0)
     show_on_homepage: bool = True
-    homepage_priority: int = 0
+    homepage_priority: int = Field(0, ge=0)
 
 
 class FlashSaleResponse(BaseModel):
@@ -157,33 +157,33 @@ class SetCustomCodeRequest(BaseModel):
 
 
 class TrackReferralRequest(BaseModel):
-    code: str
-    source: Optional[str] = None
+    code: str = Field(..., max_length=20)
+    source: Optional[str] = Field(None, max_length=100)
 
 
 # Seasonal Event schemas
 class EventCreate(BaseModel):
-    name: str
-    description: str
-    theme: str
-    banner_image_url: Optional[str] = None
+    name: str = Field(..., max_length=200)
+    description: str = Field(..., max_length=2000)
+    theme: str = Field(..., max_length=100)
+    banner_image_url: Optional[str] = Field(None, max_length=500)
     theme_colors: Optional[dict] = None
     starts_at: datetime
     ends_at: datetime
-    global_discount_type: Optional[str] = None
-    global_discount_value: Optional[int] = None
+    global_discount_type: Optional[str] = Field(None, max_length=20)
+    global_discount_value: Optional[int] = Field(None, ge=0)
 
 
 class EventRewardCreate(BaseModel):
-    name: str
-    description: str
-    icon: Optional[str] = None
-    trigger_type: str
-    trigger_value: Optional[int] = None
-    reward_type: str
-    reward_value: int
-    max_claims: Optional[int] = None
-    total_max_claims: Optional[int] = None
+    name: str = Field(..., max_length=200)
+    description: str = Field(..., max_length=2000)
+    icon: Optional[str] = Field(None, max_length=100)
+    trigger_type: str = Field(..., max_length=50)
+    trigger_value: Optional[int] = Field(None, ge=0)
+    reward_type: str = Field(..., max_length=50)
+    reward_value: int = Field(..., ge=0)
+    max_claims: Optional[int] = Field(None, ge=0)
+    total_max_claims: Optional[int] = Field(None, ge=0)
 
 
 class EventRewardResponse(BaseModel):

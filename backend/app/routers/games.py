@@ -45,6 +45,7 @@ async def list_games(db: AsyncSession = Depends(get_db)):
         select(Game)
         .where(Game.is_active == True)
         .order_by(Game.sort_order, Game.name)
+        .limit(50)
     )
     games = result.scalars().all()
 
@@ -66,7 +67,7 @@ async def list_all_games(
 ):
     """List all games including inactive (admin only)."""
     result = await db.execute(
-        select(Game).order_by(Game.sort_order, Game.name)
+        select(Game).order_by(Game.sort_order, Game.name).limit(50)
     )
     games = result.scalars().all()
 

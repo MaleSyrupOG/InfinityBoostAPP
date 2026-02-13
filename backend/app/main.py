@@ -233,8 +233,8 @@ async def _check_db() -> tuple[bool, str]:
         return (True, "connected")
     except asyncio.TimeoutError:
         return (False, "timeout")
-    except Exception as e:
-        return (False, str(e))
+    except Exception:
+        return (False, "connection_error")
 
 
 async def _check_bot() -> tuple[bool, str]:
@@ -439,16 +439,19 @@ register_exception_handlers(app)
 # Build allowed origins list
 allowed_origins = [
     settings.frontend_url,
-    "http://localhost:3000",
-    "http://localhost:5173",
     # Production domains
     "https://infinityboost.me",
     "https://www.infinityboost.me",
 ]
 
-# Add ngrok domain if configured (legacy support)
-if settings.ngrok_domain:
-    allowed_origins.append(f"https://{settings.ngrok_domain}")
+# Only allow localhost/ngrok origins in debug mode
+if settings.debug:
+    allowed_origins.extend([
+        "http://localhost:3000",
+        "http://localhost:5173",
+    ])
+    if settings.ngrok_domain:
+        allowed_origins.append(f"https://{settings.ngrok_domain}")
 
 # Middleware stack: added in reverse execution order (last added = outermost = runs first).
 # Execution order: CORS → RateLimiter → AuditLog → HTTPSRedirect → CacheControl → SecurityHeaders → App

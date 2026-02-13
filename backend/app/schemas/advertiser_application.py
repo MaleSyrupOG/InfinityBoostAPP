@@ -1,16 +1,8 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 from datetime import datetime
 from uuid import UUID
-import html
 from app.models.advertiser_application import AdvertiserApplicationStatus
-
-
-def sanitize_string(value: str, max_length: int = 500) -> str:
-    """Sanitize input string to prevent XSS."""
-    if not value:
-        return value
-    sanitized = html.escape(value.strip())
-    return sanitized[:max_length]
+from app.validation import sanitize_string, validate_discord_id
 
 
 class AdvertiserApplicationCreate(BaseModel):
@@ -29,10 +21,10 @@ class AdvertiserApplicationCreate(BaseModel):
 
     @field_validator('discord_id')
     @classmethod
-    def validate_discord_id(cls, v):
+    def validate_discord_id_field(cls, v):
         if not v or not v.strip():
             raise ValueError("Discord ID is required")
-        return v.strip()
+        return validate_discord_id(v)
 
     @field_validator('discord_username')
     @classmethod

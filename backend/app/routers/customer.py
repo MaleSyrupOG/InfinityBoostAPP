@@ -1,7 +1,7 @@
 """Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -344,7 +344,7 @@ async def check_order_has_review(
 
 @router.get("/reviews", response_model=list[ReviewResponse])
 async def get_public_reviews(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db)
 ):
     """Get public reviews."""
@@ -514,7 +514,7 @@ async def get_referral_info(
 
 @router.post("/referral/apply")
 async def apply_referral_code(
-    code: str,
+    code: str = Query(..., max_length=20),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -607,6 +607,8 @@ async def get_order_progress(
 @router.get("/boosters", response_model=list[BoosterProfileResponse])
 async def get_boosters(
     available_only: bool = False,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db)
 ):
     """Get list of booster profiles."""
@@ -617,6 +619,7 @@ async def get_boosters(
         query = query.where(User.is_available == True)
 
     query = query.order_by(User.average_rating.desc().nullslast(), User.total_completed.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
     boosters = result.scalars().all()

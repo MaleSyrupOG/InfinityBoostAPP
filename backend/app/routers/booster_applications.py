@@ -1,7 +1,7 @@
 """Booster application endpoints."""
 import logging
 
-from fastapi import APIRouter, HTTPException, Depends, Header
+from fastapi import APIRouter, HTTPException, Depends, Header, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
@@ -177,6 +177,8 @@ async def check_application_status(
 @router.get("/admin/booster-applications", response_model=list[BoosterApplicationResponse])
 async def list_applications(
     status: BoosterApplicationStatus | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -185,6 +187,8 @@ async def list_applications(
 
     if status:
         query = query.where(BoosterApplication.status == status)
+
+    query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
     applications = result.scalars().all()

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.user import UserRole
@@ -20,15 +20,24 @@ class UserCreate(UserBase):
 class UserUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: has UserRole enum that fails FastAPI validate_python in strict mode
 
-    battle_tag: str | None = None
-    email: str | None = None
+    battle_tag: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=254)
     role: UserRole | None = None
     is_available: bool | None = None
     is_banned: bool | None = None
-    ban_reason: str | None = None
+    ban_reason: str | None = Field(None, max_length=500)
     email_order_updates: bool | None = None
     email_marketing: bool | None = None
     wow_roles: list[str] | None = None
+
+    @field_validator('wow_roles')
+    @classmethod
+    def validate_wow_roles(cls, v):
+        if v is not None:
+            if len(v) > 20:
+                raise ValueError("Maximum 20 roles allowed")
+            return [r[:50] for r in v]
+        return v
 
 
 class UserResponse(UserBase):
