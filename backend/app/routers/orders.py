@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, update
 from sqlalchemy.orm import selectinload
@@ -895,8 +895,11 @@ async def end_roll(
     )
 
 
-def _verify_bot_key(x_bot_key: str = Header(..., alias="X-Bot-Key", include_in_schema=False)):
+def _verify_bot_key(request: Request):
     """Verify bot API key for bot-only endpoints."""
+    x_bot_key = request.headers.get("X-Bot-Key")
+    if not x_bot_key:
+        raise HTTPException(status_code=401, detail="Not authenticated")
     if secrets.compare_digest(x_bot_key, BOT_API_KEY):
         return True
     # During key rotation, accept previous key as fallback

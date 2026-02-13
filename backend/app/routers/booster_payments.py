@@ -5,7 +5,7 @@ import secrets
 import httpx
 from uuid import UUID
 from datetime import datetime
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
@@ -28,8 +28,11 @@ BOT_API_KEY = _settings.bot_api_key
 router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
 
 
-def _verify_bot_key(x_bot_key: str = Header(..., alias="X-Bot-Key", include_in_schema=False)):
+def _verify_bot_key(request: Request):
     """Verify bot API key for bot-only endpoints."""
+    x_bot_key = request.headers.get("X-Bot-Key")
+    if not x_bot_key:
+        raise HTTPException(status_code=401, detail="Not authenticated")
     if secrets.compare_digest(x_bot_key, BOT_API_KEY):
         return True
     # During key rotation, accept previous key as fallback

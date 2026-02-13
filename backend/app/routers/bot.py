@@ -1,7 +1,7 @@
 """Bot-specific API endpoints for Discord bot integration."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Header, Query
+from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,7 +37,10 @@ router = APIRouter(prefix="/bot", tags=["Bot Integration"])
 BOT_API_KEY = _settings.bot_api_key
 
 
-def verify_bot_key(x_bot_key: str = Header(..., alias="X-Bot-Key", include_in_schema=False)):
+def verify_bot_key(request: Request):
+    x_bot_key = request.headers.get("X-Bot-Key")
+    if not x_bot_key:
+        raise HTTPException(status_code=401, detail="Not authenticated")
     # Use constant-time comparison to prevent timing attacks
     if secrets.compare_digest(x_bot_key, BOT_API_KEY):
         return True
