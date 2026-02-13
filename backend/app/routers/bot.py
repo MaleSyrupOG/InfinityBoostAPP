@@ -37,7 +37,7 @@ router = APIRouter(prefix="/bot", tags=["Bot Integration"])
 BOT_API_KEY = _settings.bot_api_key
 
 
-def verify_bot_key(x_bot_key: str = Header(...)):
+def verify_bot_key(x_bot_key: str = Header(..., alias="X-Bot-Key", include_in_schema=False)):
     # Use constant-time comparison to prevent timing attacks
     if secrets.compare_digest(x_bot_key, BOT_API_KEY):
         return True
@@ -45,7 +45,7 @@ def verify_bot_key(x_bot_key: str = Header(...)):
     previous_key = _settings.previous_bot_api_key
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
-    raise HTTPException(status_code=401, detail="Invalid bot API key")
+    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 class BotOrderCreate(BaseModel):

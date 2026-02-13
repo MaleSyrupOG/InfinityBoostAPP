@@ -113,8 +113,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             "Validation failed",
             fields=fields,
         )
-        # Legacy detail: full error list for backward compatibility
-        body["detail"] = exc.errors()
+        # Legacy detail: sanitized error list for backward compatibility.
+        # Pydantic v2 errors() may contain non-serializable objects (e.g.
+        # ValueError instances in the 'ctx' dict), so we strip the 'ctx'
+        # key to guarantee JSON serializability.
+        sanitized_errors = []
+        for err in exc.errors():
+            sanitized = {k: v for k, v in err.items() if k != "ctx"}
+            sanitized_errors.append(sanitized)
+        body["detail"] = sanitized_errors
         return JSONResponse(status_code=422, content=body)
 
     @app.exception_handler(Exception)

@@ -186,6 +186,21 @@ class BoosterProfileResponse(BaseModel):
     average_rating: float | None
     is_available: bool
 
+    @field_validator('discord_avatar', mode='before')
+    @classmethod
+    def sanitize_avatar_url(cls, v):
+        """Strip Discord user ID from avatar CDN URL to prevent PII leakage.
+
+        Converts 'https://cdn.discordapp.com/avatars/123456789/hash.png'
+        to just the avatar hash, which the frontend can use with the
+        booster's public profile ID instead.
+        """
+        if v and 'cdn.discordapp.com/avatars/' in str(v):
+            parts = str(v).rsplit('/', 1)
+            if len(parts) == 2:
+                return parts[1]  # Return just 'hash.png'
+        return v
+
 
 # ==================== REVIEWS ====================
 

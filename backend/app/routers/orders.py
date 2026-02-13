@@ -895,7 +895,7 @@ async def end_roll(
     )
 
 
-def _verify_bot_key(x_bot_key: str = Header(...)):
+def _verify_bot_key(x_bot_key: str = Header(..., alias="X-Bot-Key", include_in_schema=False)):
     """Verify bot API key for bot-only endpoints."""
     if secrets.compare_digest(x_bot_key, BOT_API_KEY):
         return True
@@ -903,7 +903,7 @@ def _verify_bot_key(x_bot_key: str = Header(...)):
     previous_key = _settings.previous_bot_api_key
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
-    raise HTTPException(status_code=401, detail="Invalid bot API key")
+    raise HTTPException(status_code=401, detail="Not authenticated")
 
 
 @router.post("/{order_id}/mark-cancellation-dm-sent")
