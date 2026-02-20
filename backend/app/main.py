@@ -94,7 +94,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
         # Cross-origin isolation headers
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        # Allow cross-origin loading for uploaded assets (frontend is on a different origin)
+        if request.url.path.startswith("/uploads/"):
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+        else:
+            response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         return response
 
 
