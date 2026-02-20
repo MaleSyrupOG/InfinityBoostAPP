@@ -82,6 +82,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const addToast = useCallback(
     (input: Omit<Toast, 'id'>) => {
       const id = crypto.randomUUID()
+
+      // Sanitize message: FastAPI 422 returns detail as an array of objects,
+      // which would crash React if rendered directly.
+      if (input.message != null && typeof input.message !== 'string') {
+        try {
+          if (Array.isArray(input.message)) {
+            input = { ...input, message: (input.message as Array<{ msg?: string }>).map(e => e.msg || JSON.stringify(e)).join('; ') }
+          } else {
+            input = { ...input, message: JSON.stringify(input.message) }
+          }
+        } catch {
+          input = { ...input, message: 'An error occurred' }
+        }
+      }
       const duration =
         input.type === 'success' ? SUCCESS_DURATION_MS : ERROR_DURATION_MS
 
