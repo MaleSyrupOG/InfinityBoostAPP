@@ -95,9 +95,7 @@ export const adminApi = {
   bulkImportOrders: (file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    return api.post('/admin/bulk-import/orders', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
-    })
+    return api.post('/admin/bulk-import/orders', formData)
   },
   getBulkImportTemplate: () =>
     api.get('/admin/bulk-import/template'),

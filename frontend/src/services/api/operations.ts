@@ -182,9 +182,7 @@ export const operationsApi = {
     const formData = new FormData()
     formData.append('file', file)
     if (description) formData.append('description', description)
-    return api.post(`/operations/disputes/${disputeId}/evidence`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    return api.post(`/operations/disputes/${disputeId}/evidence`, formData)
   },
 
   // Capacity

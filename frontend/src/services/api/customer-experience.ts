@@ -86,9 +86,7 @@ export const customerExperienceApi = {
     const formData = new FormData()
     formData.append('file', file)
     if (caption) formData.append('caption', caption)
-    return api.post<OrderScreenshot>(`/orders/${orderId}/screenshots`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    return api.post<OrderScreenshot>(`/orders/${orderId}/screenshots`, formData)
   },
   deleteScreenshot: (orderId: string, screenshotId: string) =>
     api.delete(`/orders/${orderId}/screenshots/${screenshotId}`),

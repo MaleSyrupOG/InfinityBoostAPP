@@ -68,9 +68,7 @@ export const servicesApi = {
   uploadImage: (id: string, file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    return api.post(`/services/${id}/image`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    return api.post(`/services/${id}/image`, formData)
   },
   deleteImage: (id: string) => api.delete(`/services/${id}/image`),
   // Import/Export
@@ -81,7 +79,6 @@ export const servicesApi = {
     formData.append('file', file)
     return api.post('/services/import/json', formData, {
       params: { update_existing: updateExisting },
-      headers: { 'Content-Type': 'multipart/form-data' },
     })
   },
   getImportTemplate: () => api.get('/services/import/template'),

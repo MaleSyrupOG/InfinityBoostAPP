@@ -39,9 +39,7 @@ export const gamesApi = {
   uploadImage: (id: string, file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    return api.post(`/games/${id}/image`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
+    return api.post(`/games/${id}/image`, formData)
   },
   deleteImage: (id: string) =>
     api.delete(`/games/${id}/image`),
