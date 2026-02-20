@@ -1,4 +1,4 @@
-const CACHE_NAME = 'infinity-boost-v1';
+const CACHE_NAME = 'infinity-boost-v2';
 const OFFLINE_URL = '/offline.html';
 
 // Assets to cache immediately on install
@@ -48,13 +48,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip API requests - always go to network
-  if (url.pathname.startsWith('/api/')) {
+  // Skip cross-origin requests (API domain, CDNs, Discord, etc.)
+  if (url.origin !== self.location.origin) {
     return;
   }
 
-  // Skip Discord OAuth
-  if (url.hostname === 'discord.com') {
+  // Skip API requests - always go to network
+  if (url.pathname.startsWith('/api/')) {
     return;
   }
 
@@ -84,7 +84,7 @@ self.addEventListener('fetch', (event) => {
 
   // For assets (JS, CSS, images), use cache-first strategy
   if (
-    url.pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)$/) ||
+    url.pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|webp|avif|woff|woff2)$/) ||
     url.pathname.startsWith('/assets/')
   ) {
     event.respondWith(
@@ -127,7 +127,7 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() => caches.match(request).then((cached) => cached || new Response('', { status: 504, statusText: 'Gateway Timeout' })))
   );
 });
 
