@@ -9,11 +9,16 @@ export const api = axios.create({
   },
 })
 
-// Add auth token to requests
+// Add auth token to requests and fix Content-Type for FormData uploads
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
+  }
+  // When sending FormData, delete the default Content-Type so axios
+  // auto-sets multipart/form-data with the required boundary parameter.
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type']
   }
   return config
 })
