@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { formatGold, formatDate, getStatusColor } from './shared/advertiserHelpers'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import { SEO } from '../../components/SEO'
 
 function MyOrdersPage() {
   const { isAuthenticated, user } = useAuth()
@@ -25,6 +26,7 @@ function MyOrdersPage() {
 
   return (
     <div>
+      <SEO title="My Orders" description="View orders you created as an advertiser." keywords="advertiser, orders" noIndex />
       <div className="flex justify-between items-center mb-4">
         <h2 className="text-xl font-bold">Orders You Created</h2>
         <select

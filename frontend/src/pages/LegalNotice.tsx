@@ -1,4 +1,5 @@
 import LegalPageLayout from '../components/LegalPageLayout'
+import { SEO } from '../components/SEO'
 
 const sections = [
   {
@@ -46,10 +47,17 @@ const sections = [
 
 export default function LegalNotice() {
   return (
-    <LegalPageLayout
-      title="Legal Notice"
-      lastUpdated="December 26, 2025"
-      sections={sections}
-    />
+    <>
+      <SEO
+        title="Legal Notice"
+        description="Legal Notice for Infinity Boost WoW boosting platform."
+        keywords="legal notice, imprint, Infinity Boost"
+      />
+      <LegalPageLayout
+        title="Legal Notice"
+        lastUpdated="December 26, 2025"
+        sections={sections}
+      />
+    </>
   )
 }

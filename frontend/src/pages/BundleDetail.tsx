@@ -5,6 +5,7 @@ import { marketingApi, ordersApi } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import InfinityLoader from '../components/InfinityLoader'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
+import { SEO } from '../components/SEO'
 
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
@@ -111,6 +112,11 @@ function BundleDetail() {
 
   return (
     <div className="py-8 sm:py-12">
+      <SEO
+        title={`${bundle.name} | Bundle Deal`}
+        description={bundle.description || 'Save gold with this bundle deal from Infinity Boost.'}
+        keywords="WoW bundle, WoW boost deal, discount boost, World of Warcraft"
+      />
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}
         <div className="mb-6">
@@ -125,11 +131,25 @@ function BundleDetail() {
             {/* Image */}
             <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
               {bundle.image_url ? (
-                <img
-                  src={bundle.image_url}
-                  alt={bundle.name}
-                  className="w-full h-full object-cover"
-                />
+                <>
+                  <img
+                    src={bundle.image_url}
+                    alt={bundle.name}
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      const img = e.currentTarget
+                      img.style.display = 'none'
+                      const fallback = img.nextElementSibling as HTMLElement | null
+                      if (fallback) fallback.style.display = 'flex'
+                    }}
+                  />
+                  <div
+                    className="items-center justify-center w-full h-full bg-gradient-to-br from-purple-600 to-blue-600"
+                    style={{ display: 'none' }}
+                  >
+                    <span className="text-8xl">📦</span>
+                  </div>
+                </>
               ) : (
                 <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
                   <span className="text-8xl">📦</span>

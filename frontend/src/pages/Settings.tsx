@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { authApi } from '../services/api'
+import { SEO } from '../components/SEO'
 
 export default function Settings() {
   const { user, refreshUser } = useAuth()
@@ -43,6 +44,12 @@ export default function Settings() {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <SEO
+        title="Settings"
+        description="Manage your Infinity Boost account settings."
+        keywords="settings, account, profile"
+        noIndex
+      />
       <h1 className="text-2xl font-bold text-wow-gold mb-8">Settings</h1>
 
       {/* Profile Section */}

@@ -316,13 +316,54 @@ export default function ServicesTab() {
                         src={`${API_URL}${service.image_url}`}
                         alt={service.name}
                         className="w-full h-32 object-cover rounded"
+                        onError={(e) => {
+                          const img = e.currentTarget
+                          img.style.display = 'none'
+                          const fallback = img.nextElementSibling as HTMLElement | null
+                          if (fallback) fallback.style.display = 'flex'
+                        }}
                       />
-                      <button
-                        onClick={() => deleteImageMutation.mutate(service.id)}
-                        className="absolute top-1 right-1 bg-red-600 hover:bg-red-700 text-white p-1 rounded text-xs"
+                      {/* Fallback shown when image fails to load */}
+                      <label
+                        className="items-center justify-center w-full h-32 bg-wow-accent/50 rounded cursor-pointer hover:bg-wow-accent/70 transition-colors flex-col"
+                        style={{ display: 'none' }}
                       >
-                        X
-                      </button>
+                        <div className="text-gray-400 text-center">
+                          <div className="text-lg">Re-upload</div>
+                          <div className="text-xs">Image not found</div>
+                        </div>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            if (file) handleImageUpload(service.id, file)
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                      <div className="absolute top-1 right-1 flex gap-1">
+                        <label className="bg-blue-600 hover:bg-blue-700 text-white p-1 rounded text-xs cursor-pointer">
+                          Replace
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              if (file) handleImageUpload(service.id, file)
+                              e.target.value = ''
+                            }}
+                          />
+                        </label>
+                        <button
+                          onClick={() => deleteImageMutation.mutate(service.id)}
+                          className="bg-red-600 hover:bg-red-700 text-white p-1 rounded text-xs"
+                        >
+                          X
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <label className="flex items-center justify-center w-full h-32 border-2 border-dashed border-gray-600 rounded cursor-pointer hover:border-wow-gold transition-colors">
@@ -653,6 +694,74 @@ export default function ServicesTab() {
           }}
           className="space-y-4"
         >
+          {/* Image Upload/Preview */}
+          {editingService && (
+            <div>
+              <label className="block text-sm mb-1">Service Image</label>
+              {editingService.image_url ? (
+                <div className="relative">
+                  <img
+                    src={`${API_URL}${editingService.image_url}`}
+                    alt={editingService.name}
+                    className="w-full h-40 object-cover rounded"
+                    onError={(e) => {
+                      const img = e.currentTarget
+                      img.style.display = 'none'
+                      const fallback = img.nextElementSibling as HTMLElement | null
+                      if (fallback) fallback.style.display = 'flex'
+                    }}
+                  />
+                  <div
+                    className="items-center justify-center w-full h-40 bg-wow-accent/50 rounded text-gray-400 flex-col"
+                    style={{ display: 'none' }}
+                  >
+                    <div className="text-lg">Image not found</div>
+                    <div className="text-xs">Upload a new one below</div>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <label className="btn-secondary text-sm cursor-pointer flex-1 text-center">
+                      Replace Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (file) handleImageUpload(editingService.id, file)
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => deleteImageMutation.mutate(editingService.id)}
+                      className="btn-secondary text-sm text-red-400 hover:text-red-300"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center w-full h-40 border-2 border-dashed border-gray-600 rounded cursor-pointer hover:border-wow-gold transition-colors">
+                  <div className="text-center text-gray-400">
+                    <div className="text-2xl mb-1">+</div>
+                    <div className="text-xs">Upload Image</div>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) handleImageUpload(editingService.id, file)
+                      e.target.value = ''
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
           <div>
             <label className="block text-sm mb-1">Name</label>
             <input type="text" name="name" className="input" defaultValue={editingService?.name} required />

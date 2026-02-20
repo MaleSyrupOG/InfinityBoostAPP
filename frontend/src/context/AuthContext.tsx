@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
+import { AxiosError } from 'axios'
 import { User, authApi } from '../services/api'
 
 interface AuthContextType {
@@ -20,9 +21,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await authApi.getMe()
       setUser(response.data)
-    } catch {
-      localStorage.removeItem('token')
-      setUser(null)
+    } catch (error) {
+      const status = (error instanceof AxiosError) ? error.response?.status : undefined
+      if (status === 401) {
+        localStorage.removeItem('token')
+        setUser(null)
+      }
+      // On 429 (rate limited) or network errors, leave token and user intact
+      // to avoid logout cascades when the server is temporarily unavailable
     } finally {
       setIsLoading(false)
     }

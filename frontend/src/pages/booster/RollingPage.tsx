@@ -6,6 +6,7 @@ import { formatGold, getStatusColor } from './shared/boosterHelpers'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
+import { SEO } from '../../components/SEO'
 
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
@@ -60,6 +61,7 @@ export default function RollingPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <SEO title="Available Orders" description="Browse and claim available boost orders." keywords="booster, orders" noIndex />
       {/* Orders List */}
       <div className="lg:col-span-1">
         <div className="card p-4">

@@ -18,7 +18,8 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// Handle auth errors
+// Handle auth errors -- only redirect on genuine 401 (unauthorized).
+// 429 (rate limited) must NOT trigger token removal or redirect.
 api.interceptors.response.use(
   (response) => response,
   (error) => {

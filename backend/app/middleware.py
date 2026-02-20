@@ -207,6 +207,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
                     ),
                     status_code=429,
                     media_type="application/json",
+                    headers={"Retry-After": "60"},
                 )
 
         # Filter to recent timestamps for this IP.
@@ -221,6 +222,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
                 ),
                 status_code=429,
                 media_type="application/json",
+                headers={"Retry-After": "60"},
             )
 
         recent.append(now)

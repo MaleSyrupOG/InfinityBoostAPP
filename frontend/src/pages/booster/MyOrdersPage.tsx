@@ -5,6 +5,7 @@ import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../ser
 import { formatGold } from './shared/boosterHelpers'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
+import { SEO } from '../../components/SEO'
 
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
@@ -67,6 +68,7 @@ export default function MyOrdersPage() {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <SEO title="My Orders" description="View and manage your claimed boost orders." keywords="booster, my orders" noIndex />
       {/* Orders List */}
       <div className="lg:col-span-1">
         <div className="card p-4">

@@ -4,6 +4,7 @@ import { ordersApi, Order } from '../services/api'
 import { Link, Navigate } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
+import { SEO } from '../components/SEO'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
@@ -64,6 +65,12 @@ function Dashboard() {
 
   return (
     <div className="py-8 sm:py-12">
+      <SEO
+        title="Dashboard"
+        description="Your Infinity Boost dashboard."
+        keywords="dashboard, orders, WoW boost"
+        noIndex
+      />
       <div className="container mx-auto px-4">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">

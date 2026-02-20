@@ -474,8 +474,9 @@ app.add_middleware(HTTPSRedirectMiddleware)
 # Add audit logging middleware
 app.add_middleware(AuditLogMiddleware)
 
-# Add rate limiting middleware (120 requests per minute per IP, 50K entry cap)
-app.add_middleware(BoundedRateLimiter, requests_per_minute=120, max_entries=50_000)
+# Add rate limiting middleware (200 requests per minute per IP, 50K entry cap)
+# Increased from 120 to accommodate admin SPA rapid API calls during navigation
+app.add_middleware(BoundedRateLimiter, requests_per_minute=200, max_entries=50_000)
 
 # CORS middleware (outermost - runs first, ensures CORS headers on ALL responses)
 app.add_middleware(

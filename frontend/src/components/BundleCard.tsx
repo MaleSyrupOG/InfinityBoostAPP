@@ -32,7 +32,19 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
             src={bundle.image_url}
             alt={bundle.name}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+            onError={(e) => {
+              const img = e.currentTarget
+              img.style.display = 'none'
+              const fallback = img.nextElementSibling as HTMLElement | null
+              if (fallback) fallback.style.display = 'flex'
+            }}
           />
+          <div
+            className="items-center justify-center w-full h-full bg-gradient-to-br from-purple-600 to-blue-600"
+            style={{ display: 'none' }}
+          >
+            <span className="text-4xl">📦</span>
+          </div>
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
           <div className="absolute bottom-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-1 rounded">
             BUNDLE DEAL

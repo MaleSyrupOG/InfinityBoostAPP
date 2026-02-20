@@ -5,6 +5,7 @@ import FlashSaleBanner from '../components/FlashSaleBanner'
 import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
 import ScrollReveal from '../components/ScrollReveal'
+import { SEO } from '../components/SEO'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -170,6 +171,11 @@ function Home() {
 
   return (
     <div>
+      <SEO
+        title="WoW Boosting for Gold - Mythic+, Raids, PvP"
+        description="Infinity Boost offers premium WoW boosting services for gold. Mythic+ dungeons, raid clears, PvP rating, leveling, and more."
+        keywords="WoW boost, WoW boosting, Mythic+ boost, raid boost, PvP boost, WoW gold, World of Warcraft"
+      />
       {/* Hero Section with Background Image */}
       <section ref={heroRef} className="relative py-20 sm:py-28 md:py-36 overflow-hidden">
         {/* Background image with parallax */}

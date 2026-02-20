@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { formatGold, formatDate } from './shared/advertiserHelpers'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import { SEO } from '../../components/SEO'
 
 function PaymentsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -46,6 +47,7 @@ function PaymentsPage() {
 
   return (
     <div>
+      <SEO title="Payments" description="View your advertiser earnings and payments." keywords="advertiser, payments" noIndex />
       <h2 className="text-xl font-bold mb-4">Earnings & Payments</h2>
 
       {/* Payment Confirmation */}

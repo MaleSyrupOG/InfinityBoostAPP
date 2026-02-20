@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { adminApi } from '../services/api'
 import { Navigate } from 'react-router'
+import { SEO } from '../components/SEO'
 
 import OrdersTab from './admin/tabs/OrdersTab'
 import ServicesTab from './admin/tabs/ServicesTab'
@@ -105,6 +106,7 @@ function AdminDashboard() {
 
   return (
     <div className="py-6 sm:py-12">
+      <SEO title="Admin" description="Infinity Boost admin dashboard." keywords="admin" noIndex />
       <div className="container mx-auto px-4">
         <h1 className="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8">Admin Dashboard</h1>
 

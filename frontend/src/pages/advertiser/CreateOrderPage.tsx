@@ -4,6 +4,7 @@ import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold } from './shared/advertiserHelpers'
 import type { Service, Bundle } from '../../services/api'
+import { SEO } from '../../components/SEO'
 
 function CreateOrderPage() {
   const { isAuthenticated, user } = useAuth()
@@ -88,6 +89,7 @@ function CreateOrderPage() {
 
   return (
     <div>
+      <SEO title="Create Order" description="Create a new order for a customer." keywords="advertiser, create order" noIndex />
       <h2 className="text-xl font-bold mb-4">Book Order for Customer</h2>
       <form onSubmit={handleCreateOrder} className="space-y-4 max-w-2xl">
         <div>

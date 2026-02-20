@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
+import { SEO } from '../components/SEO'
 
 interface CustomerDispute {
   id: string
@@ -133,6 +134,12 @@ export default function DisputesPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
+      <SEO
+        title="Disputes"
+        description="Manage your order disputes."
+        keywords="disputes, orders"
+        noIndex
+      />
       {/* Header */}
       <div className="flex justify-between items-center mb-8">
         <div>

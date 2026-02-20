@@ -54,7 +54,19 @@ export default function ServiceCard({
             src={`${apiUrl || 'http://localhost:8000'}${service.image_url}`}
             alt={service.name}
             className="w-full h-32 sm:h-40 object-cover"
+            onError={(e) => {
+              const img = e.currentTarget
+              img.style.display = 'none'
+              const fallback = img.nextElementSibling as HTMLElement | null
+              if (fallback) fallback.style.display = 'flex'
+            }}
           />
+          <div
+            className="items-center justify-center w-full h-32 sm:h-40 bg-gradient-to-br from-wow-accent to-wow-card"
+            style={{ display: 'none' }}
+          >
+            <span className="text-3xl">{categoryIcon || '🎮'}</span>
+          </div>
           <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
           <span className="absolute top-2 right-2 text-xs bg-wow-accent/90 px-2 py-1 rounded">
             {categoryName}

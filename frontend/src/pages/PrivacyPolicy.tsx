@@ -1,4 +1,5 @@
 import LegalPageLayout from '../components/LegalPageLayout'
+import { SEO } from '../components/SEO'
 
 const sections = [
   {
@@ -87,10 +88,17 @@ const sections = [
 
 export default function PrivacyPolicy() {
   return (
-    <LegalPageLayout
-      title="Privacy Policy"
-      lastUpdated="December 26, 2025"
-      sections={sections}
-    />
+    <>
+      <SEO
+        title="Privacy Policy"
+        description="Privacy Policy for Infinity Boost WoW boosting platform."
+        keywords="privacy policy, Infinity Boost, data protection"
+      />
+      <LegalPageLayout
+        title="Privacy Policy"
+        lastUpdated="December 26, 2025"
+        sections={sections}
+      />
+    </>
   )
 }

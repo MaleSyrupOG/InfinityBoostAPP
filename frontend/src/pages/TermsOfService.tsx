@@ -1,4 +1,5 @@
 import LegalPageLayout from '../components/LegalPageLayout'
+import { SEO } from '../components/SEO'
 
 const sections = [
   {
@@ -72,10 +73,17 @@ const sections = [
 
 export default function TermsOfService() {
   return (
+    <>
+    <SEO
+      title="Terms of Service"
+      description="Terms of Service for Infinity Boost WoW boosting platform."
+      keywords="terms of service, Infinity Boost, WoW boosting terms"
+    />
     <LegalPageLayout
       title="Terms of Service"
       lastUpdated="December 26, 2025"
       sections={sections}
     />
+    </>
   )
 }

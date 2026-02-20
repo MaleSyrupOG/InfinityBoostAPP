@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { boosterPaymentsApi } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import { SEO } from '../../components/SEO'
 
 export default function EarningsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -30,6 +31,7 @@ export default function EarningsPage() {
 
   return (
     <div className="space-y-6">
+      <SEO title="Earnings" description="View your booster earnings and payments." keywords="earnings, payments" noIndex />
       {/* Confirm Payment Card */}
       <div className="card p-6">
         <h2 className="text-xl font-bold mb-4">Confirm Payment</h2>
