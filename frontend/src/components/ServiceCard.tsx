@@ -45,7 +45,7 @@ export default function ServiceCard({
 
   return (
     <div
-      className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 rarity-${rarity} ${glowClass}`}
+      className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass}`}
     >
       {/* Service Image */}
       {service.image_url ? (
@@ -86,13 +86,13 @@ export default function ServiceCard({
       <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
       <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">{service.description}</p>
 
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-wow-gold text-lg sm:text-xl font-bold">
-            {formattedPrice}g
-          </div>
-          <div className="text-xs text-gray-500">
+      <div className="flex items-center justify-between mt-auto">
+        <div className="flex flex-col">
+          <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
             {regionLabel}
+          </div>
+          <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">
+            {formattedPrice}g
           </div>
         </div>
         <button

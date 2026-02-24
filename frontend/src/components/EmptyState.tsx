@@ -88,8 +88,8 @@ export default function EmptyState({ variant, title, description, action }: Empt
   const Illustration = illustrations[variant]
 
   return (
-    <div className="text-center py-10">
-      <div className="flex justify-center mb-4 opacity-80">
+    <div className="text-center py-10 border-2 border-dashed border-midnight-purple/30 rounded-xl bg-midnight-void/20 hover:bg-midnight-void/40 transition-colors duration-300 mx-auto w-full max-w-lg">
+      <div className="flex justify-center mb-4 opacity-80 drop-shadow-[0_0_15px_rgba(168,85,247,0.4)]">
         <Illustration />
       </div>
       <h3 className="text-lg font-bold text-white mb-2">{title}</h3>

@@ -206,8 +206,8 @@ function Home() {
               <span className="text-midnight-silver text-sm">Ready for Midnight Expansion</span>
             </div>
 
-            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold mb-6">
-              <span className="text-shimmer">Infinity Boost</span>
+            <h1 className="text-4xl sm:text-5xl md:text-6xl font-black mb-6 tracking-tight drop-shadow-[0_0_25px_rgba(255,215,0,0.3)]">
+              <span className="bg-gradient-to-r from-wow-gold via-yellow-200 to-amber-500 text-transparent bg-clip-text animate-gradient-x pb-2">Infinity Boost</span>
             </h1>
 
             <p className="text-base sm:text-lg md:text-xl text-midnight-silver/80 mb-8 max-w-2xl mx-auto">

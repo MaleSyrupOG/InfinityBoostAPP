@@ -60,7 +60,7 @@ function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header */}
-      <header className="bg-wow-card/95 backdrop-blur-sm border-b border-midnight-purple/20 sticky top-0 z-40">
+      <header className="bg-black/50 backdrop-blur-md border-b border-midnight-purple/20 sticky top-0 z-40 shadow-lg shadow-midnight-purple/5">
         <div className="container mx-auto px-4">
           <div className="flex items-center justify-between h-16">
             {/* Logo */}

@@ -5,6 +5,7 @@ import { Link, Navigate } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
 import { SEO } from '../components/SEO'
+import { LineChart, Line, ResponsiveContainer } from 'recharts'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
@@ -14,6 +15,12 @@ const statusConfig: Record<string, { label: string; color: string; bg: string }>
   completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
   cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
 }
+
+// Dummy data for sparklines
+const dummyData1 = [{v:10}, {v:12}, {v:15}, {v:18}, {v:16}, {v:25}, {v:22}, {v:30}]
+const dummyData2 = [{v:5}, {v:8}, {v:12}, {v:9}, {v:15}, {v:18}, {v:16}, {v:22}]
+const dummyData3 = [{v:2}, {v:4}, {v:3}, {v:7}, {v:10}, {v:8}, {v:15}, {v:20}]
+const dummyData4 = [{v:50}, {v:120}, {v:80}, {v:150}, {v:200}, {v:180}, {v:250}, {v:300}]
 
 function Dashboard() {
   const { user, isAuthenticated } = useAuth()
@@ -85,23 +92,59 @@ function Dashboard() {
 
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
-          <div className="card p-4 sm:p-6">
-            <div className="text-xl sm:text-3xl font-bold text-wow-gold">{totalOrders}</div>
-            <div className="text-gray-400 text-xs sm:text-sm">Total Orders</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-xl sm:text-3xl font-bold text-blue-400">{activeOrders}</div>
-            <div className="text-gray-400 text-xs sm:text-sm">Active Orders</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-xl sm:text-3xl font-bold text-green-400">{completedOrders}</div>
-            <div className="text-gray-400 text-xs sm:text-sm">Completed</div>
-          </div>
-          <div className="card p-4 sm:p-6">
-            <div className="text-lg sm:text-3xl font-bold text-wow-gold">
-              {formatGold(totalSpent)}g
+          <div className="card relative overflow-hidden group p-4 sm:p-6">
+            <div className="relative z-10">
+              <div className="text-xl sm:text-3xl font-black drop-shadow-md text-wow-gold">{totalOrders}</div>
+              <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Total Orders</div>
             </div>
-            <div className="text-gray-400 text-xs sm:text-sm">Total Spent</div>
+            <div className="absolute inset-0 opacity-10 group-hover:opacity-20 transition-opacity duration-300 pointer-events-none">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={dummyData1}>
+                  <Line type="monotone" dataKey="v" stroke="#FFD100" strokeWidth={3} dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="card relative overflow-hidden group p-4 sm:p-6">
+            <div className="relative z-10">
+              <div className="text-xl sm:text-3xl font-black drop-shadow-md text-blue-400">{activeOrders}</div>
+              <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Active Orders</div>
+            </div>
+             <div className="absolute inset-0 opacity-10 group-hover:opacity-20 transition-opacity duration-300 pointer-events-none">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={dummyData2}>
+                  <Line type="monotone" dataKey="v" stroke="#60A5FA" strokeWidth={3} dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="card relative overflow-hidden group p-4 sm:p-6">
+            <div className="relative z-10">
+              <div className="text-xl sm:text-3xl font-black drop-shadow-md text-green-400">{completedOrders}</div>
+              <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Completed</div>
+            </div>
+            <div className="absolute inset-0 opacity-10 group-hover:opacity-20 transition-opacity duration-300 pointer-events-none">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={dummyData3}>
+                  <Line type="monotone" dataKey="v" stroke="#4ADE80" strokeWidth={3} dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="card relative overflow-hidden group p-4 sm:p-6">
+            <div className="relative z-10">
+              <div className="text-lg sm:text-3xl font-black drop-shadow-md text-wow-gold">
+                {formatGold(totalSpent)}g
+              </div>
+              <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Total Spent</div>
+            </div>
+            <div className="absolute inset-0 opacity-10 group-hover:opacity-20 transition-opacity duration-300 pointer-events-none">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={dummyData4}>
+                  <Line type="monotone" dataKey="v" stroke="#FFD100" strokeWidth={3} dot={false} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
 
@@ -133,7 +176,7 @@ function Dashboard() {
                 </thead>
                 <tbody>
                   {orders.map((order) => (
-                    <tr key={order.id} className="border-b border-gray-800 hover:bg-wow-accent/20">
+                    <tr key={order.id} className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
                       <td className="py-4 pr-4">
                         <span className="font-mono font-bold">{order.order_number}</span>
                       </td>

@@ -775,27 +775,40 @@ ${customOrderForm.description}
                 <span className="mr-2">🎮</span> Individual Services
               </h2>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-              {filteredServices.map((service) => (
-                <ServiceCard
-                  key={service.id}
-                  service={service}
-                  categoryName={categories.find((c) => c.id === service.category)?.name}
-                  categoryIcon={categories.find((c) => c.id === service.category)?.icon}
-                  formattedPrice={formatGold(getPrice(service))}
-                  regionLabel={`${selectedRegion.toUpperCase()} Server`}
-                  onOrder={handleOrder}
-                  isAuthenticated={isAuthenticated}
-                  apiUrl={import.meta.env.VITE_API_URL}
-                />
-              ))}
-            </div>
+            {!isLoading && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+                {filteredServices.map((service) => (
+                  <ServiceCard
+                    key={service.id}
+                    service={service}
+                    categoryName={categories.find((c) => c.id === service.category)?.name}
+                    categoryIcon={categories.find((c) => c.id === service.category)?.icon}
+                    formattedPrice={formatGold(getPrice(service))}
+                    regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                    onOrder={handleOrder}
+                    isAuthenticated={isAuthenticated}
+                    apiUrl={import.meta.env.VITE_API_URL}
+                  />
+                ))}
+              </div>
+            )}
           </>
         )}
 
         {(isLoading || bundlesLoading) && (
-          <div className="text-center py-12 text-gray-400">
-            Loading...
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6 mt-6">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+              <div key={n} className="card p-4 sm:p-6 min-h-[300px] flex flex-col animate-pulse bg-wow-card/60 border border-midnight-purple/10">
+                <div className="w-full h-32 bg-midnight-void/50 rounded-lg mb-4" />
+                <div className="h-6 bg-midnight-void/50 rounded w-3/4 mb-3" />
+                <div className="h-4 bg-midnight-void/50 rounded w-full mb-2" />
+                <div className="h-4 bg-midnight-void/50 rounded w-5/6 mb-4" />
+                <div className="flex justify-between items-center mt-auto pt-4">
+                  <div className="h-8 bg-midnight-void/50 rounded w-1/3" />
+                  <div className="h-8 bg-midnight-void/50 rounded w-1/4" />
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

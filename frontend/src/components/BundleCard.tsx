@@ -24,7 +24,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
   const savings = originalPrice - bundle.price
 
   return (
-    <div className="card card-interactive p-4 hover:border-wow-gold/50 transition-colors group flex flex-col min-h-[420px]">
+    <div className="card card-interactive p-4 hover:border-wow-gold/50 hover:-translate-y-1 hover:shadow-[0_0_20px_rgba(255,215,0,0.15)] transition-all duration-300 group flex flex-col min-h-[420px]">
       {/* Bundle Image */}
       {bundle.image_url ? (
         <div className="relative h-32 mb-4 rounded-lg overflow-hidden">
@@ -46,14 +46,14 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
             <span className="text-4xl">📦</span>
           </div>
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-          <div className="absolute bottom-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-1 rounded">
+          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-wow-gold to-yellow-500 text-black text-xs font-black px-2.5 py-1 rounded shadow-[0_0_10px_rgba(255,215,0,0.5)] tracking-wider">
             BUNDLE DEAL
           </div>
         </div>
       ) : (
         <div className="relative h-32 mb-4 rounded-lg overflow-hidden bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
           <span className="text-4xl">📦</span>
-          <div className="absolute bottom-2 left-2 bg-green-500 text-white text-xs font-bold px-2 py-1 rounded">
+          <div className="absolute bottom-2 left-2 bg-gradient-to-r from-wow-gold to-yellow-500 text-black text-xs font-black px-2.5 py-1 rounded shadow-[0_0_10px_rgba(255,215,0,0.5)] tracking-wider">
             BUNDLE DEAL
           </div>
         </div>
