@@ -23,23 +23,23 @@ body::after {
 }
 
 .btn-primary {
-  @apply bg-wow-gold text-black font-bold py-2 px-4 rounded hover:bg-yellow-400 transition-colors;
+  @apply bg-wow-gold text-black font-bold py-2.5 px-5 rounded-lg hover:bg-yellow-400 transition-all duration-300 shadow-[0_0_15px_rgba(255,209,0,0.15)] hover:shadow-[0_0_25px_rgba(255,209,0,0.3)] hover:-translate-y-0.5 active:translate-y-0;
 }
 
 .btn-secondary {
-  @apply bg-midnight-purple text-white font-bold py-2 px-4 rounded hover:bg-midnight-ethereal transition-colors;
+  @apply bg-midnight-purple text-white font-bold py-2.5 px-5 rounded-lg hover:bg-midnight-ethereal transition-all duration-300 shadow-[0_0_15px_rgba(168,85,247,0.15)] hover:shadow-[0_0_25px_rgba(168,85,247,0.3)] hover:-translate-y-0.5 active:translate-y-0;
 }
 
 .card {
-  @apply bg-wow-card rounded-lg p-6 shadow-lg border border-midnight-void/30;
+  @apply bg-wow-card rounded-xl p-6 shadow-xl border border-midnight-void/30;
 }
 
 .input {
-  @apply bg-midnight-deep border border-midnight-purple/30 rounded px-4 py-2 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-1 focus:ring-midnight-ethereal/50;
+  @apply bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-2 focus:ring-midnight-ethereal/50 transition-all duration-200;
 }
 
 .select {
-  @apply bg-midnight-deep border border-midnight-purple/30 rounded px-4 py-2 w-full focus:outline-none focus:border-midnight-ethereal;
+  @apply bg-midnight-deep border border-midnight-purple/30 rounded-lg px-4 py-2.5 w-full focus:outline-none focus:border-midnight-ethereal focus:ring-2 focus:ring-midnight-ethereal/50 transition-all duration-200;
 }
 
 /* Midnight Hero Gradient */

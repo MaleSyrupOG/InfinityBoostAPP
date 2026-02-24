@@ -403,9 +403,12 @@ ${customOrderForm.description}
                     )}
 
                     {game.is_active && (
-                      <span className="mt-3 inline-block bg-wow-gold/20 border border-wow-gold text-white text-xs sm:text-sm px-3 py-1 rounded-full w-fit font-semibold group-hover:bg-wow-gold/40 transition-colors shimmer-on-hover">
-                        Browse Services
-                      </span>
+                      <div className="mt-4">
+                        <span className="inline-flex items-center gap-2 bg-black/60 backdrop-blur-md border border-wow-gold/40 text-wow-gold text-sm sm:text-base px-5 py-2.5 rounded-lg font-bold group-hover:bg-wow-gold group-hover:text-black transition-all duration-300 shadow-[0_0_15px_rgba(255,209,0,0.2)] w-fit">
+                          Browse Services
+                          <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                        </span>
+                      </div>
                     )}
                   </div>
                 </div>
