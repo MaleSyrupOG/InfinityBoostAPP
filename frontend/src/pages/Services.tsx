@@ -8,6 +8,7 @@ import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { useNavigate } from 'react-router'
+import { ChevronRight } from 'lucide-react'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -406,7 +407,7 @@ ${customOrderForm.description}
                       <div className="mt-4">
                         <span className="inline-flex items-center gap-2 bg-black/60 backdrop-blur-md border border-wow-gold/40 text-wow-gold text-sm sm:text-base px-5 py-2.5 rounded-lg font-bold group-hover:bg-wow-gold group-hover:text-black transition-all duration-300 shadow-[0_0_15px_rgba(255,209,0,0.2)] w-fit">
                           Browse Services
-                          <svg className="w-4 h-4 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                          <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                         </span>
                       </div>
                     )}
