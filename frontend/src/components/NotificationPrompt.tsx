@@ -60,14 +60,14 @@ export function NotificationPrompt() {
   const handleEnable = async () => {
     setIsLoading(true)
     try {
-      const success = await subscribeToPush()
-      if (success) {
-        setShowPrompt(false)
-      }
+      await subscribeToPush()
     } catch (error) {
       console.error('Failed to enable notifications:', error)
+    } finally {
+      setIsLoading(false)
+      setShowPrompt(false)
+      localStorage.setItem('notification-prompt-dismissed', new Date().toISOString())
     }
-    setIsLoading(false)
   }
 
   const handleDismiss = () => {
