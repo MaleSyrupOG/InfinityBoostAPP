@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 from app.database import get_db
+from app.redis import redis_client
 from app.upload_validation import validate_image_upload
 
 # Ensure uploads directory exists
@@ -33,6 +34,16 @@ from app.models.user import User
 router = APIRouter(prefix="/services", tags=["Services"])
 
 
+async def invalidate_services_cache():
+    """Delete all service list cache keys."""
+    try:
+        keys = await redis_client.keys("services:list:*")
+        if keys:
+            await redis_client.delete(*keys)
+    except Exception as e:
+        logger.error(f"Failed to invalidate services cache: {e}")
+
+
 @router.get("", response_model=list[ServiceResponse])
 async def list_services(
     category: ServiceCategory | None = None,
@@ -41,6 +52,17 @@ async def list_services(
     db: AsyncSession = Depends(get_db)
 ):
     """List all services, optionally filtered by category and/or game."""
+    # Build cache key based on query params
+    cache_key = f"services:list:{category}:{game_id}:{active_only}"
+    
+    # Try cache first
+    cached = await redis_client.get(cache_key)
+    if cached:
+        try:
+            return json.loads(cached)
+        except Exception as e:
+            logger.error(f"Failed to parse cached services: {e}")
+
     query = select(Service).options(
         selectinload(Service.options),
         selectinload(Service.game),
@@ -57,7 +79,15 @@ async def list_services(
     result = await db.execute(query)
     services = result.scalars().all()
 
-    return [ServiceResponse.model_validate(s) for s in services]
+    response_data = [ServiceResponse.model_validate(s).model_dump(mode="json") for s in services]
+    
+    # Cache for 1 hour
+    try:
+        await redis_client.setex(cache_key, 3600, json.dumps(response_data))
+    except Exception as e:
+        logger.error(f"Failed to cache services: {e}")
+
+    return response_data
 
 
 @router.get("/{service_id}", response_model=ServiceResponse)
@@ -118,6 +148,7 @@ async def create_service(
 
     await db.commit()
     await db.refresh(service)
+    await invalidate_services_cache()
 
     # Reload with options and game
     result = await db.execute(
@@ -154,6 +185,7 @@ async def update_service(
         setattr(service, field, value)
 
     await db.commit()
+    await invalidate_services_cache()
 
     # Reload to pick up game relationship changes
     result = await db.execute(
@@ -207,6 +239,7 @@ async def delete_service(
 
     await db.delete(service)
     await db.commit()
+    await invalidate_services_cache()
 
     return {"message": "Service deleted successfully"}
 
@@ -240,6 +273,7 @@ async def add_service_option(
     db.add(option)
     await db.commit()
     await db.refresh(option)
+    await invalidate_services_cache()
 
     return ServiceOptionResponse.model_validate(option)
 
@@ -276,6 +310,7 @@ async def upload_service_image(
     # Update service with image URL
     service.image_url = f"/uploads/services/{filename}"
     await db.commit()
+    await invalidate_services_cache()
 
     return {"image_url": service.image_url}
 
@@ -302,6 +337,7 @@ async def delete_service_image(
 
         service.image_url = None
         await db.commit()
+        await invalidate_services_cache()
 
     return {"message": "Image deleted"}
 
@@ -599,6 +635,7 @@ async def import_services(
     # Commit all changes
     if results["created"] > 0 or results["updated"] > 0:
         await db.commit()
+        await invalidate_services_cache()
 
     return ServiceImportResult(**results)
 

@@ -428,6 +428,11 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
     logger.info("DB connections closed")
 
+    # 5. Close Redis connection
+    from app.redis import close_redis
+    await close_redis()
+    logger.info("Redis connection closed")
+
     logger.info("Shutdown complete")
 
 

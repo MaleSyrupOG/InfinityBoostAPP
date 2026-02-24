@@ -90,12 +90,16 @@ class APIClient:
             logger.error("API connection error: %s", e)
             return None
 
-    async def roll_on_order(self, order_number: str, discord_id: str) -> dict | None:
+    async def roll_on_order(self, order_number: str, discord_id: str, metadata: dict = None) -> dict | None:
         """Booster rolls on an order. Returns roll value and all current rolls."""
         try:
+            payload = {"discord_id": discord_id}
+            if metadata:
+                payload["metadata"] = metadata
+
             async with self._session.post(
                 f"/bot/orders/{order_number}/roll",
-                json={"discord_id": discord_id},
+                json=payload,
             ) as resp:
                 if resp.status == 200:
                     return await resp.json()
@@ -540,6 +544,23 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
 
 
 # Order Roll System
+class BoosterRollModal(discord.ui.Modal, title="Select Your Role"):
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+
+    role = discord.ui.TextInput(
+        label="Role (Tank/Healer/DPS)",
+        placeholder="e.g. Tank, Resto Druid, Mage...",
+        required=True,
+        max_length=50
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        await self.view.handle_roll(interaction, self.role.value)
+
+
 class OrderRollView(discord.ui.View):
     """View with Roll button for boosters to claim orders. Uses backend API for synchronized rolls."""
 
@@ -576,18 +597,29 @@ class OrderRollView(discord.ui.View):
             )
             return
 
+        # Show role selection modal
+        modal = BoosterRollModal(self)
+        await interaction.response.send_modal(modal)
+
+    async def handle_roll(self, interaction: discord.Interaction, role: str):
+        """Handle the actual roll after role selection."""
         # Call backend API to register roll (generates random 1-100 value)
-        result = await self.api.roll_on_order(self.order["order_number"], str(interaction.user.id))
+        # Passing role as metadata
+        result = await self.api.roll_on_order(
+            self.order["order_number"], 
+            str(interaction.user.id),
+            metadata={"role": role}
+        )
 
         if not result:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Failed to register roll. Please try again.",
                 ephemeral=True
             )
             return
 
         if "error" in result:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 result["error"],
                 ephemeral=True
             )
@@ -606,15 +638,15 @@ class OrderRollView(discord.ui.View):
             self.roll_started = True
             self.roll_task = asyncio.create_task(self.finish_roll(interaction.guild))
 
-            await interaction.response.send_message(
-                f"🎲 **{interaction.user.display_name}** rolled **{roll_value}**! Timer started - 10 seconds remaining!",
+            await interaction.followup.send(
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! Timer started - 10 seconds remaining!",
                 ephemeral=False
             )
             msg = await interaction.original_response()
             self.roll_messages.append(msg)
         else:
-            await interaction.response.send_message(
-                f"🎲 **{interaction.user.display_name}** rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
+            await interaction.followup.send(
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
                 ephemeral=False
             )
             msg = await interaction.original_response()

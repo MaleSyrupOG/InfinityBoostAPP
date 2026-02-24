@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql+asyncpg://postgres:password@localhost:5432/wow_pos"
+    redis_url: str = "redis://localhost:6379/0"
 
     # Discord
     discord_client_id: str = ""

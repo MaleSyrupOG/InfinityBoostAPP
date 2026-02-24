@@ -1,5 +1,6 @@
 import logging
 import uuid as uuid_lib
+import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
@@ -8,6 +9,7 @@ from sqlalchemy import select, func
 from uuid import UUID
 
 from app.database import get_db
+from app.redis import redis_client
 from app.upload_validation import validate_image_upload
 from app.models.game import Game
 from app.models.service import Service
@@ -41,6 +43,16 @@ def _game_to_response(game: Game, service_count: int = 0) -> GameResponse:
 @router.get("", response_model=list[GameResponse])
 async def list_games(db: AsyncSession = Depends(get_db)):
     """List active games (public). Sorted by sort_order."""
+    cache_key = "games:list:active"
+    
+    # Try cache first
+    cached = await redis_client.get(cache_key)
+    if cached:
+        try:
+            return json.loads(cached)
+        except Exception as e:
+            logger.error(f"Failed to parse cached games: {e}")
+
     result = await db.execute(
         select(Game)
         .where(Game.is_active == True)
@@ -57,7 +69,16 @@ async def list_games(db: AsyncSession = Depends(get_db)):
     )
     counts = dict(count_result.all())
 
-    return [_game_to_response(g, counts.get(g.id, 0)) for g in games]
+    response_data = [_game_to_response(g, counts.get(g.id, 0)) for g in games]
+    
+    # Cache for 1 hour (3600 seconds)
+    try:
+        data_to_cache = [r.model_dump(mode="json") for r in response_data]
+        await redis_client.setex(cache_key, 3600, json.dumps(data_to_cache))
+    except Exception as e:
+        logger.error(f"Failed to cache games: {e}")
+    
+    return response_data
 
 
 @router.get("/all", response_model=list[GameResponse])
@@ -119,6 +140,7 @@ async def create_game(
     db.add(game)
     await db.commit()
     await db.refresh(game)
+    await redis_client.delete("games:list:active")
 
     return _game_to_response(game, 0)
 
@@ -149,6 +171,7 @@ async def update_game(
 
     await db.commit()
     await db.refresh(game)
+    await redis_client.delete("games:list:active")
 
     count_result = await db.execute(
         select(func.count(Service.id)).where(Service.game_id == game_id)
@@ -182,6 +205,7 @@ async def delete_game(
 
     await db.delete(game)
     await db.commit()
+    await redis_client.delete("games:list:active")
 
     return {"message": "Game deleted successfully"}
 
