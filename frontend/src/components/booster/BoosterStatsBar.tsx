@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Package, Dice6, CheckCircle } from 'lucide-react'
+import { motion } from 'framer-motion'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import type { LucideIcon } from 'lucide-react'
@@ -13,15 +14,19 @@ interface StatCardProps {
 
 function StatCard({ label, value, icon: Icon, color }: StatCardProps) {
   return (
-    <div className="bg-wow-accent/30 rounded-lg px-4 py-3 flex items-center gap-3">
-      <div className="text-gray-500 shrink-0">
-        <Icon size={16} />
+    <motion.div 
+      whileHover={{ y: -2, scale: 1.01 }}
+      className="bg-wow-card border border-midnight-purple/20 hover:border-midnight-ethereal/40 shadow-lg rounded-xl px-4 py-4 flex items-center gap-4 transition-all duration-300 relative overflow-hidden group"
+    >
+      <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
+      <div className={`p-2 rounded-lg bg-midnight-deep/50 text-gray-400 group-hover:${color} transition-colors duration-300 shrink-0`}>
+        <Icon size={20} />
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-xs text-gray-400">{label}</div>
-        <div className={`text-lg font-bold ${color}`}>{value}</div>
+      <div className="min-w-0 flex-1 relative z-10">
+        <div className="text-xs text-midnight-silver/70 uppercase tracking-wider font-semibold mb-0.5">{label}</div>
+        <div className={`text-xl font-bold ${color}`}>{value}</div>
       </div>
-    </div>
+    </motion.div>
   )
 }
 
@@ -51,28 +56,54 @@ function BoosterStatsBar() {
   const rollingCount = rollingData?.data?.length ?? 0
   const completedCount = completedData?.data?.orders?.length ?? 0
 
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: {
+      opacity: 1,
+      transition: {
+        staggerChildren: 0.1
+      }
+    }
+  }
+
+  const itemVariants = {
+    hidden: { opacity: 0, y: 10 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } }
+  }
+
   return (
-    <div className="px-6 py-3 border-b border-wow-accent/30">
-      <div className="grid grid-cols-3 gap-3">
-        <StatCard
-          label="Active"
-          value={activeCount}
-          icon={Package}
-          color="text-wow-gold"
-        />
-        <StatCard
-          label="Rolling"
-          value={rollingCount}
-          icon={Dice6}
-          color="text-purple-400"
-        />
-        <StatCard
-          label="Completed"
-          value={completedCount}
-          icon={CheckCircle}
-          color="text-green-400"
-        />
-      </div>
+    <div className="px-6 py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
+      <motion.div 
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+      >
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Active"
+            value={activeCount}
+            icon={Package}
+            color="text-wow-gold"
+          />
+        </motion.div>
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Rolling"
+            value={rollingCount}
+            icon={Dice6}
+            color="text-purple-400"
+          />
+        </motion.div>
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Completed"
+            value={completedCount}
+            icon={CheckCircle}
+            color="text-green-400"
+          />
+        </motion.div>
+      </motion.div>
     </div>
   )
 }
