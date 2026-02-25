@@ -7,6 +7,7 @@ import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
 import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
+import ReviewMarquee from '../components/ReviewMarquee'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -235,6 +236,9 @@ function Home() {
           </div>
         </section>
       </ScrollReveal>
+
+      {/* Review Marquee */}
+      <ReviewMarquee />
 
       {/* Divider */}
       <div className="midnight-divider" />

@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router'
 import { lazy, Suspense } from 'react'
 import Layout from './components/Layout'
 import InfinityLoader from './components/InfinityLoader'
+import { useSocialProof } from './hooks/useSocialProof'
 
 // Lazy load pages for better initial load performance
 const Home = lazy(() => import('./pages/Home'))
@@ -62,6 +63,8 @@ function PageLoader() {
 }
 
 function App() {
+  useSocialProof()
+
   // Don't block render while checking auth - let the page load immediately
   return (
     <Suspense fallback={<PageLoader />}>
