@@ -638,18 +638,22 @@ class OrderRollView(discord.ui.View):
             self.roll_started = True
             self.roll_task = asyncio.create_task(self.finish_roll(interaction.guild))
 
-            await interaction.followup.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! Timer started - 10 seconds remaining!",
-                ephemeral=False
+            # Send ephemeral confirmation
+            await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
+            
+            # Send public announcement
+            msg = await interaction.channel.send(
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! Timer started - 10 seconds remaining!"
             )
-            msg = await interaction.original_response()
             self.roll_messages.append(msg)
         else:
-            await interaction.followup.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
-                ephemeral=False
+            # Send ephemeral confirmation
+            await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
+            
+            # Send public announcement
+            msg = await interaction.channel.send(
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)"
             )
-            msg = await interaction.original_response()
             self.roll_messages.append(msg)
 
         # Update the embed to show who rolled
