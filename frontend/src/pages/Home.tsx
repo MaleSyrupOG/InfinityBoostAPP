@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link } from 'react-router'
 import { KeyRound, Swords, Trophy, TrendingUp, Search, Coins, Rocket } from 'lucide-react'
+import { motion, useScroll, useTransform, useInView } from 'framer-motion'
 import FlashSaleBanner from '../components/FlashSaleBanner'
 import SeasonalEventBanner from '../components/SeasonalEventBanner'
 import HiringBanner from '../components/HiringBanner'
@@ -10,6 +11,7 @@ import { SEO } from '../components/SEO'
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
   const ref = useRef<HTMLDivElement>(null)
+  const isInView = useInView(ref, { once: true, amount: 0.3 })
   const hasAnimated = useRef(false)
 
   const animate = useCallback(() => {
@@ -44,21 +46,10 @@ function CountUpStat({ value, label }: { value: string; label: string }) {
   }, [value])
 
   useEffect(() => {
-    const el = ref.current
-    if (!el) return
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          animate()
-          observer.disconnect()
-        }
-      },
-      { threshold: 0.3 }
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [animate])
+    if (isInView) {
+      animate()
+    }
+  }, [isInView, animate])
 
   return (
     <div ref={ref} className="text-center">
@@ -101,21 +92,8 @@ function animateDecimal(from: number, to: number, duration: number, onUpdate: (n
 
 function Home() {
   const heroRef = useRef<HTMLDivElement>(null)
-  const [parallaxY, setParallaxY] = useState(0)
-
-  // Parallax scroll effect for hero background
-  useEffect(() => {
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const isMobile = window.innerWidth < 768
-    if (prefersReduced || isMobile) return
-
-    const handleScroll = () => {
-      setParallaxY(window.scrollY * 0.3)
-    }
-
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => window.removeEventListener('scroll', handleScroll)
-  }, [])
+  const { scrollY } = useScroll()
+  const parallaxY = useTransform(scrollY, [0, 1000], [0, 300])
 
   const features = [
     {
@@ -179,12 +157,11 @@ function Home() {
       {/* Hero Section with Background Image */}
       <section ref={heroRef} className="relative py-20 sm:py-28 md:py-36 overflow-hidden">
         {/* Background image with parallax */}
-        <div
+        <motion.div
           className="absolute inset-0 bg-cover bg-center"
           style={{
             backgroundImage: 'url("/The-Singularity.jpeg")',
-            transform: `translateY(${parallaxY}px)`,
-            willChange: 'transform',
+            y: parallaxY,
           }}
         />
 

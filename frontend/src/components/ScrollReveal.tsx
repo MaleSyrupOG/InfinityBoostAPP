@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { motion, Variants } from 'framer-motion'
+import { ReactNode } from 'react'
 
 interface ScrollRevealProps {
-  children: React.ReactNode
+  children: ReactNode
   delay?: number
   direction?: 'up' | 'left' | 'right' | 'fade'
   threshold?: number
@@ -15,40 +16,33 @@ export default function ScrollReveal({
   threshold = 0.15,
   className = '',
 }: ScrollRevealProps) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [isVisible, setIsVisible] = useState(false)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true)
-          observer.disconnect()
-        }
+  const directionVariants: Variants = {
+    hidden: {
+      opacity: 0,
+      y: direction === 'up' ? 30 : 0,
+      x: direction === 'left' ? -30 : direction === 'right' ? 30 : 0,
+    },
+    visible: {
+      opacity: 1,
+      y: 0,
+      x: 0,
+      transition: {
+        duration: 0.6,
+        ease: 'easeOut',
+        delay: delay / 1000, // framer-motion delay is in seconds
       },
-      { threshold }
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [threshold])
-
-  const directionClass = {
-    up: '',
-    left: 'from-left',
-    right: 'from-right',
-    fade: 'from-fade',
-  }[direction]
+    },
+  }
 
   return (
-    <div
-      ref={ref}
-      className={`${isVisible ? 'scroll-revealed' : `scroll-hidden ${directionClass}`} ${className}`}
-      style={{ transitionDelay: `${delay}ms` }}
+    <motion.div
+      variants={directionVariants}
+      initial="hidden"
+      whileInView="visible"
+      viewport={{ once: true, amount: threshold }}
+      className={className}
     >
       {children}
-    </div>
+    </motion.div>
   )
 }
