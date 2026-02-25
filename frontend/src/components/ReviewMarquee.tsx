@@ -1,11 +1,11 @@
 import { Star } from 'lucide-react'
 
 const REVIEWS = [
-  { text: "Insane run. The booster carried my fresh alt through a +10 without a single wipe. Highly recommend.", author: "FrostyMage - Tarren Mill" },
-  { text: "Got my 2k rating in 2s faster than expected. Solid communication and zero toxicity.", author: "HolyPala - Area 52" },
-  { text: "Bought AOTC because my guild disbanded. Super clean run, even got funneled a tier piece!", author: "ZugZug - Draenor" },
-  { text: "Traded the gold on Illidan, invite came 2 mins later. Safe and legit service.", author: "Stealthy - Kazzak" },
-  { text: "Used them for my 70-80 leveling. Went to sleep and woke up to a max level character ready for heroics.", author: "DkSmash - Twisting Nether" },
+  { text: "insane run, done in like 20 mins. booster was super chill", author: "Korgosh - Tarren Mill" },
+  { text: "Needed 1800 for the xmog, they got it done fast without any issues. thanks!", author: "Valerius - Area 52" },
+  { text: "very legit, paid gold and got my aotc in no time ty", author: "Zarok - Draenor" },
+  { text: "fast response, got invite quickly. smooth +10 run overall", author: "Melantha - Kazzak" },
+  { text: "good service, bought leveling for my alt and woke up to a 80 char ready for heroics. recommended", author: "Rynok - Twisting Nether" },
 ]
 
 export default function ReviewMarquee() {

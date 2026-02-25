@@ -124,9 +124,9 @@ function Home() {
   ]
 
   const stats = [
-    { value: '10K+', label: 'Orders Completed' },
-    { value: '500+', label: 'Active Boosters' },
-    { value: '4.9', label: 'Average Rating' },
+    { value: '12,450+', label: 'Orders Completed' },
+    { value: '530+', label: 'Active Boosters' },
+    { value: '4.89', label: 'Average Rating' },
     { value: '24/7', label: 'Support' },
   ]
 
@@ -320,15 +320,15 @@ function Home() {
             <ScrollReveal delay={100}>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 max-w-3xl mx-auto mb-8">
                 <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">10,000+</div>
+                  <div className="text-3xl font-bold text-wow-gold mb-1">12,450+</div>
                   <div className="text-sm text-midnight-silver/60">Orders Delivered</div>
                 </div>
                 <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">2,500+</div>
+                  <div className="text-3xl font-bold text-wow-gold mb-1">3,120+</div>
                   <div className="text-sm text-midnight-silver/60">Discord Members</div>
                 </div>
                 <div className="card text-center p-5 border border-midnight-purple/20">
-                  <div className="text-3xl font-bold text-wow-gold mb-1">4.9/5.0</div>
+                  <div className="text-3xl font-bold text-wow-gold mb-1">4.89/5.0</div>
                   <div className="text-sm text-midnight-silver/60">Average Rating</div>
                 </div>
               </div>

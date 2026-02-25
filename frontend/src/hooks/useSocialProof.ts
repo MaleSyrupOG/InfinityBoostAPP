@@ -2,22 +2,21 @@ import { useEffect } from 'react'
 import { toast } from 'sonner'
 
 const PURCHASES = [
-  'Mythic+ 10 Key',
-  'Mythic+ 12 Key (Timed)',
-  'Heroic Raid Full Clear',
-  'Arena 3v3 Coaching',
-  'Gladiator Rating Push',
-  'Leveling 70-80',
-  'AOTC Achievement',
-  'Rare Mount Farm',
-  'Mythic+ 15 Key',
+  'M+ 10 Key Boost',
+  'Nerub-ar Palace Heroic',
+  'Arena 2v2 1800 Rating',
+  'Leveling 70-80 Package',
+  'AOTC Boost',
+  'Delves Tier 8 Run',
+  'M+ 12 Key (Timed)',
+  'Honor Grind',
 ]
 
 const NAMES = [
-  'Illidan***', 'Thrall***', 'Kael***', 'Sylvanas***', 'Arthas***', 
-  'Jaina***', 'Uther***', 'Grom***', 'Malfurion***', 'Tyrande***', 
-  'Varian***', 'Voljin***', 'Garrosh***', 'Baine***', 'Anduin***',
-  'Xal***', 'Void***', 'Light***', 'Shadow***', 'Holy***'
+  'Dar***', 'Sni***', 'Leg***', 'Pro***', 'Cas***', 
+  'Kil***', 'Bla***', 'Red***', 'Val***', 'Ven***', 
+  'Xx***', 'Zz***', 'Pw***', 'Tox***', 'Mad***',
+  'Sh***', 'Dr***', 'Gh***', 'Kri***', 'Mel***'
 ]
 
 export function useSocialProof() {
