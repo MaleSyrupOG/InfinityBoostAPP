@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Package, CheckCircle, Coins, Wallet } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { motion, Variants } from 'framer-motion'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold } from '../../pages/advertiser/shared/advertiserHelpers'
@@ -47,7 +47,7 @@ function AdvertiserStatsBar() {
 
   const earnings = earningsData?.data
 
-  const containerVariants = {
+  const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
@@ -57,7 +57,7 @@ function AdvertiserStatsBar() {
     }
   }
 
-  const itemVariants = {
+  const itemVariants: Variants = {
     hidden: { opacity: 0, y: 10 },
     visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } }
   }
