@@ -82,7 +82,7 @@ function NavContent({
   sections: NavSection[]
 }) {
   return (
-    <nav className="flex-1 overflow-y-auto py-2">
+    <nav className="flex-1 overflow-y-auto py-2" data-lenis-prevent="true">
       {sections.map((section) => (
         <div key={section.title}>
           {!collapsed && (
