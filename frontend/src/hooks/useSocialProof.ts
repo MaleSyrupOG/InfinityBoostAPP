@@ -3,14 +3,22 @@ import { toast } from 'sonner'
 
 const PURCHASES = [
   'Mythic+ 10 Key',
+  'Mythic+ 12 Key (Timed)',
   'Heroic Raid Full Clear',
-  'Gladiator Push',
+  'Arena 3v3 Coaching',
+  'Gladiator Rating Push',
   'Leveling 70-80',
+  'AOTC Achievement',
   'Rare Mount Farm',
   'Mythic+ 15 Key',
 ]
 
-const NAMES = ['Alex***', 'Sarah***', 'Ghost***', 'Ninja***', 'Krase***', 'Dark***', 'Mage***', 'Void***']
+const NAMES = [
+  'Illidan***', 'Thrall***', 'Kael***', 'Sylvanas***', 'Arthas***', 
+  'Jaina***', 'Uther***', 'Grom***', 'Malfurion***', 'Tyrande***', 
+  'Varian***', 'Voljin***', 'Garrosh***', 'Baine***', 'Anduin***',
+  'Xal***', 'Void***', 'Light***', 'Shadow***', 'Holy***'
+]
 
 export function useSocialProof() {
   useEffect(() => {
