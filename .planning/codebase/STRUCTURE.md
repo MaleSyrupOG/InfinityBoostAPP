@@ -1,238 +1,105 @@
 # Codebase Structure
 
-**Analysis Date:** 2026-02-03
+**Analysis Date:** 2024-05-24
 
 ## Directory Layout
 
 ```
-WoW_POS/
-├── backend/                    # FastAPI REST API
-│   └── app/
-│       ├── main.py            # FastAPI app initialization, middleware, routers
-│       ├── config.py           # Settings (env vars, database URL, etc.)
-│       ├── database.py         # SQLAlchemy async engine, session factory, Base
-│       ├── models/             # SQLAlchemy ORM models (15 total)
-│       ├── routers/            # FastAPI route handlers (19 routers)
-│       ├── schemas/            # Pydantic request/response schemas
-│       ├── services/           # Business logic services (11 services)
-│       ├── websocket.py        # WebSocket connection manager for real-time updates
-│       └── __init__.py
-├── bot/                        # Discord bot with webhook server
-│   ├── main.py                # Bot initialization, webhook handlers, Discord commands
-│   ├── config.py              # Bot configuration (token, guild ID, channels, roles)
-│   ├── database.py            # SQLAlchemy setup (mirrors backend for local queries)
-│   ├── cogs/                  # Discord command groups (7 cogs)
-│   │   ├── admin.py
-│   │   ├── advertiser.py
-│   │   ├── applications.py
-│   │   ├── orders.py
-│   │   ├── services.py
-│   │   ├── tickets.py
-│   │   └── utilities.py
-│   └── __init__.py
-├── frontend/                   # React + TypeScript SPA
-│   ├── src/
-│   │   ├── main.tsx           # React entry point, DOM render
-│   │   ├── App.tsx            # Route definitions, lazy loading
-│   │   ├── components/        # Reusable UI components (20+ components)
-│   │   ├── pages/             # Route pages (18 pages, lazy-loaded)
-│   │   ├── context/           # React Context providers (AuthContext)
-│   │   ├── hooks/             # Custom React hooks (useReferral, useWebSocket)
-│   │   ├── services/          # API client (api.ts, pushNotifications.ts)
-│   │   └── vite-env.d.ts      # Vite type definitions
-│   ├── index.html             # HTML template
-│   ├── vite.config.ts         # Vite bundler config
-│   ├── tsconfig.json          # TypeScript config
-│   ├── package.json           # Dependencies
-│   └── dist/                  # Build output (generated)
-├── postgres/                   # PostgreSQL Docker setup (if local DB)
-├── scripts/                    # Utility scripts (setup, migration, etc.)
-├── public/                     # Static assets (favicon, etc.)
-├── legal/                      # Legal documents (ToS, Privacy Policy)
-├── docker-compose.yml         # Multi-service orchestration
-├── .env                       # Environment variables (NOT in git)
-├── .env.example               # Template for required env vars
-├── README.md                  # Project overview
-├── CLAUDE.md                  # AI engineering guidelines
-└── .planning/                 # Planning and documentation
-    └── codebase/             # This directory for codebase analysis docs
-
+[project-root]/
+├── backend/          # FastAPI REST API Backend
+│   ├── alembic/      # Database migrations
+│   └── app/          # Core backend logic
+│       ├── models/   # SQLAlchemy ORM models
+│       ├── routers/  # API endpoint controllers
+│       ├── schemas/  # Pydantic validation schemas
+│       └── services/ # Business logic and external service integrations
+├── bot/              # Discord Bot
+│   └── cogs/         # Discord command and event modules
+├── frontend/         # React SPA Frontend
+│   ├── public/       # Static assets
+│   └── src/          # Source code
+│       ├── components/# Reusable React components (role-based subdirectories)
+│       ├── context/  # React Context providers (AuthContext)
+│       ├── hooks/    # Custom React hooks
+│       ├── pages/    # Route components mapped to App.tsx
+│       └── services/ # API clients to communicate with backend
+└── postgres/         # Database configuration and initialization scripts
 ```
 
 ## Directory Purposes
 
-**backend/app/:**
-- Purpose: FastAPI REST API serving the entire application
-- Contains: Models, routers, services, database configuration, middleware
-- Key files: `main.py` (entry point), `config.py` (settings), `database.py` (ORM setup)
+**Backend Application (`backend/app/`):**
+- Purpose: Contains the entire core logic for the REST API and background tasks.
+- Contains: Models, Routers, Schemas, Services, Middleware, and Database Configs.
+- Key files: `backend/app/main.py`, `backend/app/database.py`, `backend/app/config.py`
 
-**backend/app/models/:**
-- Purpose: SQLAlchemy ORM models defining database schema
-- Contains: Order, User, Service, Payment, Application, Transaction, Notification, Audit, etc.
-- Key files:
-  - `order.py` (central Order model with status machine)
-  - `user.py` (User with role enum)
-  - `service.py` (Boosting service definition)
-  - `marketing.py` (Affiliate, Bundle, BundleItem for referrals)
+**Frontend Source (`frontend/src/`):**
+- Purpose: Houses the user interface for Customers, Boosters, Advertisers, and Admins.
+- Contains: React TSX components, pages, hooks, global state contexts, API clients.
+- Key files: `frontend/src/App.tsx`, `frontend/src/main.tsx`, `frontend/src/services/api.ts`
 
-**backend/app/routers/:**
-- Purpose: FastAPI route handlers organized by domain
-- Contains: 19 routers handling different resource types
-- Key files:
-  - `orders.py` (order CRUD, roll system, status transitions)
-  - `auth.py` (Discord OAuth, JWT, user endpoints)
-  - `admin.py` (admin dashboard, user management, stats)
-  - `services.py` (service catalog management)
-  - `booster_payments.py`, `advertiser_payments.py` (payout tracking)
-
-**backend/app/services/:**
-- Purpose: Business logic decoupled from HTTP layer
-- Contains: Order calculations, notifications, analytics, SLA monitoring
-- Key files:
-  - `order_service.py` (order number generation, total calculation)
-  - `auth.py` (JWT creation/validation, role dependencies)
-  - `notification_service.py` (multi-channel notification dispatch)
-  - `operations_service.py` (SLA monitoring and breach tracking)
-  - `marketing_service.py` (affiliate and bundle logic)
-
-**backend/app/schemas/:**
-- Purpose: Pydantic request/response contract definitions
-- Contains: Input validation, serialization, API documentation
-- Pattern: `{resource}Create`, `{resource}Update`, `{resource}Response` schemas
-
-**bot/:**
-- Purpose: Discord.py bot with webhook server for event handling
-- Contains: 7 cogs with slash commands, 18 webhook handlers
-- Key files:
-  - `main.py` (bot init, webhook handlers for 18 event types)
-  - `config.py` (Discord configuration: token, guild ID, channel IDs, role IDs)
-  - `cogs/orders.py` (order commands, ticket creation)
-  - `cogs/applications.py` (booster/advertiser application review)
-
-**frontend/src/:**
-- Purpose: React SPA frontend for customers, boosters, advertisers, admins
-- Contains: Pages, components, API client, auth context
-- Key structure:
-  - `pages/` (18 route pages, lazy-loaded for performance)
-  - `components/` (reusable UI components)
-  - `services/api.ts` (Axios client with auth interceptor)
-  - `context/AuthContext.tsx` (user state, login/logout)
-
-**frontend/src/pages/:**
-- Purpose: Route-level components (one per URL)
-- Contains: Home, Services, Orders, Dashboards (customer, booster, advertiser, admin), Bundles, Affiliate, Disputes, Settings, etc.
-- Pattern: Lazy-loaded with React.lazy() to reduce initial JS bundle
+**Discord Bot (`bot/`):**
+- Purpose: Handles interactions within the Discord Server, listens to webhooks from the backend.
+- Contains: Cogs, Webhook HTTP server handlers, custom Error Handlers.
+- Key files: `bot/main.py`, `bot/api_client.py`, `bot/config.py`
 
 ## Key File Locations
 
 **Entry Points:**
-- `backend/app/main.py`: FastAPI app, middleware setup, router mounting, background tasks
-- `bot/main.py`: Discord bot initialization, webhook server, cogs loading
-- `frontend/src/main.tsx`: React DOM render to #app element
+- `backend/app/main.py`: Main entry point for the FastAPI server, initializes middleware and Uvicorn.
+- `frontend/src/main.tsx`: React application mount point.
+- `bot/main.py`: Entry point for the Discord bot and aiohttp webhook server.
 
 **Configuration:**
-- `backend/app/config.py`: Settings from environment (database URL, frontend URL, bot webhook URL)
-- `bot/config.py`: Discord config (token, guild ID, channel IDs for tickets, applications, etc.)
-- `frontend/vite.config.ts`: Build configuration, API proxy
-- `docker-compose.yml`: Multi-service orchestration (backend, bot, postgres, frontend dev)
+- `backend/app/config.py`: Loads environment variables for backend.
+- `frontend/vite.config.ts`: Vite build configuration.
+- `frontend/tailwind.config.js`: Tailwind CSS theme configuration.
+- `bot/config.py`: Validates environment configuration for the Discord bot.
 
 **Core Logic:**
-- `backend/app/services/order_service.py`: Order number generation, total calculation
-- `backend/app/services/operations_service.py`: SLA monitoring, breach recording, compliance checks
-- `backend/app/services/auth.py`: JWT handling, role-based access control, current user extraction
-- `frontend/src/services/api.ts`: Axios HTTP client with request/response interceptors
-
-**Database:**
-- `backend/app/database.py`: SQLAlchemy async engine, session factory, Base class
-- `backend/app/models/__init__.py`: Exports all models for migration/initialization
+- `backend/app/services/`: Reusable business logic layers (e.g., `operations_service.py`, `auth.py`).
+- `bot/cogs/orders.py`: Core functionality mapping backend orders to Discord workflows.
 
 **Testing:**
-- Not explicitly found in structure; tests would typically be in `backend/tests/`, `frontend/src/**/*.test.tsx`
+- `backend/tests/`: Integration and Unit tests for FastAPI endpoints.
+- `frontend/tests/`: UI and interaction tests (uses Playwright).
 
 ## Naming Conventions
 
 **Files:**
-- Python: `snake_case.py` (e.g., `order_service.py`, `booster_applications.py`)
-- TypeScript: `PascalCase.tsx` for React components, `camelCase.ts` for utilities
-- Models: `{entity}.py` (e.g., `order.py`, `user.py`)
-- Routers: `{resource}.py` or `{resource}_{subresource}.py` (e.g., `booster_payments.py`)
-- Schemas: Organized by resource in separate files (e.g., `schemas/order.py`)
+- React Components/Pages: PascalCase (e.g., `OrderModal.tsx`, `AdminDashboard.tsx`)
+- Python Modules: snake_case (e.g., `logging_config.py`, `api_client.py`)
+- React Hooks: camelCase with `use` prefix (e.g., `useSocialProof.ts`)
 
-**Functions/Methods:**
-- Python: `snake_case` (e.g., `generate_order_number()`, `check_order_sla()`)
-- TypeScript: `camelCase` (e.g., `listOrders()`, `createOrder()`)
-
-**Variables:**
-- Python: `snake_case` (e.g., `total_gold`, `order_number`)
-- TypeScript: `camelCase` (e.g., `orderNumber`, `totalGold`)
-- React Context: PascalCase (e.g., `AuthContext`)
-- React Hooks: `useCustomHook` (e.g., `useAuth()`, `useWebSocket()`)
-
-**Types/Classes:**
-- Python Enums: `PascalCase` (e.g., `OrderStatus`, `UserRole`, `BoostStep`)
-- TypeScript Interfaces: `PascalCase` (e.g., `User`, `Order`, `Service`)
-- Pydantic Models: `PascalCase` (e.g., `OrderCreate`, `UserResponse`)
+**Directories:**
+- Role-based Domains: snake_case/kebab-case or just lower case representing the role (e.g., `admin`, `booster`, `advertiser`).
 
 ## Where to Add New Code
 
-**New Feature (e.g., Dispute System):**
-- Model: `backend/app/models/dispute.py` (define schema with SQLAlchemy)
-- Router: `backend/app/routers/disputes.py` (create routes: GET, POST, PATCH)
-- Service: `backend/app/services/dispute_service.py` (business logic)
-- Schema: `backend/app/schemas/dispute.py` (Pydantic request/response)
-- Frontend Page: `frontend/src/pages/DisputesPage.tsx` (route at `/disputes`)
-- Bot Handler: `bot/cogs/disputes.py` or webhook in `bot/main.py`
+**New Feature (Full-Stack):**
+- Primary code (Backend DB): `backend/app/models/` and `backend/app/schemas/`
+- Primary code (Backend API): `backend/app/routers/` and `backend/app/services/`
+- Primary code (Frontend View): `frontend/src/pages/[role]/`
+- Primary code (Frontend API integration): `frontend/src/services/api/[domain].ts`
 
 **New Component/Module:**
-- React Component: `frontend/src/components/{FeatureName}.tsx`
-- Shared Utility: `frontend/src/services/{utilityName}.ts`
-- Backend Service: `backend/app/services/{service_name}_service.py`
-- Custom Hook: `frontend/src/hooks/use{FeatureName}.ts`
+- Implementation: `frontend/src/components/[role_or_shared]/`
 
 **Utilities:**
-- Shared helpers (Python): `backend/app/services/{utility_name}.py`
-- Shared helpers (TypeScript): `frontend/src/services/{utility_name}.ts`
-- Middleware: `backend/app/middleware/` (if creating custom)
-- Discord utilities: `bot/utils/` (if needed)
+- Shared helpers: `frontend/src/utils/` or `backend/app/utils/` (if created).
 
 ## Special Directories
 
-**backend/app/__pycache__/:**
-- Purpose: Python bytecode cache
-- Generated: Yes
-- Committed: No (in .gitignore)
+**`backend/alembic/`:**
+- Purpose: Contains database migration scripts generated by Alembic.
+- Generated: Yes (partially)
+- Committed: Yes
 
-**frontend/node_modules/:**
-- Purpose: npm dependencies
-- Generated: Yes (via npm install)
-- Committed: No (in .gitignore)
-
-**frontend/dist/:**
-- Purpose: Compiled frontend assets (JS, CSS, HTML)
-- Generated: Yes (via npm run build)
-- Committed: No (in .gitignore)
-
-**bot/cogs/__pycache__/:**
-- Purpose: Python bytecode for Discord cogs
+**`backend/uploads/`:**
+- Purpose: Stores user-uploaded content (e.g., screenshots). Mounted statically.
 - Generated: Yes
 - Committed: No
 
-**.env / .env.example:**
-- Purpose: Environment variables (secrets, URLs, keys)
-- .env: NOT committed, contains actual secrets
-- .env.example: Committed, template for required variables
-- Contains: DATABASE_URL, DISCORD_TOKEN, BOT_API_KEY, FRONTEND_URL, etc.
-
-**postgres/:**
-- Purpose: PostgreSQL Docker volume or initialization scripts
-- Generated: Persistent data
-- Committed: Scripts only
-
-**public/ and frontend/dist/:**
-- Purpose: Static assets and build output
-- Generated: Yes
-- Committed: No (except public/ source files)
-
 ---
 
-*Structure analysis: 2026-02-03*
+*Structure analysis: 2024-05-24*
