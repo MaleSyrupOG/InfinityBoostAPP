@@ -8,20 +8,17 @@ A WoW boosting service platform (infinityboost.me) that connects customers with 
 
 Customers can place boosting orders and get matched with qualified boosters who complete the service and get paid — reliably, with full visibility for admins.
 
-## Current Milestone: v2.0 Admin Dashboard Redesign
+## Current Milestone: v2.1 Advertiser Tier System
 
-**Goal:** Replace the 14-tab horizontal scrollbar admin dashboard with a sidebar-based layout featuring a command center, shared data table component, unified payment views, proper analytics charts, and real-time notifications — making daily admin operations faster and less error-prone.
+**Goal:** Transition the Advertiser system from hardcoded 30% commission to a dynamic, 5-tier commission structure (Bronze to Diamond) based on total lifetime gold generated, featuring automated upgrades and immutable historical rates.
 
 **Target features:**
-- Sidebar navigation with grouped sections and notification badges
-- Command center with action items and quick actions
-- Orders split-view with filters, search, and detail panel
-- Unified payments workflow (booster + advertiser)
-- Shared DataTable component (sort, filter, paginate, export CSV)
-- Recharts analytics upgrade (line/area/pie/heatmap charts)
-- Real-time polling and notification dropdown
-- Mobile-responsive admin layout
-- Consistent design tokens, skeleton loading, and confirmation patterns
+- Tiered commission structure (25% to 35% rates)
+- Automated tier upgrade engine on order completion
+- Immutable "rate at completion" stored on every order
+- Advertiser progress bar and tier stats in frontend
+- Admin tier override capability
+- One-time data initialization for existing advertisers
 
 ## Requirements
 
@@ -50,19 +47,28 @@ Customers can place boosting orders and get matched with qualified boosters who 
 - ✓ Backend dependencies upgraded (SQLAlchemy 2.0, FastAPI 0.128, Pydantic 2.12, PyJWT) — v1
 - ✓ Frontend dependencies upgraded (React 19, react-router v7, TanStack Query v5) — v1
 - ✓ Code quality (AdminDashboard split, api.ts modules, 96 tests) — v1
+- ✓ Sidebar navigation replacing 14-tab horizontal scrollbar — v2.0
+- ✓ Command center with action items, today's summary, and recent activity — v2.0
+- ✓ Orders split-view with filters, search, and detail panel — v2.0
+- ✓ Unified payments page (booster + advertiser + transactions) — v2.0
+- ✓ Booster dashboard earnings state clarity fix — v2.0
+- ✓ Shared DataTable component with sort, filter, paginate, export — v2.0
+- ✓ Recharts analytics upgrade (trend lines, comparisons, heatmaps) — v2.0
+- ✓ Real-time polling on all critical queries and notification dropdown — v2.0
+- ✓ Mobile-responsive admin layout — v2.0
+- ✓ Design consistency pass (tokens, skeletons, confirmations, transitions) — v2.0
 
 ### Active
 
-- [ ] Sidebar navigation replacing 14-tab horizontal scrollbar
-- [ ] Command center with action items, today's summary, and recent activity
-- [ ] Orders split-view with filters, search, and detail panel
-- [ ] Unified payments page (booster + advertiser + transactions)
-- [ ] Booster dashboard earnings state clarity fix
-- [ ] Shared DataTable component with sort, filter, paginate, export
-- [ ] Recharts analytics upgrade (trend lines, comparisons, heatmaps)
-- [ ] Real-time polling on all critical queries and notification dropdown
-- [ ] Mobile-responsive admin layout
-- [ ] Design consistency pass (tokens, skeletons, confirmations, transitions)
+- [ ] Database migrations for User (tier, total_gold) and Order (commission_rate)
+- [ ] Tier configuration and commission logic in backend
+- [ ] Automated tier upgrade engine in OrderService
+- [ ] Advertiser earnings API schema update
+- [ ] Frontend API service update for tiered earnings
+- [ ] Dynamic AdvertiserStatsBar with progress bar and next-tier hint
+- [ ] Earnings accuracy pass in MyOrdersPage ("Your Cut" logic)
+- [ ] Admin UserTab tier override dropdown
+- [ ] Data initialization script for existing users
 
 ### Out of Scope
 
