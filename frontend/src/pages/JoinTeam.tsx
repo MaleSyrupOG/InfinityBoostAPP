@@ -307,7 +307,7 @@ function JoinTeam() {
                 </p>
                 <ul className="text-gray-500 text-xs space-y-1">
                   <li>• High skill required</li>
-                  <li>• 70-80% of order value</li>
+                  <li>• Professional environment</li>
                   <li>• Pick orders you like</li>
                 </ul>
               </button>
@@ -324,7 +324,7 @@ function JoinTeam() {
                 </p>
                 <ul className="text-gray-500 text-xs space-y-1">
                   <li>• No skill required</li>
-                  <li>• 30% commission</li>
+                  <li>• Competitive commission</li>
                   <li>• Work from anywhere</li>
                 </ul>
               </button>

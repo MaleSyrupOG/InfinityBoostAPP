@@ -65,7 +65,7 @@ export default function OrderDetailPanel({
             <div className="font-medium text-wow-gold">{formatGold(selectedOrder.total_gold)}</div>
           </div>
           <div>
-            <span className="text-gray-500">Your Cut (65%):</span>
+            <span className="text-gray-500">Your Cut:</span>
             <div className="font-medium text-green-400">
               {(() => {
                 const myBoosterRecord = selectedOrder.order_boosters?.find(

@@ -368,7 +368,7 @@ export default function AdvertiserPaysTab() {
 
         {/* Unpaid Advertiser Earnings */}
         <div className="card p-4 sm:p-6">
-          <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Earnings (30% cut)</h2>
+          <h2 className="text-lg sm:text-xl font-bold mb-4">Advertiser Earnings</h2>
           <DateRangePicker value={earningsDateRange} onChange={setEarningsDateRange} className="mb-4" />
           <DataTable<AdvertiserEarning>
             columns={earningsColumns}

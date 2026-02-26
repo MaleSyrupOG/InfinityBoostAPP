@@ -208,7 +208,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             )
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
             embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
-            embed.add_field(name="Your Cut (30%)", value=f"{advertiser_cut:,}g", inline=True)
+            embed.add_field(name="Your Cut", value=f"{advertiser_cut:,}g", inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=self.service_description.value[:100], inline=False)
             embed.add_field(name="Character", value=f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})", inline=False)
@@ -335,11 +335,11 @@ class Advertiser(commands.Cog):
         embed.add_field(name="Completed", value=str(earnings.get("completed_orders", 0)), inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)  # spacer
 
-        embed.add_field(name="Total Earnings (30%)", value=f"{earnings.get('total_earnings', 0):,}g", inline=True)
+        embed.add_field(name="Total Earnings", value=f"{earnings.get('total_earnings', 0):,}g", inline=True)
         embed.add_field(name="Pending", value=f"{earnings.get('pending_earnings', 0):,}g", inline=True)
         embed.add_field(name="Unpaid", value=f"{earnings.get('unpaid', 0):,}g", inline=True)
 
-        embed.set_footer(text="Earnings are 30% of completed order payments")
+        embed.set_footer(text="Earnings are calculated from completed order payments")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 

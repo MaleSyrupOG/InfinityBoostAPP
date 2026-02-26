@@ -381,7 +381,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                                     "2. **Watch for orders**: Check the orders channel\n"
                                     "3. **Roll for orders**: Click the Roll button on orders you want\n"
                                     "4. **Complete orders**: A ticket is created for you and the customer\n"
-                                    "5. **Get paid**: You earn 65% of the gold paid"
+                                    "5. **Get paid**: You earn gold for every order you complete"
                                 ),
                                 inline=False
                             )
@@ -537,7 +537,7 @@ class ApplicationsCog(commands.Cog):
             description=(
                 "Welcome! We're excited you want to join our boosting team.\n\n"
                 "**Benefits:**\n"
-                "- 65% commission on all orders\n"
+                "- Competitive commission on all orders\n"
                 "- Flexible hours - work when you want\n"
                 "- Access to premium customers\n\n"
                 "Please select your options below, then click Continue."
@@ -932,7 +932,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                                     "1. **Find customers**: Advertise in Trade chat, Discord, forums\n"
                                     "2. **Book orders**: Use `/book-order` to create orders\n"
                                     "3. **Track earnings**: Use `/ad-earnings` to check commissions\n"
-                                    "4. **Get paid**: 30% commission on completed orders"
+                                    "4. **Get paid**: Gold commission on completed orders"
                                 ),
                                 inline=False
                             )
@@ -1079,7 +1079,7 @@ class AdvertiserApplicationsCog(commands.Cog):
             description=(
                 "Welcome! We're excited you want to become an advertiser.\n\n"
                 "**Benefits:**\n"
-                "- 30% commission on every order\n"
+                "- Gold commission on every order\n"
                 "- No boosting skills required\n"
                 "- Work whenever you want\n"
                 "- Top advertisers earn 200K+ gold/week\n\n"

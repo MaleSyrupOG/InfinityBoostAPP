@@ -891,7 +891,7 @@ class AdminCog(commands.Cog):
             color=discord.Color.green()
         )
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
-        embed.add_field(name="Booster Earnings (65%)", value=f"{booster_earnings:,}g", inline=True)
+        embed.add_field(name="Booster Earnings", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 

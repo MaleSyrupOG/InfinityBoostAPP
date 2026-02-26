@@ -235,7 +235,7 @@ function BecomeAdvertiser() {
     <>
       <SEO
         title="Become an Advertiser | Earn Gold with Infinity Boost"
-        description="Join Infinity Boost as an advertiser and earn 30% gold commission by bringing in customers. No boosting required - just find customers and earn. Flexible hours, great community."
+        description="Join Infinity Boost as an advertiser and earn gold commission by bringing in customers. No boosting required - just find customers and earn. Flexible hours, great community."
         keywords="WoW advertiser job, become advertiser, WoW boost sales, earn gold advertising, boost community job, WoW gold earning, advertiser recruitment"
       />
       <div className="py-8 sm:py-12">
@@ -246,7 +246,7 @@ function BecomeAdvertiser() {
               Become an Advertiser
             </h1>
             <p className="text-gray-300 text-lg max-w-2xl mx-auto">
-              Earn 30% gold commission by finding customers for our boosting services.
+              Earn gold commission by finding customers for our boosting services.
               No boosting skills required - just be social and earn!
             </p>
           </div>
@@ -255,9 +255,9 @@ function BecomeAdvertiser() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
             <div className="card p-6 text-center border border-purple-500/30 bg-gradient-to-b from-purple-500/10 to-transparent">
               <div className="text-4xl mb-3">💰</div>
-              <h3 className="text-xl font-bold mb-2 text-purple-400">30% Commission</h3>
+              <h3 className="text-xl font-bold mb-2 text-purple-400">Competitive Commission</h3>
               <p className="text-gray-400 text-sm">
-                Earn 30% commission on every order you bring in. Top advertisers make 200K+ gold/week.
+                Earn a generous commission on every order you bring in. Top advertisers earn substantial gold weekly.
               </p>
             </div>
             <div className="card p-6 text-center border border-purple-500/30 bg-gradient-to-b from-purple-500/10 to-transparent">
@@ -306,7 +306,7 @@ function BecomeAdvertiser() {
                   <span className="text-purple-400 font-bold text-xl">4</span>
                 </div>
                 <h3 className="font-bold mb-1">Earn Gold</h3>
-                <p className="text-gray-400 text-sm">Get 30% of every completed order</p>
+                <p className="text-gray-400 text-sm">Get paid for every completed order</p>
               </div>
             </div>
           </div>
@@ -516,8 +516,8 @@ function BecomeAdvertiser() {
               <div className="card p-4">
                 <h3 className="font-bold text-purple-400 mb-2">How much can I earn?</h3>
                 <p className="text-gray-400 text-sm">
-                  Earnings depend on your activity. Active advertisers earn 50K-200K+ gold per week.
-                  You get 30% commission on every order.
+                  Earnings depend on your activity. Active advertisers earn substantial gold per week.
+                  You get a competitive commission on every order.
                 </p>
               </div>
               <div className="card p-4">

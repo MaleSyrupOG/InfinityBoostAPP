@@ -33,7 +33,7 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 
 ### Advertiser Features
 - Advertiser dashboard for booking orders
-- 30% commission on orders they bring in
+- Competitive commission on orders they bring in
 - Payment confirmation with secure codes
 - Earnings tracking and history
 

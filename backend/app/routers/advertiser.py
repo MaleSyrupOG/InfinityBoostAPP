@@ -39,7 +39,7 @@ class AdvertiserOrderResponse(BaseModel):
     status: str
     total_gold: int
     gold_paid: int
-    advertiser_cut: int  # 30% of gold_paid
+    advertiser_cut: int
     character_name: str
     character_realm: str
     region: str
@@ -59,8 +59,8 @@ class AdvertiserEarningsResponse(BaseModel):
     total_orders: int
     completed_orders: int
     total_gold_generated: int
-    total_earnings: int  # 30% of completed orders
-    pending_earnings: int  # 30% of in-progress orders
+    total_earnings: int
+    pending_earnings: int
     paid_out: int
     unpaid: int
 
@@ -133,7 +133,7 @@ async def list_my_orders(
                 status=o.status.value,
                 total_gold=o.total_gold,
                 gold_paid=o.gold_paid,
-                advertiser_cut=int(o.gold_paid * 0.30),  # 30% of gold_paid
+                advertiser_cut=int(o.gold_paid * 0.30),
                 character_name=o.character_name,
                 character_realm=o.character_realm,
                 region=o.region.value,
@@ -167,7 +167,7 @@ async def get_my_earnings(
     # Total gold generated (all orders)
     total_gold_generated = sum(o.total_gold for o in orders)
 
-    # Earnings from completed orders (30% of gold_paid)
+    # Earnings from completed orders (gold_paid)
     total_earnings = sum(int(o.gold_paid * 0.30) for o in orders if o.status == OrderStatus.COMPLETED)
 
     # Pending earnings from in-progress orders

@@ -61,7 +61,7 @@ function MyOrdersPage() {
                 <th className="pb-3 pr-4">Customer</th>
                 <th className="pb-3 pr-4">Status</th>
                 <th className="pb-3 pr-4 text-right">Gold</th>
-                <th className="pb-3 text-right">Your Cut (30%)</th>
+                <th className="pb-3 text-right">Your Cut</th>
               </tr>
             </thead>
             <tbody>

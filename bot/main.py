@@ -514,7 +514,7 @@ async def handle_application_result(request):
                         "2. **Watch for orders**: Check the orders channel\n"
                         "3. **Claim orders**: Click the Roll button on orders you want\n"
                         "4. **Complete orders**: A ticket is created for you and the customer\n"
-                        "5. **Get paid**: You earn 65% of the gold paid"
+                        "5. **Get paid**: You earn gold for every order you complete"
                     ),
                     inline=False
                 )
@@ -722,7 +722,7 @@ async def handle_advertiser_application_result(request):
                     name="Your Role",
                     value=(
                         "As an advertiser, you bring customers to our boosting service. "
-                        "You earn **30% commission** on all orders from customers you refer!"
+                        "You earn **gold commission** on all orders from customers you refer!"
                     ),
                     inline=False
                 )
@@ -731,7 +731,7 @@ async def handle_advertiser_application_result(request):
                     value=(
                         "1. **Share your referral**: Give customers your Discord name as referral\n"
                         "2. **Track orders**: Customers mention you when ordering\n"
-                        "3. **Get paid**: You earn 30% of the gold from referred orders"
+                        "3. **Get paid**: You earn gold from referred orders"
                     ),
                     inline=False
                 )
@@ -1484,7 +1484,7 @@ async def handle_advertiser_payout(request):
                         description=f"You've been paid for order **{order_number}**",
                         color=discord.Color.gold()
                     )
-                    embed.add_field(name="Amount (30%)", value=f"{gold_amount:,}g", inline=True)
+                    embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
                     embed.add_field(name="Sent To", value=f"{character_received}-{realm_received}", inline=True)
                     if service_name:
                         embed.add_field(name="Service", value=service_name, inline=True)
@@ -1628,7 +1628,7 @@ async def handle_roll_winner(request):
                     color=discord.Color.green()
                 )
                 winner_embed.add_field(name="Service", value=order.get("service_name", "Unknown"), inline=True)
-                winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g (65%)", inline=True)
+                winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g", inline=True)
                 winner_embed.add_field(name="🎲 Your Roll", value=str(roll_value), inline=True)
                 winner_embed.add_field(
                     name="Character",

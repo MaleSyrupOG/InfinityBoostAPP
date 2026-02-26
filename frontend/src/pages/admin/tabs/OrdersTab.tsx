@@ -615,8 +615,7 @@ export default function OrdersTab() {
                       defaultValue={panelOrder.total_gold}
                       className="input w-full"
                     />
-                    <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster 65% cut)</p>
-                  </div>
+                                         <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>                  </div>
                   <div>
                     <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
                     <input

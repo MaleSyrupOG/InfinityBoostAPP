@@ -320,7 +320,7 @@ export default function BoosterPaysTab() {
       },
       {
         key: 'booster_earnings',
-        header: 'Booster Cut (65%)',
+        header: 'Booster Cut',
         sortable: true,
         render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.booster_earnings)}g</span>,
         csvValue: (row) => String(row.booster_earnings),
@@ -655,7 +655,7 @@ export default function BoosterPaysTab() {
             </div>
             <div className="border-t border-gray-700 pt-4 space-y-3">
               <DetailRow label="Gold Paid" value={`${formatGold(selectedEarning.gold_paid)}g`} gold />
-              <DetailRow label="Booster Cut (65%)" value={`${formatGold(selectedEarning.booster_earnings)}g`} gold />
+              <DetailRow label="Booster Cut" value={`${formatGold(selectedEarning.booster_earnings)}g`} gold />
               <DetailRow label="Paid Out" value={`${formatGold(selectedEarning.paid_out)}g`} green />
               <DetailRow
                 label="Unpaid"

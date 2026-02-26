@@ -88,7 +88,7 @@ function AdvertiserStatsBar() {
         </motion.div>
         <motion.div variants={itemVariants}>
           <StatCard
-            label="Earnings (30%)"
+            label="Earnings"
             value={formatGold(earnings?.total_earnings ?? 0)}
             icon={Coins}
             color="text-wow-gold"
@@ -102,29 +102,6 @@ function AdvertiserStatsBar() {
             color="text-yellow-400"
           />
         </motion.div>
-      </motion.div>
-
-      {/* Gamification Progress Bar */}
-      <motion.div 
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4, duration: 0.5 }}
-        className="mt-6 bg-wow-card border border-midnight-purple/20 rounded-xl p-4 relative overflow-hidden group shadow-[0_0_15px_rgba(0,0,0,0.5)]"
-      >
-        <div className="flex justify-between text-xs sm:text-sm text-midnight-silver mb-2">
-            <span>Current Tier: <strong className="text-white">Silver (25%)</strong></span>
-            <span>Next Tier: <strong className="text-wow-gold drop-shadow-md">Gold (30%)</strong> - Sell 150,000g more</span>
-        </div>
-        <div className="h-2.5 sm:h-3 bg-midnight-void/80 rounded-full overflow-hidden shadow-inner border border-midnight-purple/20">
-            <motion.div 
-              initial={{ width: 0 }}
-              animate={{ width: "65%" }}
-              transition={{ duration: 1.5, ease: "easeOut", delay: 0.6 }}
-              className="h-full bg-gradient-to-r from-midnight-ethereal to-wow-gold relative" 
-            >
-              <div className="absolute inset-0 bg-white/20 animate-pulse" />
-            </motion.div>
-        </div>
       </motion.div>
     </div>
   )
