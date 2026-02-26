@@ -45,17 +45,17 @@
 
 | REQ-ID | Phase | Status |
 |--------|-------|--------|
-| CORE-01| — | Pending |
-| CORE-02| — | Pending |
-| CORE-03| — | Pending |
-| ENG-01 | — | Pending |
-| ENG-02 | — | Pending |
-| ENG-03 | — | Pending |
-| ENG-04 | — | Pending |
-| API-01 | — | Pending |
-| UI-01  | — | Pending |
-| UI-02  | — | Pending |
-| UI-03  | — | Pending |
-| UI-04  | — | Pending |
-| ADM-01 | — | Pending |
-| ADM-02 | — | Pending |
+| CORE-01| Phase 15 | Pending |
+| CORE-02| Phase 15 | Pending |
+| CORE-03| Phase 15 | Pending |
+| ENG-01 | Phase 15 | Pending |
+| ENG-02 | Phase 16 | Pending |
+| ENG-03 | Phase 18 | Pending |
+| ENG-04 | Phase 15 | Pending |
+| API-01 | Phase 16 | Pending |
+| UI-01  | Phase 17 | Pending |
+| UI-02  | Phase 17 | Pending |
+| UI-03  | Phase 17 | Pending |
+| UI-04  | Phase 17 | Pending |
+| ADM-01 | Phase 18 | Pending |
+| ADM-02 | Phase 18 | Pending |
