@@ -74,21 +74,22 @@ async def get_order_stats(db: AsyncSession) -> dict:
             status_counts[status_name] = 0
 
     # Net gold earned (server cut from completed orders)
-    # If order has advertiser: Server gets 5% (booster 65% + advertiser 30%)
-    # If order has no advertiser: Server gets 35% (booster 65%)
-    gold_with_advertiser = await db.execute(
-        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED' AND advertiser_id IS NOT NULL")
+    # Booster gets 65%. Advertiser gets dynamic rate (stored in commission_rate_at_completion).
+    # Platform gets remainder: 1 - 0.65 - advertiser_rate (or 35% if no advertiser).
+    net_gold_result = await db.execute(
+        text("""
+            SELECT COALESCE(SUM(
+                CASE
+                    WHEN advertiser_id IS NOT NULL THEN
+                        total_gold * (1.0 - 0.65 - COALESCE(commission_rate_at_completion, 0.25))
+                    ELSE
+                        total_gold * 0.35
+                END
+            ), 0)
+            FROM orders WHERE status::text = 'COMPLETED'
+        """)
     )
-    gold_with_adv = int(gold_with_advertiser.scalar() or 0)
-
-    gold_without_advertiser = await db.execute(
-        text("SELECT COALESCE(SUM(total_gold), 0) FROM orders WHERE status::text = 'COMPLETED' AND advertiser_id IS NULL")
-    )
-    gold_without_adv = int(gold_without_advertiser.scalar() or 0)
-
-    # 5% from orders with advertiser + 35% from orders without advertiser
-    net_gold = int(gold_with_adv * 0.05) + int(gold_without_adv * 0.35)
-    total_gold = gold_with_adv + gold_without_adv
+    net_gold = int(net_gold_result.scalar() or 0)
 
     # Orders today (using date comparison)
     # Use naive UTC datetimes because created_at is TIMESTAMP WITHOUT TIME ZONE

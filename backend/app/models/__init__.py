@@ -13,6 +13,8 @@ from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.models.marketing import (
     Bundle, BundleItem,
     FlashSale,
+    AdvertiserTier,
+    ADVERTISER_TIERS, get_tier_for_gold, get_advertiser_rate, get_next_tier,
     AffiliateTier, Affiliate, AffiliateReferral, AffiliateEarning, AffiliatePayout, AFFILIATE_TIERS,
     SeasonalEvent, EventSpecialService, EventReward, EventRewardClaim
 )
@@ -32,7 +34,7 @@ from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_p
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 
 __all__ = [
-    "User", "UserRole",
+    "User", "UserRole", "AdvertiserTier",
     "Game",
     "Service", "ServiceCategory", "ServiceOption",
     "Order", "OrderStatus", "Faction", "Region", "BoostStep",
@@ -45,6 +47,7 @@ __all__ = [
     # Marketing
     "Bundle", "BundleItem",
     "FlashSale",
+    "ADVERTISER_TIERS", "get_tier_for_gold", "get_advertiser_rate", "get_next_tier",
     "AffiliateTier", "Affiliate", "AffiliateReferral", "AffiliateEarning", "AffiliatePayout", "AFFILIATE_TIERS",
     "SeasonalEvent", "EventSpecialService", "EventReward", "EventRewardClaim",
     # Operations

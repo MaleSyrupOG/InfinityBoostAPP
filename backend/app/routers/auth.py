@@ -5,7 +5,7 @@ from sqlalchemy import select
 from app.middleware import rate_limit_auth
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.schemas.user import UserResponse, TokenResponse, UserUpdate
+from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
     get_current_user, get_discord_guild_member, determine_user_role,
@@ -133,7 +133,7 @@ async def get_me(user: User = Depends(get_current_user)):
 
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
-    updates: UserUpdate,
+    updates: UserSelfUpdate,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):

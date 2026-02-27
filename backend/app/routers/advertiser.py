@@ -18,6 +18,9 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.service import Service
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+from app.models.marketing import (
+    AdvertiserTier, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
+)
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -40,6 +43,7 @@ class AdvertiserOrderResponse(BaseModel):
     total_gold: int
     gold_paid: int
     advertiser_cut: int
+    commission_rate: float
     character_name: str
     character_realm: str
     region: str
@@ -63,6 +67,11 @@ class AdvertiserEarningsResponse(BaseModel):
     pending_earnings: int
     paid_out: int
     unpaid: int
+    current_tier: str
+    current_rate: float
+    next_tier_threshold: int | None
+    gold_to_next_tier: int | None
+    progress_percentage: float
 
 
 class CreateOrderRequest(BaseModel):
@@ -122,30 +131,44 @@ async def list_my_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
+    current_rate = get_advertiser_rate(user.advertiser_tier)
+
+    order_responses = []
+    for o in orders:
+        if o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
+            rate = o.commission_rate_at_completion
+            cut = int(o.gold_paid * rate)
+        elif o.status == OrderStatus.COMPLETED:
+            rate = current_rate
+            cut = int(o.gold_paid * rate)
+        else:
+            rate = current_rate
+            cut = int(o.total_gold * rate)
+
+        order_responses.append(AdvertiserOrderResponse(
+            id=o.id,
+            order_number=o.order_number,
+            service_name=o.service.name if o.service else "[Custom]",
+            customer_name=o.customer.discord_username if o.customer else "Unknown",
+            booster_name=o.booster.discord_username if o.booster else None,
+            status=o.status.value,
+            total_gold=o.total_gold,
+            gold_paid=o.gold_paid,
+            advertiser_cut=cut,
+            commission_rate=rate,
+            character_name=o.character_name,
+            character_realm=o.character_realm,
+            region=o.region.value,
+            faction=o.faction.value,
+            created_at=o.created_at,
+            completed_at=o.completed_at,
+        ))
+
     return AdvertiserOrderListResponse(
-        orders=[
-            AdvertiserOrderResponse(
-                id=o.id,
-                order_number=o.order_number,
-                service_name=o.service.name if o.service else "[Custom]",
-                customer_name=o.customer.discord_username if o.customer else "Unknown",
-                booster_name=o.booster.discord_username if o.booster else None,
-                status=o.status.value,
-                total_gold=o.total_gold,
-                gold_paid=o.gold_paid,
-                advertiser_cut=int(o.gold_paid * 0.30),
-                character_name=o.character_name,
-                character_realm=o.character_realm,
-                region=o.region.value,
-                faction=o.faction.value,
-                created_at=o.created_at,
-                completed_at=o.completed_at
-            )
-            for o in orders
-        ],
+        orders=order_responses,
         total=total,
         page=page,
-        page_size=page_size
+        page_size=page_size,
     )
 
 
@@ -154,12 +177,14 @@ async def get_my_earnings(
     user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get earnings summary for this advertiser."""
+    """Get earnings summary for this advertiser with tier info."""
     # Get all orders by this advertiser (capped for safety)
     result = await db.execute(
         select(Order).where(Order.advertiser_id == user.id).limit(1000)
     )
     orders = result.scalars().all()
+
+    current_rate = get_advertiser_rate(user.advertiser_tier)
 
     total_orders = len(orders)
     completed_orders = len([o for o in orders if o.status == OrderStatus.COMPLETED])
@@ -167,12 +192,17 @@ async def get_my_earnings(
     # Total gold generated (all orders)
     total_gold_generated = sum(o.total_gold for o in orders)
 
-    # Earnings from completed orders (gold_paid)
-    total_earnings = sum(int(o.gold_paid * 0.30) for o in orders if o.status == OrderStatus.COMPLETED)
+    # Earnings from completed orders — use snapshot rate if available
+    total_earnings = 0
+    for o in orders:
+        if o.status != OrderStatus.COMPLETED:
+            continue
+        rate = o.commission_rate_at_completion if o.commission_rate_at_completion is not None else current_rate
+        total_earnings += int(o.gold_paid * rate)
 
-    # Pending earnings from in-progress orders
+    # Pending earnings from in-progress orders — use current rate
     in_progress_orders = [o for o in orders if o.status in [OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED]]
-    pending_earnings = sum(int(o.total_gold * 0.30) for o in in_progress_orders)
+    pending_earnings = sum(int(o.total_gold * current_rate) for o in in_progress_orders)
 
     # Get confirmed payments
     payment_result = await db.execute(
@@ -186,6 +216,20 @@ async def get_my_earnings(
 
     unpaid = total_earnings - paid_out
 
+    # Tier progression info
+    next_tier = get_next_tier(user.advertiser_tier)
+    tier_info = ADVERTISER_TIERS[user.advertiser_tier]
+    next_threshold = ADVERTISER_TIERS[next_tier]["threshold"] if next_tier else None
+    gold_to_next = max(0, next_threshold - user.total_advertised_gold) if next_threshold is not None else None
+
+    if next_threshold is not None:
+        current_threshold = tier_info["threshold"]
+        tier_range = next_threshold - current_threshold
+        progress_in_tier = user.total_advertised_gold - current_threshold
+        progress_percentage = min(100.0, (progress_in_tier / tier_range) * 100) if tier_range > 0 else 100.0
+    else:
+        progress_percentage = 100.0
+
     return AdvertiserEarningsResponse(
         total_orders=total_orders,
         completed_orders=completed_orders,
@@ -193,7 +237,12 @@ async def get_my_earnings(
         total_earnings=total_earnings,
         pending_earnings=pending_earnings,
         paid_out=paid_out,
-        unpaid=max(0, unpaid)
+        unpaid=max(0, unpaid),
+        current_tier=ADVERTISER_TIERS[user.advertiser_tier]["label"],
+        current_rate=current_rate,
+        next_tier_threshold=next_threshold,
+        gold_to_next_tier=gold_to_next,
+        progress_percentage=round(progress_percentage, 1),
     )
 
 

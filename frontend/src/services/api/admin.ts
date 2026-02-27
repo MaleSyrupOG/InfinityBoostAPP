@@ -44,7 +44,7 @@ export interface AdminReviewStats {
 export const adminApi = {
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
-  updateUser: (id: string, data: { role?: string; is_available?: boolean; is_banned?: boolean; ban_reason?: string }) =>
+  updateUser: (id: string, data: { role?: string; is_available?: boolean; is_banned?: boolean; ban_reason?: string; advertiser_tier?: string }) =>
     api.patch(`/admin/users/${id}`, data),
   banUser: (id: string, ban: boolean, reason?: string) =>
     api.post(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),

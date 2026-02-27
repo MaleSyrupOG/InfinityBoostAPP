@@ -1,4 +1,4 @@
-from app.schemas.user import UserCreate, UserUpdate, UserResponse, UserRole
+from app.schemas.user import UserCreate, UserSelfUpdate, AdminUserUpdate, UserUpdate, UserResponse, UserRole
 from app.schemas.service import (
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse, ServiceCategory
@@ -10,7 +10,7 @@ from app.schemas.order import (
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 
 __all__ = [
-    "UserCreate", "UserUpdate", "UserResponse", "UserRole",
+    "UserCreate", "UserSelfUpdate", "AdminUserUpdate", "UserUpdate", "UserResponse", "UserRole",
     "ServiceCreate", "ServiceUpdate", "ServiceResponse",
     "ServiceOptionCreate", "ServiceOptionResponse", "ServiceCategory",
     "OrderCreate", "OrderUpdate", "OrderResponse", "OrderStatus",

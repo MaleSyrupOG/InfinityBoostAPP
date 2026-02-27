@@ -2,10 +2,11 @@ import uuid
 import enum
 import secrets
 from datetime import datetime, timezone
-from sqlalchemy import String, Enum, DateTime, Text, Integer, Boolean
+from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
+from app.models.marketing import AdvertiserTier
 
 
 def _utc_now_naive() -> datetime:
@@ -50,6 +51,19 @@ class User(Base):
     ban_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
     discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
+
+    # Advertiser tier system
+    advertiser_tier: Mapped[AdvertiserTier] = mapped_column(
+        Enum(
+            AdvertiserTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="advertisertier",
+            create_type=False,
+        ),
+        default=AdvertiserTier.BRONZE.value,
+        server_default="bronze",
+    )
+    total_advertised_gold: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)

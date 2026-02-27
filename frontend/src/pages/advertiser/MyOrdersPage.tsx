@@ -84,8 +84,9 @@ function MyOrdersPage() {
                     </span>
                   </td>
                   <td className="py-3 pr-4 text-right font-medium">{formatGold(order.total_gold)}</td>
-                  <td className="py-3 text-right font-medium text-green-400">
+                  <td className="py-3 text-right font-medium text-green-400" title={`${Math.round(order.commission_rate * 100)}% rate`}>
                     {formatGold(order.advertiser_cut)}
+                    <div className="text-xs text-gray-500">{Math.round(order.commission_rate * 100)}%</div>
                   </td>
                 </tr>
               ))}

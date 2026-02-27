@@ -14,6 +14,15 @@ const ROLE_BADGE: Record<string, string> = {
 
 const ROLE_OPTIONS = ['admin', 'booster', 'advertiser', 'customer'] as const
 
+const TIER_OPTIONS = ['bronze', 'silver', 'gold', 'platinum', 'diamond'] as const
+const TIER_BADGE: Record<string, string> = {
+  bronze: 'bg-amber-600/20 text-amber-500',
+  silver: 'bg-gray-400/20 text-gray-300',
+  gold: 'bg-yellow-500/20 text-wow-gold',
+  platinum: 'bg-blue-300/20 text-blue-200',
+  diamond: 'bg-cyan-300/20 text-cyan-300',
+}
+
 export default function UsersTab() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
@@ -82,6 +91,23 @@ export default function UsersTab() {
     },
     onError: () => {
       addToast({ type: 'error', title: 'Update failed', message: 'Could not update user role. Try again.' })
+    },
+  })
+
+  const updateTierMutation = useMutation({
+    mutationFn: ({ id, advertiser_tier }: { id: string; advertiser_tier: string }) =>
+      adminApi.updateUser(id, { advertiser_tier }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      addToast({ type: 'success', title: 'Tier updated', message: `Advertiser tier set to ${variables.advertiser_tier}.` })
+      if (selectedUser && selectedUser.id === variables.id) {
+        setSelectedUser((prev) =>
+          prev ? { ...prev, advertiser_tier: variables.advertiser_tier as User['advertiser_tier'] } : null,
+        )
+      }
+    },
+    onError: () => {
+      addToast({ type: 'error', title: 'Update failed', message: 'Could not update advertiser tier. Try again.' })
     },
   })
 
@@ -316,6 +342,41 @@ export default function UsersTab() {
                 </DetailField>
               )}
             </div>
+
+            {/* Advertiser Tier Override */}
+            {selectedUser.role === 'advertiser' && (
+              <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-gray-300">Advertiser Tier</span>
+                  <span className={`px-2 py-1 rounded text-xs capitalize ${TIER_BADGE[selectedUser.advertiser_tier] || TIER_BADGE.bronze}`}>
+                    {selectedUser.advertiser_tier}
+                  </span>
+                </div>
+                <div className="text-xs text-gray-400">
+                  Total Gold: {(selectedUser.total_advertised_gold ?? 0).toLocaleString()}g
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={selectedUser.advertiser_tier}
+                    onChange={(e) =>
+                      updateTierMutation.mutate({
+                        id: selectedUser.id,
+                        advertiser_tier: e.target.value,
+                      })
+                    }
+                    disabled={updateTierMutation.isPending}
+                    className="select text-sm flex-1"
+                  >
+                    {TIER_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t.charAt(0).toUpperCase() + t.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-gray-500">Override</span>
+                </div>
+              </div>
+            )}
 
             {/* Ban reason if banned */}
             {selectedUser.is_banned && selectedUser.ban_reason && (

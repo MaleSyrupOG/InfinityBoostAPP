@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, ForeignKey, Boolean, UniqueConstraint
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -153,6 +153,9 @@ class Order(Base):
 
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Advertiser commission rate snapshot at completion time
+    commission_rate_at_completion: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance

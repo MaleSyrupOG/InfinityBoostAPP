@@ -10,6 +10,7 @@ export interface AdvertiserOrder {
   total_gold: number
   gold_paid: number
   advertiser_cut: number
+  commission_rate: number
   character_name: string
   character_realm: string
   region: string
@@ -26,6 +27,11 @@ export interface AdvertiserEarnings {
   pending_earnings: number
   paid_out: number
   unpaid: number
+  current_tier: string
+  current_rate: number
+  next_tier_threshold: number | null
+  gold_to_next_tier: number | null
+  progress_percentage: number
 }
 
 export interface CreateAdvertiserOrderData {

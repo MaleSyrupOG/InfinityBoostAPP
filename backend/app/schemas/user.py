@@ -2,6 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.user import UserRole
+from app.models.marketing import AdvertiserTier
 
 
 class UserBase(BaseModel):
@@ -17,7 +18,16 @@ class UserCreate(UserBase):
     discord_avatar: str | None = None
 
 
-class UserUpdate(BaseModel):
+class UserSelfUpdate(BaseModel):
+    """Fields a user can update on their own profile via PATCH /me."""
+    battle_tag: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=254)
+    email_order_updates: bool | None = None
+    email_marketing: bool | None = None
+
+
+class AdminUserUpdate(BaseModel):
+    """Fields an admin can update on any user via PATCH /admin/users/{id}."""
     model_config = ConfigDict()  # strict=True removed: has UserRole enum that fails FastAPI validate_python in strict mode
 
     battle_tag: str | None = Field(None, max_length=50)
@@ -26,6 +36,7 @@ class UserUpdate(BaseModel):
     is_available: bool | None = None
     is_banned: bool | None = None
     ban_reason: str | None = Field(None, max_length=500)
+    advertiser_tier: AdvertiserTier | None = None
     email_order_updates: bool | None = None
     email_marketing: bool | None = None
     wow_roles: list[str] | None = None
@@ -38,6 +49,10 @@ class UserUpdate(BaseModel):
                 raise ValueError("Maximum 20 roles allowed")
             return [r[:50] for r in v]
         return v
+
+
+# Backward-compatible alias for imports that haven't been updated
+UserUpdate = AdminUserUpdate
 
 
 class UserResponse(UserBase):
@@ -55,6 +70,8 @@ class UserResponse(UserBase):
     referral_code: str | None = None
     total_completed: int = 0
     average_rating: float | None = None
+    advertiser_tier: AdvertiserTier = AdvertiserTier.BRONZE
+    total_advertised_gold: int = 0
     email_order_updates: bool = True
     email_marketing: bool = False
     wow_roles: list[str] | None = None

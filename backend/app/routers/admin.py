@@ -19,7 +19,7 @@ from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service, ServiceCategory
 from app.models.customer import Review
-from app.schemas.user import UserResponse, UserUpdate
+from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest
 from app.services.auth import get_admin_user
@@ -68,7 +68,7 @@ async def list_users(
 @router.patch("/users/{user_id}", response_model=UserResponse)
 async def update_user(
     user_id: UUID,
-    data: UserUpdate,
+    data: AdminUserUpdate,
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -559,8 +559,13 @@ async def get_advertiser_earnings(
 
         service = order.service  # Already loaded via selectinload
 
-        # Calculate earnings (30% of gold_paid)
-        advertiser_earnings = int(order.gold_paid * 0.30)
+        # Calculate earnings using snapshot rate (completed) or current tier rate (pending)
+        from app.models.marketing import get_advertiser_rate
+        if order.status == OrderStatus.COMPLETED and order.commission_rate_at_completion is not None:
+            rate = order.commission_rate_at_completion
+        else:
+            rate = get_advertiser_rate(advertiser.advertiser_tier)
+        advertiser_earnings = int(order.gold_paid * rate)
 
         # Track totals by advertiser
         if str(advertiser.id) not in advertiser_totals:
@@ -568,11 +573,12 @@ async def get_advertiser_earnings(
                 "id": str(advertiser.id),
                 "discord_username": advertiser.discord_username,
                 "discord_avatar": advertiser.discord_avatar,
+                "advertiser_tier": advertiser.advertiser_tier.value,
                 "total_earnings": 0,
                 "total_paid": paid_map.get(advertiser.id, 0),
                 "unpaid": 0,
                 "completed_orders": 0,
-                "in_progress_orders": 0
+                "in_progress_orders": 0,
             }
 
         advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
@@ -590,9 +596,10 @@ async def get_advertiser_earnings(
             "advertiser_id": str(advertiser.id),
             "advertiser_name": advertiser.discord_username,
             "gold_paid": order.gold_paid,
+            "commission_rate": rate,
             "advertiser_earnings": advertiser_earnings,
             "created_at": order.created_at.isoformat(),
-            "completed_at": order.completed_at.isoformat() if order.completed_at else None
+            "completed_at": order.completed_at.isoformat() if order.completed_at else None,
         })
 
     # Calculate unpaid for each advertiser

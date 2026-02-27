@@ -22,6 +22,8 @@ export interface User {
   is_guild_member: boolean
   discord_roles: string | null  // JSON array of Discord role IDs for multi-role access
   referral_code: string | null
+  advertiser_tier: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond'
+  total_advertised_gold: number
   total_completed: number
   average_rating: number | null
   email_order_updates?: boolean

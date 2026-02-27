@@ -21,7 +21,10 @@ from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, Asse
 from app.models.order import _utc_now_naive
 from app.models.service import Service
 from app.models.user import User, UserRole
-from app.models.marketing import Bundle, BundleItem, Affiliate
+from app.models.marketing import (
+    Bundle, BundleItem, Affiliate,
+    ADVERTISER_TIERS, get_tier_for_gold, get_advertiser_rate,
+)
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
@@ -38,6 +41,62 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 FRONTEND_URL = _settings.frontend_url
+
+
+async def _process_advertiser_tier(
+    db: AsyncSession, order: Order,
+) -> None:
+    """Snapshot the advertiser commission rate, accumulate gold, and upgrade tier if threshold crossed."""
+    if not order.advertiser_id:
+        return
+
+    advertiser_result = await db.execute(select(User).where(User.id == order.advertiser_id))
+    advertiser = advertiser_result.scalar_one_or_none()
+    if not advertiser:
+        return
+
+    # Snapshot the current commission rate on the order
+    current_rate = get_advertiser_rate(advertiser.advertiser_tier)
+    order.commission_rate_at_completion = current_rate
+
+    # Atomically accumulate gold to prevent race conditions
+    await db.execute(
+        update(User)
+        .where(User.id == advertiser.id)
+        .values(total_advertised_gold=User.total_advertised_gold + order.total_gold)
+    )
+    await db.refresh(advertiser)
+
+    # Check for tier upgrade (only upgrade, never downgrade — preserves admin overrides)
+    new_tier = get_tier_for_gold(advertiser.total_advertised_gold)
+    old_tier = advertiser.advertiser_tier
+    if ADVERTISER_TIERS[new_tier]["threshold"] > ADVERTISER_TIERS[old_tier]["threshold"]:
+        advertiser.advertiser_tier = new_tier
+        new_tier_label = ADVERTISER_TIERS[new_tier]["label"]
+        new_rate = ADVERTISER_TIERS[new_tier]["rate"]
+        logger.info(
+            "Advertiser %s upgraded %s -> %s (total gold: %s)",
+            advertiser.discord_username, old_tier.value, new_tier.value, advertiser.total_advertised_gold,
+        )
+        # Notify via Discord bot webhook (fire-and-forget)
+        try:
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/advertiser-tier-upgrade",
+                    json={
+                        "discord_id": advertiser.discord_id,
+                        "discord_username": advertiser.discord_username,
+                        "old_tier": old_tier.value,
+                        "new_tier": new_tier.value,
+                        "new_tier_label": new_tier_label,
+                        "new_rate": new_rate,
+                        "total_gold": advertiser.total_advertised_gold,
+                    },
+                    headers={"X-Bot-Key": BOT_API_KEY},
+                    timeout=10.0,
+                )
+        except Exception as e:
+            logger.warning("Failed to notify bot of tier upgrade for %s: %s", advertiser.discord_username, e)
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):
@@ -416,6 +475,10 @@ async def update_order(
 
     # Update fields
     if data.status is not None:
+        # Guard: prevent completing an already-completed order (would double-count gold)
+        if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
+            raise HTTPException(status_code=400, detail="Order is already completed")
+
         order.status = data.status
         if data.status == OrderStatus.COMPLETED:
             order.completed_at = _utc_now_naive()
@@ -458,6 +521,9 @@ async def update_order(
                 await marketing_service.process_affiliate_commission(
                     db, order.id, order.customer_id, order.total_gold
                 )
+
+            # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
+            await _process_advertiser_tier(db, order)
 
     if data.booster_id is not None and user.role == UserRole.ADMIN:
         order.booster_id = data.booster_id
@@ -551,6 +617,9 @@ async def complete_order(
         await marketing_service.process_affiliate_commission(
             db, order.id, order.customer_id, order.total_gold
         )
+
+    # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
+    await _process_advertiser_tier(db, order)
 
     await db.commit()
     await db.refresh(order)

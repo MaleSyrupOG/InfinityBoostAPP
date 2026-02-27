@@ -13,6 +13,82 @@ if TYPE_CHECKING:
     from app.models.game import Game
 
 
+# ==================== ADVERTISER TIERS ====================
+
+class AdvertiserTier(str, enum.Enum):
+    """Advertiser commission tiers based on total gold generated."""
+    BRONZE = "bronze"
+    SILVER = "silver"
+    GOLD = "gold"
+    PLATINUM = "platinum"
+    DIAMOND = "diamond"
+
+
+ADVERTISER_TIERS = {
+    AdvertiserTier.BRONZE: {
+        "rate": 0.25,
+        "threshold": 0,
+        "label": "Bronze",
+        "color": "#CD7F32",
+    },
+    AdvertiserTier.SILVER: {
+        "rate": 0.27,
+        "threshold": 500_000,
+        "label": "Silver",
+        "color": "#C0C0C0",
+    },
+    AdvertiserTier.GOLD: {
+        "rate": 0.30,
+        "threshold": 2_000_000,
+        "label": "Gold",
+        "color": "#FFD700",
+    },
+    AdvertiserTier.PLATINUM: {
+        "rate": 0.33,
+        "threshold": 5_000_000,
+        "label": "Platinum",
+        "color": "#E5E4E2",
+    },
+    AdvertiserTier.DIAMOND: {
+        "rate": 0.35,
+        "threshold": 15_000_000,
+        "label": "Diamond",
+        "color": "#B9F2FF",
+    },
+}
+
+# Ordered list for threshold lookups (highest first)
+_TIER_ORDER_DESC = [
+    AdvertiserTier.DIAMOND,
+    AdvertiserTier.PLATINUM,
+    AdvertiserTier.GOLD,
+    AdvertiserTier.SILVER,
+    AdvertiserTier.BRONZE,
+]
+
+
+def get_tier_for_gold(total_gold: int) -> AdvertiserTier:
+    """Return the appropriate tier for the given total advertised gold."""
+    for tier in _TIER_ORDER_DESC:
+        if total_gold >= ADVERTISER_TIERS[tier]["threshold"]:
+            return tier
+    return AdvertiserTier.BRONZE
+
+
+def get_advertiser_rate(tier: AdvertiserTier) -> float:
+    """Return the commission rate for a given tier."""
+    return ADVERTISER_TIERS[tier]["rate"]
+
+
+def get_next_tier(current_tier: AdvertiserTier) -> AdvertiserTier | None:
+    """Return the next tier above the current one, or None if at max."""
+    order = list(reversed(_TIER_ORDER_DESC))  # BRONZE -> DIAMOND
+    idx = order.index(current_tier)
+    if idx + 1 < len(order):
+        return order[idx + 1]
+    return None
+
+
 # ==================== BUNDLE DEALS ====================
 
 class Bundle(Base):
