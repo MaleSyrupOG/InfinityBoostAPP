@@ -37,8 +37,8 @@ RUN npm install -g serve
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
 
-# Copy serve config (cache-control headers)
-COPY serve.json ./serve.json
+# Copy serve config into served directory (cache-control headers)
+COPY serve.json ./dist/serve.json
 
 # Expose port
 EXPOSE 3000
