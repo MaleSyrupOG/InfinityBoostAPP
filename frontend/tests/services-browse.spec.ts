@@ -91,7 +91,11 @@ test.describe('Services page browsing (Story 1.1)', () => {
   test('region selector is accessible', async ({ page }) => {
     await page.goto('/services?game=fake-uuid');
     await page.waitForLoadState('networkidle');
-    const regionSelect = page.locator('select[aria-label="Select server region"]');
-    await expect(regionSelect).toBeVisible();
+    const euButton = page.getByLabel('EU region');
+    const usButton = page.getByLabel('US region');
+    await expect(euButton).toBeVisible();
+    await expect(usButton).toBeVisible();
+    // EU should be pressed by default
+    await expect(euButton).toHaveAttribute('aria-pressed', 'true');
   });
 });

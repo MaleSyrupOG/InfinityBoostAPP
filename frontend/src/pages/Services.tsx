@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game } from '../services/api'
 import { useAuth } from '../context/AuthContext'
@@ -8,7 +8,7 @@ import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { useNavigate, useSearchParams } from 'react-router'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Search, X } from 'lucide-react'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -33,11 +33,118 @@ function Services() {
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedGameId = searchParams.get('game') || null
   const selectedCategory = searchParams.get('category') || 'all'
-  const [selectedRegion, setSelectedRegion] = useState<'eu' | 'us'>('eu')
+  const rawRegion = searchParams.get('region')
+  const selectedRegion: 'eu' | 'us' = rawRegion === 'us' ? 'us' : 'eu'
+  const search = searchParams.get('search') || ''
+  const rawPriceMin = searchParams.get('price_min') ? Number(searchParams.get('price_min')) : undefined
+  const priceMin = rawPriceMin !== undefined && !Number.isNaN(rawPriceMin) ? rawPriceMin : undefined
+  const rawPriceMax = searchParams.get('price_max') ? Number(searchParams.get('price_max')) : undefined
+  const priceMax = rawPriceMax !== undefined && !Number.isNaN(rawPriceMax) ? rawPriceMax : undefined
+  const [searchInput, setSearchInput] = useState(search)
+  const [priceMinInput, setPriceMinInput] = useState(priceMin?.toString() || '')
+  const [priceMaxInput, setPriceMaxInput] = useState(priceMax?.toString() || '')
+  const [showPriceFilter, setShowPriceFilter] = useState(priceMin !== undefined || priceMax !== undefined)
   const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  // Debounce search input → sync to URL after 300ms
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        if (searchInput.trim()) {
+          next.set('search', searchInput.trim())
+        } else {
+          next.delete('search')
+        }
+        return next
+      })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchInput, setSearchParams])
+
+  // Sync search input when URL changes externally (e.g. back button)
+  useEffect(() => {
+    const urlSearch = searchParams.get('search') || ''
+    if (urlSearch !== searchInput.trim()) {
+      setSearchInput(urlSearch)
+    }
+    // Only react to URL changes, not input changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
+  const setSelectedRegion = (region: 'eu' | 'us') => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (region !== 'eu') {
+        next.set('region', region)
+      } else {
+        next.delete('region')
+      }
+      return next
+    })
+  }
+
+  const applyPriceFilter = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      const min = priceMinInput.trim() ? Number(priceMinInput.trim()) : undefined
+      const max = priceMaxInput.trim() ? Number(priceMaxInput.trim()) : undefined
+      if (min && min > 0) {
+        next.set('price_min', String(min))
+      } else {
+        next.delete('price_min')
+      }
+      if (max && max > 0) {
+        next.set('price_max', String(max))
+      } else {
+        next.delete('price_max')
+      }
+      return next
+    })
+  }
+
+  const clearFilter = (key: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (key === 'search') {
+        next.delete('search')
+        setSearchInput('')
+      } else if (key === 'price') {
+        next.delete('price_min')
+        next.delete('price_max')
+        setPriceMinInput('')
+        setPriceMaxInput('')
+      } else if (key === 'category') {
+        next.delete('category')
+      }
+      return next
+    })
+  }
+
+  const clearAllFilters = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('search')
+      next.delete('price_min')
+      next.delete('price_max')
+      next.delete('category')
+      setSearchInput('')
+      setPriceMinInput('')
+      setPriceMaxInput('')
+      return next
+    })
+  }
+
+  const activeFilterCount = [
+    search,
+    selectedCategory !== 'all' ? selectedCategory : '',
+    priceMin !== undefined ? 'min' : '',
+    priceMax !== undefined ? 'max' : '',
+  ].filter(Boolean).length
 
   const setSelectedGameId = (gameId: string | null) => {
     setSearchParams((prev) => {
@@ -170,11 +277,15 @@ ${customOrderForm.description}
   }
 
   const { data: apiServices, isLoading } = useQuery({
-    queryKey: ['services', selectedCategory, selectedGameId],
+    queryKey: ['services', selectedCategory, selectedGameId, search, priceMin, priceMax, selectedRegion],
     queryFn: () =>
       servicesApi.list(
         selectedCategory !== 'all' && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' ? selectedCategory : undefined,
         selectedGameId || undefined,
+        search || undefined,
+        priceMin,
+        priceMax,
+        selectedRegion,
       ),
     enabled: selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && selectedGameId !== null,
     staleTime: 0,
@@ -389,7 +500,136 @@ ${customOrderForm.description}
           </div>
         </div>
 
-        {/* Filters */}
+        {/* Search & Filters */}
+        <div className="mb-6">
+          {/* Search Input */}
+          <div className="relative mb-4">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setSearchParams((prev) => {
+                    const next = new URLSearchParams(prev)
+                    if (searchInput.trim()) next.set('search', searchInput.trim())
+                    else next.delete('search')
+                    return next
+                  })
+                }
+              }}
+              placeholder="Search services..."
+              className="input w-full pl-10 pr-10 min-h-[44px]"
+              aria-label="Search services"
+            />
+            {searchInput && (
+              <button
+                onClick={() => {
+                  setSearchInput('')
+                  clearFilter('search')
+                  searchInputRef.current?.focus()
+                }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+                aria-label="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Price Range Filter Toggle + Inputs */}
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <button
+              onClick={() => setShowPriceFilter(!showPriceFilter)}
+              className={`px-3 py-2 min-h-[44px] rounded-lg text-sm transition-colors ${
+                showPriceFilter || priceMin !== undefined || priceMax !== undefined
+                  ? 'bg-wow-gold/20 text-wow-gold border border-wow-gold/40'
+                  : 'bg-wow-card hover:bg-wow-accent text-gray-300'
+              }`}
+            >
+              Price Range {(priceMin !== undefined || priceMax !== undefined) ? '(Active)' : ''}
+            </button>
+            {showPriceFilter && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="number"
+                  value={priceMinInput}
+                  onChange={(e) => setPriceMinInput(e.target.value)}
+                  onBlur={applyPriceFilter}
+                  onKeyDown={(e) => { if (e.key === 'Enter') applyPriceFilter() }}
+                  placeholder="Min gold"
+                  className="input w-28 min-h-[44px] text-sm"
+                  min={0}
+                  aria-label="Minimum price in gold"
+                />
+                <span className="text-gray-400 text-sm">to</span>
+                <input
+                  type="number"
+                  value={priceMaxInput}
+                  onChange={(e) => setPriceMaxInput(e.target.value)}
+                  onBlur={applyPriceFilter}
+                  onKeyDown={(e) => { if (e.key === 'Enter') applyPriceFilter() }}
+                  placeholder="Max gold"
+                  className="input w-28 min-h-[44px] text-sm"
+                  min={0}
+                  aria-label="Maximum price in gold"
+                />
+                <button
+                  onClick={applyPriceFilter}
+                  className="px-3 py-2 min-h-[44px] bg-wow-gold text-black rounded-lg text-sm font-medium hover:bg-yellow-400 transition-colors"
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Active Filter Pills */}
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {search && (
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+                  Search: &ldquo;{search}&rdquo;
+                  <button onClick={() => clearFilter('search')} aria-label="Clear search filter" className="ml-1 hover:text-white transition-colors">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              )}
+              {selectedCategory !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+                  Category: {categories.find((c) => c.id === selectedCategory)?.name || selectedCategory}
+                  <button onClick={() => clearFilter('category')} aria-label="Clear category filter" className="ml-1 hover:text-white transition-colors">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              )}
+              {(priceMin !== undefined || priceMax !== undefined) && (
+                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
+                  {priceMin !== undefined && priceMax !== undefined
+                    ? `Price: ${formatGold(priceMin)}g – ${formatGold(priceMax)}g`
+                    : priceMin !== undefined
+                      ? `Min: ${formatGold(priceMin)}g`
+                      : `Max: ${formatGold(priceMax!)}g`}
+                  <button onClick={() => clearFilter('price')} aria-label="Clear price filter" className="ml-1 hover:text-white transition-colors">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              )}
+              {activeFilterCount >= 2 && (
+                <button
+                  onClick={clearAllFilters}
+                  className="px-3 py-1 rounded-full text-sm text-gray-400 hover:text-white hover:bg-wow-accent/50 transition-colors"
+                >
+                  Clear All
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Category Tabs & Region */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
           {/* Category Tabs - scrollable on mobile */}
           <nav className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0" aria-label="Service categories">
@@ -427,17 +667,34 @@ ${customOrderForm.description}
           </nav>
 
           {/* Region Selector */}
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2">
             <span className="text-sm sm:text-base text-gray-400">Region:</span>
-            <select
-              value={selectedRegion}
-              onChange={(e) => setSelectedRegion(e.target.value as 'eu' | 'us')}
-              className="select w-24"
-              aria-label="Select server region"
-            >
-              <option value="eu">EU</option>
-              <option value="us">US</option>
-            </select>
+            <div className="flex gap-1">
+              <button
+                onClick={() => setSelectedRegion('eu')}
+                className={`px-3 py-1.5 min-h-[44px] rounded-lg text-sm font-medium transition-colors ${
+                  selectedRegion === 'eu'
+                    ? 'bg-wow-gold text-black'
+                    : 'bg-wow-card hover:bg-wow-accent text-gray-300'
+                }`}
+                aria-label="EU region"
+                aria-pressed={selectedRegion === 'eu'}
+              >
+                EU
+              </button>
+              <button
+                onClick={() => setSelectedRegion('us')}
+                className={`px-3 py-1.5 min-h-[44px] rounded-lg text-sm font-medium transition-colors ${
+                  selectedRegion === 'us'
+                    ? 'bg-wow-gold text-black'
+                    : 'bg-wow-card hover:bg-wow-accent text-gray-300'
+                }`}
+                aria-label="US region"
+                aria-pressed={selectedRegion === 'us'}
+              >
+                US
+              </button>
+            </div>
           </div>
         </div>
 
@@ -800,7 +1057,31 @@ ${customOrderForm.description}
 
         {!isLoading && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && services.length === 0 && (
           <div className="text-center py-12 text-gray-400">
-            No services found in this category.
+            {search ? (
+              <div>
+                <p className="text-lg mb-2">No results for &ldquo;{search}&rdquo;</p>
+                <p className="text-sm">Try a different search term or clear your filters.</p>
+                <button
+                  onClick={clearAllFilters}
+                  className="mt-4 px-4 py-2 min-h-[44px] bg-wow-card hover:bg-wow-accent rounded-lg text-sm transition-colors"
+                >
+                  Clear All Filters
+                </button>
+              </div>
+            ) : (priceMin !== undefined || priceMax !== undefined) ? (
+              <div>
+                <p className="text-lg mb-2">No services match your price range</p>
+                <p className="text-sm">Try adjusting or clearing your price filter.</p>
+                <button
+                  onClick={() => clearFilter('price')}
+                  className="mt-4 px-4 py-2 min-h-[44px] bg-wow-card hover:bg-wow-accent rounded-lg text-sm transition-colors"
+                >
+                  Clear Price Filter
+                </button>
+              </div>
+            ) : (
+              <p>No services found in this category.</p>
+            )}
           </div>
         )}
 

@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 from uuid import UUID
@@ -57,12 +57,26 @@ async def list_services(
     category: ServiceCategory | None = None,
     game_id: UUID | None = None,
     active_only: bool = True,
+    search: str | None = None,
+    price_min: int | None = None,
+    price_max: int | None = None,
+    region: str | None = None,
     db: AsyncSession = Depends(get_db)
 ):
-    """List all services, optionally filtered by category and/or game."""
-    # Build cache key based on query params
-    cache_key = f"services:list:{category}:{game_id}:{active_only}"
-    
+    """List all services, optionally filtered by category, game, search text, and price range."""
+    # Normalize empty search to None
+    if search is not None:
+        search = search.strip() or None
+
+    # Validate region — only allow known values, default to "eu"
+    valid_regions = {"eu", "us", "kr", "tw"}
+    if region not in valid_regions:
+        region = "eu"
+
+    # Normalize search case for cache key (ILIKE is case-insensitive)
+    cache_search = search.lower() if search else None
+    cache_key = f"services:list:{category}:{game_id}:{active_only}:{cache_search}:{price_min}:{price_max}:{region}"
+
     # Try cache first (gracefully degrade if Redis unavailable)
     try:
         cached = await redis_client.get(cache_key)
@@ -83,12 +97,37 @@ async def list_services(
     if active_only:
         query = query.where(Service.is_active == True)
 
+    # Text search across name, description, plain_description
+    if search:
+        search_term = f"%{search}%"
+        query = query.where(
+            or_(
+                Service.name.ilike(search_term),
+                Service.description.ilike(search_term),
+                Service.plain_description.ilike(search_term),
+            )
+        )
+
+    # Price range filtering by region
+    if price_min is not None or price_max is not None:
+        price_column_map = {
+            "eu": Service.price_eu,
+            "us": Service.price_us,
+            "kr": Service.price_kr,
+            "tw": Service.price_tw,
+        }
+        price_col = price_column_map.get(region or "eu", Service.price_eu)
+        if price_min is not None:
+            query = query.where(price_col >= price_min)
+        if price_max is not None:
+            query = query.where(price_col <= price_max)
+
     query = query.order_by(Service.sort_order, Service.name)
     result = await db.execute(query)
     services = result.scalars().all()
 
     response_data = [ServiceResponse.model_validate(s).model_dump(mode="json") for s in services]
-    
+
     # Cache for 1 hour
     try:
         await redis_client.setex(cache_key, 3600, json.dumps(response_data))
