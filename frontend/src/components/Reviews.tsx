@@ -1,20 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { customerApi, Review } from '../services/api'
-
-function StarRating({ rating }: { rating: number }) {
-  return (
-    <div className="flex space-x-1">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <span
-          key={star}
-          className={star <= rating ? 'text-wow-gold' : 'text-gray-600'}
-        >
-          ★
-        </span>
-      ))}
-    </div>
-  )
-}
+import StarRating from './StarRating'
 
 function Reviews() {
   const { data: reviews, isLoading } = useQuery({
@@ -63,9 +50,16 @@ function Reviews() {
           )}
           <div className="flex items-center justify-between text-sm text-gray-500">
             <span>{formatDate(review.created_at)}</span>
-            {review.booster_name && (
+            {review.booster_name && review.booster_id ? (
+              <Link
+                to={`/boosters/${review.booster_id}`}
+                className="text-wow-gold hover:underline"
+              >
+                Booster: {review.booster_name}
+              </Link>
+            ) : review.booster_name ? (
               <span>Booster: {review.booster_name}</span>
-            )}
+            ) : null}
           </div>
         </div>
       ))}

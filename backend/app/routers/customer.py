@@ -1,4 +1,5 @@
 """Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress."""
+import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -88,6 +89,7 @@ class ReviewResponse(BaseModel):
     comment: str | None
     is_public: bool
     customer_name: str
+    booster_id: UUID | None = None
     booster_name: str | None
     service_name: str
     created_at: datetime
@@ -96,6 +98,13 @@ class ReviewResponse(BaseModel):
     speed_rating: int | None = None
     skill_rating: int | None = None
     would_recommend: bool | None = None
+
+
+class PaginatedReviewsResponse(BaseModel):
+    reviews: list[ReviewResponse]
+    total: int
+    page: int
+    page_size: int
 
 
 class SavedCharacterCreate(BaseModel):
@@ -269,6 +278,16 @@ async def create_review(
     await db.commit()
     await db.refresh(review)
 
+    # Invalidate booster reviews cache so new review is immediately visible
+    if order.booster_id:
+        try:
+            from app.redis import redis_client
+            pattern = f"booster:reviews:{order.booster_id}:*"
+            async for key in redis_client.scan_iter(match=pattern):
+                await redis_client.delete(key)
+        except Exception as e:
+            logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
+
     # Get names for response
     customer_result = await db.execute(select(User).where(User.id == review.customer_id))
     customer = customer_result.scalar_one()
@@ -321,6 +340,7 @@ async def create_review(
         comment=review.comment,
         is_public=review.is_public,
         customer_name=customer.discord_username,
+        booster_id=review.booster_id,
         booster_name=booster_name,
         service_name=service.name if service else "[Deleted Service]",
         created_at=review.created_at,
@@ -399,6 +419,7 @@ async def get_public_reviews(
             comment=review.comment,
             is_public=review.is_public,
             customer_name=customer.discord_username,
+            booster_id=review.booster_id,
             booster_name=booster_name,
             service_name=service.name if service else "[Deleted Service]",
             created_at=review.created_at,
@@ -680,3 +701,118 @@ async def get_booster_profile(
         average_rating=booster.average_rating,
         is_available=booster.is_available
     )
+
+
+@router.get("/boosters/{booster_id}/reviews", response_model=PaginatedReviewsResponse)
+async def get_booster_reviews(
+    booster_id: UUID,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get paginated public reviews for a specific booster."""
+    from app.models.user import UserRole
+    from app.models.service import Service
+    from app.redis import redis_client
+
+    # Verify booster exists
+    booster_result = await db.execute(
+        select(User).where(User.id == booster_id, User.role == UserRole.BOOSTER)
+    )
+    booster = booster_result.scalar_one_or_none()
+    if not booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+
+    # Try Redis cache
+    cache_key = f"booster:reviews:{booster_id}:{page}:{page_size}"
+    try:
+        cached = await redis_client.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception as e:
+        logger.error("Redis cache read failed for booster reviews: %s", e, exc_info=True)
+
+    # Count total public reviews for this booster
+    count_result = await db.execute(
+        select(func.count()).select_from(Review).where(
+            Review.booster_id == booster_id,
+            Review.is_public == True,
+        )
+    )
+    total = count_result.scalar() or 0
+
+    # Fetch paginated reviews ordered by created_at DESC
+    offset = (page - 1) * page_size
+    reviews_result = await db.execute(
+        select(Review)
+        .where(Review.booster_id == booster_id, Review.is_public == True)
+        .order_by(Review.created_at.desc())
+        .offset(offset)
+        .limit(page_size)
+    )
+    reviews = reviews_result.scalars().all()
+
+    # Batch-load related entities to avoid N+1 queries
+    customer_ids = {r.customer_id for r in reviews}
+    order_ids = {r.order_id for r in reviews}
+
+    customers_map: dict[UUID, User] = {}
+    if customer_ids:
+        customers_result = await db.execute(
+            select(User).where(User.id.in_(customer_ids))
+        )
+        customers_map = {u.id: u for u in customers_result.scalars().all()}
+
+    orders_map: dict[UUID, Order] = {}
+    if order_ids:
+        orders_result = await db.execute(
+            select(Order).where(Order.id.in_(order_ids))
+        )
+        orders_map = {o.id: o for o in orders_result.scalars().all()}
+
+    service_ids = {o.service_id for o in orders_map.values() if o.service_id}
+    services_map: dict[UUID, Service] = {}
+    if service_ids:
+        services_result = await db.execute(
+            select(Service).where(Service.id.in_(service_ids))
+        )
+        services_map = {s.id: s for s in services_result.scalars().all()}
+
+    # Build response from pre-loaded data
+    review_list: list[ReviewResponse] = []
+    for review in reviews:
+        customer = customers_map[review.customer_id]
+        order = orders_map[review.order_id]
+        service = services_map.get(order.service_id) if order.service_id else None
+
+        review_list.append(ReviewResponse(
+            id=review.id,
+            order_id=review.order_id,
+            rating=review.rating,
+            comment=review.comment,
+            is_public=review.is_public,
+            customer_name=customer.discord_username,
+            booster_id=booster.id,
+            booster_name=booster.discord_username,
+            service_name=service.name if service else "[Deleted Service]",
+            created_at=review.created_at,
+            communication_rating=review.communication_rating,
+            speed_rating=review.speed_rating,
+            skill_rating=review.skill_rating,
+            would_recommend=review.would_recommend,
+        ))
+
+    response_data = PaginatedReviewsResponse(
+        reviews=review_list,
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+    # Cache for 5 minutes
+    try:
+        await redis_client.setex(cache_key, 300, response_data.model_dump_json())
+    except Exception as e:
+        logger.error("Failed to cache booster reviews: %s", e, exc_info=True)
+
+    return response_data

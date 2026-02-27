@@ -18,6 +18,7 @@ const Affiliate = lazy(() => import('./pages/Affiliate'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const AuthCallback = lazy(() => import('./pages/AuthCallback'))
+const BoosterProfilePage = lazy(() => import('./pages/BoosterProfile'))
 const TermsOfService = lazy(() => import('./pages/TermsOfService'))
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'))
 const LegalNotice = lazy(() => import('./pages/LegalNotice'))
@@ -80,6 +81,7 @@ function App() {
           <Route path="bundles" element={<Bundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
           <Route path="service/:id" element={<ServiceDetail />} />
+          <Route path="boosters/:id" element={<BoosterProfilePage />} />
           <Route path="affiliate" element={<Affiliate />} />
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />

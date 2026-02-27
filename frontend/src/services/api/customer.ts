@@ -26,6 +26,7 @@ export interface Review {
   comment: string | null
   is_public: boolean
   customer_name: string
+  booster_id: string | null
   booster_name: string | null
   service_name: string
   created_at: string
@@ -78,6 +79,13 @@ export interface BoosterProfile {
   is_available: boolean
 }
 
+export interface BoosterReviewsResponse {
+  reviews: Review[]
+  total: number
+  page: number
+  page_size: number
+}
+
 export const customerApi = {
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),
@@ -100,4 +108,8 @@ export const customerApi = {
   getBoosters: (availableOnly?: boolean) =>
     api.get('/customer/boosters', { params: { available_only: availableOnly } }),
   getBooster: (id: string) => api.get(`/customer/boosters/${id}`),
+  getBoosterReviews: (boosterId: string, page?: number, pageSize?: number) =>
+    api.get(`/customer/boosters/${boosterId}/reviews`, {
+      params: { page, page_size: pageSize },
+    }),
 }

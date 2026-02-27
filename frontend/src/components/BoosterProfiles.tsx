@@ -1,16 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { customerApi, BoosterProfile } from '../services/api'
-
-function StarRating({ rating }: { rating: number | null }) {
-  if (rating === null) return <span className="text-gray-500 text-sm">No ratings yet</span>
-
-  return (
-    <div className="flex items-center space-x-1">
-      <span className="text-wow-gold text-lg">★</span>
-      <span className="font-bold">{rating.toFixed(1)}</span>
-    </div>
-  )
-}
+import { StarRatingNumeric as StarRating } from './StarRating'
 
 function BoosterProfiles() {
   const { data: boosters, isLoading } = useQuery({
@@ -38,7 +29,7 @@ function BoosterProfiles() {
   return (
     <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
       {boosters.map((booster) => (
-        <div key={booster.id} className="card hover:border-wow-gold/50 transition-colors">
+        <Link key={booster.id} to={`/boosters/${booster.id}`} className="card hover:border-wow-gold/50 transition-colors block">
           <div className="flex items-start space-x-4">
             {booster.discord_avatar ? (
               <img
@@ -94,7 +85,7 @@ function BoosterProfiles() {
               {booster.is_available ? 'Available Now' : 'Currently Busy'}
             </span>
           </div>
-        </div>
+        </Link>
       ))}
     </div>
   )
