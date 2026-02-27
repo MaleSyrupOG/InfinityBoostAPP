@@ -1,0 +1,333 @@
+import { useParams, Link, useSearchParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { servicesApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import InfinityLoader from '../components/InfinityLoader'
+import OrderModal from '../components/OrderModal'
+import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
+import { SEO } from '../components/SEO'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
+  if (!choices) return []
+  if (Array.isArray(choices)) return choices
+  if ('items' in choices && Array.isArray(choices.items)) return choices.items
+  return []
+}
+
+function formatDuration(minutes: number | null): string | null {
+  if (minutes === null || minutes === undefined) return null
+  if (minutes < 60) return `~${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  const remainingMins = minutes % 60
+  if (remainingMins === 0) return `~${hours}h`
+  return `~${hours}h ${remainingMins}m`
+}
+
+function formatGold(amount: number): string {
+  if (amount >= 1000000) {
+    return `${(amount / 1000000).toFixed(1)}M`
+  }
+  return amount.toLocaleString()
+}
+
+function ServiceDetail() {
+  const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
+  const [region, setRegion] = useState<'eu' | 'us'>('eu')
+  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
+  const [imgFailed, setImgFailed] = useState(false)
+  const { isAuthenticated } = useAuth()
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['service', id],
+    queryFn: () => servicesApi.get(id!),
+    enabled: !!id,
+  })
+
+  const service: Service | undefined = data?.data
+
+  const backParams = new URLSearchParams()
+  const gameParam = searchParams.get('game')
+  const categoryParam = searchParams.get('category')
+  if (gameParam) backParams.set('game', gameParam)
+  if (categoryParam) backParams.set('category', categoryParam)
+  const backUrl = backParams.toString() ? `/services?${backParams.toString()}` : '/services'
+
+  if (isLoading) {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4">
+          <div className="text-center flex flex-col items-center gap-4">
+            <InfinityLoader size="lg" color="gold" />
+            <p className="text-gray-400">Loading service...</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !service) {
+    return (
+      <div className="py-12">
+        <div className="container mx-auto px-4">
+          <div className="text-center">
+            <div className="text-6xl mb-4">😕</div>
+            <h1 className="text-xl font-bold mb-2">Service Not Found</h1>
+            <p className="text-gray-400 mb-4">
+              This service may have been removed or doesn't exist.
+            </p>
+            <Link to={backUrl} className="btn-primary">
+              View All Services
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!service.is_active) {
+    return (
+      <main className="py-12">
+        <SEO
+          title={`${service.name} | Infinity Boost`}
+          description="This service is currently unavailable."
+          keywords="WoW boost, World of Warcraft"
+          noIndex
+        />
+        <div className="container mx-auto px-4">
+          <nav className="mb-6" aria-label="Breadcrumb">
+            <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
+              ← Back to Services
+            </Link>
+          </nav>
+          <div className="text-center">
+            <div className="text-6xl mb-4">🚫</div>
+            <h1 className="text-xl font-bold mb-2">Service Unavailable</h1>
+            <p className="text-gray-400 mb-4">
+              <strong>{service.name}</strong> is currently unavailable. Please check back later or browse our other services.
+            </p>
+            <Link to={backUrl} className="btn-primary">
+              Browse Services
+            </Link>
+          </div>
+        </div>
+      </main>
+    )
+  }
+
+  const price = region === 'eu' ? service.price_eu : service.price_us
+  const categoryName = CATEGORY_DISPLAY[service.category] || service.category
+  const duration = formatDuration(service.estimated_minutes)
+
+  return (
+    <main className="py-8 sm:py-12">
+      <SEO
+        title={`${service.name} | Infinity Boost`}
+        description={service.plain_description || service.description?.slice(0, 160)}
+        keywords={`WoW boost, ${categoryName}, World of Warcraft, ${service.name}`}
+      />
+      <div className="container mx-auto px-4">
+        <nav className="mb-6" aria-label="Breadcrumb">
+          <Link to={backUrl} className="text-gray-400 hover:text-wow-gold transition-colors min-h-[44px] inline-flex items-center">
+            ← Back to Services
+          </Link>
+        </nav>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Left Column: Image & Description */}
+          <article>
+            {/* Image */}
+            <div className="relative h-64 sm:h-80 mb-6 rounded-xl overflow-hidden">
+              {service.image_url && !imgFailed ? (
+                <img
+                  src={`${API_URL}${service.image_url}`}
+                  alt={service.name}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                  onError={() => setImgFailed(true)}
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-purple-600 to-blue-600 flex items-center justify-center">
+                  <span className="text-8xl">🎮</span>
+                </div>
+              )}
+              <div className="absolute top-4 left-4 bg-wow-gold text-black text-sm font-bold px-3 py-1 rounded-full">
+                {categoryName}
+              </div>
+              {service.game && (
+                <div className="absolute top-4 right-4 bg-black/70 text-white text-sm px-3 py-1 rounded-full backdrop-blur-sm">
+                  {service.game.name}
+                </div>
+              )}
+            </div>
+
+            {/* Description Card */}
+            <section className="card p-6">
+              <h1 className="text-2xl sm:text-3xl font-bold mb-4">{service.name}</h1>
+
+              {service.plain_description && (
+                <p className="text-gray-300 text-lg mb-4">{service.plain_description}</p>
+              )}
+
+              <p className="text-gray-400 mb-6">{service.description}</p>
+
+              {/* Service Info Badges */}
+              <div className="flex flex-wrap gap-3">
+                {duration && (
+                  <div className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/30 rounded-lg px-3 py-2">
+                    <Clock className="w-4 h-4 text-blue-400" />
+                    <span className="text-sm text-blue-400 font-medium">{duration}</span>
+                  </div>
+                )}
+                {service.default_boosters_required > 1 && (
+                  <div className="flex items-center gap-2 bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2">
+                    <Users className="w-4 h-4 text-purple-400" />
+                    <span className="text-sm text-purple-400 font-medium">
+                      Requires {service.default_boosters_required} boosters
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
+          </article>
+
+          {/* Right Column: Pricing & Options */}
+          <div>
+            {/* Pricing Card */}
+            <section className="card p-6 mb-6">
+              <h2 className="font-bold text-lg mb-4">Pricing</h2>
+              <div className="text-center mb-4">
+                <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price</div>
+                <div className="text-wow-gold font-bold text-4xl">{formatGold(price)}g</div>
+              </div>
+            </section>
+
+            {/* Region Selector */}
+            <section className="card p-6 mb-6">
+              <label className="block text-sm font-semibold mb-2" id="region-label">Select Region</label>
+              <div className="flex gap-2" role="group" aria-labelledby="region-label">
+                <button
+                  onClick={() => setRegion('eu')}
+                  aria-pressed={region === 'eu'}
+                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors min-h-[44px] ${
+                    region === 'eu'
+                      ? 'bg-wow-gold text-black'
+                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                  }`}
+                >
+                  EU
+                </button>
+                <button
+                  onClick={() => setRegion('us')}
+                  aria-pressed={region === 'us'}
+                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors min-h-[44px] ${
+                    region === 'us'
+                      ? 'bg-wow-gold text-black'
+                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                  }`}
+                >
+                  US
+                </button>
+              </div>
+            </section>
+
+            {/* Service Options */}
+            {service.options.length > 0 && (
+              <section className="card p-6 mb-6">
+                <h2 className="font-bold text-lg mb-4">Service Options</h2>
+                <ul className="space-y-3">
+                  {service.options
+                    .sort((a, b) => a.sort_order - b.sort_order)
+                    .map((option) => {
+                      const selectChoices = option.option_type === 'select' ? getSelectChoices(option.choices) : []
+                      return (
+                      <li key={option.id} className="p-3 bg-gray-800/50 rounded-lg">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-semibold">{option.name}</span>
+                          <span className="text-xs text-gray-400 capitalize">{option.option_type}</span>
+                        </div>
+                        {option.is_required && (
+                          <span className="text-xs text-red-400">Required</span>
+                        )}
+                        {selectChoices.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {selectChoices.map((choice) => (
+                              <span
+                                key={choice.value}
+                                className="text-xs bg-wow-accent px-2 py-1 rounded text-gray-300"
+                              >
+                                {choice.label}
+                                {choice.price_modifier !== 0 && (
+                                  <span className="text-wow-gold ml-1">
+                                    {choice.price_modifier > 0 ? '+' : ''}{choice.price_modifier}g
+                                  </span>
+                                )}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {option.option_type === 'number' && option.min_value !== null && option.max_value !== null && (
+                          <p className="text-xs text-gray-400 mt-1">
+                            Range: {option.min_value} - {option.max_value}
+                            {option.price_per_unit !== null && (
+                              <span className="text-wow-gold ml-1">({formatGold(option.price_per_unit)}g per unit)</span>
+                            )}
+                          </p>
+                        )}
+                        {option.option_type === 'boolean' && option.boolean_price !== null && (
+                          <p className="text-xs text-gray-400 mt-1">
+                            Additional: <span className="text-wow-gold">{formatGold(option.boolean_price)}g</span>
+                          </p>
+                        )}
+                      </li>
+                      )
+                    })}
+                </ul>
+              </section>
+            )}
+
+            {/* Order Button */}
+            <button
+              onClick={() => setIsOrderModalOpen(true)}
+              disabled={!isAuthenticated}
+              className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
+            </button>
+
+            {/* Trust Badges */}
+            <div className="mt-6 grid grid-cols-3 gap-4 text-center">
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
+                <div className="text-xs text-gray-400">Secure Payment</div>
+              </div>
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <Zap className="w-6 h-6 text-yellow-400 mx-auto mb-1.5" />
+                <div className="text-xs text-gray-400">Fast Delivery</div>
+              </div>
+              <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
+                <MessageCircle className="w-6 h-6 text-blue-400 mx-auto mb-1.5" />
+                <div className="text-xs text-gray-400">24/7 Support</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Order Modal */}
+      {service && (
+        <OrderModal
+          service={service}
+          region={region}
+          isOpen={isOrderModalOpen}
+          onClose={() => setIsOrderModalOpen(false)}
+        />
+      )}
+    </main>
+  )
+}
+
+export default ServiceDetail

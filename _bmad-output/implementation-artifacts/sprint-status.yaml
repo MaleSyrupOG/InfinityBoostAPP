@@ -43,7 +43,7 @@ development_status:
   # Epic 1: Service Discovery & Catalog Management
   epic-1: in-progress
   1-1-browse-services-by-category: done
-  1-2-view-service-details: backlog
+  1-2-view-service-details: done
   1-3-filter-and-search-services: backlog
   1-4-view-booster-profiles-and-reviews: backlog
   1-5-admin-manage-service-listings: backlog

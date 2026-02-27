@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { Service } from '../services/api'
 
 interface ServiceCardProps {
@@ -57,60 +58,62 @@ export default function ServiceCard({
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
       aria-label={`${service.name} - ${formattedPrice} gold`}
     >
-      {/* Service Image */}
-      {service.image_url ? (
-        <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
-          <img
-            src={`${apiUrl || 'http://localhost:8000'}${service.image_url}`}
-            alt={service.name}
-            className="w-full h-32 sm:h-40 object-cover"
-            onError={(e) => {
-              const img = e.currentTarget
-              img.style.display = 'none'
-              const fallback = img.nextElementSibling as HTMLElement | null
-              if (fallback) fallback.style.display = 'flex'
-            }}
-          />
-          <div
-            className="items-center justify-center w-full h-32 sm:h-40 bg-gradient-to-br from-wow-accent to-wow-card"
-            style={{ display: 'none' }}
-          >
-            <span className="text-3xl">{categoryIcon || '🎮'}</span>
-          </div>
-          <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
-          <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
-            <span className="text-xs bg-wow-accent/90 px-2 py-1 rounded shadow-lg backdrop-blur-sm">
-              {categoryName}
-            </span>
-            {scarcityBadge && (
-              <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                {scarcityBadge.text}
+      <Link to={`/service/${service.id}`} className="block">
+        {/* Service Image */}
+        {service.image_url ? (
+          <div className="relative -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4">
+            <img
+              src={`${apiUrl || 'http://localhost:8000'}${service.image_url}`}
+              alt={service.name}
+              className="w-full h-32 sm:h-40 object-cover"
+              onError={(e) => {
+                const img = e.currentTarget
+                img.style.display = 'none'
+                const fallback = img.nextElementSibling as HTMLElement | null
+                if (fallback) fallback.style.display = 'flex'
+              }}
+            />
+            <div
+              className="items-center justify-center w-full h-32 sm:h-40 bg-gradient-to-br from-wow-accent to-wow-card"
+              style={{ display: 'none' }}
+            >
+              <span className="text-3xl">{categoryIcon || '🎮'}</span>
+            </div>
+            <div className="absolute inset-0 bg-gradient-to-t from-wow-card to-transparent" />
+            <div className="absolute top-2 right-2 flex flex-col gap-1 items-end">
+              <span className="text-xs bg-wow-accent/90 px-2 py-1 rounded shadow-lg backdrop-blur-sm">
+                {categoryName}
               </span>
-            )}
+              {scarcityBadge && (
+                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
+                  {scarcityBadge.text}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between mb-3 sm:mb-4">
-          <span className="text-xl sm:text-2xl">
-            {categoryIcon || '🎮'}
-          </span>
-          <div className="flex flex-col gap-1 items-end">
-            <span className="text-xs bg-wow-accent px-2 py-1 rounded">
-              {categoryName}
+        ) : (
+          <div className="flex items-center justify-between mb-3 sm:mb-4">
+            <span className="text-xl sm:text-2xl">
+              {categoryIcon || '🎮'}
             </span>
-            {scarcityBadge && (
-              <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                {scarcityBadge.text}
+            <div className="flex flex-col gap-1 items-end">
+              <span className="text-xs bg-wow-accent px-2 py-1 rounded">
+                {categoryName}
               </span>
-            )}
+              {scarcityBadge && (
+                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
+                  {scarcityBadge.text}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
-      <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">
-        {service.plain_description || service.description}
-      </p>
+        <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
+        <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">
+          {service.plain_description || service.description}
+        </p>
+      </Link>
 
       <div className="flex items-center justify-between mt-auto">
         <div className="flex flex-col">

@@ -16,8 +16,15 @@ export interface Service {
   default_boosters_required: number
   game_id: string | null
   created_at: string
+  estimated_minutes: number | null
   options: ServiceOption[]
   game: GameBrief | null
+}
+
+export interface ChoiceItem {
+  value: string
+  label: string
+  price_modifier: number
 }
 
 export interface ServiceOption {
@@ -25,7 +32,7 @@ export interface ServiceOption {
   service_id: string
   name: string
   option_type: 'select' | 'number' | 'boolean'
-  choices: { items: { value: string; label: string; price_modifier: number }[] } | null
+  choices: { items: ChoiceItem[] } | ChoiceItem[] | null
   min_value: number | null
   max_value: number | null
   price_per_unit: number | null
@@ -62,6 +69,16 @@ export interface CreateServiceData {
   sort_order?: number
   default_boosters_required?: number
   game_id?: string | null
+}
+
+export const CATEGORY_DISPLAY: Record<string, string> = {
+  MYTHIC_PLUS: 'Mythic+',
+  RAID: 'Raids',
+  PVP: 'PvP',
+  LEVELING: 'Leveling',
+  ACHIEVEMENT: 'Achievements',
+  GOLD: 'Gold',
+  GIFT_CARD: 'Gift Cards',
 }
 
 export const categoriesApi = {

@@ -54,6 +54,7 @@ class ServiceBase(BaseModel):
     is_active: bool = True
     image_url: str | None = Field(None, max_length=500)
     sort_order: int = Field(0, ge=0, le=9999)
+    estimated_minutes: int | None = None
     default_boosters_required: int = 1
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = None

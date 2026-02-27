@@ -13,8 +13,8 @@ export { gamesApi } from './api/games'
 export type { Game, CreateGameData } from './api/games'
 
 // Services & Categories
-export { servicesApi, categoriesApi } from './api/services'
-export type { Service, ServiceOption, Category, CreateServiceData } from './api/services'
+export { servicesApi, categoriesApi, CATEGORY_DISPLAY } from './api/services'
+export type { Service, ServiceOption, ChoiceItem, GameBrief, Category, CreateServiceData } from './api/services'
 
 // Orders
 export { ordersApi } from './api/orders'

@@ -13,6 +13,7 @@ const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
 const Bundles = lazy(() => import('./pages/Bundles'))
 const BundleDetail = lazy(() => import('./pages/BundleDetail'))
+const ServiceDetail = lazy(() => import('./pages/ServiceDetail'))
 const Affiliate = lazy(() => import('./pages/Affiliate'))
 const DisputesPage = lazy(() => import('./pages/DisputesPage'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -78,6 +79,7 @@ function App() {
           <Route path="become-advertiser" element={<BecomeAdvertiser />} />
           <Route path="bundles" element={<Bundles />} />
           <Route path="bundle/:id" element={<BundleDetail />} />
+          <Route path="service/:id" element={<ServiceDetail />} />
           <Route path="affiliate" element={<Affiliate />} />
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />
