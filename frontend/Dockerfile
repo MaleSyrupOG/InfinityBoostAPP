@@ -37,8 +37,11 @@ RUN npm install -g serve
 # Copy built files from builder
 COPY --from=builder /app/dist ./dist
 
+# Copy serve config (cache-control headers)
+COPY serve.json ./serve.json
+
 # Expose port
 EXPOSE 3000
 
-# Serve static files
+# Serve static files (serve.json in CWD provides cache-control headers)
 CMD ["serve", "-s", "dist", "-l", "3000"]

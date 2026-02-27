@@ -8,6 +8,8 @@ import HiringBanner from '../components/HiringBanner'
 import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
+import BoosterProfiles from '../components/BoosterProfiles'
+import Reviews from '../components/Reviews'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -271,6 +273,23 @@ function Home() {
         </div>
       </section>
 
+      {/* Featured Boosters */}
+      <ScrollReveal>
+        <section className="py-12 sm:py-20 bg-wow-card relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-b from-midnight-void/30 to-transparent" />
+          <div className="container mx-auto px-4 relative">
+            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">Our Boosters</h2>
+            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
+              Experienced players ready to help you achieve your goals
+            </p>
+            <BoosterProfiles />
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Divider */}
+      <div className="midnight-divider" />
+
       {/* How It Works */}
       <ScrollReveal>
         <section className="py-12 sm:py-20 bg-wow-card relative overflow-hidden">
@@ -299,6 +318,21 @@ function Home() {
                   </ScrollReveal>
                 )
               })}
+            </div>
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Recent Reviews */}
+      <ScrollReveal>
+        <section className="py-12 sm:py-20 relative">
+          <div className="container mx-auto px-4">
+            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">What Players Say</h2>
+            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
+              Real reviews from our customers
+            </p>
+            <div className="max-w-3xl mx-auto">
+              <Reviews />
             </div>
           </div>
         </section>
