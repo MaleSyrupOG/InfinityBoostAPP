@@ -32,6 +32,7 @@ class Service(Base):
     name: Mapped[str] = mapped_column(String(100))
     category: Mapped[ServiceCategory] = mapped_column(Enum(ServiceCategory))
     description: Mapped[str] = mapped_column(Text)
+    plain_description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Base prices per region (stored in gold)
     price_eu: Mapped[int] = mapped_column(BigInteger, default=0)

@@ -1,0 +1,191 @@
+# generated: 2026-02-27
+# project: Infinity Boost
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - SM typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+
+generated: 2026-02-27
+project: Infinity Boost
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+  # Epic 1: Service Discovery & Catalog Management
+  epic-1: in-progress
+  1-1-browse-services-by-category: done
+  1-2-view-service-details: backlog
+  1-3-filter-and-search-services: backlog
+  1-4-view-booster-profiles-and-reviews: backlog
+  1-5-admin-manage-service-listings: backlog
+  1-6-admin-configure-bundle-packages: backlog
+  1-7-admin-create-flash-sales: backlog
+  1-8-region-specific-service-catalogs: backlog
+  1-9-progressive-web-app-installation: backlog
+  epic-1-retrospective: optional
+
+  # Epic 2: Order Lifecycle & Real-Time Tracking
+  epic-2: backlog
+  2-1-create-order-with-character-details: backlog
+  2-2-save-character-profiles-for-reuse: backlog
+  2-3-generate-payment-verification-codes: backlog
+  2-4-submit-gold-payment-with-verification: backlog
+  2-5-admin-confirm-payment-and-advance-status: backlog
+  2-6-order-state-machine-tracking: backlog
+  2-7-real-time-order-tracking-via-livetracker: backlog
+  2-8-cancel-pending-orders: backlog
+  2-9-admin-reassign-booster: backlog
+  2-10-order-state-transition-edge-case-handling: backlog
+  2-11-one-click-reorder: backlog
+  epic-2-retrospective: optional
+
+  # Epic 3: Booster Workflow & Earnings
+  epic-3: backlog
+  3-1-view-available-orders-in-rolling-queue: backlog
+  3-2-roll-for-order-assignment-with-visible-payouts: backlog
+  3-3-accept-or-decline-assigned-orders: backlog
+  3-4-update-order-progress-through-stages: backlog
+  3-5-mark-orders-as-completed: backlog
+  3-6-view-earnings-dashboard: backlog
+  3-7-view-performance-metrics: backlog
+  3-8-detailed-performance-dashboards-with-historical-trends: backlog
+  3-9-smart-order-recommendations: backlog
+  3-10-role-based-matching-for-group-content: backlog
+  epic-3-retrospective: optional
+
+  # Epic 4: Multi-Booster Team Assembly
+  epic-4: backlog
+  4-1-admin-create-multi-booster-orders: backlog
+  4-2-track-assembly-state: backlog
+  4-3-dm-invitations-with-role-and-payout-details: backlog
+  4-4-accept-or-decline-multi-booster-invitations-via-persistent-dm-buttons: backlog
+  4-5-real-time-group-composition-status: backlog
+  4-6-assembly-edge-case-handling: backlog
+  epic-4-retrospective: optional
+
+  # Epic 5: Payment & Payout Management
+  epic-5: backlog
+  5-1-calculate-booster-payouts-at-earnings-rate: backlog
+  5-2-admin-initiate-payouts-with-verification-codes: backlog
+  5-3-booster-confirm-payout-receipt: backlog
+  5-4-payment-status-lifecycle-tracking: backlog
+  5-5-payment-edge-case-handling: backlog
+  5-6-complete-payout-history-view: backlog
+  epic-5-retrospective: optional
+
+  # Epic 6: Advertiser Commission & Tier System
+  epic-6: backlog
+  6-1-advertisers-create-orders-on-behalf-of-customers: backlog
+  6-2-auto-calculate-commissions-based-on-tier-rate: backlog
+  6-3-view-commission-pipeline-in-real-time: backlog
+  6-4-tier-assignment-by-order-volume-with-dynamic-rates: backlog
+  6-5-view-tier-progress-and-benefits: backlog
+  6-6-automatic-tier-promotion: backlog
+  6-7-advertiser-performance-leaderboard: backlog
+  6-8-advertiser-referral-tracking: backlog
+  epic-6-retrospective: optional
+
+  # Epic 7: Customer Engagement & Loyalty
+  epic-7: backlog
+  7-1-submit-reviews-with-star-ratings: backlog
+  7-2-discord-dm-review-prompts: backlog
+  7-3-view-order-history-and-lifetime-statistics: backlog
+  7-4-customer-loyalty-tiers: backlog
+  7-5-automatic-discounts-for-returning-customers: backlog
+  7-6-milestone-tracking-with-reward-triggers: backlog
+  7-7-push-notifications-for-milestones-and-rewards: backlog
+  epic-7-retrospective: optional
+
+  # Epic 8: SLA Monitoring & Dispute Resolution
+  epic-8: backlog
+  8-1-monitor-order-progress-against-expected-times: backlog
+  8-2-automated-sla-threshold-warnings: backlog
+  8-3-discord-notifications-on-sla-breaches: backlog
+  8-4-customer-dispute-creation-with-evidence: backlog
+  8-5-automatic-dispute-context-capture: backlog
+  8-6-admin-dispute-review-with-resolution-options: backlog
+  8-7-dispute-resolution-notification-and-consequences: backlog
+  epic-8-retrospective: optional
+
+  # Epic 9: Admin Platform Management
+  epic-9: backlog
+  9-1-admin-command-center-dashboard: backlog
+  9-2-two-click-booster-assignment: backlog
+  9-3-audit-log-viewing: backlog
+  9-4-user-account-management: backlog
+  9-5-booster-recruitment-pipeline: backlog
+  9-6-role-based-admin-access: backlog
+  9-7-self-service-admin-onboarding: backlog
+  epic-9-retrospective: optional
+
+  # Epic 10: Discord Bot Operations
+  epic-10: backlog
+  10-1-discord-oauth-authentication: backlog
+  10-2-slash-commands-for-platform-operations: backlog
+  10-3-discord-ticket-channels-for-payment-coordination: backlog
+  10-4-dm-notifications-for-status-changes: backlog
+  10-5-persistent-dm-buttons-for-multi-booster-workflows: backlog
+  10-6-background-tasks-for-sla-monitoring-and-cleanup: backlog
+  10-7-web-discord-data-synchronization: backlog
+  epic-10-retrospective: optional
+
+  # Epic 11: Affiliate Marketing & SEO
+  epic-11: backlog
+  11-1-affiliate-tracking-link-generation: backlog
+  11-2-referral-conversion-tracking: backlog
+  11-3-affiliate-referral-dashboard: backlog
+  11-4-seo-meta-tags-and-structured-data: backlog
+  11-5-sitemap-xml-generation: backlog
+  11-6-discord-optimized-link-previews: backlog
+  epic-11-retrospective: optional
+
+  # Epic 12: Analytics & Reporting
+  epic-12: backlog
+  12-1-order-volume-and-revenue-analytics: backlog
+  12-2-booster-performance-reports: backlog
+  12-3-advertiser-conversion-analytics: backlog
+  12-4-customer-lifetime-value-reports: backlog
+  epic-12-retrospective: optional
+
+  # Epic 13: Reputation & Trust System
+  epic-13: backlog
+  13-1-public-trust-indicators-and-badges: backlog
+  13-2-community-reputation-scores: backlog
+  epic-13-retrospective: optional
+
+  # Epic 14: Multi-Game & Partner Ecosystem
+  epic-14: backlog
+  14-1-multi-game-platform-infrastructure: backlog
+  14-2-per-game-configurable-catalogs-and-flows: backlog
+  14-3-external-community-api-connection: backlog
+  14-4-booster-custom-service-listings: backlog
+  epic-14-retrospective: optional

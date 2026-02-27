@@ -25,6 +25,7 @@ UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
 from app.schemas.service import (
+    CategoryResponse,
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse
 )
@@ -35,11 +36,18 @@ router = APIRouter(prefix="/services", tags=["Services"])
 
 
 async def invalidate_services_cache():
-    """Delete all service list cache keys."""
+    """Delete all service list and categories cache keys.
+
+    Uses SCAN instead of KEYS to avoid blocking Redis on large key spaces.
+    """
     try:
-        keys = await redis_client.keys("services:list:*")
-        if keys:
-            await redis_client.delete(*keys)
+        all_keys: list[str] = []
+        async for key in redis_client.scan_iter(match="services:list:*", count=100):
+            all_keys.append(key)
+        async for key in redis_client.scan_iter(match="categories:*", count=100):
+            all_keys.append(key)
+        if all_keys:
+            await redis_client.delete(*all_keys)
     except Exception as e:
         logger.error(f"Failed to invalidate services cache: {e}")
 
@@ -55,13 +63,13 @@ async def list_services(
     # Build cache key based on query params
     cache_key = f"services:list:{category}:{game_id}:{active_only}"
     
-    # Try cache first
-    cached = await redis_client.get(cache_key)
-    if cached:
-        try:
+    # Try cache first (gracefully degrade if Redis unavailable)
+    try:
+        cached = await redis_client.get(cache_key)
+        if cached:
             return json.loads(cached)
-        except Exception as e:
-            logger.error(f"Failed to parse cached services: {e}")
+    except Exception as e:
+        logger.error(f"Redis cache read failed for services: {e}")
 
     query = select(Service).options(
         selectinload(Service.options),
@@ -86,6 +94,63 @@ async def list_services(
         await redis_client.setex(cache_key, 3600, json.dumps(response_data))
     except Exception as e:
         logger.error(f"Failed to cache services: {e}")
+
+    return response_data
+
+
+CATEGORY_DISPLAY = {
+    ServiceCategory.MYTHIC_PLUS: {"name": "Mythic+", "icon": "\U0001f511"},
+    ServiceCategory.RAID: {"name": "Raids", "icon": "\u2694\ufe0f"},
+    ServiceCategory.PVP: {"name": "PvP", "icon": "\U0001f3c6"},
+    ServiceCategory.LEVELING: {"name": "Leveling", "icon": "\U0001f4c8"},
+    ServiceCategory.ACHIEVEMENT: {"name": "Achievements", "icon": "\U0001f396\ufe0f"},
+    ServiceCategory.GOLD: {"name": "Gold", "icon": "\U0001f4b0"},
+    ServiceCategory.GIFT_CARD: {"name": "Gift Cards", "icon": "\U0001f381"},
+}
+
+
+@router.get("/categories", response_model=list[CategoryResponse])
+async def list_categories(
+    game_id: UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """List all service categories with active service counts."""
+    cache_key = f"categories:{game_id or 'all'}"
+
+    try:
+        cached = await redis_client.get(cache_key)
+        if cached:
+            return json.loads(cached)
+    except Exception as e:
+        logger.error(f"Redis cache read failed for categories: {e}")
+
+    count_query = (
+        select(Service.category, func.count(Service.id))
+        .where(Service.is_active == True)
+        .group_by(Service.category)
+    )
+    if game_id:
+        count_query = count_query.where(Service.game_id == game_id)
+
+    result = await db.execute(count_query)
+    counts = dict(result.all())
+
+    categories = []
+    for cat in ServiceCategory:
+        display = CATEGORY_DISPLAY.get(cat, {"name": cat.value, "icon": "\U0001f3ae"})
+        categories.append(CategoryResponse(
+            name=display["name"],
+            slug=cat.value,
+            icon=display["icon"],
+            service_count=counts.get(cat, 0),
+        ))
+
+    response_data = [c.model_dump() for c in categories]
+
+    try:
+        await redis_client.setex(cache_key, 300, json.dumps(response_data))
+    except Exception as e:
+        logger.error(f"Failed to cache categories: {e}")
 
     return response_data
 
@@ -117,6 +182,7 @@ async def create_service(
         name=data.name,
         category=data.category,
         description=data.description,
+        plain_description=data.plain_description,
         price_eu=data.price_eu,
         price_us=data.price_us,
         price_kr=data.price_kr,
@@ -411,6 +477,7 @@ async def export_services(
             "name": service.name,
             "category": service.category.value,
             "description": service.description,
+            "plain_description": service.plain_description,
             "price_eu": service.price_eu,
             "price_us": service.price_us,
             "price_kr": service.price_kr,
@@ -541,6 +608,7 @@ async def import_services(
                     existing = existing_services[service_name_lower]
                     existing.category = category
                     existing.description = service_data.get("description", existing.description)
+                    existing.plain_description = service_data.get("plain_description", existing.plain_description)
                     existing.price_eu = service_data.get("price_eu", existing.price_eu)
                     existing.price_us = service_data.get("price_us", existing.price_us)
                     existing.price_kr = service_data.get("price_kr", existing.price_kr)
@@ -586,6 +654,7 @@ async def import_services(
                     name=service_data["name"],
                     category=category,
                     description=service_data.get("description", ""),
+                    plain_description=service_data.get("plain_description"),
                     price_eu=service_data.get("price_eu", 0),
                     price_us=service_data.get("price_us", 0),
                     price_kr=service_data.get("price_kr", 0),

@@ -6,6 +6,14 @@ from app.schemas.game import GameResponse
 from app.validation import validate_dict_size
 
 
+class CategoryResponse(BaseModel):
+    """Category metadata with service count."""
+    name: str
+    slug: str
+    icon: str
+    service_count: int
+
+
 class ServiceOptionCreate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
@@ -38,6 +46,7 @@ class ServiceBase(BaseModel):
     name: str = Field(..., max_length=200)
     category: ServiceCategory
     description: str = Field(..., max_length=5000)
+    plain_description: str | None = Field(None, max_length=5000)
     price_eu: int = Field(0, ge=0)
     price_us: int = Field(0, ge=0)
     price_kr: int = Field(0, ge=0)
@@ -70,6 +79,7 @@ class ServiceUpdate(BaseModel):
     name: str | None = Field(None, max_length=200)
     category: ServiceCategory | None = None
     description: str | None = Field(None, max_length=5000)
+    plain_description: str | None = Field(None, max_length=5000)
     price_eu: int | None = Field(None, ge=0)
     price_us: int | None = Field(None, ge=0)
     price_kr: int | None = Field(None, ge=0)

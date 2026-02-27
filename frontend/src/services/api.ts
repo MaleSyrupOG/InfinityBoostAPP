@@ -12,9 +12,9 @@ export type { User } from './api/auth'
 export { gamesApi } from './api/games'
 export type { Game, CreateGameData } from './api/games'
 
-// Services
-export { servicesApi } from './api/services'
-export type { Service, ServiceOption, CreateServiceData } from './api/services'
+// Services & Categories
+export { servicesApi, categoriesApi } from './api/services'
+export type { Service, ServiceOption, Category, CreateServiceData } from './api/services'
 
 // Orders
 export { ordersApi } from './api/orders'

@@ -53,8 +53,9 @@ export default function ServiceCard({
   const scarcityBadge = getScarcityBadge(service.id)
 
   return (
-    <div
+    <article
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
+      aria-label={`${service.name} - ${formattedPrice} gold`}
     >
       {/* Service Image */}
       {service.image_url ? (
@@ -107,7 +108,9 @@ export default function ServiceCard({
       )}
 
       <h3 className="text-base sm:text-lg font-bold mb-1 sm:mb-2">{service.name}</h3>
-      <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">{service.description}</p>
+      <p className="text-gray-400 text-xs sm:text-sm mb-3 sm:mb-4 line-clamp-2">
+        {service.plain_description || service.description}
+      </p>
 
       <div className="flex items-center justify-between mt-auto">
         <div className="flex flex-col">
@@ -120,12 +123,12 @@ export default function ServiceCard({
         </div>
         <button
           onClick={() => onOrder(service)}
-          className="btn-primary text-sm sm:text-base px-3 sm:px-4"
+          className="btn-primary text-sm sm:text-base px-3 sm:px-4 min-h-[44px]"
           disabled={!isAuthenticated}
         >
           {isAuthenticated ? 'Order' : 'Login'}
         </button>
       </div>
-    </div>
+    </article>
   )
 }

@@ -677,6 +677,7 @@ export default function ServicesTab() {
               name: formData.get('name') as string,
               category: formData.get('category') as string,
               description: formData.get('description') as string,
+              plain_description: (formData.get('plain_description') as string) || null,
               price_eu: parseInt(formData.get('price_eu') as string) || 0,
               price_us: parseInt(formData.get('price_us') as string) || 0,
               price_kr: parseInt(formData.get('price_kr') as string) || 0,
@@ -789,6 +790,10 @@ export default function ServicesTab() {
           <div>
             <label className="block text-sm mb-1">Description</label>
             <textarea name="description" className="input" rows={3} defaultValue={editingService?.description} required />
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Customer-facing description (avoid WoW jargon)</label>
+            <textarea name="plain_description" className="input" rows={2} defaultValue={editingService?.plain_description ?? ''} placeholder="Plain-language description for customers unfamiliar with boosting terms" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

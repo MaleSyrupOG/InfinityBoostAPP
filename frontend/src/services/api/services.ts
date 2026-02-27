@@ -5,6 +5,7 @@ export interface Service {
   name: string
   category: string
   description: string
+  plain_description: string | null
   price_eu: number
   price_us: number
   price_kr: number
@@ -40,10 +41,18 @@ export interface GameBrief {
   subtitle: string | null
 }
 
+export interface Category {
+  name: string
+  slug: string
+  icon: string
+  service_count: number
+}
+
 export interface CreateServiceData {
   name: string
   category: string
   description: string
+  plain_description?: string | null
   price_eu: number
   price_us: number
   price_kr: number
@@ -53,6 +62,11 @@ export interface CreateServiceData {
   sort_order?: number
   default_boosters_required?: number
   game_id?: string | null
+}
+
+export const categoriesApi = {
+  list: (game_id?: string) =>
+    api.get<Category[]>('/services/categories', { params: { game_id } }),
 }
 
 export const servicesApi = {

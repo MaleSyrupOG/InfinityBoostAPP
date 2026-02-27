@@ -1,184 +1,68 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { servicesApi, marketingApi, ordersApi, gamesApi, Service, Bundle, Game } from '../services/api'
+import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { ChevronRight } from 'lucide-react'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-const categories = [
-  { id: 'all', name: 'All Services', icon: '🎮' },
-  { id: 'bundles', name: 'Bundles', icon: '📦' },
-  { id: 'MYTHIC_PLUS', name: 'Mythic+', icon: '🔑' },
-  { id: 'RAID', name: 'Raids', icon: '⚔️' },
-  { id: 'PVP', name: 'PvP', icon: '🏆' },
-  { id: 'LEVELING', name: 'Leveling', icon: '📈' },
-  { id: 'ACHIEVEMENT', name: 'Achievements', icon: '🎖️' },
-  { id: 'custom_order', name: 'Custom Order', icon: '✨' },
+// UI-only tab definitions (not backed by API categories)
+interface TabDef {
+  id: string
+  name: string
+  icon: string
+  service_count?: number
+}
+
+const STATIC_TABS_BEFORE: TabDef[] = [
+  { id: 'all', name: 'All Services', icon: '\uD83C\uDFAE' },
+  { id: 'bundles', name: 'Bundles', icon: '\uD83D\uDCE6' },
+]
+const STATIC_TABS_AFTER: TabDef[] = [
+  { id: 'custom_order', name: 'Custom Order', icon: '\u2728' },
 ]
 
-// Sample services for demo (would come from API)
-const sampleServices: Service[] = [
-  {
-    id: '1',
-    name: 'Mythic+ 10 Key',
-    category: 'MYTHIC_PLUS',
-    description: 'Complete any +10 key with timer. Guaranteed completion.',
-    price_eu: 150000,
-    price_us: 120000,
-    price_kr: 100000,
-    price_tw: 100000,
-    is_active: true,
-    image_url: null,
-    sort_order: 1,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '2',
-    name: 'Mythic+ 15 Key',
-    category: 'MYTHIC_PLUS',
-    description: 'Complete any +15 key with timer. Great Vault upgrade.',
-    price_eu: 300000,
-    price_us: 250000,
-    price_kr: 200000,
-    price_tw: 200000,
-    is_active: true,
-    image_url: null,
-    sort_order: 2,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '3',
-    name: 'Mythic+ 20 Key',
-    category: 'MYTHIC_PLUS',
-    description: 'Complete any +20 key. Maximum Great Vault rewards.',
-    price_eu: 500000,
-    price_us: 400000,
-    price_kr: 350000,
-    price_tw: 350000,
-    is_active: true,
-    image_url: null,
-    sort_order: 3,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '4',
-    name: 'Heroic Raid Full Clear',
-    category: 'RAID',
-    description: 'Full heroic raid clear. All bosses, personal loot.',
-    price_eu: 800000,
-    price_us: 700000,
-    price_kr: 600000,
-    price_tw: 600000,
-    is_active: true,
-    image_url: null,
-    sort_order: 1,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '5',
-    name: 'Normal Raid Full Clear',
-    category: 'RAID',
-    description: 'Full normal raid clear. All bosses, personal loot.',
-    price_eu: 200000,
-    price_us: 180000,
-    price_kr: 150000,
-    price_tw: 150000,
-    is_active: true,
-    image_url: null,
-    sort_order: 2,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '6',
-    name: '2100 PvP Rating',
-    category: 'PVP',
-    description: 'Reach 2100 rating in any bracket. Elite gear unlocked.',
-    price_eu: 1200000,
-    price_us: 1000000,
-    price_kr: 900000,
-    price_tw: 900000,
-    is_active: true,
-    image_url: null,
-    sort_order: 1,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '7',
-    name: '1800 PvP Rating',
-    category: 'PVP',
-    description: 'Reach 1800 rating in any bracket. Upgrade your gear.',
-    price_eu: 500000,
-    price_us: 400000,
-    price_kr: 350000,
-    price_tw: 350000,
-    is_active: true,
-    image_url: null,
-    sort_order: 2,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-  {
-    id: '8',
-    name: '1-70 Leveling',
-    category: 'LEVELING',
-    description: 'Level your character from 1 to 70. Quick and efficient.',
-    price_eu: 300000,
-    price_us: 250000,
-    price_kr: 200000,
-    price_tw: 200000,
-    is_active: true,
-    image_url: null,
-    sort_order: 1,
-    default_boosters_required: 1,
-    created_at: '',
-    options: [],
-    game_id: null,
-    game: null,
-  },
-]
 
 function Services() {
-  const [selectedGameId, setSelectedGameId] = useState<string | null>(null)
-  const [selectedCategory, setSelectedCategory] = useState('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedGameId = searchParams.get('game') || null
+  const selectedCategory = searchParams.get('category') || 'all'
   const [selectedRegion, setSelectedRegion] = useState<'eu' | 'us'>('eu')
   const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+
+  const setSelectedGameId = (gameId: string | null) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (gameId) {
+        next.set('game', gameId)
+      } else {
+        next.delete('game')
+      }
+      next.delete('category')
+      return next
+    })
+  }
+
+  const setSelectedCategory = (category: string) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (category && category !== 'all') {
+        next.set('category', category)
+      } else {
+        next.delete('category')
+      }
+      return next
+    })
+  }
 
   // Fetch games from API
   const { data: gamesResponse, isLoading: gamesLoading } = useQuery({
@@ -187,6 +71,27 @@ function Services() {
     staleTime: 60_000,
   })
   const games: Game[] = gamesResponse?.data || []
+
+  // Fetch categories from API (data-driven, replaces hard-coded array)
+  const { data: categoriesResponse } = useQuery({
+    queryKey: ['categories', selectedGameId],
+    queryFn: () => categoriesApi.list(selectedGameId || undefined),
+    enabled: selectedGameId !== null,
+    staleTime: 5 * 60 * 1000,
+  })
+  const apiCategories: Category[] = categoriesResponse?.data || []
+
+  // Build tab list: static before + dynamic API categories + static after
+  const categories: TabDef[] = [
+    ...STATIC_TABS_BEFORE,
+    ...apiCategories.map((c) => ({
+      id: c.slug,
+      name: c.name,
+      icon: c.icon,
+      service_count: c.service_count,
+    })),
+    ...STATIC_TABS_AFTER,
+  ]
 
   const resolveImageUrl = (url: string | null) => {
     if (!url) return null
@@ -288,13 +193,20 @@ ${customOrderForm.description}
     refetchOnWindowFocus: true,
   })
 
-  // Use API services if available, only fall back to sample services if API returned empty (not while loading)
-  const services: Service[] = isLoading ? [] : (apiServices?.data?.length ? apiServices.data : sampleServices)
+  const services: Service[] = apiServices?.data || []
 
   const filteredServices =
     selectedCategory === 'all'
       ? services
       : services.filter((s) => s.category === selectedCategory)
+
+  // Group services by category for sectioned display
+  const servicesByCategory: Map<string, Service[]> = new Map()
+  for (const service of services) {
+    const existing = servicesByCategory.get(service.category) || []
+    existing.push(service)
+    servicesByCategory.set(service.category, existing)
+  }
 
   const formatGold = (amount: number) => {
     if (amount >= 1000000) {
@@ -320,8 +232,7 @@ ${customOrderForm.description}
   }
 
   const handleBackToGames = () => {
-    setSelectedGameId(null)
-    setSelectedCategory('all')
+    setSearchParams({})
   }
 
   // Game Selection View
@@ -453,7 +364,7 @@ ${customOrderForm.description}
         <div className="mb-6">
           <button
             onClick={handleBackToGames}
-            className="flex items-center gap-2 text-gray-400 hover:text-wow-gold transition-colors mb-4"
+            className="flex items-center gap-2 text-gray-400 hover:text-wow-gold transition-colors mb-4 min-h-[44px]"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -481,24 +392,39 @@ ${customOrderForm.description}
         {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 sm:mb-8">
           {/* Category Tabs - scrollable on mobile */}
-          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-            <div className="flex gap-2 min-w-max">
+          <nav className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0" aria-label="Service categories">
+            <div className="flex gap-2 min-w-max" role="tablist">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
+                  id={`tab-${cat.id}`}
+                  role="tab"
+                  aria-selected={selectedCategory === cat.id}
+                  aria-controls="services-tabpanel"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 sm:px-4 py-2 rounded-lg transition-colors whitespace-nowrap text-sm sm:text-base ${
+                  className={`px-3 sm:px-4 py-2.5 sm:py-2 min-h-[44px] rounded-lg transition-colors whitespace-nowrap text-sm sm:text-base ${
                     selectedCategory === cat.id
                       ? 'bg-wow-gold text-black'
                       : 'bg-wow-card hover:bg-wow-accent'
                   }`}
                 >
-                  <span className="mr-1 sm:mr-2">{cat.icon}</span>
+                  <span className="mr-1 sm:mr-2" aria-hidden="true">{cat.icon}</span>
                   {cat.name}
+                  {cat.service_count !== undefined && cat.service_count > 0 && (
+                    <span
+                      className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full ${
+                        selectedCategory === cat.id
+                          ? 'bg-black/20 text-black'
+                          : 'bg-wow-accent text-gray-300'
+                      }`}
+                    >
+                      {cat.service_count}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
-          </div>
+          </nav>
 
           {/* Region Selector */}
           <div className="flex items-center space-x-2">
@@ -507,12 +433,16 @@ ${customOrderForm.description}
               value={selectedRegion}
               onChange={(e) => setSelectedRegion(e.target.value as 'eu' | 'us')}
               className="select w-24"
+              aria-label="Select server region"
             >
               <option value="eu">EU</option>
               <option value="us">US</option>
             </select>
           </div>
         </div>
+
+        {/* Tab content panel */}
+        <div role="tabpanel" id="services-tabpanel" aria-labelledby={`tab-${selectedCategory}`}>
 
         {/* Bundles Section (when bundles category is selected or on "all") */}
         {(selectedCategory === 'bundles' || selectedCategory === 'all') && bundlesData?.data?.bundles && bundlesData.data.bundles.length > 0 && (
@@ -771,15 +701,61 @@ ${customOrderForm.description}
           </div>
         )}
 
-        {/* Services Grid (not shown when only bundles or custom_order is selected) */}
-        {selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && (
+        {/* Services Display (not shown when only bundles or custom_order is selected) */}
+        {selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && !isLoading && (
           <>
-            {selectedCategory === 'all' && (bundlesData?.data?.bundles?.length ?? 0) > 0 && (
-              <h2 className="text-xl font-bold mb-4 flex items-center">
-                <span className="mr-2">🎮</span> Individual Services
-              </h2>
-            )}
-            {!isLoading && (
+            {selectedCategory === 'all' ? (
+              apiCategories.length > 0 ? (
+                /* Grouped display: one section per category */
+                apiCategories
+                  .filter((cat) => (servicesByCategory.get(cat.slug)?.length ?? 0) > 0)
+                  .map((cat) => {
+                    const catServices = servicesByCategory.get(cat.slug) || []
+                    return (
+                      <section key={cat.slug} className="mb-8" aria-label={`${cat.name} services`}>
+                        <h2 className="text-xl font-bold mb-4 flex items-center">
+                          <span className="mr-2" aria-hidden="true">{cat.icon}</span>
+                          {cat.name}
+                          <span className="ml-2 text-sm font-normal text-gray-400 bg-wow-accent px-2 py-0.5 rounded-full">
+                            {catServices.length}
+                          </span>
+                        </h2>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+                          {catServices.map((service) => (
+                            <ServiceCard
+                              key={service.id}
+                              service={service}
+                              categoryName={cat.name}
+                              categoryIcon={cat.icon}
+                              formattedPrice={formatGold(getPrice(service))}
+                              regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                              onOrder={handleOrder}
+                              isAuthenticated={isAuthenticated}
+                              apiUrl={import.meta.env.VITE_API_URL}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    )
+                  })
+              ) : services.length > 0 ? (
+                /* Fallback flat grid when categories API unavailable */
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
+                  {services.map((service) => (
+                    <ServiceCard
+                      key={service.id}
+                      service={service}
+                      formattedPrice={formatGold(getPrice(service))}
+                      regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                      onOrder={handleOrder}
+                      isAuthenticated={isAuthenticated}
+                      apiUrl={import.meta.env.VITE_API_URL}
+                    />
+                  ))}
+                </div>
+              ) : null
+            ) : (
+              /* Single category display */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
                 {filteredServices.map((service) => (
                   <ServiceCard
@@ -822,17 +798,13 @@ ${customOrderForm.description}
           </div>
         )}
 
-        {!isLoading && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && filteredServices.length === 0 && (
+        {!isLoading && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && services.length === 0 && (
           <div className="text-center py-12 text-gray-400">
             No services found in this category.
           </div>
         )}
 
-        {!apiServices?.data?.length && !isLoading && selectedCategory !== 'bundles' && selectedCategory !== 'custom_order' && (
-          <div className="text-center mt-4 text-yellow-500 text-sm">
-            Showing sample data. Add services via the API to see real data.
-          </div>
-        )}
+        </div>{/* End tabpanel */}
       </div>
 
       {/* Order Modal */}
