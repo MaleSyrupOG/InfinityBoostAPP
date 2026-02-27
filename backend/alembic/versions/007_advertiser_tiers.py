@@ -65,11 +65,11 @@ def upgrade() -> None:
     # Backfill: assign tiers based on total_advertised_gold
     op.execute("""
         UPDATE users SET advertiser_tier = CASE
-            WHEN total_advertised_gold >= 15000000 THEN 'diamond'
-            WHEN total_advertised_gold >= 5000000  THEN 'platinum'
-            WHEN total_advertised_gold >= 2000000  THEN 'gold'
-            WHEN total_advertised_gold >= 500000   THEN 'silver'
-            ELSE 'bronze'
+            WHEN total_advertised_gold >= 15000000 THEN 'diamond'::advertisertier
+            WHEN total_advertised_gold >= 5000000  THEN 'platinum'::advertisertier
+            WHEN total_advertised_gold >= 2000000  THEN 'gold'::advertisertier
+            WHEN total_advertised_gold >= 500000   THEN 'silver'::advertisertier
+            ELSE 'bronze'::advertisertier
         END
         WHERE role = 'advertiser';
     """)
@@ -77,19 +77,16 @@ def upgrade() -> None:
     # Backfill: set commission_rate_at_completion for existing completed orders
     # Use the advertiser's current rate (post-backfill) as best approximation
     op.execute("""
-        UPDATE orders SET commission_rate_at_completion = CASE
-            WHEN advertiser_id IS NOT NULL THEN (
-                SELECT CASE u.advertiser_tier
-                    WHEN 'diamond'  THEN 0.35
-                    WHEN 'platinum' THEN 0.33
-                    WHEN 'gold'     THEN 0.30
-                    WHEN 'silver'   THEN 0.27
-                    ELSE 0.25
-                END
-                FROM users u WHERE u.id = orders.advertiser_id
-            )
-            ELSE NULL
-        END
+        UPDATE orders SET commission_rate_at_completion = (
+            SELECT CASE u.advertiser_tier
+                WHEN 'diamond'::advertisertier  THEN 0.35
+                WHEN 'platinum'::advertisertier THEN 0.33
+                WHEN 'gold'::advertisertier     THEN 0.30
+                WHEN 'silver'::advertisertier   THEN 0.27
+                ELSE 0.25
+            END
+            FROM users u WHERE u.id = orders.advertiser_id
+        )
         WHERE status = 'COMPLETED' AND advertiser_id IS NOT NULL;
     """)
 
