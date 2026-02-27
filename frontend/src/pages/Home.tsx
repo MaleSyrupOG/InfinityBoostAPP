@@ -9,7 +9,6 @@ import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
-import Reviews from '../components/Reviews'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -318,21 +317,6 @@ function Home() {
                   </ScrollReveal>
                 )
               })}
-            </div>
-          </div>
-        </section>
-      </ScrollReveal>
-
-      {/* Recent Reviews */}
-      <ScrollReveal>
-        <section className="py-12 sm:py-20 relative">
-          <div className="container mx-auto px-4">
-            <h2 className="text-2xl sm:text-3xl font-bold text-center mb-3">What Players Say</h2>
-            <p className="text-midnight-silver/60 text-center mb-8 sm:mb-12 max-w-xl mx-auto">
-              Real reviews from our customers
-            </p>
-            <div className="max-w-3xl mx-auto">
-              <Reviews />
             </div>
           </div>
         </section>
