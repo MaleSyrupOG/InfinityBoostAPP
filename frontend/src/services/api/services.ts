@@ -67,6 +67,7 @@ export interface CreateServiceData {
   is_active?: boolean
   image_url?: string
   sort_order?: number
+  estimated_minutes?: number | null
   default_boosters_required?: number
   game_id?: string | null
 }

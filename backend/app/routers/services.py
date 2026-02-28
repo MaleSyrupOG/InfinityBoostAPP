@@ -24,6 +24,7 @@ from app.upload_validation import validate_image_upload
 UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
+from app.models.audit import AuditLog, AuditAction
 from app.schemas.service import (
     CategoryResponse,
     ServiceCreate, ServiceUpdate, ServiceResponse,
@@ -49,7 +50,7 @@ async def invalidate_services_cache():
         if all_keys:
             await redis_client.delete(*all_keys)
     except Exception as e:
-        logger.error(f"Failed to invalidate services cache: {e}")
+        logger.error("Failed to invalidate services cache: %s", e, exc_info=True)
 
 
 @router.get("", response_model=list[ServiceResponse])
@@ -83,7 +84,7 @@ async def list_services(
         if cached:
             return json.loads(cached)
     except Exception as e:
-        logger.error(f"Redis cache read failed for services: {e}")
+        logger.error("Redis cache read failed for services: %s", e, exc_info=True)
 
     query = select(Service).options(
         selectinload(Service.options),
@@ -132,7 +133,7 @@ async def list_services(
     try:
         await redis_client.setex(cache_key, 3600, json.dumps(response_data))
     except Exception as e:
-        logger.error(f"Failed to cache services: {e}")
+        logger.error("Failed to cache services: %s", e, exc_info=True)
 
     return response_data
 
@@ -161,7 +162,7 @@ async def list_categories(
         if cached:
             return json.loads(cached)
     except Exception as e:
-        logger.error(f"Redis cache read failed for categories: {e}")
+        logger.error("Redis cache read failed for categories: %s", e, exc_info=True)
 
     count_query = (
         select(Service.category, func.count(Service.id))
@@ -189,7 +190,7 @@ async def list_categories(
     try:
         await redis_client.setex(cache_key, 300, json.dumps(response_data))
     except Exception as e:
-        logger.error(f"Failed to cache categories: {e}")
+        logger.error("Failed to cache categories: %s", e, exc_info=True)
 
     return response_data
 
@@ -229,6 +230,8 @@ async def create_service(
         is_active=data.is_active,
         image_url=data.image_url,
         sort_order=data.sort_order,
+        estimated_minutes=data.estimated_minutes,
+        default_boosters_required=data.default_boosters_required,
         game_id=data.game_id,
     )
     db.add(service)
@@ -250,6 +253,23 @@ async def create_service(
                 sort_order=opt_data.sort_order
             )
             db.add(option)
+
+    # Audit log: service created
+    db.add(AuditLog(
+        user_id=admin.id,
+        user_name=admin.discord_username,
+        user_role=admin.role.value,
+        action=AuditAction.SERVICE_CREATED,
+        resource_type="service",
+        resource_id=str(service.id),
+        resource_name=service.name,
+        details={
+            "category": service.category.value,
+            "is_active": service.is_active,
+            "price_eu": service.price_eu,
+            "price_us": service.price_us,
+        },
+    ))
 
     await db.commit()
     await db.refresh(service)
@@ -284,10 +304,46 @@ async def update_service(
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
 
-    # Update fields
+    # Capture changes for audit log before applying updates
     update_data = data.model_dump(exclude_unset=True)
+    changes: dict[str, dict] = {}
+    for field, new_value in update_data.items():
+        old_value = getattr(service, field)
+        if old_value != new_value:
+            old_ser = old_value.value if hasattr(old_value, 'value') else old_value
+            new_ser = new_value.value if hasattr(new_value, 'value') else new_value
+            if isinstance(old_ser, UUID):
+                old_ser = str(old_ser)
+            if isinstance(new_ser, UUID):
+                new_ser = str(new_ser)
+            changes[field] = {"old": old_ser, "new": new_ser}
+
+    # Determine audit action: disable/enable vs general update
+    is_disable = "is_active" in update_data and not update_data["is_active"] and service.is_active
+    is_enable = "is_active" in update_data and update_data["is_active"] and not service.is_active
+    if is_disable:
+        audit_action = AuditAction.SERVICE_DISABLED
+    elif is_enable:
+        audit_action = AuditAction.SERVICE_ENABLED
+    else:
+        audit_action = AuditAction.SERVICE_UPDATED
+
+    # Apply updates
     for field, value in update_data.items():
         setattr(service, field, value)
+
+    # Audit log: service updated/disabled/enabled
+    if changes:
+        db.add(AuditLog(
+            user_id=admin.id,
+            user_name=admin.discord_username,
+            user_role=admin.role.value,
+            action=audit_action,
+            resource_type="service",
+            resource_id=str(service.id),
+            resource_name=service.name,
+            details={"changes": changes},
+        ))
 
     await db.commit()
     await invalidate_services_cache()
@@ -341,6 +397,18 @@ async def delete_service(
         .where(Order.service_id == service_id)
         .values(service_id=None)
     )
+
+    # Audit log: service deleted (add before delete so name is still accessible)
+    db.add(AuditLog(
+        user_id=admin.id,
+        user_name=admin.discord_username,
+        user_role=admin.role.value,
+        action=AuditAction.SERVICE_DELETED,
+        resource_type="service",
+        resource_id=str(service.id),
+        resource_name=service.name,
+        details={"category": service.category.value},
+    ))
 
     await db.delete(service)
     await db.commit()

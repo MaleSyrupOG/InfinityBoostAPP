@@ -673,17 +673,32 @@ export default function ServicesTab() {
             const form = e.target as HTMLFormElement
             const formData = new FormData(form)
             const gameIdValue = formData.get('game_id') as string
+            const priceEu = parseInt(formData.get('price_eu') as string) || 0
+            const priceUs = parseInt(formData.get('price_us') as string) || 0
+            const priceKr = parseInt(formData.get('price_kr') as string) || 0
+            const priceTw = parseInt(formData.get('price_tw') as string) || 0
+            if (priceEu <= 0 && priceUs <= 0 && priceKr <= 0 && priceTw <= 0) {
+              addToast({ type: 'error', title: 'At least one regional price must be greater than 0' })
+              return
+            }
+            const estMinutesRaw = formData.get('estimated_minutes') as string
+            const estMinutes = estMinutesRaw ? parseInt(estMinutesRaw) : null
+            if (estMinutes !== null && estMinutes <= 0) {
+              addToast({ type: 'error', title: 'Expected duration must be greater than 0' })
+              return
+            }
             const serviceData = {
               name: formData.get('name') as string,
               category: formData.get('category') as string,
               description: formData.get('description') as string,
               plain_description: (formData.get('plain_description') as string) || null,
-              price_eu: parseInt(formData.get('price_eu') as string) || 0,
-              price_us: parseInt(formData.get('price_us') as string) || 0,
-              price_kr: parseInt(formData.get('price_kr') as string) || 0,
-              price_tw: parseInt(formData.get('price_tw') as string) || 0,
+              price_eu: priceEu,
+              price_us: priceUs,
+              price_kr: priceKr,
+              price_tw: priceTw,
               is_active: (formData.get('is_active') as string) === 'true',
               sort_order: parseInt(formData.get('sort_order') as string) || 0,
+              estimated_minutes: estMinutes,
               default_boosters_required: parseInt(formData.get('default_boosters_required') as string) || 1,
               game_id: gameIdValue && gameIdValue !== '' ? gameIdValue : null,
             }
@@ -812,6 +827,11 @@ export default function ServicesTab() {
               <label className="block text-sm mb-1">Price TW (gold)</label>
               <input type="number" name="price_tw" className="input" defaultValue={editingService?.price_tw ?? 0} />
             </div>
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Expected Duration (minutes)</label>
+            <input type="number" name="estimated_minutes" className="input" min="1" defaultValue={editingService?.estimated_minutes ?? ''} placeholder="e.g. 60" />
+            <p className="text-xs text-gray-500 mt-1">How long the service typically takes to complete</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

@@ -34,6 +34,8 @@ class AuditAction(str, enum.Enum):
     # Service actions
     SERVICE_CREATED = "service_created"
     SERVICE_UPDATED = "service_updated"
+    SERVICE_DISABLED = "service_disabled"
+    SERVICE_ENABLED = "service_enabled"
     SERVICE_DELETED = "service_deleted"
 
     # Booster actions
