@@ -5,31 +5,39 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
+const DISMISS_KEY = 'pwa-install-dismissed'
+const DISMISS_DAYS = 7
+
+function isDismissed(): boolean {
+  const dismissed = localStorage.getItem(DISMISS_KEY)
+  if (!dismissed) return false
+  const daysSince = (Date.now() - new Date(dismissed).getTime()) / (1000 * 60 * 60 * 24)
+  if (daysSince >= DISMISS_DAYS) {
+    localStorage.removeItem(DISMISS_KEY)
+    return false
+  }
+  return true
+}
+
 export function InstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showPrompt, setShowPrompt] = useState(false)
   const [isIOS, setIsIOS] = useState(false)
 
   useEffect(() => {
-    // Check if it's iOS
     const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as { MSStream?: unknown }).MSStream
     const isInStandaloneMode = window.matchMedia('(display-mode: standalone)').matches
 
-    if (isIOSDevice && !isInStandaloneMode) {
-      const dismissed = localStorage.getItem('pwa-install-dismissed')
-      if (!dismissed) {
-        setIsIOS(true)
-        setTimeout(() => setShowPrompt(true), 2000)
-      }
+    if (isIOSDevice && !isInStandaloneMode && !isDismissed()) {
+      setIsIOS(true)
+      setTimeout(() => setShowPrompt(true), 2000)
     }
 
-    // For Android/Chrome
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault()
       setDeferredPrompt(e as BeforeInstallPromptEvent)
 
-      const dismissed = localStorage.getItem('pwa-install-dismissed')
-      if (!dismissed) {
+      if (!isDismissed()) {
         setTimeout(() => setShowPrompt(true), 2000)
       }
     }
@@ -55,7 +63,7 @@ export function InstallPrompt() {
 
   const handleDismiss = () => {
     setShowPrompt(false)
-    localStorage.setItem('pwa-install-dismissed', 'true')
+    localStorage.setItem(DISMISS_KEY, new Date().toISOString())
   }
 
   if (!showPrompt) return null
@@ -89,6 +97,7 @@ export function InstallPrompt() {
           <button
             onClick={handleInstall}
             className="px-2.5 py-1 bg-wow-gold text-black text-xs font-medium rounded hover:bg-wow-gold/90 transition-colors flex-shrink-0"
+            aria-label="Install Infinity Boost app"
           >
             Install
           </button>
@@ -97,7 +106,7 @@ export function InstallPrompt() {
         <button
           onClick={handleDismiss}
           className="p-1 text-gray-500 hover:text-gray-300 transition-colors flex-shrink-0"
-          aria-label="Dismiss"
+          aria-label="Dismiss install prompt"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

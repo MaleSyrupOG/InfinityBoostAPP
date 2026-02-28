@@ -1,13 +1,26 @@
 {
   "name": "Infinity Boost",
-  "short_name": "InfinityBoost",
+  "short_name": "InfBoost",
   "description": "WoW Boosting Services - Order, track, and manage your boosts",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0a0f",
   "theme_color": "#d4a017",
+  "id": "/",
   "orientation": "portrait-primary",
   "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
@@ -22,7 +35,6 @@
     }
   ],
   "categories": ["games", "entertainment", "shopping"],
-  "screenshots": [],
   "shortcuts": [
     {
       "name": "My Orders",

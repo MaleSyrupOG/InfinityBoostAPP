@@ -50,7 +50,7 @@ development_status:
   1-6-admin-configure-bundle-packages: done
   1-7-admin-create-flash-sales: done
   1-8-region-specific-service-catalogs: done
-  1-9-progressive-web-app-installation: backlog
+  1-9-progressive-web-app-installation: done
   epic-1-retrospective: optional
 
   # Epic 2: Order Lifecycle & Real-Time Tracking

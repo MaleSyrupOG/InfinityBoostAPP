@@ -38,7 +38,7 @@ test.describe('Core Functional Flow', () => {
   });
 
   test('PWA manifest exists', async ({ page }) => {
-    const response = await page.goto('/manifest.webmanifest');
+    const response = await page.goto('/manifest.json');
     expect(response?.status()).toBe(200);
     const manifest = await response?.json();
     expect(manifest.name).toBe('Infinity Boost');
