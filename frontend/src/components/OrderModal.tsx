@@ -3,10 +3,12 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Service, ordersApi, marketingApi, CreateOrderData } from '../services/api'
 import { getStoredReferralCode } from '../hooks/useReferral'
 import { useAuth } from '../context/AuthContext'
+import type { Region } from '../types/region'
+import { getRegionPrice } from '../types/region'
 
 interface OrderModalProps {
   service: Service
-  region: 'eu' | 'us'
+  region: Region
   isOpen: boolean
   onClose: () => void
 }
@@ -75,7 +77,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     return amount.toLocaleString()
   }
 
-  const basePrice = region === 'eu' ? service.price_eu : service.price_us
+  const basePrice = getRegionPrice(service, region)
 
   // Calculate discount and final price
   const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0

@@ -2,13 +2,16 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import { useRegion } from '../hooks/useRegion'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
 import ServiceCard from '../components/ServiceCard'
+import RegionSelector from '../components/RegionSelector'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ChevronRight, Search, X } from 'lucide-react'
+import { getRegionPrice, type Region } from '../types/region'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -31,10 +34,9 @@ const STATIC_TABS_AFTER: TabDef[] = [
 
 function Services() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedRegion, setSelectedRegion] = useRegion()
   const selectedGameId = searchParams.get('game') || null
   const selectedCategory = searchParams.get('category') || 'all'
-  const rawRegion = searchParams.get('region')
-  const selectedRegion: 'eu' | 'us' = rawRegion === 'us' ? 'us' : 'eu'
   const search = searchParams.get('search') || ''
   const rawPriceMin = searchParams.get('price_min') ? Number(searchParams.get('price_min')) : undefined
   const priceMin = rawPriceMin !== undefined && !Number.isNaN(rawPriceMin) ? rawPriceMin : undefined
@@ -76,17 +78,6 @@ function Services() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const setSelectedRegion = (region: 'eu' | 'us') => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (region !== 'eu') {
-        next.set('region', region)
-      } else {
-        next.delete('region')
-      }
-      return next
-    })
-  }
 
   const applyPriceFilter = () => {
     setSearchParams((prev) => {
@@ -225,7 +216,7 @@ function Services() {
       character_name: string
       character_realm: string
       faction: 'alliance' | 'horde'
-      region: 'eu' | 'us' | 'kr' | 'tw'
+      region: Region
       notes: string
     }) => ordersApi.create(data),
     onSuccess: () => {
@@ -327,14 +318,17 @@ ${customOrderForm.description}
     return null
   }
 
+  // Filter out services unavailable in the selected region (price === 0)
+  const regionAvailableServices = services.filter((s) => getRegionPrice(s, selectedRegion) > 0)
+
   const filteredServices =
     selectedCategory === 'all'
-      ? services
-      : services.filter((s) => s.category === selectedCategory)
+      ? regionAvailableServices
+      : regionAvailableServices.filter((s) => s.category === selectedCategory)
 
   // Group services by category for sectioned display
   const servicesByCategory: Map<string, Service[]> = new Map()
-  for (const service of services) {
+  for (const service of regionAvailableServices) {
     const existing = servicesByCategory.get(service.category) || []
     existing.push(service)
     servicesByCategory.set(service.category, existing)
@@ -348,7 +342,7 @@ ${customOrderForm.description}
   }
 
   const getPrice = (service: Service) => {
-    return selectedRegion === 'eu' ? service.price_eu : service.price_us
+    return getRegionPrice(service, selectedRegion)
   }
 
   const getDiscountedPrice = (service: Service, sale: FlashSale): number => {
@@ -698,32 +692,7 @@ ${customOrderForm.description}
           {/* Region Selector */}
           <div className="flex items-center gap-2">
             <span className="text-sm sm:text-base text-gray-400">Region:</span>
-            <div className="flex gap-1">
-              <button
-                onClick={() => setSelectedRegion('eu')}
-                className={`px-3 py-1.5 min-h-[44px] rounded-lg text-sm font-medium transition-colors ${
-                  selectedRegion === 'eu'
-                    ? 'bg-wow-gold text-black'
-                    : 'bg-wow-card hover:bg-wow-accent text-gray-300'
-                }`}
-                aria-label="EU region"
-                aria-pressed={selectedRegion === 'eu'}
-              >
-                EU
-              </button>
-              <button
-                onClick={() => setSelectedRegion('us')}
-                className={`px-3 py-1.5 min-h-[44px] rounded-lg text-sm font-medium transition-colors ${
-                  selectedRegion === 'us'
-                    ? 'bg-wow-gold text-black'
-                    : 'bg-wow-card hover:bg-wow-accent text-gray-300'
-                }`}
-                aria-label="US region"
-                aria-pressed={selectedRegion === 'us'}
-              >
-                US
-              </button>
-            </div>
+            <RegionSelector value={selectedRegion} onChange={setSelectedRegion} size="sm" />
           </div>
         </div>
 
@@ -934,30 +903,7 @@ ${customOrderForm.description}
                     <span className="text-sm text-gray-400">Selected Region:</span>
                     <span className="ml-2 font-semibold text-white">{selectedRegion.toUpperCase()}</span>
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedRegion('eu')}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        selectedRegion === 'eu'
-                          ? 'bg-wow-gold text-black'
-                          : 'bg-wow-accent/50 text-gray-300 hover:bg-wow-accent'
-                      }`}
-                    >
-                      EU
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedRegion('us')}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        selectedRegion === 'us'
-                          ? 'bg-wow-gold text-black'
-                          : 'bg-wow-accent/50 text-gray-300 hover:bg-wow-accent'
-                      }`}
-                    >
-                      US
-                    </button>
-                  </div>
+                  <RegionSelector value={selectedRegion} onChange={setSelectedRegion} size="sm" />
                 </div>
 
                 {/* Submit Button */}
@@ -1016,7 +962,7 @@ ${customOrderForm.description}
                                 categoryName={cat.name}
                                 categoryIcon={cat.icon}
                                 formattedPrice={formatGold(getPrice(service))}
-                                regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                                regionLabel={`${selectedRegion.toUpperCase()} server`}
                                 onOrder={handleOrder}
                                 isAuthenticated={isAuthenticated}
                                 apiUrl={import.meta.env.VITE_API_URL}
@@ -1029,17 +975,17 @@ ${customOrderForm.description}
                       </section>
                     )
                   })
-              ) : services.length > 0 ? (
+              ) : regionAvailableServices.length > 0 ? (
                 /* Fallback flat grid when categories API unavailable */
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                  {services.map((service) => {
+                  {regionAvailableServices.map((service) => {
                     const sale = getFlashSaleForService(service)
                     return (
                       <ServiceCard
                         key={service.id}
                         service={service}
                         formattedPrice={formatGold(getPrice(service))}
-                        regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                        regionLabel={`${selectedRegion.toUpperCase()} server`}
                         onOrder={handleOrder}
                         isAuthenticated={isAuthenticated}
                         apiUrl={import.meta.env.VITE_API_URL}
@@ -1062,7 +1008,7 @@ ${customOrderForm.description}
                       categoryName={categories.find((c) => c.id === service.category)?.name}
                       categoryIcon={categories.find((c) => c.id === service.category)?.icon}
                       formattedPrice={formatGold(getPrice(service))}
-                      regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                      regionLabel={`${selectedRegion.toUpperCase()} server`}
                       onOrder={handleOrder}
                       isAuthenticated={isAuthenticated}
                       apiUrl={import.meta.env.VITE_API_URL}

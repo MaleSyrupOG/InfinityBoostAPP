@@ -3,15 +3,18 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { marketingApi, ordersApi } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
+import RegionSelector from '../components/RegionSelector'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import type { Region } from '../types/region'
 
 function BundleDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
-  const [region, setRegion] = useState<'eu' | 'us'>('eu')
+  const [region, setRegion] = useRegion()
   const [characterName, setCharacterName] = useState('')
   const [characterRealm, setCharacterRealm] = useState('')
   const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
@@ -31,7 +34,7 @@ function BundleDetail() {
       bundle_id: string
       character_name: string
       character_realm: string
-      region: 'eu' | 'us'
+      region: Region
       faction: 'horde' | 'alliance'
       notes?: string
     }) => ordersApi.create(orderData),
@@ -257,28 +260,7 @@ function BundleDetail() {
             {/* Region Selector */}
             <div className="card p-6 mb-6">
               <label className="block text-sm font-semibold mb-2">Select Region</label>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setRegion('eu')}
-                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
-                    region === 'eu'
-                      ? 'bg-wow-gold text-black'
-                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                  }`}
-                >
-                  EU
-                </button>
-                <button
-                  onClick={() => setRegion('us')}
-                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
-                    region === 'us'
-                      ? 'bg-wow-gold text-black'
-                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                  }`}
-                >
-                  US
-                </button>
-              </div>
+              <RegionSelector value={region} onChange={setRegion} />
             </div>
 
             {/* Order Form or Button */}

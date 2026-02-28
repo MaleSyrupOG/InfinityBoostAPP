@@ -3,11 +3,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { servicesApi, marketingApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
+import RegionSelector from '../components/RegionSelector'
 import CountdownTimer from '../components/CountdownTimer'
 import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import { getRegionPrice } from '../types/region'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -37,7 +40,7 @@ function formatGold(amount: number): string {
 function ServiceDetail() {
   const { id } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
-  const [region, setRegion] = useState<'eu' | 'us'>('eu')
+  const [region, setRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const [imgFailed, setImgFailed] = useState(false)
   const { isAuthenticated } = useAuth()
@@ -127,7 +130,7 @@ function ServiceDetail() {
     )
   }
 
-  const originalPrice = region === 'eu' ? service.price_eu : service.price_us
+  const originalPrice = getRegionPrice(service, region)
   const discountedPrice = flashSale
     ? flashSale.discount_type === 'percentage'
       ? Math.floor(originalPrice * (1 - flashSale.discount_value / 100))
@@ -240,30 +243,7 @@ function ServiceDetail() {
             {/* Region Selector */}
             <section className="card p-6 mb-6">
               <label className="block text-sm font-semibold mb-2" id="region-label">Select Region</label>
-              <div className="flex gap-2" role="group" aria-labelledby="region-label">
-                <button
-                  onClick={() => setRegion('eu')}
-                  aria-pressed={region === 'eu'}
-                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors min-h-[44px] ${
-                    region === 'eu'
-                      ? 'bg-wow-gold text-black'
-                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                  }`}
-                >
-                  EU
-                </button>
-                <button
-                  onClick={() => setRegion('us')}
-                  aria-pressed={region === 'us'}
-                  className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors min-h-[44px] ${
-                    region === 'us'
-                      ? 'bg-wow-gold text-black'
-                      : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-                  }`}
-                >
-                  US
-                </button>
-              </div>
+              <RegionSelector value={region} onChange={setRegion} />
             </section>
 
             {/* Service Options */}
@@ -322,13 +302,19 @@ function ServiceDetail() {
             )}
 
             {/* Order Button */}
-            <button
-              onClick={() => setIsOrderModalOpen(true)}
-              disabled={!isAuthenticated}
-              className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
-            </button>
+            {originalPrice === 0 ? (
+              <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
+                This service is not available in the {region.toUpperCase()} region
+              </div>
+            ) : (
+              <button
+                onClick={() => setIsOrderModalOpen(true)}
+                disabled={!isAuthenticated}
+                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
+              </button>
+            )}
 
             {/* Trust Badges */}
             <div className="mt-6 grid grid-cols-3 gap-4 text-center">

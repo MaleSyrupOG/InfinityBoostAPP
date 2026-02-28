@@ -481,7 +481,12 @@ export default function ServicesTab() {
                       </p>
                     )}
                     <p className="text-wow-gold text-sm mt-1">
-                      EU: {service.price_eu.toLocaleString()}g
+                      {[
+                        service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
+                        service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
+                        service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
+                        service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                      ].filter(Boolean).join(' | ')}
                     </p>
                   </div>
                   <div className="flex flex-col gap-1">
@@ -573,7 +578,12 @@ export default function ServicesTab() {
                         ) : null
                       })()}
                       <p className="text-wow-gold text-sm mt-1">
-                        EU: {bundle.price_eu?.toLocaleString()}g
+                        {[
+                          bundle.price_eu > 0 && `EU: ${bundle.price_eu.toLocaleString()}g`,
+                          bundle.price_us > 0 && `US: ${bundle.price_us.toLocaleString()}g`,
+                          bundle.price_kr > 0 && `KR: ${bundle.price_kr.toLocaleString()}g`,
+                          bundle.price_tw > 0 && `TW: ${bundle.price_tw.toLocaleString()}g`,
+                        ].filter(Boolean).join(' | ')}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
                         {bundle.discount_type === 'percentage' ? `${bundle.discount_value}% off` : `${bundle.discount_value}g off`}
@@ -1202,7 +1212,14 @@ export default function ServicesTab() {
                         className="rounded"
                       />
                       <span>{service.name}</span>
-                      <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                      <span className="text-wow-gold text-sm">
+                        {[
+                          service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
+                          service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
+                          service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
+                          service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                        ].filter(Boolean).join(' | ')}
+                      </span>
                     </label>
                   ))
                 }
@@ -1221,7 +1238,14 @@ export default function ServicesTab() {
                           className="rounded"
                         />
                         <span>{service.name}</span>
-                        <span className="text-gray-400 text-sm">({service.price_eu.toLocaleString()}g)</span>
+                        <span className="text-wow-gold text-sm">
+                          {[
+                            service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
+                            service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
+                            service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
+                            service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                          ].filter(Boolean).join(' | ')}
+                        </span>
                       </label>
                     ))}
                   </div>
