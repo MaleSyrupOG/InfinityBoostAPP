@@ -289,6 +289,15 @@ class MarketingService:
                     return sale
         return None
 
+    async def get_all_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
+        """Get all flash sales (including inactive/expired) for admin."""
+        result = await db.execute(
+            select(FlashSale)
+            .order_by(FlashSale.created_at.desc())
+            .limit(200)
+        )
+        return list(result.scalars().all())
+
     async def create_flash_sale(
         self, db: AsyncSession, name: str, discount_type: str, discount_value: int,
         starts_at: datetime, ends_at: datetime,
@@ -296,9 +305,16 @@ class MarketingService:
         service_ids: list[str] | None = None,
         description: str | None = None, banner_image_url: str | None = None,
         max_uses: int | None = None, show_on_homepage: bool = True,
-        homepage_priority: int = 0, created_by: uuid.UUID | None = None
+        homepage_priority: int = 0, created_by: uuid.UUID | None = None,
+        commit: bool = True,
     ) -> FlashSale:
-        """Create a new flash sale."""
+        """Create a new flash sale.
+
+        Args:
+            commit: When False, flushes but does not commit — caller is
+                    responsible for committing (e.g. to include audit logs
+                    in the same transaction).
+        """
         sale = FlashSale(
             name=name,
             description=description,
@@ -316,8 +332,84 @@ class MarketingService:
             created_by=created_by
         )
         db.add(sale)
-        await db.commit()
-        await db.refresh(sale)
+        if commit:
+            await db.commit()
+            await db.refresh(sale)
+        else:
+            await db.flush()
+        return sale
+
+    async def update_flash_sale(
+        self, db: AsyncSession, sale_id: uuid.UUID,
+        name: str | None = None, description: str | None = None,
+        banner_image_url: str | None = None,
+        discount_type: str | None = None, discount_value: int | None = None,
+        applies_to: str | None = None, category: str | None = None,
+        service_ids: list[str] | None = "UNSET",
+        starts_at: datetime | None = None, ends_at: datetime | None = None,
+        is_active: bool | None = None,
+        max_uses: int | None = None,
+        show_on_homepage: bool | None = None,
+        homepage_priority: int | None = None,
+        commit: bool = True,
+    ) -> FlashSale | None:
+        """Update an existing flash sale.
+
+        Args:
+            commit: When False, flushes but does not commit — caller is
+                    responsible for committing (e.g. to include audit logs
+                    in the same transaction).
+        """
+        result = await db.execute(select(FlashSale).where(FlashSale.id == sale_id))
+        sale = result.scalar_one_or_none()
+        if not sale:
+            return None
+
+        if name is not None:
+            sale.name = name
+        if description is not None:
+            sale.description = description
+        if banner_image_url is not None:
+            sale.banner_image_url = banner_image_url
+        if discount_type is not None:
+            sale.discount_type = discount_type
+        if discount_value is not None:
+            sale.discount_value = discount_value
+        if applies_to is not None:
+            sale.applies_to = applies_to
+        if category is not None:
+            sale.category = category
+        if service_ids != "UNSET":
+            sale.service_ids = service_ids
+        if starts_at is not None:
+            sale.starts_at = starts_at
+        if ends_at is not None:
+            sale.ends_at = ends_at
+        if is_active is not None:
+            sale.is_active = is_active
+        if max_uses is not None:
+            sale.max_uses = max_uses
+        if show_on_homepage is not None:
+            sale.show_on_homepage = show_on_homepage
+        if homepage_priority is not None:
+            sale.homepage_priority = homepage_priority
+
+        if commit:
+            await db.commit()
+            await db.refresh(sale)
+        else:
+            await db.flush()
+        return sale
+
+    async def delete_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> FlashSale | None:
+        """Delete a flash sale. Returns the sale before deletion for audit, or None if not found."""
+        result = await db.execute(select(FlashSale).where(FlashSale.id == sale_id))
+        sale = result.scalar_one_or_none()
+        if not sale:
+            return None
+        sale_name = sale.name
+        sale_id_str = str(sale.id)
+        await db.delete(sale)
         return sale
 
     async def use_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> bool:

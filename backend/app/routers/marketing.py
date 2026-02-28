@@ -4,12 +4,12 @@ from datetime import datetime
 from typing import Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.marketing import Affiliate
+from app.models.marketing import Affiliate, FlashSale
 from app.models.audit import AuditLog, AuditAction
 from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
@@ -101,7 +101,7 @@ class FlashSaleCreate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=0)
+    discount_value: int = Field(..., ge=1)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
     category: Optional[str] = Field(None, max_length=100)
     service_ids: Optional[list[str]] = None
@@ -110,6 +110,12 @@ class FlashSaleCreate(BaseModel):
     max_uses: Optional[int] = Field(None, ge=0)
     show_on_homepage: bool = True
     homepage_priority: int = Field(0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_percentage_range(self):
+        if self.discount_type == "percentage" and self.discount_value > 100:
+            raise ValueError("Percentage discount cannot exceed 100")
+        return self
 
 
 class FlashSaleResponse(BaseModel):
@@ -131,6 +137,29 @@ class FlashSaleResponse(BaseModel):
     homepage_priority: int
     time_remaining_seconds: int
     is_available: bool
+
+
+class FlashSaleUpdate(BaseModel):
+    name: Optional[str] = Field(None, max_length=200)
+    description: Optional[str] = Field(None, max_length=2000)
+    banner_image_url: Optional[str] = Field(None, max_length=500)
+    discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
+    discount_value: Optional[int] = Field(None, ge=1)
+    applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
+    category: Optional[str] = Field(None, max_length=100)
+    service_ids: Optional[list[str]] = None
+    starts_at: Optional[datetime] = None
+    ends_at: Optional[datetime] = None
+    is_active: Optional[bool] = None
+    max_uses: Optional[int] = Field(None, ge=0)
+    show_on_homepage: Optional[bool] = None
+    homepage_priority: Optional[int] = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_percentage_range(self):
+        if self.discount_type == "percentage" and self.discount_value is not None and self.discount_value > 100:
+            raise ValueError("Percentage discount cannot exceed 100")
+        return self
 
 
 # Affiliate schemas
@@ -592,6 +621,94 @@ async def delete_bundle(
     return {"message": "Bundle deleted successfully"}
 
 
+# ==================== FLASH SALE HELPERS ====================
+
+
+async def _check_flash_sale_overlap(
+    db: AsyncSession,
+    starts_at: datetime,
+    ends_at: datetime,
+    applies_to: str,
+    category: str | None,
+    service_ids: list[str] | None,
+    exclude_sale_id: uuid.UUID | None = None,
+) -> FlashSale | None:
+    """Check for overlapping flash sales. Returns conflicting sale or None."""
+    # Base: time overlap + active
+    conditions = [
+        FlashSale.starts_at < ends_at,
+        FlashSale.ends_at > starts_at,
+        FlashSale.is_active == True,
+    ]
+    if exclude_sale_id:
+        conditions.append(FlashSale.id != exclude_sale_id)
+
+    # Scope overlap based on applies_to
+    if applies_to == "all":
+        # "all" conflicts with any other sale in the time window
+        pass
+    elif applies_to == "category":
+        # Conflicts with: "all" sales, or same-category sales
+        conditions.append(
+            or_(
+                FlashSale.applies_to == "all",
+                and_(FlashSale.applies_to == "category", FlashSale.category == category),
+            )
+        )
+    elif applies_to == "services":
+        # Conflicts with: "all" sales, or sales with overlapping service_ids
+        # JSONB array overlap handled in Python post-filter
+        conditions.append(
+            or_(
+                FlashSale.applies_to == "all",
+                FlashSale.applies_to == "services",
+            )
+        )
+
+    result = await db.execute(
+        select(FlashSale).where(and_(*conditions)).limit(10)
+    )
+    candidates = list(result.scalars().all())
+
+    # For "services" type: post-filter for JSONB array intersection
+    if applies_to == "services" and service_ids:
+        new_set = set(service_ids)
+        for c in candidates:
+            if c.applies_to == "all":
+                return c
+            if c.applies_to == "services" and c.service_ids:
+                if new_set & set(c.service_ids):
+                    return c
+        return None
+
+    return candidates[0] if candidates else None
+
+
+def _flash_sale_dict(s: FlashSale) -> dict:
+    """Serialize a FlashSale to a response dict."""
+    return {
+        "id": str(s.id),
+        "name": s.name,
+        "description": s.description,
+        "banner_image_url": s.banner_image_url,
+        "discount_type": s.discount_type,
+        "discount_value": s.discount_value,
+        "applies_to": s.applies_to,
+        "category": s.category,
+        "service_ids": s.service_ids,
+        "starts_at": s.starts_at,
+        "ends_at": s.ends_at,
+        "is_active": s.is_active,
+        "max_uses": s.max_uses,
+        "times_used": s.times_used,
+        "show_on_homepage": s.show_on_homepage,
+        "homepage_priority": s.homepage_priority,
+        "time_remaining_seconds": s.time_remaining_seconds(),
+        "is_available": s.is_available(),
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+    }
+
+
 # ==================== FLASH SALE ENDPOINTS ====================
 
 @router.get("/flash-sales", response_model=dict)
@@ -606,26 +723,19 @@ async def get_flash_sales(
         sales = await marketing_service.get_active_flash_sales(db)
 
     return {
-        "flash_sales": [
-            {
-                "id": str(s.id),
-                "name": s.name,
-                "description": s.description,
-                "banner_image_url": s.banner_image_url,
-                "discount_type": s.discount_type,
-                "discount_value": s.discount_value,
-                "applies_to": s.applies_to,
-                "category": s.category,
-                "service_ids": s.service_ids,
-                "starts_at": s.starts_at,
-                "ends_at": s.ends_at,
-                "is_active": s.is_active,
-                "times_used": s.times_used,
-                "time_remaining_seconds": s.time_remaining_seconds(),
-                "is_available": s.is_available()
-            }
-            for s in sales
-        ]
+        "flash_sales": [_flash_sale_dict(s) for s in sales]
+    }
+
+
+@router.get("/flash-sales/all", response_model=dict)
+async def get_all_flash_sales(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Get all flash sales including inactive/expired (admin only)."""
+    sales = await marketing_service.get_all_flash_sales(db)
+    return {
+        "flash_sales": [_flash_sale_dict(s) for s in sales]
     }
 
 
@@ -662,6 +772,25 @@ async def create_flash_sale(
     current_user: User = Depends(get_admin_user)
 ):
     """Create a new flash sale (admin only)."""
+    # Overlap check (AC #4)
+    conflict = await _check_flash_sale_overlap(
+        db, data.starts_at, data.ends_at,
+        data.applies_to, data.category, data.service_ids,
+    )
+    if conflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Overlapping flash sale exists",
+                "conflicting_sale": {
+                    "id": str(conflict.id),
+                    "name": conflict.name,
+                    "starts_at": conflict.starts_at.isoformat(),
+                    "ends_at": conflict.ends_at.isoformat(),
+                },
+            },
+        )
+
     sale = await marketing_service.create_flash_sale(
         db=db,
         name=data.name,
@@ -677,9 +806,147 @@ async def create_flash_sale(
         max_uses=data.max_uses,
         show_on_homepage=data.show_on_homepage,
         homepage_priority=data.homepage_priority,
-        created_by=current_user.id
+        created_by=current_user.id,
+        commit=False,
     )
-    return {"id": str(sale.id), "message": "Flash sale created successfully"}
+
+    # Audit log (same transaction)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        user_name=current_user.discord_username,
+        user_role=current_user.role.value,
+        action=AuditAction.FLASH_SALE_CREATED,
+        resource_type="flash_sale",
+        resource_id=str(sale.id),
+        resource_name=sale.name,
+        details={
+            "discount": f"{sale.discount_value}{'%' if sale.discount_type == 'percentage' else 'g'}",
+            "applies_to": sale.applies_to,
+            "starts_at": str(sale.starts_at),
+            "ends_at": str(sale.ends_at),
+        },
+    ))
+    await db.commit()
+    await db.refresh(sale)
+
+    return {"flash_sale": _flash_sale_dict(sale), "message": "Flash sale created successfully"}
+
+
+@router.put("/flash-sales/{sale_id}", response_model=dict)
+async def update_flash_sale(
+    sale_id: str,
+    data: FlashSaleUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Update an existing flash sale (admin only)."""
+    # Load existing sale for before-state
+    existing_result = await db.execute(select(FlashSale).where(FlashSale.id == uuid.UUID(sale_id)))
+    existing = existing_result.scalar_one_or_none()
+    if not existing:
+        raise HTTPException(status_code=404, detail="Flash sale not found")
+
+    # Determine effective values for overlap check
+    effective_starts = data.starts_at if data.starts_at is not None else existing.starts_at
+    effective_ends = data.ends_at if data.ends_at is not None else existing.ends_at
+    effective_applies_to = data.applies_to if data.applies_to is not None else existing.applies_to
+    effective_category = data.category if data.category is not None else existing.category
+    effective_service_ids = data.service_ids if data.service_ids is not None else existing.service_ids
+
+    # Overlap check (exclude self)
+    conflict = await _check_flash_sale_overlap(
+        db, effective_starts, effective_ends,
+        effective_applies_to, effective_category, effective_service_ids,
+        exclude_sale_id=uuid.UUID(sale_id),
+    )
+    if conflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Overlapping flash sale exists",
+                "conflicting_sale": {
+                    "id": str(conflict.id),
+                    "name": conflict.name,
+                    "starts_at": conflict.starts_at.isoformat(),
+                    "ends_at": conflict.ends_at.isoformat(),
+                },
+            },
+        )
+
+    # Capture changes for audit
+    update_data = data.model_dump(exclude_unset=True)
+    changes: dict[str, dict] = {}
+    for field, new_value in update_data.items():
+        old_value = getattr(existing, field, None)
+        if old_value != new_value:
+            changes[field] = {"old": old_value, "new": new_value}
+
+    sale = await marketing_service.update_flash_sale(
+        db=db,
+        sale_id=uuid.UUID(sale_id),
+        name=data.name,
+        description=data.description,
+        banner_image_url=data.banner_image_url,
+        discount_type=data.discount_type,
+        discount_value=data.discount_value,
+        applies_to=data.applies_to,
+        category=data.category,
+        service_ids=data.service_ids if data.service_ids is not None else "UNSET",
+        starts_at=data.starts_at,
+        ends_at=data.ends_at,
+        is_active=data.is_active,
+        max_uses=data.max_uses,
+        show_on_homepage=data.show_on_homepage,
+        homepage_priority=data.homepage_priority,
+        commit=False,
+    )
+    if not sale:
+        raise HTTPException(status_code=404, detail="Flash sale not found")
+
+    # Audit log (same transaction)
+    if changes:
+        db.add(AuditLog(
+            user_id=current_user.id,
+            user_name=current_user.discord_username,
+            user_role=current_user.role.value,
+            action=AuditAction.FLASH_SALE_UPDATED,
+            resource_type="flash_sale",
+            resource_id=sale_id,
+            resource_name=sale.name,
+            details={"changes": {k: {ck: str(cv) if isinstance(cv, datetime) else cv for ck, cv in v.items()} for k, v in changes.items()}},
+        ))
+    await db.commit()
+    await db.refresh(sale)
+
+    return {"flash_sale": _flash_sale_dict(sale), "message": "Flash sale updated successfully"}
+
+
+@router.delete("/flash-sales/{sale_id}", response_model=dict)
+async def delete_flash_sale(
+    sale_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Delete a flash sale (admin only)."""
+    sale = await marketing_service.delete_flash_sale(db, uuid.UUID(sale_id))
+    if not sale:
+        raise HTTPException(status_code=404, detail="Flash sale not found")
+
+    sale_name = sale.name
+    # Audit log (before commit, same transaction)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        user_name=current_user.discord_username,
+        user_role=current_user.role.value,
+        action=AuditAction.FLASH_SALE_DELETED,
+        resource_type="flash_sale",
+        resource_id=sale_id,
+        resource_name=sale_name,
+        details={},
+    ))
+    await db.commit()
+
+    return {"message": "Flash sale deleted successfully"}
 
 
 # ==================== AFFILIATE ENDPOINTS ====================

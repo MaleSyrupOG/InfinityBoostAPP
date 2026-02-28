@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { Service } from '../services/api'
+import { Service, FlashSale } from '../services/api'
 
 interface ServiceCardProps {
   service: Service
@@ -10,6 +10,8 @@ interface ServiceCardProps {
   onOrder: (service: Service) => void
   isAuthenticated: boolean
   apiUrl?: string
+  flashSale?: FlashSale | null
+  discountedPrice?: string
 }
 
 type RarityTier = 'common' | 'rare' | 'epic' | 'legendary'
@@ -48,6 +50,8 @@ export default function ServiceCard({
   onOrder,
   isAuthenticated,
   apiUrl,
+  flashSale,
+  discountedPrice,
 }: ServiceCardProps) {
   const rarity = getRarityTier(service.price_eu)
   const glowClass = getCategoryGlow(service.category)
@@ -115,14 +119,29 @@ export default function ServiceCard({
         </p>
       </Link>
 
+      {flashSale && (
+        <div className="mb-2 inline-flex items-center gap-1.5 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded-full animate-pulse">
+          {flashSale.discount_type === 'percentage'
+            ? `${flashSale.discount_value}% OFF`
+            : `${flashSale.discount_value.toLocaleString()}g OFF`}
+        </div>
+      )}
+
       <div className="flex items-center justify-between mt-auto">
         <div className="flex flex-col">
           <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
             {regionLabel}
           </div>
-          <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">
-            {formattedPrice}g
-          </div>
+          {flashSale && discountedPrice ? (
+            <div className="flex items-center gap-2">
+              <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
+              <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}g</span>
+            </div>
+          ) : (
+            <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">
+              {formattedPrice}g
+            </div>
+          )}
         </div>
         <button
           onClick={() => onOrder(service)}

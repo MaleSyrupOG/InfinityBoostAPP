@@ -189,6 +189,26 @@ export const marketingApi = {
     show_on_homepage?: boolean
     homepage_priority?: number
   }) => api.post('/marketing/flash-sales', data),
+  getAllFlashSales: () =>
+    api.get<{ flash_sales: FlashSale[] }>('/marketing/flash-sales/all'),
+  updateFlashSale: (id: string, data: {
+    name?: string
+    description?: string
+    banner_image_url?: string
+    discount_type?: string
+    discount_value?: number
+    applies_to?: string
+    category?: string
+    service_ids?: string[]
+    starts_at?: string
+    ends_at?: string
+    is_active?: boolean
+    max_uses?: number
+    show_on_homepage?: boolean
+    homepage_priority?: number
+  }) => api.put(`/marketing/flash-sales/${id}`, data),
+  deleteFlashSale: (id: string) =>
+    api.delete(`/marketing/flash-sales/${id}`),
 
   // Affiliates
   getAffiliateTiers: () =>

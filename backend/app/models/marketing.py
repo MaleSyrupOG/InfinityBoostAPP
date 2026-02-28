@@ -219,7 +219,7 @@ class FlashSale(Base):
     )
 
     def is_available(self) -> bool:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if not self.is_active:
             return False
         if now < self.starts_at or now > self.ends_at:
@@ -229,7 +229,7 @@ class FlashSale(Base):
         return True
 
     def time_remaining_seconds(self) -> int:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         if now >= self.ends_at:
             return 0
         return int((self.ends_at - now).total_seconds())

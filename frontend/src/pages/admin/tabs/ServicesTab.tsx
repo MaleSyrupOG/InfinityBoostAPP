@@ -1,8 +1,9 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
-import { servicesApi, marketingApi, gamesApi, Service, CreateServiceData, Game } from '../../../services/api'
+import { servicesApi, marketingApi, gamesApi, Service, CreateServiceData, Game, FlashSale } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import CountdownTimer from '../../../components/CountdownTimer'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -54,6 +55,9 @@ export default function ServicesTab() {
   const [deleteBundleTarget, setDeleteBundleTarget] = useState<string | null>(null)
   const [gameFilter, setGameFilter] = useState<string>('all')
   const [bundleFormGameId, setBundleFormGameId] = useState<string>('')
+  const [editingFlashSale, setEditingFlashSale] = useState<FlashSale | null>(null)
+  const [isCreatingFlashSale, setIsCreatingFlashSale] = useState(false)
+  const [deleteFlashSaleTarget, setDeleteFlashSaleTarget] = useState<string | null>(null)
 
   const { data: gamesData } = useQuery({
     queryKey: ['admin-games-list'],
@@ -75,6 +79,16 @@ export default function ServicesTab() {
   const { data: bundlesData, isLoading: bundlesLoading, refetch: refetchBundles } = useQuery({
     queryKey: ['admin-bundles'],
     queryFn: () => marketingApi.getAllBundles(),
+    enabled: isAuthenticated && user?.role === 'admin',
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+  })
+
+  const { data: flashSalesData, isLoading: flashSalesLoading, refetch: refetchFlashSales } = useQuery({
+    queryKey: ['admin-flash-sales'],
+    queryFn: () => marketingApi.getAllFlashSales(),
     enabled: isAuthenticated && user?.role === 'admin',
     staleTime: 0,
     gcTime: 0,
@@ -233,6 +247,52 @@ export default function ServicesTab() {
     },
   })
 
+  const createFlashSaleMutation = useMutation({
+    mutationFn: (data: Parameters<typeof marketingApi.createFlashSale>[0]) =>
+      marketingApi.createFlashSale(data),
+    onSuccess: async () => {
+      await refetchFlashSales()
+      queryClient.invalidateQueries({ queryKey: ['flashSales'] })
+      setIsCreatingFlashSale(false)
+      addToast({ type: 'success', title: 'Flash sale created' })
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail
+      const message = typeof detail === 'object' ? detail.message : detail || err.message
+      addToast({ type: 'error', title: 'Failed to create flash sale', message })
+    },
+  })
+
+  const updateFlashSaleMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateFlashSale>[1] }) =>
+      marketingApi.updateFlashSale(id, data),
+    onSuccess: async () => {
+      await refetchFlashSales()
+      queryClient.invalidateQueries({ queryKey: ['flashSales'] })
+      setEditingFlashSale(null)
+      addToast({ type: 'success', title: 'Flash sale updated' })
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail
+      const message = typeof detail === 'object' ? detail.message : detail || err.message
+      addToast({ type: 'error', title: 'Failed to update flash sale', message })
+    },
+  })
+
+  const deleteFlashSaleMutation = useMutation({
+    mutationFn: (id: string) => marketingApi.deleteFlashSale(id),
+    onSuccess: async () => {
+      setDeleteFlashSaleTarget(null)
+      await refetchFlashSales()
+      queryClient.invalidateQueries({ queryKey: ['flashSales'] })
+      addToast({ type: 'success', title: 'Flash sale deleted' })
+    },
+    onError: (error: unknown) => {
+      const axiosError = error as { response?: { data?: { detail?: string } } }
+      addToast({ type: 'error', title: 'Failed to delete flash sale', message: axiosError.response?.data?.detail || 'Unknown error' })
+    },
+  })
+
   const handleExportServices = async () => {
     try {
       const response = await servicesApi.exportJson()
@@ -275,8 +335,11 @@ export default function ServicesTab() {
       ? allBundles.filter((b: any) => !b.game_id)
       : allBundles.filter((b: any) => b.game_id === gameFilter)
 
+  const flashSales: FlashSale[] = flashSalesData?.data?.flash_sales || []
+
   const isServiceFormOpen = isCreatingService || !!editingService
   const isBundleFormOpen = isCreatingBundle || !!editingBundle
+  const isFlashSaleFormOpen = isCreatingFlashSale || !!editingFlashSale
 
   return (
     <>
@@ -555,6 +618,102 @@ export default function ServicesTab() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+
+        {/* Flash Sales Section */}
+        <div className="mt-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg sm:text-xl font-bold">Flash Sales</h2>
+            <button
+              onClick={() => setIsCreatingFlashSale(true)}
+              className="btn-primary"
+            >
+              + Add Flash Sale
+            </button>
+          </div>
+
+          {flashSalesLoading ? (
+            <CardGridSkeleton count={2} />
+          ) : flashSales.length === 0 ? (
+            <div className="text-center py-8 text-gray-400">No flash sales created yet</div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {flashSales.map((sale) => {
+                const now = new Date()
+                const startsAt = new Date(sale.starts_at)
+                const endsAt = new Date(sale.ends_at)
+                const isActive = sale.is_active && startsAt <= now && endsAt > now
+                const isUpcoming = sale.is_active && startsAt > now
+                const isExpired = endsAt <= now
+
+                return (
+                  <div
+                    key={sale.id}
+                    className="bg-wow-accent rounded-lg p-4 relative"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <div className="flex-1">
+                        <h3 className="font-bold">{sale.name}</h3>
+                        {sale.description && (
+                          <p className="text-sm text-gray-400 line-clamp-2">{sale.description}</p>
+                        )}
+                        <p className="text-wow-gold text-sm mt-1">
+                          {sale.discount_type === 'percentage' ? `${sale.discount_value}% off` : `${sale.discount_value.toLocaleString()}g off`}
+                        </p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Applies to: {sale.applies_to === 'all' ? 'All services' : sale.applies_to === 'category' ? sale.category : `${sale.service_ids?.length || 0} services`}
+                        </p>
+                        {sale.times_used > 0 && (
+                          <p className="text-xs text-gray-500">{sale.times_used} uses</p>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-1 items-end">
+                        <span className={`text-xs px-2 py-1 rounded ${
+                          isActive ? 'bg-green-500/20 text-green-400' :
+                          isUpcoming ? 'bg-blue-500/20 text-blue-400' :
+                          isExpired ? 'bg-gray-500/20 text-gray-400' :
+                          'bg-red-500/20 text-red-400'
+                        }`}>
+                          {isActive ? 'Active' : isUpcoming ? 'Upcoming' : isExpired ? 'Expired' : 'Inactive'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isActive && (
+                      <div className="mb-2">
+                        <span className="text-xs text-gray-400">Ends in: </span>
+                        <CountdownTimer endTime={sale.ends_at} className="text-xs" />
+                      </div>
+                    )}
+
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={() => setEditingFlashSale(sale)}
+                        className="flex-1 text-xs bg-blue-600 hover:bg-blue-700 px-2 py-1 rounded"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => updateFlashSaleMutation.mutate({
+                          id: sale.id,
+                          data: { is_active: !sale.is_active }
+                        })}
+                        className="flex-1 text-xs bg-yellow-600 hover:bg-yellow-700 px-2 py-1 rounded"
+                      >
+                        {sale.is_active ? 'Disable' : 'Enable'}
+                      </button>
+                      <button
+                        onClick={() => setDeleteFlashSaleTarget(sale.id)}
+                        className="text-xs bg-red-600 hover:bg-red-700 px-2 py-1 rounded"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
@@ -1112,6 +1271,257 @@ export default function ServicesTab() {
         variant="danger"
         requireConfirmText="DELETE"
         isPending={deleteBundleMutation.isPending}
+      />
+
+      {/* Create/Edit Flash Sale SlidePanel */}
+      <SlidePanel
+        isOpen={isFlashSaleFormOpen}
+        onClose={() => { setIsCreatingFlashSale(false); setEditingFlashSale(null) }}
+        title={editingFlashSale ? 'Edit Flash Sale' : 'Create Flash Sale'}
+        width="lg"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const form = e.target as HTMLFormElement
+            const formData = new FormData(form)
+
+            const startsAtLocal = formData.get('starts_at') as string
+            const endsAtLocal = formData.get('ends_at') as string
+            if (!startsAtLocal || !endsAtLocal) {
+              addToast({ type: 'error', title: 'Start and end times are required' })
+              return
+            }
+            const startsAt = new Date(startsAtLocal).toISOString()
+            const endsAt = new Date(endsAtLocal).toISOString()
+            if (new Date(endsAt) <= new Date(startsAt)) {
+              addToast({ type: 'error', title: 'End time must be after start time' })
+              return
+            }
+
+            const discountValue = parseFloat(formData.get('discount_value') as string) || 0
+            if (discountValue <= 0) {
+              addToast({ type: 'error', title: 'Discount value must be greater than 0' })
+              return
+            }
+
+            const appliesTo = formData.get('applies_to') as string
+            const category = appliesTo === 'category' ? formData.get('category') as string : undefined
+            const serviceIds = appliesTo === 'services'
+              ? (formData.getAll('service_ids') as string[])
+              : undefined
+
+            if (appliesTo === 'category' && !category) {
+              addToast({ type: 'error', title: 'Select a category for category-scoped sale' })
+              return
+            }
+            if (appliesTo === 'services' && (!serviceIds || serviceIds.length === 0)) {
+              addToast({ type: 'error', title: 'Select at least one service for service-scoped sale' })
+              return
+            }
+
+            const maxUses = parseInt(formData.get('max_uses') as string) || undefined
+            const showOnHomepage = (formData.get('show_on_homepage') as string) === 'true'
+            const homepagePriority = showOnHomepage ? (parseInt(formData.get('homepage_priority') as string) || 0) : undefined
+
+            if (editingFlashSale) {
+              updateFlashSaleMutation.mutate({
+                id: editingFlashSale.id,
+                data: {
+                  name: formData.get('name') as string,
+                  description: (formData.get('description') as string) || undefined,
+                  banner_image_url: (formData.get('banner_image_url') as string) || undefined,
+                  discount_type: formData.get('discount_type') as string,
+                  discount_value: discountValue,
+                  applies_to: appliesTo,
+                  category,
+                  service_ids: serviceIds,
+                  starts_at: startsAt,
+                  ends_at: endsAt,
+                  is_active: (formData.get('is_active') as string) === 'true',
+                  max_uses: maxUses,
+                  show_on_homepage: showOnHomepage,
+                  homepage_priority: homepagePriority,
+                },
+              })
+            } else {
+              createFlashSaleMutation.mutate({
+                name: formData.get('name') as string,
+                description: (formData.get('description') as string) || undefined,
+                banner_image_url: (formData.get('banner_image_url') as string) || undefined,
+                discount_type: formData.get('discount_type') as string,
+                discount_value: discountValue,
+                applies_to: appliesTo,
+                category,
+                service_ids: serviceIds,
+                starts_at: startsAt,
+                ends_at: endsAt,
+                max_uses: maxUses,
+                show_on_homepage: showOnHomepage,
+                homepage_priority: homepagePriority,
+              })
+            }
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-sm mb-1">Sale Name</label>
+            <input type="text" name="name" className="input" defaultValue={editingFlashSale?.name} placeholder="e.g., Weekend M+ Sale" required />
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Description (optional)</label>
+            <textarea name="description" className="input" rows={2} defaultValue={editingFlashSale?.description || ''} placeholder="Short description shown on the banner" />
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Banner Image URL (optional)</label>
+            <input type="text" name="banner_image_url" className="input" defaultValue={editingFlashSale?.banner_image_url || ''} placeholder="https://example.com/banner.jpg" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm mb-1">Discount Type</label>
+              <select name="discount_type" className="select" defaultValue={editingFlashSale?.discount_type || 'percentage'} required>
+                <option value="percentage">Percentage (%)</option>
+                <option value="flat">Flat (gold)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Discount Value</label>
+              <input type="number" name="discount_value" className="input" defaultValue={editingFlashSale?.discount_value} placeholder="e.g., 15" required />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm mb-1">Applies To</label>
+            <select name="applies_to" className="select" defaultValue={editingFlashSale?.applies_to || 'all'} required
+              onChange={(e) => {
+                const form = e.target.form
+                if (!form) return
+                const catField = form.querySelector('[data-field="category-field"]') as HTMLElement
+                const svcField = form.querySelector('[data-field="services-field"]') as HTMLElement
+                if (catField) catField.style.display = e.target.value === 'category' ? '' : 'none'
+                if (svcField) svcField.style.display = e.target.value === 'services' ? '' : 'none'
+              }}
+            >
+              <option value="all">All Services</option>
+              <option value="category">Specific Category</option>
+              <option value="services">Specific Services</option>
+            </select>
+          </div>
+          <div data-field="category-field" style={{ display: (editingFlashSale?.applies_to === 'category') ? '' : 'none' }}>
+            <label className="block text-sm mb-1">Category</label>
+            <select name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
+              <option value="">Select category...</option>
+              {categoryOptions.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+          <div data-field="services-field" style={{ display: (editingFlashSale?.applies_to === 'services') ? '' : 'none' }}>
+            <label className="block text-sm mb-1">Select Services</label>
+            <div className="bg-wow-accent rounded p-3 max-h-48 overflow-y-auto">
+              {allServices.filter(s => s.is_active).length === 0 ? (
+                <p className="text-gray-400 text-sm">No active services available</p>
+              ) : (
+                allServices.filter(s => s.is_active).map(service => (
+                  <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
+                    <input
+                      type="checkbox"
+                      name="service_ids"
+                      value={service.id}
+                      defaultChecked={editingFlashSale?.service_ids?.includes(service.id)}
+                      className="rounded"
+                    />
+                    <span>{service.name}</span>
+                    <span className="text-gray-400 text-sm">({service.category})</span>
+                  </label>
+                ))
+              )}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm mb-1">Start Time</label>
+              <input
+                type="datetime-local"
+                name="starts_at"
+                className="input"
+                defaultValue={editingFlashSale ? editingFlashSale.starts_at.slice(0, 16) : ''}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm mb-1">End Time</label>
+              <input
+                type="datetime-local"
+                name="ends_at"
+                className="input"
+                defaultValue={editingFlashSale ? editingFlashSale.ends_at.slice(0, 16) : ''}
+                required
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm mb-1">Max Uses (0 = unlimited)</label>
+              <input type="number" name="max_uses" className="input" defaultValue={0} min={0} />
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Show on Homepage</label>
+              <select name="show_on_homepage" className="select" defaultValue="true"
+                onChange={(e) => {
+                  const form = e.target.form
+                  if (!form) return
+                  const prioField = form.querySelector('[data-field="priority-field"]') as HTMLElement
+                  if (prioField) prioField.style.display = e.target.value === 'true' ? '' : 'none'
+                }}
+              >
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </div>
+          </div>
+          <div data-field="priority-field">
+            <label className="block text-sm mb-1">Homepage Priority (higher = shown first)</label>
+            <input type="number" name="homepage_priority" className="input" defaultValue={0} />
+          </div>
+          {editingFlashSale && (
+            <div>
+              <label className="block text-sm mb-1">Status</label>
+              <select name="is_active" className="select" defaultValue={editingFlashSale.is_active ? 'true' : 'false'}>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </select>
+            </div>
+          )}
+          <div className="text-xs text-gray-500 bg-wow-accent/20 rounded p-2">
+            Overlapping flash sales with the same scope will be rejected. Reduce scope or adjust timing to avoid conflicts.
+          </div>
+          <div className="flex space-x-3 pt-2">
+            <button type="button" onClick={() => { setIsCreatingFlashSale(false); setEditingFlashSale(null) }} className="btn-secondary flex-1">
+              Cancel
+            </button>
+            <button type="submit" disabled={createFlashSaleMutation.isPending || updateFlashSaleMutation.isPending} className="btn-primary flex-1">
+              {editingFlashSale
+                ? (updateFlashSaleMutation.isPending ? 'Saving...' : 'Save Changes')
+                : (createFlashSaleMutation.isPending ? 'Creating...' : 'Create Flash Sale')
+              }
+            </button>
+          </div>
+        </form>
+      </SlidePanel>
+
+      {/* Delete Flash Sale Confirmation */}
+      <ConfirmAction
+        isOpen={!!deleteFlashSaleTarget}
+        onCancel={() => setDeleteFlashSaleTarget(null)}
+        onConfirm={() => {
+          if (deleteFlashSaleTarget) deleteFlashSaleMutation.mutate(deleteFlashSaleTarget)
+        }}
+        title="Delete Flash Sale"
+        message="Are you sure you want to delete this flash sale? This action cannot be undone."
+        confirmLabel="Delete"
+        variant="danger"
+        requireConfirmText="DELETE"
+        isPending={deleteFlashSaleMutation.isPending}
       />
     </>
   )

@@ -1,52 +1,7 @@
-import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { marketingApi, FlashSale } from '../services/api'
-
-function CountdownTimer({ endTime }: { endTime: string }) {
-  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({ hours: 0, minutes: 0, seconds: 0 })
-
-  useEffect(() => {
-    const calculateTimeLeft = () => {
-      const end = new Date(endTime).getTime()
-      const now = Date.now()
-      const diff = end - now
-
-      if (diff <= 0) {
-        return { hours: 0, minutes: 0, seconds: 0 }
-      }
-
-      return {
-        hours: Math.floor(diff / (1000 * 60 * 60)),
-        minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-        seconds: Math.floor((diff % (1000 * 60)) / 1000),
-      }
-    }
-
-    setTimeLeft(calculateTimeLeft())
-    const timer = setInterval(() => {
-      setTimeLeft(calculateTimeLeft())
-    }, 1000)
-
-    return () => clearInterval(timer)
-  }, [endTime])
-
-  return (
-    <div className="flex items-center gap-1 font-mono text-lg">
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.hours).padStart(2, '0')}
-      </div>
-      <span>:</span>
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.minutes).padStart(2, '0')}
-      </div>
-      <span>:</span>
-      <div className="bg-black/30 rounded px-2 py-1">
-        {String(timeLeft.seconds).padStart(2, '0')}
-      </div>
-    </div>
-  )
-}
+import CountdownTimer from './CountdownTimer'
 
 function FlashSaleBanner() {
   const { data, isLoading } = useQuery({

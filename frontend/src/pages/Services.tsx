@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game } from '../services/api'
+import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import OrderModal from '../components/OrderModal'
 import BundleCard from '../components/BundleCard'
@@ -304,7 +304,28 @@ ${customOrderForm.description}
     refetchOnWindowFocus: true,
   })
 
+  const { data: flashSalesData } = useQuery({
+    queryKey: ['flashSales', 'active'],
+    queryFn: () => marketingApi.getFlashSales(),
+    staleTime: 60_000,
+  })
+
   const services: Service[] = apiServices?.data || []
+  const activeFlashSales: FlashSale[] = flashSalesData?.data?.flash_sales || []
+
+  const getFlashSaleForService = (service: Service): FlashSale | null => {
+    const now = new Date()
+    for (const sale of activeFlashSales) {
+      if (!sale.is_active) continue
+      const starts = new Date(sale.starts_at)
+      const ends = new Date(sale.ends_at)
+      if (starts > now || ends <= now) continue
+      if (sale.applies_to === 'all') return sale
+      if (sale.applies_to === 'category' && sale.category === service.category) return sale
+      if (sale.applies_to === 'services' && sale.service_ids?.includes(service.id)) return sale
+    }
+    return null
+  }
 
   const filteredServices =
     selectedCategory === 'all'
@@ -328,6 +349,14 @@ ${customOrderForm.description}
 
   const getPrice = (service: Service) => {
     return selectedRegion === 'eu' ? service.price_eu : service.price_us
+  }
+
+  const getDiscountedPrice = (service: Service, sale: FlashSale): number => {
+    const price = getPrice(service)
+    if (sale.discount_type === 'percentage') {
+      return Math.floor(price * (1 - sale.discount_value / 100))
+    }
+    return Math.max(0, price - sale.discount_value)
   }
 
   const handleOrder = (service: Service) => {
@@ -978,19 +1007,24 @@ ${customOrderForm.description}
                           </span>
                         </h2>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                          {catServices.map((service) => (
-                            <ServiceCard
-                              key={service.id}
-                              service={service}
-                              categoryName={cat.name}
-                              categoryIcon={cat.icon}
-                              formattedPrice={formatGold(getPrice(service))}
-                              regionLabel={`${selectedRegion.toUpperCase()} Server`}
-                              onOrder={handleOrder}
-                              isAuthenticated={isAuthenticated}
-                              apiUrl={import.meta.env.VITE_API_URL}
-                            />
-                          ))}
+                          {catServices.map((service) => {
+                            const sale = getFlashSaleForService(service)
+                            return (
+                              <ServiceCard
+                                key={service.id}
+                                service={service}
+                                categoryName={cat.name}
+                                categoryIcon={cat.icon}
+                                formattedPrice={formatGold(getPrice(service))}
+                                regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                                onOrder={handleOrder}
+                                isAuthenticated={isAuthenticated}
+                                apiUrl={import.meta.env.VITE_API_URL}
+                                flashSale={sale}
+                                discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                              />
+                            )
+                          })}
                         </div>
                       </section>
                     )
@@ -998,35 +1032,45 @@ ${customOrderForm.description}
               ) : services.length > 0 ? (
                 /* Fallback flat grid when categories API unavailable */
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                  {services.map((service) => (
-                    <ServiceCard
-                      key={service.id}
-                      service={service}
-                      formattedPrice={formatGold(getPrice(service))}
-                      regionLabel={`${selectedRegion.toUpperCase()} Server`}
-                      onOrder={handleOrder}
-                      isAuthenticated={isAuthenticated}
-                      apiUrl={import.meta.env.VITE_API_URL}
-                    />
-                  ))}
+                  {services.map((service) => {
+                    const sale = getFlashSaleForService(service)
+                    return (
+                      <ServiceCard
+                        key={service.id}
+                        service={service}
+                        formattedPrice={formatGold(getPrice(service))}
+                        regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                        onOrder={handleOrder}
+                        isAuthenticated={isAuthenticated}
+                        apiUrl={import.meta.env.VITE_API_URL}
+                        flashSale={sale}
+                        discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                      />
+                    )
+                  })}
                 </div>
               ) : null
             ) : (
               /* Single category display */
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-                {filteredServices.map((service) => (
-                  <ServiceCard
-                    key={service.id}
-                    service={service}
-                    categoryName={categories.find((c) => c.id === service.category)?.name}
-                    categoryIcon={categories.find((c) => c.id === service.category)?.icon}
-                    formattedPrice={formatGold(getPrice(service))}
-                    regionLabel={`${selectedRegion.toUpperCase()} Server`}
-                    onOrder={handleOrder}
-                    isAuthenticated={isAuthenticated}
-                    apiUrl={import.meta.env.VITE_API_URL}
-                  />
-                ))}
+                {filteredServices.map((service) => {
+                  const sale = getFlashSaleForService(service)
+                  return (
+                    <ServiceCard
+                      key={service.id}
+                      service={service}
+                      categoryName={categories.find((c) => c.id === service.category)?.name}
+                      categoryIcon={categories.find((c) => c.id === service.category)?.icon}
+                      formattedPrice={formatGold(getPrice(service))}
+                      regionLabel={`${selectedRegion.toUpperCase()} Server`}
+                      onOrder={handleOrder}
+                      isAuthenticated={isAuthenticated}
+                      apiUrl={import.meta.env.VITE_API_URL}
+                      flashSale={sale}
+                      discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                    />
+                  )
+                })}
               </div>
             )}
           </>

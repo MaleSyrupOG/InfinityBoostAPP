@@ -50,6 +50,8 @@ class AuditAction(str, enum.Enum):
     # Marketing actions
     GIFT_CARD_CREATED = "gift_card_created"
     FLASH_SALE_CREATED = "flash_sale_created"
+    FLASH_SALE_UPDATED = "flash_sale_updated"
+    FLASH_SALE_DELETED = "flash_sale_deleted"
     BUNDLE_CREATED = "bundle_created"
     BUNDLE_UPDATED = "bundle_updated"
     BUNDLE_DELETED = "bundle_deleted"

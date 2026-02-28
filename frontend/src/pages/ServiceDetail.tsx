@@ -1,10 +1,11 @@
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { servicesApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem } from '../services/api'
+import { servicesApi, marketingApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import InfinityLoader from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
+import CountdownTimer from '../components/CountdownTimer'
 import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
 import { SEO } from '../components/SEO'
 
@@ -48,6 +49,14 @@ function ServiceDetail() {
   })
 
   const service: Service | undefined = data?.data
+
+  const { data: flashSaleData } = useQuery({
+    queryKey: ['flashSale', id, service?.category],
+    queryFn: () => marketingApi.getFlashSaleForService(id!, service?.category),
+    enabled: !!id && !!service,
+  })
+
+  const flashSale: FlashSale | null = flashSaleData?.data?.has_sale ? flashSaleData.data.sale : null
 
   const backParams = new URLSearchParams()
   const gameParam = searchParams.get('game')
@@ -118,7 +127,12 @@ function ServiceDetail() {
     )
   }
 
-  const price = region === 'eu' ? service.price_eu : service.price_us
+  const originalPrice = region === 'eu' ? service.price_eu : service.price_us
+  const discountedPrice = flashSale
+    ? flashSale.discount_type === 'percentage'
+      ? Math.floor(originalPrice * (1 - flashSale.discount_value / 100))
+      : Math.max(0, originalPrice - flashSale.discount_value)
+    : originalPrice
   const categoryName = CATEGORY_DISPLAY[service.category] || service.category
   const duration = formatDuration(service.estimated_minutes)
 
@@ -201,7 +215,25 @@ function ServiceDetail() {
               <h2 className="font-bold text-lg mb-4">Pricing</h2>
               <div className="text-center mb-4">
                 <div className="text-gray-500 text-sm mb-1">{region.toUpperCase()} Server Price</div>
-                <div className="text-wow-gold font-bold text-4xl">{formatGold(price)}g</div>
+                {flashSale ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-center gap-3">
+                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
+                      <span className="text-red-500 font-bold text-4xl">{formatGold(discountedPrice)}g</span>
+                    </div>
+                    <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
+                      {flashSale.discount_type === 'percentage'
+                        ? `${flashSale.discount_value}% OFF`
+                        : `${flashSale.discount_value.toLocaleString()}g OFF`}
+                    </span>
+                    <div className="flex flex-col items-center mt-2">
+                      <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
+                      <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}g</div>
+                )}
               </div>
             </section>
 
