@@ -1,4 +1,5 @@
 """Marketing router for bundles, flash sales, affiliates, and seasonal events."""
+import logging
 from datetime import datetime
 from typing import Optional
 import uuid
@@ -9,10 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.marketing import Affiliate
+from app.models.audit import AuditLog, AuditAction
+from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
 from app.services.marketing_service import marketing_service
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/marketing", tags=["Marketing"])
 
@@ -215,6 +220,73 @@ class SeasonalEventResponse(BaseModel):
     rewards: list[EventRewardResponse]
 
 
+# ==================== BUNDLE HELPERS ====================
+
+
+async def _check_bundle_price_vs_services(
+    db: AsyncSession,
+    service_items: list[dict[str, str | int]],
+    bundle_prices: dict[str, int],
+) -> dict | None:
+    """Compare bundle prices against sum of component service prices.
+
+    Args:
+        service_items: List of dicts with 'service_id' and 'quantity' keys.
+        bundle_prices: Dict with region keys ('eu','us','kr','tw') and gold values.
+
+    Returns a warning dict if bundle price >= sum for all regions, else None.
+    """
+    if not service_items:
+        return None
+
+    unique_ids = list({uuid.UUID(str(item["service_id"])) for item in service_items})
+    result = await db.execute(
+        select(Service).where(Service.id.in_(unique_ids))
+    )
+    services_by_id = {str(s.id): s for s in result.scalars().all()}
+
+    if not services_by_id:
+        return None
+
+    # Build quantity map: service_id -> total quantity
+    qty_map: dict[str, int] = {}
+    for item in service_items:
+        sid = str(item["service_id"])
+        qty_map[sid] = qty_map.get(sid, 0) + int(item.get("quantity", 1))
+
+    regions = ["eu", "us", "kr", "tw"]
+    warnings = []
+    has_valid_discount = False
+
+    for region in regions:
+        bundle_price = bundle_prices.get(region, 0)
+        if bundle_price <= 0:
+            continue
+        service_sum = sum(
+            getattr(services_by_id[sid], f"price_{region}", 0) * qty
+            for sid, qty in qty_map.items()
+            if sid in services_by_id
+        )
+        if service_sum <= 0:
+            continue
+        if bundle_price < service_sum:
+            has_valid_discount = True
+        else:
+            warnings.append({
+                "region": region,
+                "bundle_price": bundle_price,
+                "service_sum": service_sum,
+                "savings_pct": round((1 - bundle_price / service_sum) * 100),
+            })
+
+    if not has_valid_discount and warnings:
+        return {
+            "message": "Bundle price is not less than sum of individual service prices for any region with prices set",
+            "regions": warnings,
+        }
+    return None
+
+
 # ==================== BUNDLE ENDPOINTS ====================
 
 @router.get("/bundles", response_model=dict)
@@ -315,8 +387,8 @@ async def get_bundle(
     region: str = Query(default="eu"),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get a specific bundle."""
-    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    """Get a specific bundle. Hidden if any component service is disabled."""
+    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id), public=True)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
 
@@ -351,6 +423,11 @@ async def create_bundle(
     current_user: User = Depends(get_admin_user)
 ):
     """Create a new bundle (admin only)."""
+    # Check price validation (warning, not blocking)
+    service_items_for_check = [{"service_id": item.service_id, "quantity": item.quantity} for item in data.service_items]
+    bundle_prices = {"eu": data.price_eu, "us": data.price_us, "kr": data.price_kr, "tw": data.price_tw}
+    price_warning = await _check_bundle_price_vs_services(db, service_items_for_check, bundle_prices)
+
     bundle = await marketing_service.create_bundle(
         db=db,
         name=data.name,
@@ -358,19 +435,33 @@ async def create_bundle(
         discount_type=data.discount_type,
         discount_value=data.discount_value,
         service_items=[item.model_dump() for item in data.service_items],
-        region_prices={
-            "eu": data.price_eu,
-            "us": data.price_us,
-            "kr": data.price_kr,
-            "tw": data.price_tw
-        },
+        region_prices=bundle_prices,
         image_url=data.image_url,
         starts_at=data.starts_at,
         ends_at=data.ends_at,
         max_purchases=data.max_purchases,
-        game_id=uuid.UUID(data.game_id) if data.game_id else None
+        game_id=uuid.UUID(data.game_id) if data.game_id else None,
+        commit=False,
     )
-    return {"id": str(bundle.id), "message": "Bundle created successfully"}
+
+    # Audit log: bundle created (same transaction)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        user_name=current_user.discord_username,
+        user_role=current_user.role.value,
+        action=AuditAction.BUNDLE_CREATED,
+        resource_type="bundle",
+        resource_id=str(bundle.id),
+        resource_name=bundle.name,
+        details={"services": len(data.service_items), "price_eu": data.price_eu},
+    ))
+    await db.commit()
+    await db.refresh(bundle)
+
+    response: dict = {"id": str(bundle.id), "message": "Bundle created successfully"}
+    if price_warning:
+        response["price_warning"] = price_warning
+    return response
 
 
 @router.put("/bundles/{bundle_id}", response_model=dict)
@@ -381,6 +472,22 @@ async def update_bundle(
     current_user: User = Depends(get_admin_user)
 ):
     """Update an existing bundle (admin only)."""
+    # Capture before-state for audit
+    existing = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    if not existing:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    update_data = data.model_dump(exclude_unset=True)
+    changes: dict[str, dict] = {}
+    for field, new_value in update_data.items():
+        if field == "service_items":
+            continue  # Complex nested — log as replacement
+        old_value = getattr(existing, field, None)
+        if field in ("price_eu", "price_us", "price_kr", "price_tw"):
+            old_value = getattr(existing, field, 0)
+        if old_value != new_value:
+            changes[field] = {"old": old_value, "new": new_value}
+
     region_prices = {}
     if data.price_eu is not None:
         region_prices["eu"] = data.price_eu
@@ -390,6 +497,22 @@ async def update_bundle(
         region_prices["kr"] = data.price_kr
     if data.price_tw is not None:
         region_prices["tw"] = data.price_tw
+
+    # Price validation (warning, not blocking)
+    price_warning = None
+    if data.service_items is not None or region_prices:
+        items_for_check = (
+            [{"service_id": item.service_id, "quantity": item.quantity} for item in data.service_items]
+            if data.service_items
+            else [{"service_id": str(item.service_id), "quantity": item.quantity} for item in existing.items]
+        )
+        check_prices = {
+            "eu": data.price_eu if data.price_eu is not None else existing.price_eu,
+            "us": data.price_us if data.price_us is not None else existing.price_us,
+            "kr": data.price_kr if data.price_kr is not None else existing.price_kr,
+            "tw": data.price_tw if data.price_tw is not None else existing.price_tw,
+        }
+        price_warning = await _check_bundle_price_vs_services(db, items_for_check, check_prices)
 
     game_id_value = data.game_id if data.game_id is not None else "UNSET"
     bundle = await marketing_service.update_bundle(
@@ -406,11 +529,35 @@ async def update_bundle(
         starts_at=data.starts_at,
         ends_at=data.ends_at,
         max_purchases=data.max_purchases,
-        game_id=game_id_value
+        game_id=game_id_value,
+        commit=False,
     )
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
-    return {"message": "Bundle updated successfully"}
+
+    # Audit log: bundle updated (same transaction)
+    if changes or data.service_items is not None:
+        audit_details: dict = {}
+        if changes:
+            audit_details["changes"] = changes
+        if data.service_items is not None:
+            audit_details["services_replaced"] = len(data.service_items)
+        db.add(AuditLog(
+            user_id=current_user.id,
+            user_name=current_user.discord_username,
+            user_role=current_user.role.value,
+            action=AuditAction.BUNDLE_UPDATED,
+            resource_type="bundle",
+            resource_id=bundle_id,
+            resource_name=bundle.name,
+            details=audit_details,
+        ))
+    await db.commit()
+
+    response: dict = {"message": "Bundle updated successfully"}
+    if price_warning:
+        response["price_warning"] = price_warning
+    return response
 
 
 @router.delete("/bundles/{bundle_id}", response_model=dict)
@@ -420,9 +567,28 @@ async def delete_bundle(
     current_user: User = Depends(get_admin_user)
 ):
     """Delete a bundle (admin only)."""
-    success = await marketing_service.delete_bundle(db, uuid.UUID(bundle_id))
-    if not success:
+    # Fetch bundle name before deletion for audit log
+    bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
+    if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
+
+    bundle_name = bundle.name
+    service_count = len(bundle.items)
+
+    # Audit log: bundle deleted (add before deletion)
+    db.add(AuditLog(
+        user_id=current_user.id,
+        user_name=current_user.discord_username,
+        user_role=current_user.role.value,
+        action=AuditAction.BUNDLE_DELETED,
+        resource_type="bundle",
+        resource_id=bundle_id,
+        resource_name=bundle_name,
+        details={"services": service_count},
+    ))
+
+    await db.delete(bundle)
+    await db.commit()
     return {"message": "Bundle deleted successfully"}
 
 

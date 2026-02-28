@@ -2,7 +2,7 @@
 import uuid
 import secrets
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, and_, or_, func
+from sqlalchemy import select, and_, or_, func, exists
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,8 +21,26 @@ class MarketingService:
 
     # ==================== BUNDLE DEALS ====================
 
+    @staticmethod
+    def _all_services_active_subquery():
+        """Subquery: True when NO component service in the bundle is inactive.
+
+        Uses NOT EXISTS for O(1) per-bundle cost with proper indexing.
+        """
+        return ~exists(
+            select(BundleItem.id)
+            .join(Service, BundleItem.service_id == Service.id)
+            .where(
+                BundleItem.bundle_id == Bundle.id,
+                Service.is_active == False,
+            )
+        )
+
     async def get_active_bundles(self, db: AsyncSession, region: str = "eu") -> list[Bundle]:
-        """Get all currently active bundles."""
+        """Get all currently active bundles.
+
+        Excludes bundles where any component service is disabled.
+        """
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         result = await db.execute(
             select(Bundle)
@@ -32,7 +50,8 @@ class MarketingService:
                     Bundle.is_active == True,
                     or_(Bundle.starts_at == None, Bundle.starts_at <= now),
                     or_(Bundle.ends_at == None, Bundle.ends_at > now),
-                    or_(Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases)
+                    or_(Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases),
+                    self._all_services_active_subquery(),
                 )
             )
             .order_by(Bundle.sort_order)
@@ -40,13 +59,23 @@ class MarketingService:
         )
         return list(result.scalars().all())
 
-    async def get_bundle_by_id(self, db: AsyncSession, bundle_id: uuid.UUID) -> Bundle | None:
-        """Get a specific bundle with its items."""
-        result = await db.execute(
+    async def get_bundle_by_id(
+        self, db: AsyncSession, bundle_id: uuid.UUID, *, public: bool = False
+    ) -> Bundle | None:
+        """Get a specific bundle with its items.
+
+        Args:
+            public: When True, returns None if any component service is disabled.
+                    Admin views should pass public=False to see all bundles.
+        """
+        query = (
             select(Bundle)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
             .where(Bundle.id == bundle_id)
         )
+        if public:
+            query = query.where(self._all_services_active_subquery())
+        result = await db.execute(query)
         return result.scalar_one_or_none()
 
     async def create_bundle(
@@ -56,9 +85,16 @@ class MarketingService:
         image_url: str | None = None,
         starts_at: datetime | None = None, ends_at: datetime | None = None,
         max_purchases: int | None = None,
-        game_id: uuid.UUID | None = None
+        game_id: uuid.UUID | None = None,
+        commit: bool = True,
     ) -> Bundle:
-        """Create a new bundle deal."""
+        """Create a new bundle deal.
+
+        Args:
+            commit: When False, flushes but does not commit — caller is
+                    responsible for committing (e.g. to include audit logs
+                    in the same transaction).
+        """
         bundle = Bundle(
             name=name,
             description=description,
@@ -88,8 +124,11 @@ class MarketingService:
             )
             db.add(bundle_item)
 
-        await db.commit()
-        await db.refresh(bundle)
+        if commit:
+            await db.commit()
+            await db.refresh(bundle)
+        else:
+            await db.flush()
         return bundle
 
     async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
@@ -109,9 +148,16 @@ class MarketingService:
         image_url: str | None = None, is_active: bool | None = None,
         starts_at: datetime | None = None, ends_at: datetime | None = None,
         max_purchases: int | None = None,
-        game_id: uuid.UUID | str | None = "UNSET"
+        game_id: uuid.UUID | str | None = "UNSET",
+        commit: bool = True,
     ) -> Bundle | None:
-        """Update an existing bundle."""
+        """Update an existing bundle.
+
+        Args:
+            commit: When False, flushes but does not commit — caller is
+                    responsible for committing (e.g. to include audit logs
+                    in the same transaction).
+        """
         bundle = await self.get_bundle_by_id(db, bundle_id)
         if not bundle:
             return None
@@ -163,8 +209,11 @@ class MarketingService:
                 )
                 db.add(bundle_item)
 
-        await db.commit()
-        await db.refresh(bundle)
+        if commit:
+            await db.commit()
+            await db.refresh(bundle)
+        else:
+            await db.flush()
         return bundle
 
     async def delete_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
@@ -175,6 +224,20 @@ class MarketingService:
         await db.delete(bundle)
         await db.commit()
         return True
+
+    async def get_bundles_affected_by_service(
+        self, db: AsyncSession, service_id: uuid.UUID
+    ) -> list[tuple[uuid.UUID, str]]:
+        """Return (id, name) of active bundles containing a given service."""
+        result = await db.execute(
+            select(Bundle.id, Bundle.name)
+            .join(BundleItem, Bundle.id == BundleItem.bundle_id)
+            .where(
+                BundleItem.service_id == service_id,
+                Bundle.is_active == True,
+            )
+        )
+        return list(result.all())
 
     async def get_all_bundles(self, db: AsyncSession) -> list[Bundle]:
         """Get all bundles (including inactive) for admin."""

@@ -1,0 +1,441 @@
+"""Tests for bundle CRUD operations, disabled-service hiding, price validation, and audit logging.
+
+Covers:
+- Bundle create, read, update, delete lifecycle
+- GET /marketing/bundles excludes bundles with disabled component services
+- GET /marketing/bundles includes bundles where all services are active
+- Re-enabling a disabled service makes affected bundle visible again
+- Price validation warning when bundle price >= sum of services
+- Authorization: non-admin users get 403 on all write endpoints
+- Audit log entries for create, update, delete
+"""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app.models.audit import AuditLog, AuditAction
+from app.models.service import Service, ServiceCategory
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_created_service_ids: list[str] = []
+
+
+async def _create_test_service(
+    admin_client, *, name: str | None = None, price_eu: int = 50000, price_us: int = 45000
+) -> dict:
+    """Create a service via API and return its data."""
+    payload = {
+        "name": name or f"Bundle Test Service {uuid.uuid4().hex[:8]}",
+        "category": "MYTHIC_PLUS",
+        "description": "Test service for bundle tests.",
+        "price_eu": price_eu,
+        "price_us": price_us,
+        "price_kr": 0,
+        "price_tw": 0,
+        "is_active": True,
+        "sort_order": 0,
+    }
+    resp = await admin_client.post("/services", json=payload)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    _created_service_ids.append(data["id"])
+    return data
+
+
+def _bundle_payload(service_ids: list[str], **overrides) -> dict:
+    """Return a valid bundle creation payload."""
+    base = {
+        "name": f"Test Bundle {uuid.uuid4().hex[:8]}",
+        "description": "A test bundle for automated testing.",
+        "discount_type": "percentage",
+        "discount_value": 15,
+        "service_items": [{"service_id": sid, "quantity": 1} for sid in service_ids],
+        "price_eu": 80000,
+        "price_us": 72000,
+        "price_kr": 0,
+        "price_tw": 0,
+    }
+    base.update(overrides)
+    return base
+
+
+# ---------------------------------------------------------------------------
+# Create bundle
+# ---------------------------------------------------------------------------
+
+
+class TestCreateBundle:
+    """POST /marketing/bundles — admin-only bundle creation."""
+
+    async def test_create_bundle_success(self, admin_client):
+        """Admin can create a bundle; returns 200 with bundle ID."""
+        svc1 = await _create_test_service(admin_client, name="Bundle Svc A", price_eu=50000)
+        svc2 = await _create_test_service(admin_client, name="Bundle Svc B", price_eu=60000)
+
+        payload = _bundle_payload(
+            [svc1["id"], svc2["id"]],
+            name="My Bundle",
+            price_eu=80000,
+            price_us=72000,
+        )
+        resp = await admin_client.post("/marketing/bundles", json=payload)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "id" in body
+        assert body["message"] == "Bundle created successfully"
+
+    async def test_create_bundle_price_warning(self, admin_client):
+        """Bundle price >= sum of services returns price_warning in response."""
+        svc = await _create_test_service(admin_client, name="Cheap Svc", price_eu=30000)
+
+        payload = _bundle_payload(
+            [svc["id"]],
+            name="Expensive Bundle",
+            price_eu=50000,  # More than the 30000 service
+            price_us=0,
+        )
+        resp = await admin_client.post("/marketing/bundles", json=payload)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "price_warning" in body
+        assert "not less than" in body["price_warning"]["message"]
+
+    async def test_create_bundle_no_warning_when_discounted(self, admin_client):
+        """No price_warning when bundle price < sum of services."""
+        svc = await _create_test_service(admin_client, name="Standard Svc", price_eu=100000)
+
+        payload = _bundle_payload(
+            [svc["id"]],
+            name="Discounted Bundle",
+            price_eu=80000,  # Less than the 100000 service
+        )
+        resp = await admin_client.post("/marketing/bundles", json=payload)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "price_warning" not in body
+
+
+# ---------------------------------------------------------------------------
+# Read bundles
+# ---------------------------------------------------------------------------
+
+
+class TestGetBundles:
+    """GET /marketing/bundles — public active bundles."""
+
+    async def test_get_active_bundles(self, admin_client, client):
+        """Public endpoint returns active bundles with items."""
+        svc = await _create_test_service(admin_client, name="Active Bundle Svc")
+        payload = _bundle_payload([svc["id"]], name="Active Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        assert create_resp.status_code == 200
+        bundle_id = create_resp.json()["id"]
+
+        resp = await client.get("/marketing/bundles")
+        assert resp.status_code == 200
+        bundles = resp.json()["bundles"]
+        ids = [b["id"] for b in bundles]
+        assert bundle_id in ids
+
+    async def test_get_bundle_by_id(self, admin_client, client):
+        """Public single-bundle endpoint returns bundle data."""
+        svc = await _create_test_service(admin_client, name="Detail Svc")
+        payload = _bundle_payload([svc["id"]], name="Detail Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        resp = await client.get(f"/marketing/bundles/{bundle_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["name"] == "Detail Bundle"
+        assert len(body["items"]) == 1
+
+    async def test_admin_get_all_bundles(self, admin_client):
+        """Admin endpoint returns all bundles including inactive."""
+        svc = await _create_test_service(admin_client, name="All Bundles Svc")
+        payload = _bundle_payload([svc["id"]], name="Admin View Bundle")
+        await admin_client.post("/marketing/bundles", json=payload)
+
+        resp = await admin_client.get("/marketing/bundles/all")
+        assert resp.status_code == 200
+        bundles = resp.json()["bundles"]
+        assert len(bundles) > 0
+
+
+# ---------------------------------------------------------------------------
+# Disabled-service auto-hide
+# ---------------------------------------------------------------------------
+
+
+class TestDisabledServiceHiding:
+    """Bundles with disabled component services are hidden from public API."""
+
+    async def test_bundle_hidden_when_service_disabled(self, admin_client, client):
+        """Disabling a service hides bundles containing it from GET /marketing/bundles."""
+        svc = await _create_test_service(admin_client, name="Disable Test Svc")
+        payload = _bundle_payload([svc["id"]], name="Disable Test Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        # Verify bundle is visible
+        resp = await client.get("/marketing/bundles")
+        ids_before = [b["id"] for b in resp.json()["bundles"]]
+        assert bundle_id in ids_before
+
+        # Disable the service
+        await admin_client.put(f"/services/{svc['id']}", json={"is_active": False})
+
+        # Verify bundle is now hidden
+        resp = await client.get("/marketing/bundles")
+        ids_after = [b["id"] for b in resp.json()["bundles"]]
+        assert bundle_id not in ids_after
+
+    async def test_bundle_hidden_from_single_get(self, admin_client, client):
+        """Public GET /marketing/bundles/{id} returns 404 when service is disabled."""
+        svc = await _create_test_service(admin_client, name="Single Get Disable Svc")
+        payload = _bundle_payload([svc["id"]], name="Single Get Disable Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        # Disable the service
+        await admin_client.put(f"/services/{svc['id']}", json={"is_active": False})
+
+        # Public single endpoint should return 404
+        resp = await client.get(f"/marketing/bundles/{bundle_id}")
+        assert resp.status_code == 404
+
+    async def test_bundle_visible_again_when_service_reenabled(self, admin_client, client):
+        """Re-enabling a service makes affected bundle visible again."""
+        svc = await _create_test_service(admin_client, name="Reenable Svc")
+        payload = _bundle_payload([svc["id"]], name="Reenable Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        # Disable then re-enable
+        await admin_client.put(f"/services/{svc['id']}", json={"is_active": False})
+        await admin_client.put(f"/services/{svc['id']}", json={"is_active": True})
+
+        # Bundle should be visible again
+        resp = await client.get("/marketing/bundles")
+        ids = [b["id"] for b in resp.json()["bundles"]]
+        assert bundle_id in ids
+
+    async def test_admin_sees_bundle_with_disabled_service(self, admin_client):
+        """Admin GET /marketing/bundles/all still shows bundles with disabled services."""
+        svc = await _create_test_service(admin_client, name="Admin Still Sees Svc")
+        payload = _bundle_payload([svc["id"]], name="Admin Still Sees Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        # Disable the service
+        await admin_client.put(f"/services/{svc['id']}", json={"is_active": False})
+
+        # Admin endpoint should still include it
+        resp = await admin_client.get("/marketing/bundles/all")
+        ids = [b["id"] for b in resp.json()["bundles"]]
+        assert bundle_id in ids
+
+    async def test_affected_bundles_in_service_disable_response(self, admin_client):
+        """Disabling a service returns affected_bundles in the response."""
+        svc = await _create_test_service(admin_client, name="Affected Info Svc")
+        payload = _bundle_payload([svc["id"]], name="Affected Info Bundle")
+        await admin_client.post("/marketing/bundles", json=payload)
+
+        # Disable the service
+        resp = await admin_client.put(f"/services/{svc['id']}", json={"is_active": False})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "affected_bundles" in body
+        assert len(body["affected_bundles"]) >= 1
+        assert body["affected_bundles"][0]["name"] == "Affected Info Bundle"
+
+
+# ---------------------------------------------------------------------------
+# Update bundle
+# ---------------------------------------------------------------------------
+
+
+class TestUpdateBundle:
+    """PUT /marketing/bundles/{id} — admin-only bundle update."""
+
+    async def test_update_bundle_name(self, admin_client):
+        """Admin can update a bundle's name."""
+        svc = await _create_test_service(admin_client, name="Update Name Svc")
+        payload = _bundle_payload([svc["id"]], name="Original Name")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        resp = await admin_client.put(
+            f"/marketing/bundles/{bundle_id}",
+            json={"name": "Updated Name"}
+        )
+        assert resp.status_code == 200
+
+        # Verify update persisted
+        detail = await admin_client.get("/marketing/bundles/all")
+        found = [b for b in detail.json()["bundles"] if b["id"] == bundle_id]
+        assert found[0]["name"] == "Updated Name"
+
+    async def test_update_bundle_not_found(self, admin_client):
+        """Updating a non-existent bundle returns 404."""
+        fake_id = str(uuid.uuid4())
+        resp = await admin_client.put(
+            f"/marketing/bundles/{fake_id}",
+            json={"name": "Ghost"}
+        )
+        assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Delete bundle
+# ---------------------------------------------------------------------------
+
+
+class TestDeleteBundle:
+    """DELETE /marketing/bundles/{id} — admin-only bundle deletion."""
+
+    async def test_delete_bundle_success(self, admin_client, client):
+        """Admin can delete a bundle; it's removed from catalog."""
+        svc = await _create_test_service(admin_client, name="Delete Test Svc")
+        payload = _bundle_payload([svc["id"]], name="Delete Me Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        resp = await admin_client.delete(f"/marketing/bundles/{bundle_id}")
+        assert resp.status_code == 200
+
+        # Verify it's gone
+        detail = await client.get(f"/marketing/bundles/{bundle_id}")
+        assert detail.status_code == 404
+
+    async def test_delete_bundle_not_found(self, admin_client):
+        """Deleting a non-existent bundle returns 404."""
+        fake_id = str(uuid.uuid4())
+        resp = await admin_client.delete(f"/marketing/bundles/{fake_id}")
+        assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Authorization
+# ---------------------------------------------------------------------------
+
+
+class TestBundleAuth:
+    """Non-admin users get 403 on bundle write endpoints."""
+
+    async def test_customer_cannot_create_bundle(self, customer_client):
+        """Customer gets 403 on POST /marketing/bundles."""
+        resp = await customer_client.post("/marketing/bundles", json={
+            "name": "Hack Bundle",
+            "description": "Should fail",
+            "discount_type": "percentage",
+            "discount_value": 10,
+            "service_items": [],
+            "price_eu": 1000,
+            "price_us": 1000,
+        })
+        assert resp.status_code == 403
+
+    async def test_customer_cannot_update_bundle(self, customer_client):
+        """Customer gets 403 on PUT /marketing/bundles/{id}."""
+        resp = await customer_client.put(
+            f"/marketing/bundles/{uuid.uuid4()}",
+            json={"name": "Hacked"}
+        )
+        assert resp.status_code == 403
+
+    async def test_customer_cannot_delete_bundle(self, customer_client):
+        """Customer gets 403 on DELETE /marketing/bundles/{id}."""
+        resp = await customer_client.delete(f"/marketing/bundles/{uuid.uuid4()}")
+        assert resp.status_code == 403
+
+    async def test_booster_cannot_create_bundle(self, booster_client):
+        """Booster gets 403 on POST /marketing/bundles."""
+        resp = await booster_client.post("/marketing/bundles", json={
+            "name": "Booster Bundle",
+            "description": "Should fail",
+            "discount_type": "percentage",
+            "discount_value": 10,
+            "service_items": [],
+            "price_eu": 1000,
+            "price_us": 1000,
+        })
+        assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Audit logging
+# ---------------------------------------------------------------------------
+
+
+class TestBundleAuditLogs:
+    """Audit log entries are created for bundle CRUD operations."""
+
+    async def test_create_bundle_audit_log(self, admin_client, db_session):
+        """Creating a bundle generates a BUNDLE_CREATED audit log."""
+        svc = await _create_test_service(admin_client, name="Audit Create Svc")
+        payload = _bundle_payload([svc["id"]], name="Audit Create Bundle")
+        resp = await admin_client.post("/marketing/bundles", json=payload)
+        assert resp.status_code == 200
+        bundle_id = resp.json()["id"]
+
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.resource_id == bundle_id,
+                AuditLog.action == AuditAction.BUNDLE_CREATED,
+            )
+        )
+        log = result.scalar_one_or_none()
+        assert log is not None
+        assert log.resource_type == "bundle"
+        assert log.resource_name == "Audit Create Bundle"
+
+    async def test_update_bundle_audit_log(self, admin_client, db_session):
+        """Updating a bundle generates a BUNDLE_UPDATED audit log."""
+        svc = await _create_test_service(admin_client, name="Audit Update Svc")
+        payload = _bundle_payload([svc["id"]], name="Audit Update Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        await admin_client.put(
+            f"/marketing/bundles/{bundle_id}",
+            json={"name": "Audit Updated Bundle"}
+        )
+
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.resource_id == bundle_id,
+                AuditLog.action == AuditAction.BUNDLE_UPDATED,
+            )
+        )
+        log = result.scalar_one_or_none()
+        assert log is not None
+        assert log.details["changes"]["name"]["old"] == "Audit Update Bundle"
+        assert log.details["changes"]["name"]["new"] == "Audit Updated Bundle"
+
+    async def test_delete_bundle_audit_log(self, admin_client, db_session):
+        """Deleting a bundle generates a BUNDLE_DELETED audit log."""
+        svc = await _create_test_service(admin_client, name="Audit Delete Svc")
+        payload = _bundle_payload([svc["id"]], name="Audit Delete Bundle")
+        create_resp = await admin_client.post("/marketing/bundles", json=payload)
+        bundle_id = create_resp.json()["id"]
+
+        await admin_client.delete(f"/marketing/bundles/{bundle_id}")
+
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.resource_id == bundle_id,
+                AuditLog.action == AuditAction.BUNDLE_DELETED,
+            )
+        )
+        log = result.scalar_one_or_none()
+        assert log is not None
+        assert log.resource_name == "Audit Delete Bundle"

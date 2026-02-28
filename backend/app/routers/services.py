@@ -25,6 +25,7 @@ UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
 from app.models.audit import AuditLog, AuditAction
+from app.services.marketing_service import marketing_service
 from app.schemas.service import (
     CategoryResponse,
     ServiceCreate, ServiceUpdate, ServiceResponse,
@@ -286,7 +287,7 @@ async def create_service(
     return ServiceResponse.model_validate(service)
 
 
-@router.put("/{service_id}", response_model=ServiceResponse)
+@router.put("/{service_id}")
 async def update_service(
     service_id: UUID,
     data: ServiceUpdate,
@@ -348,6 +349,19 @@ async def update_service(
     await db.commit()
     await invalidate_services_cache()
 
+    # Check for bundles affected by service disable
+    affected_bundles: list[dict] = []
+    if is_disable:
+        rows = await marketing_service.get_bundles_affected_by_service(db, service_id)
+        if rows:
+            affected_bundles = [{"id": str(r[0]), "name": r[1]} for r in rows]
+            logger.warning(
+                "Disabling service %s affects %d active bundle(s): %s",
+                service_id,
+                len(affected_bundles),
+                [b["name"] for b in affected_bundles],
+            )
+
     # Reload to pick up game relationship changes
     result = await db.execute(
         select(Service)
@@ -356,7 +370,10 @@ async def update_service(
     )
     service = result.scalar_one()
 
-    return ServiceResponse.model_validate(service)
+    response = ServiceResponse.model_validate(service).model_dump(mode="json")
+    if affected_bundles:
+        response["affected_bundles"] = affected_bundles
+    return response
 
 
 @router.delete("/{service_id}")

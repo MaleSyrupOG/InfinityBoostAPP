@@ -103,11 +103,24 @@ export default function ServicesTab() {
       const axiosError = error as { response?: { data?: { detail?: string } } }
       addToast({ type: 'error', title: 'Failed to update service', message: axiosError.response?.data?.detail || 'Unknown error' })
     },
-    onSuccess: async () => {
+    onSuccess: async (response) => {
       setEditingService(null)
       await refetchServices()
       queryClient.invalidateQueries({ queryKey: ['services'] })
-      addToast({ type: 'success', title: 'Service updated' })
+      // Show affected bundles warning if service was disabled
+      const affected = response?.data?.affected_bundles
+      if (affected && affected.length > 0) {
+        const names = affected.map((b: { name: string }) => b.name).join(', ')
+        addToast({
+          type: 'warning',
+          title: `Service disabled — ${affected.length} bundle(s) hidden from catalog`,
+          message: names,
+        })
+        // Refetch bundles to reflect changes
+        await refetchBundles()
+      } else {
+        addToast({ type: 'success', title: 'Service updated' })
+      }
     },
   })
 
@@ -173,11 +186,15 @@ export default function ServicesTab() {
       ends_at?: string
       max_purchases?: number
     }) => marketingApi.createBundle(data),
-    onSuccess: async () => {
+    onSuccess: async (response) => {
       await refetchBundles()
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setIsCreatingBundle(false)
-      addToast({ type: 'success', title: 'Bundle created' })
+      if (response?.data?.price_warning) {
+        addToast({ type: 'warning', title: 'Bundle created with price warning', message: response.data.price_warning.message })
+      } else {
+        addToast({ type: 'success', title: 'Bundle created' })
+      }
     },
     onError: (err: any) => {
       addToast({ type: 'error', title: 'Failed to create bundle', message: err.response?.data?.detail || err.message })
@@ -187,11 +204,15 @@ export default function ServicesTab() {
   const updateBundleMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof marketingApi.updateBundle>[1] }) =>
       marketingApi.updateBundle(id, data),
-    onSuccess: async () => {
+    onSuccess: async (response) => {
       await refetchBundles()
       queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setEditingBundle(null)
-      addToast({ type: 'success', title: 'Bundle updated' })
+      if (response?.data?.price_warning) {
+        addToast({ type: 'warning', title: 'Bundle updated with price warning', message: response.data.price_warning.message })
+      } else {
+        addToast({ type: 'success', title: 'Bundle updated' })
+      }
     },
     onError: (err: any) => {
       addToast({ type: 'error', title: 'Failed to update bundle', message: err.response?.data?.detail || err.message })
@@ -986,6 +1007,11 @@ export default function ServicesTab() {
               <input type="number" name="max_purchases" className="input" defaultValue="0" />
             </div>
           )}
+          {/* Price validation hint */}
+          <div className="text-xs text-gray-500 bg-wow-accent/20 rounded p-2">
+            Tip: Bundle price should be less than the sum of included service prices to offer a real discount.
+            The backend will warn if bundle price is not a discount for any region.
+          </div>
           <div>
             <label className="block text-sm mb-1">Included Services</label>
             <div className="bg-wow-accent rounded p-3 max-h-64 overflow-y-auto">

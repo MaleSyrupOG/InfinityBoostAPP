@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckCircle, AlertCircle, X } from 'lucide-react'
+import { CheckCircle, AlertCircle, AlertTriangle, X } from 'lucide-react'
 import { ToastContext, type Toast } from './useToast'
 
 const MAX_TOASTS = 3
@@ -14,12 +14,17 @@ function ToastCard({
   toast: Toast
   onRemove: (id: string) => void
 }) {
-  const isSuccess = toast.type === 'success'
-  const Icon = isSuccess ? CheckCircle : AlertCircle
+  const Icon = toast.type === 'success'
+    ? CheckCircle
+    : toast.type === 'warning'
+      ? AlertTriangle
+      : AlertCircle
 
-  const bgClass = isSuccess
+  const bgClass = toast.type === 'success'
     ? 'bg-green-900/90 border-green-700 text-green-200'
-    : 'bg-red-900/90 border-red-700 text-red-200'
+    : toast.type === 'warning'
+      ? 'bg-yellow-900/90 border-yellow-700 text-yellow-200'
+      : 'bg-red-900/90 border-red-700 text-red-200'
 
   return (
     <div
@@ -96,8 +101,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           input = { ...input, message: 'An error occurred' }
         }
       }
+      const WARNING_DURATION_MS = 6000
       const duration =
-        input.type === 'success' ? SUCCESS_DURATION_MS : ERROR_DURATION_MS
+        input.type === 'success' ? SUCCESS_DURATION_MS
+        : input.type === 'warning' ? WARNING_DURATION_MS
+        : ERROR_DURATION_MS
 
       setToasts((prev) => {
         let next = [...prev]
