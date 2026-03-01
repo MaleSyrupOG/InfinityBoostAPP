@@ -16,6 +16,20 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+class ActorType(str, enum.Enum):
+    """Who performed a state transition."""
+    CUSTOMER = "customer"
+    BOOSTER = "booster"
+    ADMIN = "admin"
+    SYSTEM = "system"
+
+
+class TransitionType(str, enum.Enum):
+    """What kind of state transition occurred."""
+    STATUS = "status"   # OrderStatus change
+    STEP = "step"       # BoostStep change
+
+
 class OrderStatus(str, enum.Enum):
     PENDING = "pending"          # Waiting for payment
     CONFIRMED = "confirmed"      # Payment received, waiting for booster
@@ -208,6 +222,9 @@ class Order(Base):
     roll_winner: Mapped["User | None"] = relationship(
         "User", foreign_keys=[roll_winner_id]
     )
+    transition_history: Mapped[list["OrderTransitionHistory"]] = relationship(
+        "OrderTransitionHistory", back_populates="order", cascade="all, delete-orphan"
+    )
 
     @property
     def is_paid(self) -> bool:
@@ -292,6 +309,46 @@ class OrderRoll(Base):
 
     def __repr__(self):
         return f"<OrderRoll order={self.order_id} booster={self.booster_id} roll={self.roll_value}>"
+
+
+class OrderTransitionHistory(Base):
+    """Records every state transition (status or step) on an order."""
+    __tablename__ = "order_transition_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    transition_type: Mapped[TransitionType] = mapped_column(
+        Enum(TransitionType, name="transitiontype", create_type=False)
+    )
+    from_value: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    to_value: Mapped[str] = mapped_column(String(50))
+    actor_type: Mapped[ActorType] = mapped_column(
+        Enum(ActorType, name="actortype", create_type=False)
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_override: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_utc_now_naive, index=True
+    )
+
+    # Relationships
+    order: Mapped["Order"] = relationship("Order", back_populates="transition_history")
+    actor: Mapped["User | None"] = relationship("User", foreign_keys=[actor_id])
+
+    @property
+    def actor_display_name(self) -> str | None:
+        """Proxy actor display name from the User relationship."""
+        return self.actor.discord_username if self.actor else None
+
+    def __repr__(self):
+        return f"<OrderTransitionHistory {self.transition_type.value}: {self.from_value}→{self.to_value}>"
 
 
 # Import at bottom to avoid circular imports

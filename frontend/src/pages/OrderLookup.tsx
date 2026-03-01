@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { ordersApi, customerApi, Order } from '../services/api'
+import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import GroupComposition from '../components/GroupComposition'
+import OrderProgressTracker from '../components/OrderProgressTracker'
 import OrderTimeline from '../components/OrderTimeline'
 import LiveTracker from '../components/LiveTracker'
 import ScreenshotGallery from '../components/ScreenshotGallery'
@@ -59,6 +60,13 @@ function OrderLookup() {
   })
 
   const hasReview = hasReviewData?.data?.has_review ?? false
+
+  const { data: historyData } = useQuery({
+    queryKey: ['order-history', order?.id],
+    queryFn: () => ordersApi.getHistory(order!.id),
+    enabled: !!order && isAuthenticated,
+  })
+  const transitionHistory: OrderTransitionHistory[] = historyData?.data || []
 
   const lookupOrder = useMutation({
     mutationFn: (num: string) => ordersApi.lookup(num),
@@ -203,50 +211,9 @@ function OrderLookup() {
               </span>
             </div>
 
-            {/* Progress Bar */}
+            {/* Progress Tracker */}
             <div className="mb-6 sm:mb-8">
-              <div className="flex justify-between mb-2">
-                {['pending', 'confirmed', 'in_progress', 'completed'].map((step, index) => {
-                  const steps = ['pending', 'confirmed', 'in_progress', 'completed']
-                  const currentIndex = steps.indexOf(order.status)
-                  const isActive = index <= currentIndex
-                  const isCurrent = step === order.status
-
-                  return (
-                    <div
-                      key={step}
-                      className={`flex flex-col items-center ${
-                        isActive ? 'text-wow-gold' : 'text-gray-600'
-                      }`}
-                    >
-                      <div
-                        className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs sm:text-sm font-bold ${
-                          isActive ? 'bg-wow-gold text-black' : 'bg-gray-700'
-                        } ${isCurrent ? 'ring-2 ring-wow-gold ring-offset-2 ring-offset-wow-card' : ''}`}
-                      >
-                        {index + 1}
-                      </div>
-                      <span className="text-xs mt-1 hidden sm:block">
-                        {statusConfig[step as keyof typeof statusConfig].label.split(' ')[0]}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-              <div className="h-2 bg-gray-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-wow-gold transition-all duration-500"
-                  style={{
-                    width: `${
-                      (['pending', 'confirmed', 'in_progress', 'completed'].indexOf(
-                        order.status
-                      ) +
-                        1) *
-                      25
-                    }%`,
-                  }}
-                />
-              </div>
+              <OrderProgressTracker order={order} history={transitionHistory} />
             </div>
 
             {/* Order Info */}

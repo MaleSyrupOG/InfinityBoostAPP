@@ -11,9 +11,10 @@ import secrets
 from app.config import get_settings
 from app.database import get_db
 from app.errors import validate_enum
-from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep
+from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
+from app.services.state_machine import execute_step_transition
 from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES, BOOSTER_EARNINGS_RATE
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
@@ -807,13 +808,14 @@ async def update_bot_order_tracking(
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Order is not in progress")
 
-    # Update step
-    order.current_step = BoostStep(data.step)
-    order.step_updated_at = _utc_now_naive()
-
-    # If step is "in_progress" and started_at is not set, set it
-    if data.step == "in_progress" and not order.started_at:
-        order.started_at = _utc_now_naive()
+    # Update step via state machine (validates + records history + timestamps)
+    await execute_step_transition(
+        db=db,
+        order=order,
+        new_step=BoostStep(data.step),
+        actor_type=ActorType.BOOSTER,
+        actor_id=order.booster_id,
+    )
 
     await db.commit()
 

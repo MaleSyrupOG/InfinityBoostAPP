@@ -64,6 +64,9 @@ class AuditAction(str, enum.Enum):
     WEBHOOK_CREATED = "webhook_created"
     WEBHOOK_DELETED = "webhook_deleted"
 
+    # Override actions
+    OVERRIDE_STATUS = "override_status"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

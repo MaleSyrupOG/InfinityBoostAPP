@@ -1,0 +1,213 @@
+import type { Order, OrderTransitionHistory } from '../services/api'
+
+interface ProgressStage {
+  key: string
+  label: string
+  isCompleted: boolean
+  isCurrent: boolean
+  timestamp: string | null
+}
+
+const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: string }[] = [
+  { key: 'pending', label: 'Pending Payment', matchStatus: 'pending' },
+  { key: 'confirmed', label: 'Payment Confirmed', matchStatus: 'confirmed' },
+  { key: 'rolling', label: 'Finding Booster', matchStatus: 'rolling' },
+  { key: 'assigned', label: 'Booster Assigned', matchStep: 'waiting' },
+  { key: 'preparing', label: 'Preparing', matchStep: 'preparing' },
+  { key: 'active', label: 'In Progress', matchStep: 'in_progress' },
+  { key: 'final', label: 'Final Stage', matchStep: 'final_stage' },
+  { key: 'wrapping', label: 'Wrapping Up', matchStep: 'wrapping_up' },
+  { key: 'waiting_completion', label: 'Awaiting Completion', matchStep: 'waiting_completion' },
+  { key: 'completed', label: 'Completed', matchStatus: 'completed' },
+]
+
+function getTimestamp(
+  stage: typeof STAGES[number],
+  history: OrderTransitionHistory[],
+): string | null {
+  for (const record of history) {
+    if (stage.matchStatus && record.transition_type === 'status' && record.to_value === stage.matchStatus) {
+      return record.created_at
+    }
+    if (stage.matchStep && record.transition_type === 'step' && record.to_value === stage.matchStep) {
+      return record.created_at
+    }
+  }
+  return null
+}
+
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso)
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressStage[] {
+  const hasRolling = history.some(
+    (h) => h.transition_type === 'status' && h.to_value === 'rolling',
+  )
+
+  const filteredStages = STAGES.filter((s) => {
+    if (s.key === 'rolling' && !hasRolling) return false
+    return true
+  })
+
+  const isCancelled = order.status === 'cancelled'
+  const isCompleted = order.status === 'completed'
+
+  // Determine the current stage index
+  let currentIndex = -1
+  for (let i = filteredStages.length - 1; i >= 0; i--) {
+    const stage = filteredStages[i]
+    if (stage.matchStatus === order.status) {
+      currentIndex = i
+      break
+    }
+    if (stage.matchStep && order.status === 'in_progress') {
+      if (stage.matchStep === order.current_step) {
+        currentIndex = i
+        break
+      }
+    }
+  }
+
+  // If status is in_progress but no step match, fall back to assigned stage
+  if (currentIndex === -1 && order.status === 'in_progress') {
+    currentIndex = filteredStages.findIndex((s) => s.key === 'assigned')
+  }
+
+  const completedIndex = filteredStages.findIndex((s) => s.key === 'completed')
+
+  return filteredStages.map((stage, i) => {
+    const timestamp = getTimestamp(stage, history)
+    return {
+      key: stage.key,
+      label: stage.label,
+      isCompleted: isCancelled
+        ? false
+        : isCompleted
+          ? i <= completedIndex
+          : i < currentIndex,
+      isCurrent: !isCancelled && !isCompleted && i === currentIndex,
+      timestamp,
+    }
+  })
+}
+
+interface OrderProgressTrackerProps {
+  order: Order
+  history: OrderTransitionHistory[]
+  compact?: boolean
+}
+
+export default function OrderProgressTracker({ order, history, compact }: OrderProgressTrackerProps) {
+  const stages = buildStages(order, history)
+  const isCancelled = order.status === 'cancelled'
+
+  if (isCancelled) {
+    return (
+      <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
+        <span className="text-red-400 font-semibold">Order Cancelled</span>
+      </div>
+    )
+  }
+
+  if (compact) {
+    return (
+      <div role="list" className="space-y-2">
+        {stages.map((stage) => (
+          <div
+            key={stage.key}
+            role="listitem"
+            aria-current={stage.isCurrent ? 'step' : undefined}
+            className="flex items-center gap-3"
+          >
+            <div
+              className={`w-3 h-3 rounded-full flex-shrink-0 ${
+                stage.isCompleted
+                  ? 'bg-wow-gold'
+                  : stage.isCurrent
+                    ? 'bg-wow-gold animate-pulse'
+                    : 'bg-gray-600'
+              }`}
+            />
+            <div className="flex-1 min-w-0">
+              <span
+                className={`text-sm ${
+                  stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
+                }`}
+              >
+                {stage.label}
+              </span>
+            </div>
+            {stage.timestamp && (
+              <time dateTime={stage.timestamp} className="text-xs text-gray-500 flex-shrink-0">
+                {formatTimestamp(stage.timestamp)}
+              </time>
+            )}
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <div role="list" className="flex flex-col md:flex-row items-start md:items-center gap-1 md:gap-0 w-full">
+      {stages.map((stage, i) => (
+        <div
+          key={stage.key}
+          role="listitem"
+          aria-current={stage.isCurrent ? 'step' : undefined}
+          className="flex items-center gap-1 md:flex-1 md:flex-col md:gap-2"
+        >
+          <div className="flex items-center md:w-full">
+            {/* Connector line (before) */}
+            {i > 0 && (
+              <div
+                className={`hidden md:block flex-1 h-0.5 ${
+                  stage.isCompleted || stage.isCurrent ? 'bg-wow-gold' : 'bg-gray-700'
+                }`}
+              />
+            )}
+            {/* Stage dot */}
+            <div
+              className={`w-4 h-4 rounded-full flex-shrink-0 border-2 ${
+                stage.isCompleted
+                  ? 'bg-wow-gold border-wow-gold'
+                  : stage.isCurrent
+                    ? 'bg-transparent border-wow-gold animate-pulse'
+                    : 'bg-transparent border-gray-600'
+              }`}
+            />
+            {/* Connector line (after) */}
+            {i < stages.length - 1 && (
+              <div
+                className={`hidden md:block flex-1 h-0.5 ${
+                  stage.isCompleted ? 'bg-wow-gold' : 'bg-gray-700'
+                }`}
+              />
+            )}
+          </div>
+          <div className="md:text-center md:w-full">
+            <div
+              className={`text-xs font-medium leading-tight ${
+                stage.isCompleted || stage.isCurrent ? 'text-white' : 'text-gray-500'
+              }`}
+            >
+              {stage.label}
+            </div>
+            {stage.timestamp && (
+              <time dateTime={stage.timestamp} className="text-[10px] text-gray-500 block">
+                {formatTimestamp(stage.timestamp)}
+              </time>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

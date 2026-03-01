@@ -1,7 +1,7 @@
 from pydantic import BaseModel, ConfigDict, field_validator
 from uuid import UUID
 from datetime import datetime
-from app.models.order import OrderStatus, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
+from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
 from app.schemas.user import UserResponse
 from app.schemas.service import ServiceResponse
 from app.validation import sanitize_string, validate_wow_name, validate_dict_size
@@ -88,6 +88,41 @@ class RejectPaymentRequest(BaseModel):
         return v
 
 
+class OverrideStatusRequest(BaseModel):
+    """Request body for admin status override."""
+    model_config = ConfigDict()  # strict=True removed: FastAPI JSON body parsing sends strings, strict mode rejects string-to-Enum coercion
+
+    status: OrderStatus
+    reason: str
+
+    @field_validator('reason')
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Override reason is required")
+        if len(v) > 500:
+            raise ValueError("Override reason must be 500 characters or fewer")
+        return v
+
+
+class OrderTransitionHistoryResponse(BaseModel):
+    """Response schema for a single transition history record."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_id: UUID
+    transition_type: TransitionType
+    from_value: str | None = None
+    to_value: str
+    actor_type: ActorType
+    actor_id: UUID | None = None
+    actor_display_name: str | None = None
+    reason: str | None = None
+    is_override: bool = False
+    created_at: datetime
+
+
 class OrderRollResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -142,6 +177,8 @@ class OrderResponse(OrderBase):
     assembly_status: AssemblyStatus | None = None
     required_boosters: int = 1
     role_template_override: dict | None = None
+    # Boost step tracking
+    current_step: BoostStep | None = None
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None

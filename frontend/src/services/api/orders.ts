@@ -50,7 +50,25 @@ export interface Order {
   // Multi-booster assembly fields
   assembly_status: 'assembling' | 'ready' | 'in_progress' | 'completed' | null
   required_boosters: number
+  current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
   order_boosters?: OrderBooster[]
+}
+
+export type TransitionType = 'status' | 'step'
+export type ActorType = 'customer' | 'booster' | 'admin' | 'system'
+
+export interface OrderTransitionHistory {
+  id: string
+  order_id: string
+  transition_type: TransitionType
+  from_value: string | null
+  to_value: string
+  actor_type: ActorType
+  actor_id: string | null
+  actor_display_name: string | null
+  reason: string | null
+  is_override: boolean
+  created_at: string
 }
 
 export interface CreateOrderData {
@@ -94,4 +112,6 @@ export const ordersApi = {
   submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
   // Multi-booster assembly
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
+  // Transition history
+  getHistory: (id: string) => api.get(`/orders/${id}/history`),
 }

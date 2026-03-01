@@ -1,0 +1,199 @@
+"""Order state machine: validates transitions, records history, updates status/step."""
+
+import uuid
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from app.models.order import (
+    Order,
+    OrderStatus,
+    BoostStep,
+    ActorType,
+    TransitionType,
+    OrderTransitionHistory,
+    _utc_now_naive,
+)
+
+
+ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
+    OrderStatus.PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
+    OrderStatus.CONFIRMED: [OrderStatus.ROLLING, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED],
+    OrderStatus.ROLLING: [OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS],
+    OrderStatus.IN_PROGRESS: [OrderStatus.COMPLETED, OrderStatus.CANCELLED],
+    OrderStatus.COMPLETED: [],
+    OrderStatus.CANCELLED: [],
+}
+
+ALLOWED_STEP_TRANSITIONS: dict[BoostStep | None, list[BoostStep]] = {
+    None: [BoostStep.WAITING],
+    BoostStep.WAITING: [BoostStep.PREPARING],
+    BoostStep.PREPARING: [BoostStep.IN_PROGRESS],
+    BoostStep.IN_PROGRESS: [BoostStep.FINAL_STAGE],
+    BoostStep.FINAL_STAGE: [BoostStep.WRAPPING_UP],
+    BoostStep.WRAPPING_UP: [BoostStep.WAITING_COMPLETION],
+    BoostStep.WAITING_COMPLETION: [BoostStep.COMPLETED],
+    BoostStep.COMPLETED: [],
+}
+
+
+def validate_status_transition(
+    from_status: OrderStatus,
+    to_status: OrderStatus,
+    is_override: bool = False,
+) -> None:
+    """Raise HTTPException(400) if the status transition is invalid.
+
+    Admin overrides bypass validation entirely.
+    """
+    if is_override:
+        return
+
+    allowed = ALLOWED_STATUS_TRANSITIONS.get(from_status, [])
+    if to_status not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status transition: {from_status.value} → {to_status.value}",
+        )
+
+
+def validate_step_transition(
+    from_step: BoostStep | None,
+    to_step: BoostStep,
+) -> None:
+    """Raise HTTPException(400) if the step transition is invalid."""
+    allowed = ALLOWED_STEP_TRANSITIONS.get(from_step, [])
+    if to_step not in allowed:
+        from_label = from_step.value if from_step else "None"
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid step transition: {from_label} → {to_step.value}",
+        )
+
+
+async def record_transition(
+    db: AsyncSession,
+    order_id: uuid.UUID,
+    transition_type: TransitionType,
+    from_value: str | None,
+    to_value: str,
+    actor_type: ActorType,
+    actor_id: uuid.UUID | None,
+    reason: str | None = None,
+    is_override: bool = False,
+) -> OrderTransitionHistory:
+    """Create an OrderTransitionHistory record."""
+    record = OrderTransitionHistory(
+        order_id=order_id,
+        transition_type=transition_type,
+        from_value=from_value,
+        to_value=to_value,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        reason=reason,
+        is_override=is_override,
+    )
+    db.add(record)
+    return record
+
+
+async def execute_status_transition(
+    db: AsyncSession,
+    order: Order,
+    new_status: OrderStatus,
+    actor_type: ActorType,
+    actor_id: uuid.UUID | None,
+    reason: str | None = None,
+    is_override: bool = False,
+) -> Order:
+    """Validate status transition, record history, update order.
+
+    Handles started_at / completed_at timestamp updates.
+    Business logic (gold_paid, webhooks, etc.) stays in the endpoint handler.
+    """
+    old_status = order.status
+
+    validate_status_transition(old_status, new_status, is_override=is_override)
+
+    await record_transition(
+        db=db,
+        order_id=order.id,
+        transition_type=TransitionType.STATUS,
+        from_value=old_status.value,
+        to_value=new_status.value,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        reason=reason,
+        is_override=is_override,
+    )
+
+    order.status = new_status
+
+    now = _utc_now_naive()
+    if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
+        order.started_at = now
+    elif new_status == OrderStatus.COMPLETED and order.completed_at is None:
+        order.completed_at = now
+
+    # Clear stale timestamps when admin overrides backward
+    if is_override:
+        if new_status in (OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING):
+            order.completed_at = None
+            order.started_at = None
+            order.current_step = None
+        elif new_status == OrderStatus.IN_PROGRESS:
+            order.completed_at = None
+
+    return order
+
+
+async def execute_step_transition(
+    db: AsyncSession,
+    order: Order,
+    new_step: BoostStep,
+    actor_type: ActorType,
+    actor_id: uuid.UUID | None,
+) -> Order:
+    """Validate step transition, record history, update order.
+
+    Sets step_updated_at. Also sets started_at if transitioning to IN_PROGRESS
+    and started_at is not yet set (preserves existing logic).
+    """
+    old_step = order.current_step
+
+    validate_step_transition(old_step, new_step)
+
+    from_value = old_step.value if old_step else None
+    await record_transition(
+        db=db,
+        order_id=order.id,
+        transition_type=TransitionType.STEP,
+        from_value=from_value,
+        to_value=new_step.value,
+        actor_type=actor_type,
+        actor_id=actor_id,
+    )
+
+    order.current_step = new_step
+    now = _utc_now_naive()
+    order.step_updated_at = now
+
+    if new_step == BoostStep.IN_PROGRESS and order.started_at is None:
+        order.started_at = now
+
+    return order
+
+
+async def get_transition_history(
+    db: AsyncSession,
+    order_id: uuid.UUID,
+) -> list[OrderTransitionHistory]:
+    """Return ordered transition history for an order."""
+    result = await db.execute(
+        select(OrderTransitionHistory)
+        .options(selectinload(OrderTransitionHistory.actor))
+        .where(OrderTransitionHistory.order_id == order_id)
+        .order_by(OrderTransitionHistory.created_at.asc())
+    )
+    return list(result.scalars().all())

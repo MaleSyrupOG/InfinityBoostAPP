@@ -19,10 +19,12 @@ from app.middleware import rate_limit_uploads
 from app.database import get_db
 from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, BoostStep
+from app.models.order import Order, OrderStatus, BoostStep, ActorType
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.services.auth import get_current_user
+from app.services.state_machine import execute_step_transition, record_transition
+from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
 
 _settings = get_settings()
@@ -306,6 +308,17 @@ async def reorder_from_favorite(
         notes=notes
     )
     db.add(order)
+    await db.flush()  # Assign order.id before recording transition
+
+    await record_transition(
+        db=db,
+        order_id=order.id,
+        transition_type=TransitionType.STATUS,
+        from_value=None,
+        to_value=OrderStatus.PENDING.value,
+        actor_type=ActorType.CUSTOMER,
+        actor_id=user.id,
+    )
 
     # Update favorite usage stats
     favorite.times_used += 1
@@ -394,13 +407,15 @@ async def update_order_tracking(
     if order.booster_id != user.id and user.role != UserRole.ADMIN:
         raise HTTPException(status_code=403, detail="Only assigned booster or admin can update tracking")
 
-    # Update step
-    order.current_step = BoostStep(data.step)
-    order.step_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
-
-    # If step is "in_progress" and started_at is not set, set it
-    if data.step == "in_progress" and not order.started_at:
-        order.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    # Update step via state machine (validates + records history + timestamps)
+    actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+    await execute_step_transition(
+        db=db,
+        order=order,
+        new_step=BoostStep(data.step),
+        actor_type=actor_type,
+        actor_id=user.id,
+    )
 
     await db.commit()
 

@@ -2,11 +2,12 @@ import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
-import { ordersApi, adminApi, operationsApi, Order, User } from '../../services/api'
+import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
+import OrderProgressTracker from '../../components/OrderProgressTracker'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
-import { ArrowLeft, UserPlus, CheckCircle, XCircle, CreditCard } from 'lucide-react'
+import { ArrowLeft, UserPlus, CheckCircle, XCircle, CreditCard, Shield } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -21,66 +22,6 @@ function formatOrderPrice(order: Order): string {
 
 function isMultiBoosterOrder(order: Order): boolean {
   return (order.required_boosters ?? 1) > 1
-}
-
-// ---------------------------------------------------------------------------
-// Timeline
-// ---------------------------------------------------------------------------
-
-interface TimelineStep {
-  label: string
-  timestamp: string | null
-  active: boolean
-  completed: boolean
-  cancelled?: boolean
-}
-
-function buildTimeline(order: Order): TimelineStep[] {
-  const steps: TimelineStep[] = [
-    {
-      label: 'Created',
-      timestamp: order.created_at,
-      active: order.status === 'pending',
-      completed: true,
-    },
-    {
-      label: 'Confirmed',
-      timestamp: order.status !== 'pending' && order.status !== 'cancelled' ? order.updated_at : null,
-      active: order.status === 'confirmed',
-      completed: ['confirmed', 'rolling', 'in_progress', 'completed'].includes(order.status),
-    },
-    {
-      label: 'Assigned',
-      timestamp: order.booster_id ? order.updated_at : null,
-      active: order.status === 'rolling',
-      completed: ['in_progress', 'completed'].includes(order.status) && !!order.booster_id,
-    },
-    {
-      label: 'In Progress',
-      timestamp: order.status === 'in_progress' || order.status === 'completed' ? order.updated_at : null,
-      active: order.status === 'in_progress',
-      completed: order.status === 'completed',
-    },
-  ]
-
-  if (order.status === 'cancelled') {
-    steps.push({
-      label: 'Cancelled',
-      timestamp: order.updated_at,
-      active: true,
-      completed: false,
-      cancelled: true,
-    })
-  } else {
-    steps.push({
-      label: 'Completed',
-      timestamp: order.completed_at,
-      active: false,
-      completed: order.status === 'completed',
-    })
-  }
-
-  return steps
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +72,10 @@ export default function OrderDetail() {
   const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
   const [showRejectForm, setShowRejectForm] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
+  const [showOverrideForm, setShowOverrideForm] = useState(false)
+  const [overrideStatus, setOverrideStatus] = useState('')
+  const [overrideReason, setOverrideReason] = useState('')
+  const [overrideConfirmPending, setOverrideConfirmPending] = useState(false)
 
   // -------------------------------------------------------------------------
   // Queries
@@ -159,6 +104,13 @@ export default function OrderDetail() {
     enabled: !!id && showAssignForm,
   })
 
+  const { data: historyData } = useQuery({
+    queryKey: ['order-history', id],
+    queryFn: () => ordersApi.getHistory(id!),
+    enabled: !!id && !!order,
+  })
+  const transitionHistory: OrderTransitionHistory[] = historyData?.data || []
+
   // -------------------------------------------------------------------------
   // Cross-page invalidation
   // -------------------------------------------------------------------------
@@ -167,6 +119,7 @@ export default function OrderDetail() {
     queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
     queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
     queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    queryClient.invalidateQueries({ queryKey: ['order-history', id] })
   }
 
   // -------------------------------------------------------------------------
@@ -246,6 +199,22 @@ export default function OrderDetail() {
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Reject payment failed', message: error.message })
+    },
+  })
+
+  const overrideStatusMutation = useMutation({
+    mutationFn: ({ orderId, status, reason }: { orderId: string; status: string; reason: string }) =>
+      adminApi.overrideOrderStatus(orderId, status, reason),
+    onSuccess: () => {
+      invalidateAll()
+      setShowOverrideForm(false)
+      setOverrideStatus('')
+      setOverrideReason('')
+      setOverrideConfirmPending(false)
+      addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Override failed', message: error.message })
     },
   })
 
@@ -387,53 +356,22 @@ export default function OrderDetail() {
                 Cancel
               </button>
             )}
+            <button
+              onClick={() => setShowOverrideForm(!showOverrideForm)}
+              className="text-sm border border-orange-500 text-orange-400 px-4 py-2 rounded font-medium hover:bg-orange-500/20 transition-colors flex items-center gap-1.5"
+            >
+              <Shield size={14} />
+              Override Status
+            </button>
           </div>
         </div>
 
         {/* Main content grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left column: Timeline */}
+          {/* Left column: Progress Tracker */}
           <div className="card p-5">
-            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Timeline</h2>
-            <div className="space-y-0">
-              {buildTimeline(order).map((step, idx, arr) => {
-                const isLast = idx === arr.length - 1
-                return (
-                  <div key={step.label} className="flex gap-3">
-                    <div className="flex flex-col items-center">
-                      <div
-                        className={`w-3 h-3 rounded-full shrink-0 mt-0.5 ${
-                          step.cancelled
-                            ? 'bg-red-400'
-                            : step.completed
-                              ? 'bg-green-400'
-                              : step.active
-                                ? 'bg-blue-400 animate-pulse'
-                                : 'bg-gray-600'
-                        }`}
-                      />
-                      {!isLast && (
-                        <div className={`w-0.5 flex-1 min-h-[28px] ${step.completed ? 'bg-green-400/40' : 'bg-gray-700'}`} />
-                      )}
-                    </div>
-                    <div className="pb-5">
-                      <p className={`text-sm font-medium ${
-                        step.cancelled
-                          ? 'text-red-400'
-                          : step.completed || step.active
-                            ? 'text-white'
-                            : 'text-gray-500'
-                      }`}>
-                        {step.label}
-                      </p>
-                      {step.timestamp && (
-                        <p className="text-xs text-gray-500 mt-0.5">{formatDate(step.timestamp)}</p>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Progress</h2>
+            <OrderProgressTracker order={order} history={transitionHistory} compact />
           </div>
 
           {/* Center column: Details + Financials */}
@@ -685,6 +623,86 @@ export default function OrderDetail() {
           </div>
         )}
 
+        {/* Inline Override Status Form */}
+        {showOverrideForm && order && (
+          <div className="card p-5 border border-orange-500/30">
+            <h2 className="text-sm font-semibold text-orange-400 uppercase tracking-wider mb-4">Override Order Status</h2>
+            <p className="text-xs text-gray-400 mb-4">
+              Admin override bypasses normal transition validation. A reason is required and will be recorded in the audit log.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (overrideStatus && overrideReason.trim()) {
+                  setOverrideConfirmPending(true)
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label htmlFor="override-status" className="block text-xs text-gray-400 mb-1">
+                  Target Status
+                </label>
+                <select
+                  id="override-status"
+                  aria-label="Target status"
+                  aria-required="true"
+                  value={overrideStatus}
+                  onChange={(e) => setOverrideStatus(e.target.value)}
+                  className="input w-full"
+                  required
+                >
+                  <option value="">Select status...</option>
+                  {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
+                    .filter((s) => s !== order.status)
+                    .map((s) => (
+                      <option key={s} value={s}>
+                        {statusConfig[s]?.label ?? s}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="override-reason" className="block text-xs text-gray-400 mb-1">
+                  Reason (required, max 500 characters)
+                </label>
+                <textarea
+                  id="override-reason"
+                  aria-label="Override reason"
+                  aria-required="true"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  className="input w-full"
+                  placeholder="Explain why this override is necessary..."
+                  required
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOverrideForm(false)
+                    setOverrideStatus('')
+                    setOverrideReason('')
+                  }}
+                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!overrideStatus || !overrideReason.trim()}
+                  className="text-sm bg-orange-600 hover:bg-orange-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+                >
+                  Override Status
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         {/* Inline Assign Booster Form */}
         {showAssignForm && order && (
           <div className="card p-5">
@@ -815,6 +833,26 @@ export default function OrderDetail() {
         variant="danger"
         requireConfirmText="CANCEL"
         isPending={cancelOrderMutation.isPending}
+      />
+
+      {/* Override Status Confirmation */}
+      <ConfirmAction
+        isOpen={overrideConfirmPending}
+        onConfirm={() => {
+          if (order && overrideStatus && overrideReason.trim()) {
+            overrideStatusMutation.mutate({
+              orderId: order.id,
+              status: overrideStatus,
+              reason: overrideReason.trim(),
+            })
+          }
+        }}
+        onCancel={() => setOverrideConfirmPending(false)}
+        title="Override Order Status"
+        message={`Override order ${order?.order_number ?? ''} from "${statusConfig[order?.status ?? '']?.label ?? order?.status}" to "${statusConfig[overrideStatus]?.label ?? overrideStatus}"? This bypasses normal transition validation.`}
+        confirmLabel="Confirm Override"
+        variant="warning"
+        isPending={overrideStatusMutation.isPending}
       />
     </>
   )

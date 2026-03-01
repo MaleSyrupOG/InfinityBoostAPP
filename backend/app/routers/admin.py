@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
@@ -22,8 +22,9 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, RejectPaymentRequest
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, RejectPaymentRequest, OverrideStatusRequest
 from app.services.auth import get_admin_user
+from app.services.state_machine import execute_status_transition
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
@@ -154,8 +155,13 @@ async def assign_booster(
             await AssemblyService().begin_assembly(db, order)
             # Stay in CONFIRMED -- don't go to IN_PROGRESS until group ready
         else:
-            order.status = OrderStatus.IN_PROGRESS
-            order.started_at = _utc_now_naive()
+            await execute_status_transition(
+                db=db,
+                order=order,
+                new_status=OrderStatus.IN_PROGRESS,
+                actor_type=ActorType.ADMIN,
+                actor_id=admin.id,
+            )
 
     await db.commit()
 
@@ -822,7 +828,14 @@ async def approve_assembly(
             )
         )
 
-    await service.transition_assembly(db, order, AssemblyStatus.IN_PROGRESS)
+    order.assembly_status = AssemblyStatus.IN_PROGRESS
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=OrderStatus.IN_PROGRESS,
+        actor_type=ActorType.ADMIN,
+        actor_id=admin.id,
+    )
     await db.commit()
 
     return {
@@ -946,9 +959,15 @@ async def confirm_order_payment(
     if order.payment_submitted_at is None:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
 
-    # Advance order
+    # Advance order via state machine (validates + records history)
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=OrderStatus.CONFIRMED,
+        actor_type=ActorType.ADMIN,
+        actor_id=admin.id,
+    )
     order.gold_paid = order.total_gold
-    order.status = OrderStatus.CONFIRMED
     order.payment_rejection_reason = None
 
     # Audit log
@@ -969,17 +988,17 @@ async def confirm_order_payment(
     )
     db.add(audit)
 
-    await db.flush()
-    await db.refresh(order)
-    response = OrderResponse.model_validate(order)
-
-    # Capture relationship values before commit — accessing relationships
-    # after commit() triggers implicit lazy loading which raises
-    # MissingGreenlet in async context.
+    # Capture relationship values before flush/refresh — db.refresh()
+    # expires eagerly-loaded relationships, and accessing them afterwards
+    # triggers sync lazy loading which raises MissingGreenlet in async.
     customer_discord_id = order.customer.discord_id if order.customer else None
     service_name = order.service.name if order.service else None
     order_number = order.order_number
     total_gold = order.total_gold
+
+    await db.flush()
+    await db.refresh(order)
+    response = OrderResponse.model_validate(order)
 
     await db.commit()
 
@@ -1072,5 +1091,68 @@ async def reject_order_payment(
             data.reason,
             total_gold,
         )
+
+    return response
+
+
+@router.post("/orders/{order_id}/override-status", response_model=OrderResponse)
+async def override_order_status(
+    order_id: UUID,
+    data: OverrideStatusRequest,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin override: force any status transition with mandatory reason.
+
+    - Bypasses normal transition validation
+    - Records override in transition history with is_override=True
+    - Creates audit log entry with OVERRIDE_STATUS action
+    - Cannot set to same status (no-op prevention)
+    """
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.customer), selectinload(Order.service))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == data.status:
+        raise HTTPException(status_code=400, detail="Order is already in this status")
+
+    old_status_value = order.status.value
+
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=data.status,
+        actor_type=ActorType.ADMIN,
+        actor_id=admin.id,
+        reason=data.reason,
+        is_override=True,
+    )
+
+    from app.services.audit_service import log_order_event
+    await log_order_event(
+        db=db,
+        action=AuditAction.OVERRIDE_STATUS,
+        order=order,
+        user=admin,
+        details={
+            "from_status": old_status_value,
+            "to_status": data.status.value,
+            "reason": data.reason,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.flush()
+    await db.refresh(order)
+    response = OrderResponse.model_validate(order)
+
+    await db.commit()
 
     return response

@@ -16,9 +16,10 @@ from app.database import get_db
 from app.websocket import manager
 
 logger = logging.getLogger(__name__)
-from app.models.order import Order, OrderStatus, OrderRoll
+from app.models.order import Order, OrderStatus, OrderRoll, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
+from app.services.state_machine import execute_status_transition, record_transition, get_transition_history, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
 from app.models.user import User, UserRole
@@ -29,7 +30,7 @@ from app.models.marketing import (
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
-    OrderBoosterResponse, OrderBoosterListResponse
+    OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.order_service import generate_order_number, calculate_order_total
@@ -446,6 +447,17 @@ async def create_order(
 
     db.add(order)
 
+    # Record initial state transition
+    await record_transition(
+        db=db,
+        order_id=order.id,
+        transition_type=TransitionType.STATUS,
+        from_value=None,
+        to_value=OrderStatus.PENDING.value,
+        actor_type=ActorType.CUSTOMER,
+        actor_id=user.id,
+    )
+
     # Audit log: record order creation in same transaction
     forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     client_ip = forwarded or (request.client.host if request.client else None)
@@ -554,9 +566,15 @@ async def update_order(
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Order is already completed")
 
-        order.status = data.status
+        actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=data.status,
+            actor_type=actor_type,
+            actor_id=user.id,
+        )
         if data.status == OrderStatus.COMPLETED:
-            order.completed_at = _utc_now_naive()
 
             # Complete all active/accepted OrderBooster records
             await db.execute(
@@ -651,8 +669,14 @@ async def complete_order(
     if user.role == UserRole.BOOSTER and order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="Not assigned to this order")
 
-    order.status = OrderStatus.COMPLETED
-    order.completed_at = _utc_now_naive()
+    actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=OrderStatus.COMPLETED,
+        actor_type=actor_type,
+        actor_id=user.id,
+    )
 
     # Complete all active/accepted OrderBooster records
     await db.execute(
@@ -783,8 +807,14 @@ async def start_roll(
     if order.status != OrderStatus.CONFIRMED:
         raise HTTPException(status_code=400, detail="Order must be confirmed to start roll")
 
-    # Set roll end time and change status
-    order.status = OrderStatus.ROLLING
+    # Set roll end time and change status via state machine
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=OrderStatus.ROLLING,
+        actor_type=ActorType.ADMIN,
+        actor_id=user.id,
+    )
     order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
@@ -945,8 +975,14 @@ async def end_roll(
 
     # Find highest roll
     if not order.rolls:
-        # No rolls - revert to confirmed
-        order.status = OrderStatus.CONFIRMED
+        # No rolls - revert to confirmed via state machine
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.CONFIRMED,
+            actor_type=ActorType.ADMIN,
+            actor_id=user.id,
+        )
         order.roll_ends_at = None
         await db.commit()
         await db.refresh(order)
@@ -992,10 +1028,21 @@ async def end_roll(
     # Multi-booster orders enter assembly instead of starting immediately
     if order.required_boosters > 1:
         await AssemblyService().begin_assembly(db, order)
-        order.status = OrderStatus.CONFIRMED  # Stay confirmed until group assembled
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.CONFIRMED,
+            actor_type=ActorType.ADMIN,
+            actor_id=user.id,
+        )
     else:
-        order.status = OrderStatus.IN_PROGRESS
-        order.started_at = _utc_now_naive()
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.IN_PROGRESS,
+            actor_type=ActorType.ADMIN,
+            actor_id=user.id,
+        )
 
     await db.commit()
     await db.refresh(order)
@@ -1139,3 +1186,34 @@ async def get_order_boosters(
         filled_slots=filled_slots,
         remaining_slots=max(0, order.required_boosters - filled_slots),
     )
+
+
+@router.get("/{order_id}/history", response_model=list[OrderTransitionHistoryResponse])
+async def get_order_history(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the complete transition history for an order.
+
+    Auth: Customer can view own orders, booster can view assigned orders, admin can view all.
+    Returns transitions ordered by created_at ascending.
+    """
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Role-based access control
+    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    from app.models.order import OrderTransitionHistory
+    history = await get_transition_history(db, order_id)
+
+    return [OrderTransitionHistoryResponse.model_validate(record) for record in history]
