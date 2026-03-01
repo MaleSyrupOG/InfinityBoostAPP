@@ -1,6 +1,6 @@
 """Add payment_rejection_reason column to orders table
 
-Revision ID: 015_order_payment_rejection_reason
+Revision ID: 015_payment_reject_reason
 Revises: 014_order_payment_submitted_at
 Create Date: 2026-03-01
 
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = "015_order_payment_rejection_reason"
+revision = "015_payment_reject_reason"
 down_revision = "014_order_payment_submitted_at"
 branch_labels = None
 depends_on = None
