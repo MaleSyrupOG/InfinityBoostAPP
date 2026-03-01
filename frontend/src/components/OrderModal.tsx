@@ -8,6 +8,7 @@ import type { Region } from '../types/region'
 import { getRegionPrice } from '../types/region'
 import { AxiosError } from 'axios'
 import { WOW_CLASSES } from '../utils/wow-constants'
+import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
 
 interface OrderModalProps {
   service: Service
@@ -113,6 +114,13 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       setSelectedCharacterSnapshot(null)
       setShowUpdatePrompt(false)
     }
+  }, [isOpen])
+
+  // Lock body scroll while modal is open
+  useEffect(() => {
+    if (!isOpen) return
+    lockScroll()
+    return () => unlockScroll()
   }, [isOpen])
 
   const createOrder = useMutation({
@@ -368,7 +376,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       aria-modal="true"
       aria-labelledby="order-modal-title"
     >
-      <div className="bg-wow-card rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
+      <div className="bg-wow-card rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain">
         <div className="p-4 sm:p-6">
           {orderNumber && orderDetails ? (
             /* Success / Confirmation State */
