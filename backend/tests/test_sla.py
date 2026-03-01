@@ -18,6 +18,7 @@ from sqlalchemy.orm import selectinload
 from app.models.operations import SLAConfig, SLABreach, SLABreachStatus
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.services.operations_service import OperationsService
+from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -58,6 +59,7 @@ async def _create_order_in_db(
         character_realm="Silvermoon",
         faction=Faction.HORDE,
         region=Region.EU,
+        verification_code=generate_payment_code(),
         created_at=created_at or now,
         updated_at=updated_at or created_at or now,
         started_at=started_at,

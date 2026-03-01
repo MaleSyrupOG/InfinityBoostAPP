@@ -46,6 +46,8 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
   })
   const [errors, setErrors] = useState<FormErrors>({})
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
+  const [verificationCode, setVerificationCode] = useState<string | null>(null)
+  const [codeCopied, setCodeCopied] = useState(false)
   const [orderDetails, setOrderDetails] = useState<{
     character_name: string
     character_realm: string
@@ -92,6 +94,8 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
   useEffect(() => {
     if (!isOpen) {
       setOrderNumber(null)
+      setVerificationCode(null)
+      setCodeCopied(false)
       setOrderDetails(null)
       setFormData({
         character_name: '',
@@ -115,6 +119,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     mutationFn: (data: CreateOrderData) => ordersApi.create(data),
     onSuccess: (response) => {
       setOrderNumber(response.data.order_number)
+      setVerificationCode(response.data.verification_code)
       setOrderDetails({
         character_name: formData.character_name,
         character_realm: formData.character_realm,
@@ -373,9 +378,48 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
               <p className="text-sm sm:text-base text-gray-400 mb-4">
                 Your order number is:
               </p>
-              <div className="bg-wow-accent text-wow-gold text-xl sm:text-2xl font-bold py-3 px-4 sm:px-6 rounded mb-6">
+              <div className="bg-wow-accent text-wow-gold text-xl sm:text-2xl font-bold py-3 px-4 sm:px-6 rounded mb-4">
                 {orderNumber}
               </div>
+
+              {/* Verification Code Display */}
+              {verificationCode && (
+                <div className="bg-gray-800 rounded p-3 sm:p-4 mb-6" aria-label="Payment verification code">
+                  <p className="text-xs text-gray-400 mb-2">Payment Verification Code:</p>
+                  <div className="flex items-center justify-center gap-2">
+                    <span className="font-mono text-wow-gold text-lg tracking-wider">
+                      {verificationCode}
+                    </span>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(verificationCode)
+                          setCodeCopied(true)
+                          setTimeout(() => setCodeCopied(false), 2000)
+                        } catch {
+                          // Clipboard API unavailable — user can still manually select the code
+                        }
+                      }}
+                      className="p-1.5 rounded hover:bg-wow-bg/50 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+                      aria-label="Copy verification code"
+                      title={codeCopied ? 'Copied!' : 'Copy to clipboard'}
+                    >
+                      {codeCopied ? (
+                        <svg className="w-5 h-5 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                        </svg>
+                      ) : (
+                        <svg className="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                  <span className="sr-only" aria-live="polite">
+                    {codeCopied ? 'Copied to clipboard' : ''}
+                  </span>
+                </div>
+              )}
 
               {/* Character Details Summary */}
               <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-4">

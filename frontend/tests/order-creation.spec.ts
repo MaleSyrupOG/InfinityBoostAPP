@@ -211,6 +211,7 @@ test.describe('Order creation form (Story 2.1)', () => {
             created_at: '2026-03-01T00:00:00',
             updated_at: '2026-03-01T00:00:00',
             completed_at: null,
+            verification_code: 'PAY-ABC123',
             roll_ends_at: null,
             roll_count: 0,
             assembly_status: null,
@@ -329,6 +330,7 @@ test.describe('Order creation form (Story 2.1)', () => {
             created_at: '2026-03-01T00:00:00',
             updated_at: '2026-03-01T00:00:00',
             completed_at: null,
+            verification_code: 'PAY-XYZ789',
             roll_ends_at: null,
             roll_count: 0,
             assembly_status: null,
@@ -358,5 +360,152 @@ test.describe('Order creation form (Story 2.1)', () => {
 
     // Wait for order confirmation
     await expect(page.getByText('Order Created!')).toBeVisible({ timeout: 5000 });
+  });
+});
+
+test.describe('Payment verification code display (Story 2.3)', () => {
+  const MOCK_ORDER_RESPONSE = {
+    id: 'order-vc-001',
+    order_number: 'WOW-0099',
+    verification_code: 'PAY-TK7HW3',
+    status: 'pending',
+    total_gold: 80000,
+    character_name: 'Arthas',
+    character_realm: 'Silvermoon',
+    faction: 'alliance',
+    region: 'eu',
+    character_class: 'paladin',
+    customer_id: 'user-001',
+    booster_id: null,
+    advertiser_id: null,
+    service_id: '00000000-0000-0000-0000-000000000099',
+    gold_paid: 0,
+    selected_options: null,
+    notes: null,
+    discord_channel_id: null,
+    created_at: '2026-03-01T00:00:00',
+    updated_at: '2026-03-01T00:00:00',
+    completed_at: null,
+    roll_ends_at: null,
+    roll_count: 0,
+    assembly_status: null,
+    required_boosters: 1,
+  };
+
+  async function submitOrder(page: Page) {
+    await setupAuth(page);
+    await mockApis(page);
+
+    await page.route('**/orders', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(MOCK_ORDER_RESPONSE),
+        });
+      } else {
+        await route.fallback();
+      }
+    });
+
+    await page.goto(`/service/${MOCK_SERVICE.id}`);
+    await page.waitForLoadState('networkidle');
+
+    await page.getByRole('button', { name: /order now/i }).click();
+    await page.getByLabel(/character name/i).fill('Arthas');
+    await page.getByLabel(/realm/i).fill('Silvermoon');
+    await page.getByLabel(/class/i).selectOption('paladin');
+    await page.getByRole('button', { name: /^order for/i }).click();
+
+    await expect(page.getByText('Order Created!')).toBeVisible();
+  }
+
+  test('order confirmation displays verification code', async ({ page }) => {
+    await submitOrder(page);
+
+    // Verify the verification code section is visible
+    const codeSection = page.getByLabel('Payment verification code');
+    await expect(codeSection).toBeVisible();
+
+    // Verify the code text is displayed
+    await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
+
+    // Verify the label text
+    await expect(codeSection.getByText('Payment Verification Code:')).toBeVisible();
+
+    // Verify copy button exists with correct aria-label
+    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
+  });
+
+  test('copy button copies verification code to clipboard', async ({ page, context }) => {
+    // Grant clipboard permission
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    await submitOrder(page);
+
+    const codeSection = page.getByLabel('Payment verification code');
+    const copyButton = codeSection.getByRole('button', { name: 'Copy verification code' });
+
+    // Click copy button
+    await copyButton.click();
+
+    // Verify clipboard content
+    const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboardText).toBe('PAY-TK7HW3');
+
+    // Verify the button title changed to "Copied!"
+    await expect(copyButton).toHaveAttribute('title', 'Copied!');
+  });
+
+  test('order lookup page displays verification code', async ({ page }) => {
+    await setupAuth(page);
+
+    // Mock auth /me endpoint
+    await page.route('**/auth/me', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(MOCK_USER),
+      });
+    });
+
+    // Mock order lookup endpoint
+    await page.route('**/orders/lookup/**', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(MOCK_ORDER_RESPONSE),
+      });
+    });
+
+    // Mock customer review check (order lookup page checks this)
+    await page.route('**/customer/orders/*/has-review', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ has_review: false }),
+      });
+    });
+
+    await page.goto('/lookup');
+    await page.waitForLoadState('networkidle');
+
+    // Enter order number and search
+    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0099');
+    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+
+    // Wait for order to load
+    await expect(page.getByText('WOW-0099')).toBeVisible();
+
+    // Verify verification code is displayed
+    const codeSection = page.getByLabel('Payment verification code');
+    await expect(codeSection).toBeVisible();
+    await expect(codeSection.getByText('PAY-TK7HW3')).toBeVisible();
+
+    // Verify copy button exists
+    await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
   });
 });

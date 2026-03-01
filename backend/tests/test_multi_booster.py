@@ -33,6 +33,7 @@ from app.models.order import (
 )
 from app.models.service import Service, ServiceCategory
 from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService
+from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -76,6 +77,7 @@ async def _create_test_order(
         required_boosters=required_boosters,
         assembly_status=assembly_status,
         assembly_timeout_at=assembly_timeout_at,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
         started_at=now if status == OrderStatus.IN_PROGRESS else None,

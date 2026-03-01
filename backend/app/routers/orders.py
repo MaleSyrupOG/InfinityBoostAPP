@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 from app.models.order import Order, OrderStatus, OrderRoll
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
+from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
 from app.models.user import User, UserRole
 from app.models.marketing import (
@@ -128,7 +129,8 @@ async def notify_bot_order_created(
     total_gold: int,
     character_name: str,
     character_realm: str,
-    region: str
+    region: str,
+    verification_code: str,
 ):
     """Notify the bot that a new order has been created (to create payment ticket)."""
     try:
@@ -142,7 +144,8 @@ async def notify_bot_order_created(
                     "total_gold": total_gold,
                     "character_name": character_name,
                     "character_realm": character_realm,
-                    "region": region
+                    "region": region,
+                    "verification_code": verification_code,
                 },
                 headers={"X-Bot-Key": BOT_API_KEY},
                 timeout=10.0
@@ -407,6 +410,18 @@ async def create_order(
     # Generate order number
     order_number = await generate_order_number(db)
 
+    # Generate unique verification code (collision-safe loop, bounded)
+    verification_code = generate_payment_code()
+    for _attempt in range(100):
+        existing = await db.execute(
+            select(Order).where(Order.verification_code == verification_code)
+        )
+        if not existing.scalar_one_or_none():
+            break
+        verification_code = generate_payment_code()
+    else:
+        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
+
     # Determine required boosters from service configuration
     required_boosters = 1
     if service and service.default_boosters_required > 1:
@@ -414,6 +429,7 @@ async def create_order(
 
     order = Order(
         order_number=order_number,
+        verification_code=verification_code,
         customer_id=user.id,
         service_id=data.service_id,
         total_gold=total_gold,
@@ -475,7 +491,8 @@ async def create_order(
             total_gold,
             data.character_name,
             data.character_realm,
-            data.region.value
+            data.region.value,
+            order.verification_code,
         )
 
     return OrderResponse.model_validate(order)

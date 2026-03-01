@@ -89,6 +89,9 @@ class Order(Base):
     order_number: Mapped[str] = mapped_column(
         String(20), unique=True, index=True
     )  # e.g., WOW-0001
+    verification_code: Mapped[str] = mapped_column(
+        String(20), unique=True, index=True
+    )  # e.g., PAY-XXXXXX
 
     # Relations (with indexes for faster queries)
     customer_id: Mapped[uuid.UUID] = mapped_column(

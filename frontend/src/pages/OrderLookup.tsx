@@ -26,6 +26,7 @@ function OrderLookup() {
   const [orderNumber, setOrderNumber] = useState('')
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [codeCopied, setCodeCopied] = useState(false)
 
   // Check if order already has a review
   const { data: hasReviewData, refetch: refetchHasReview } = useQuery({
@@ -226,6 +227,41 @@ function OrderLookup() {
               <div>
                 <h3 className="text-base sm:text-lg font-bold mb-3 sm:mb-4">Order Details</h3>
                 <dl className="space-y-2">
+                  {order.verification_code && (
+                    <div className="flex justify-between items-center" aria-label="Payment verification code">
+                      <dt className="text-gray-400">Verification Code</dt>
+                      <dd className="flex items-center gap-1.5">
+                        <span className="font-mono text-wow-gold tracking-wider">{order.verification_code}</span>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(order.verification_code)
+                              setCodeCopied(true)
+                              setTimeout(() => setCodeCopied(false), 2000)
+                            } catch {
+                              // Clipboard API unavailable — user can still manually select the code
+                            }
+                          }}
+                          className="p-1 rounded hover:bg-wow-bg/50 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+                          aria-label="Copy verification code"
+                          title={codeCopied ? 'Copied!' : 'Copy to clipboard'}
+                        >
+                          {codeCopied ? (
+                            <svg className="w-4 h-4 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            <svg className="w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                            </svg>
+                          )}
+                        </button>
+                        <span className="sr-only" aria-live="polite">
+                          {codeCopied ? 'Copied to clipboard' : ''}
+                        </span>
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <dt className="text-gray-400">Total Price</dt>
                     <dd className={`font-bold ${isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}`}>

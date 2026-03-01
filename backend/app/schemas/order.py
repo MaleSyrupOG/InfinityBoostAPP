@@ -104,6 +104,7 @@ class OrderResponse(OrderBase):
 
     id: UUID
     order_number: str
+    verification_code: str
     service_id: UUID | None  # Override to allow NULL (deleted services)
     customer_id: UUID
     booster_id: UUID | None

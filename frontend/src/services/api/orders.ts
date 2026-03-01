@@ -19,6 +19,7 @@ export interface OrderBooster {
 export interface Order {
   id: string
   order_number: string
+  verification_code: string
   customer_id: string
   booster_id: string | null
   advertiser_id: string | null

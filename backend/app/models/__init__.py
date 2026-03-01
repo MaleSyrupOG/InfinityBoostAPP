@@ -30,7 +30,8 @@ from app.models.audit import (
     AuditAction, AuditLog,
     WebhookEventType, Webhook, WebhookDeliveryStatus, WebhookDelivery
 )
-from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
+from app.models.booster_payment import BoosterPayment, PaymentStatus
+from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 
 __all__ = [

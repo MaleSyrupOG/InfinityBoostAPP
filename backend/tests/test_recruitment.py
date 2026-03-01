@@ -37,6 +37,7 @@ from app.models.order import (
 )
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
+from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -112,6 +113,7 @@ async def _create_assembling_order(
         required_boosters=required_boosters,
         assembly_status=AssemblyStatus.ASSEMBLING,
         assembly_timeout_at=now + timedelta(minutes=60),
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
     )
@@ -309,6 +311,7 @@ class TestInviteEndpoint:
             region=Region.EU,
             required_boosters=4,
             assembly_status=AssemblyStatus.READY,  # Not ASSEMBLING
+            verification_code=generate_payment_code(),
             created_at=now,
             updated_at=now,
         )

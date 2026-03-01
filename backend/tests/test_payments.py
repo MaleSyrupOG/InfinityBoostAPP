@@ -14,6 +14,7 @@ import pytest
 
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.transaction import TransactionType
+from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -141,6 +142,7 @@ async def test_admin_record_payment_transaction(
         faction=Faction.ALLIANCE,
         region=Region.EU,
         status=OrderStatus.PENDING,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
     )
@@ -180,6 +182,7 @@ async def test_payment_auto_confirms_order_when_fully_paid(
         faction=Faction.HORDE,
         region=Region.EU,
         status=OrderStatus.PENDING,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
     )
@@ -221,6 +224,7 @@ async def test_admin_record_refund_decreases_gold_paid(
         faction=Faction.ALLIANCE,
         region=Region.EU,
         status=OrderStatus.CONFIRMED,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
     )

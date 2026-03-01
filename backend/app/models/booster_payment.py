@@ -1,14 +1,13 @@
 """Booster payment models for secure payment verification."""
 import uuid
-import secrets
-import string
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from sqlalchemy import Column, String, BigInteger, DateTime, ForeignKey, Enum as SQLEnum, Text
+from sqlalchemy import String, BigInteger, DateTime, ForeignKey, Enum as SQLEnum, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.utils.code_generation import generate_payment_code
 
 
 def _utc_now_naive() -> datetime:
@@ -23,15 +22,6 @@ class PaymentStatus(str, Enum):
     CONFIRMED = "confirmed"  # Booster confirmed receipt
     EXPIRED = "expired"  # Code expired without confirmation
     CANCELLED = "cancelled"  # Payment cancelled by admin
-
-
-def generate_payment_code() -> str:
-    """Generate a unique payment code like PAY-XXXXXX."""
-    chars = string.ascii_uppercase + string.digits
-    # Remove confusing characters
-    chars = chars.replace('O', '').replace('0', '').replace('I', '').replace('1', '').replace('L', '')
-    code = ''.join(secrets.choice(chars) for _ in range(6))
-    return f"PAY-{code}"
 
 
 class BoosterPayment(Base):

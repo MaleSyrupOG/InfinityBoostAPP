@@ -13,6 +13,7 @@ import pytest
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus
 from app.models.user import User
+from app.utils.code_generation import generate_payment_code
 
 
 def _utc_now_naive() -> datetime:
@@ -51,6 +52,7 @@ class TestGetBoosterReviews:
             status=OrderStatus.COMPLETED,
             price=50000,
             region="eu",
+            verification_code=generate_payment_code(),
             created_at=now,
             updated_at=now,
         )
@@ -96,6 +98,7 @@ class TestGetBoosterReviews:
                 status=OrderStatus.COMPLETED,
                 price=10000,
                 region="eu",
+                verification_code=generate_payment_code(),
                 created_at=now,
                 updated_at=now,
             )
@@ -135,6 +138,7 @@ class TestGetBoosterReviews:
             status=OrderStatus.COMPLETED,
             price=10000,
             region="eu",
+            verification_code=generate_payment_code(),
             created_at=now,
             updated_at=now,
         )
@@ -209,6 +213,7 @@ class TestGetBoosterReviews:
                 status=OrderStatus.COMPLETED,
                 price=10000,
                 region="eu",
+                verification_code=generate_payment_code(),
                 created_at=now,
                 updated_at=now,
             )

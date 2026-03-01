@@ -27,6 +27,7 @@ from app.models.marketing import (
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.services.auth import create_access_token
+from app.utils.code_generation import generate_payment_code
 
 
 def _utc_now_naive() -> datetime:
@@ -149,6 +150,7 @@ async def _create_order(db_session, customer_id, advertiser_id, total_gold, stat
         faction=Faction.HORDE,
         region=Region.EU,
         commission_rate_at_completion=commission_rate,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
         completed_at=now if status == OrderStatus.COMPLETED else None,

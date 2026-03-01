@@ -390,6 +390,7 @@ export default function OrderDetail() {
             <div className="card p-5">
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Order Details</h2>
               <div className="space-y-3">
+                <DetailRow label="Verification Code" value={order.verification_code} mono gold />
                 <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />

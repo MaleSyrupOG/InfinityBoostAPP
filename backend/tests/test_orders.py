@@ -13,6 +13,7 @@ import pytest
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
+from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -54,6 +55,7 @@ async def _create_order_in_db(
         character_realm="Silvermoon",
         faction=Faction.HORDE,
         region=Region.EU,
+        verification_code=generate_payment_code(),
         created_at=now,
         updated_at=now,
         started_at=started_at,
@@ -523,3 +525,92 @@ class TestOrderDetail:
         )
         resp = await customer_client.get(f"/orders/{order.id}")
         assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Verification Code Generation
+# ---------------------------------------------------------------------------
+
+
+class TestVerificationCode:
+    """Verify payment verification code generation and exposure via API."""
+
+    async def test_order_creation_generates_verification_code(
+        self, customer_client, test_service
+    ):
+        """POST /orders returns response with verification_code matching PAY-XXXXXX format."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "VerifyChar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert "verification_code" in body
+        assert body["verification_code"].startswith("PAY-")
+        assert len(body["verification_code"]) == 10  # PAY- + 6 chars
+
+    async def test_verification_code_is_unique(
+        self, customer_client, test_service
+    ):
+        """Create multiple orders; all verification codes must be distinct."""
+        codes = set()
+        for _ in range(5):
+            payload = {
+                "service_id": str(test_service.id),
+                "character_name": "UniqueTest",
+                "character_realm": "Silvermoon",
+                "faction": "horde",
+                "region": "eu",
+            }
+            resp = await customer_client.post("/orders", json=payload)
+            assert resp.status_code == 200, resp.text
+            codes.add(resp.json()["verification_code"])
+        assert len(codes) == 5, f"Expected 5 unique codes, got {len(codes)}"
+
+    async def test_verification_code_format(
+        self, customer_client, test_service
+    ):
+        """Code matches ^PAY-[A-Z2-9]{6}$ regex (no O/0/I/1/L)."""
+        import re
+
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "FormatTest",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+        code = resp.json()["verification_code"]
+        assert re.match(r"^PAY-[A-HJ-NP-Z2-9]{6}$", code), f"Code {code} contains forbidden characters"
+
+    async def test_order_detail_includes_verification_code(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """GET /orders/{id} returns verification_code."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "verification_code" in body
+        assert body["verification_code"] == order.verification_code
+
+    async def test_order_lookup_includes_verification_code(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """GET /orders/lookup/{order_number} returns verification_code."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        resp = await customer_client.get(f"/orders/lookup/{order.order_number}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "verification_code" in body
+        assert body["verification_code"] == order.verification_code
