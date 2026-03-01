@@ -156,6 +156,7 @@ class Order(Base):
 
     # Payment submission tracking
     payment_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    payment_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -67,6 +67,12 @@ export const adminApi = {
   getReviews: () =>
     api.get('/admin/reviews'),
 
+  // Payment confirmation/rejection
+  confirmPayment: (orderId: string) =>
+    api.post(`/admin/orders/${orderId}/confirm-payment`),
+  rejectPayment: (orderId: string, reason: string) =>
+    api.post(`/admin/orders/${orderId}/reject-payment`, { reason }),
+
   // Audit Logs
   getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>
     api.get('/admin/audit-logs', { params }),

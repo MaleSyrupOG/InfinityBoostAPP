@@ -13,6 +13,7 @@ import pytest
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.user import User, UserRole
 from app.models.service import Service, ServiceCategory
+from app.models.audit import AuditLog, AuditAction
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -677,6 +678,23 @@ class TestPaymentSubmission:
         resp = await customer_client.post(f"/orders/{fake_id}/submit-payment")
         assert resp.status_code == 404
 
+    async def test_submit_payment_clears_rejection_reason(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Resubmitting payment after rejection clears payment_rejection_reason."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        # Simulate a previous rejection: reason set, payment_submitted_at cleared
+        order.payment_rejection_reason = "Gold sent to wrong character"
+        await db_session.flush()
+
+        resp = await customer_client.post(f"/orders/{order.id}/submit-payment")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["payment_submitted_at"] is not None
+        assert body["payment_rejection_reason"] is None
+
     async def test_payment_submitted_at_in_response(
         self, customer_client, db_session, customer_user, test_service
     ):
@@ -694,3 +712,174 @@ class TestPaymentSubmission:
         resp = await customer_client.get(f"/orders/{order.id}")
         assert resp.status_code == 200
         assert resp.json()["payment_submitted_at"] is not None
+
+
+# ---------------------------------------------------------------------------
+# Admin Confirm / Reject Payment (Story 2.5)
+# ---------------------------------------------------------------------------
+
+
+class TestAdminConfirmPayment:
+    """Verify admin confirm-payment and reject-payment endpoints."""
+
+    async def _make_submitted_order(self, db_session, customer_user, test_service):
+        """Create a PENDING order with payment_submitted_at set."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, total_gold=50000,
+        )
+        order.payment_submitted_at = _utc_now_naive()
+        await db_session.flush()
+        return order
+
+    async def test_confirm_payment_success(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """POST /admin/orders/{id}/confirm-payment sets gold_paid, status=CONFIRMED."""
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "confirmed"
+        assert body["gold_paid"] == 50000
+        assert body["payment_rejection_reason"] is None
+
+    async def test_confirm_payment_not_pending(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Returns 400 for CONFIRMED/IN_PROGRESS orders."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED, total_gold=50000,
+        )
+        order.payment_submitted_at = _utc_now_naive()
+        await db_session.flush()
+
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        assert resp.status_code == 400
+        assert "not in pending status" in resp.json()["detail"]
+
+    async def test_confirm_payment_no_submission(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Returns 400 if payment_submitted_at is null."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, total_gold=50000,
+        )
+
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        assert resp.status_code == 400
+        assert "not been submitted" in resp.json()["detail"]
+
+    async def test_confirm_payment_not_found(self, admin_client):
+        """Returns 404 for invalid order_id."""
+        fake_id = uuid.uuid4()
+        resp = await admin_client.post(f"/admin/orders/{fake_id}/confirm-payment")
+        assert resp.status_code == 404
+
+    async def test_confirm_payment_not_admin(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Returns 403 for non-admin users."""
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await customer_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        assert resp.status_code == 403
+
+    async def test_confirm_payment_audit_log(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Verifies AuditLog entry created with correct action and details."""
+        from sqlalchemy import select
+
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await admin_client.post(f"/admin/orders/{order.id}/confirm-payment")
+        assert resp.status_code == 200
+
+        result = await db_session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.action == AuditAction.PAYMENT_CONFIRMED,
+                AuditLog.resource_id == order.order_number,
+            )
+            .order_by(AuditLog.created_at.desc())
+        )
+        audit = result.scalar_one_or_none()
+        assert audit is not None
+        assert audit.details["verification_code"] == order.verification_code
+        assert audit.details["gold_amount"] == 50000
+
+    async def test_reject_payment_success(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """POST /admin/orders/{id}/reject-payment clears payment_submitted_at, sets rejection reason."""
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/reject-payment",
+            json={"reason": "Gold not received on designated character"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "pending"
+        assert body["payment_submitted_at"] is None
+        assert body["payment_rejection_reason"] == "Gold not received on designated character"
+
+    async def test_reject_payment_reason_required(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Returns 422 if reason is missing or empty."""
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/reject-payment",
+            json={"reason": ""},
+        )
+        assert resp.status_code == 422
+
+    async def test_reject_payment_not_pending(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Returns 400 for non-PENDING orders."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.IN_PROGRESS, total_gold=50000,
+        )
+        order.payment_submitted_at = _utc_now_naive()
+        await db_session.flush()
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/reject-payment",
+            json={"reason": "Test reason"},
+        )
+        assert resp.status_code == 400
+
+    async def test_reject_payment_audit_log(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Verifies AuditLog entry created with rejection reason."""
+        from sqlalchemy import select
+
+        order = await self._make_submitted_order(db_session, customer_user, test_service)
+
+        resp = await admin_client.post(
+            f"/admin/orders/{order.id}/reject-payment",
+            json={"reason": "Wrong character received gold"},
+        )
+        assert resp.status_code == 200
+
+        result = await db_session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.action == AuditAction.PAYMENT_REJECTED,
+                AuditLog.resource_id == order.order_number,
+            )
+            .order_by(AuditLog.created_at.desc())
+        )
+        audit = result.scalar_one_or_none()
+        assert audit is not None
+        assert audit.details["rejection_reason"] == "Wrong character received gold"
+        assert audit.details["verification_code"] == order.verification_code

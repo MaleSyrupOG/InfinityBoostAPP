@@ -523,6 +523,7 @@ async def submit_payment(
         raise HTTPException(status_code=409, detail="Payment already marked as submitted")
 
     order.payment_submitted_at = _utc_now_naive()
+    order.payment_rejection_reason = None  # Clear any previous rejection on resubmission
     await db.commit()
     await db.refresh(order)
 

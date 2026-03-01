@@ -28,6 +28,8 @@ class AuditAction(str, enum.Enum):
 
     # Transaction actions
     PAYMENT_RECEIVED = "payment_received"
+    PAYMENT_CONFIRMED = "payment_confirmed"
+    PAYMENT_REJECTED = "payment_rejected"
     REFUND_ISSUED = "refund_issued"
     PAYOUT_MADE = "payout_made"
 

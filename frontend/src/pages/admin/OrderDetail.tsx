@@ -128,6 +128,9 @@ export default function OrderDetail() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [showAssignForm, setShowAssignForm] = useState(false)
+  const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
+  const [showRejectForm, setShowRejectForm] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
 
   // -------------------------------------------------------------------------
   // Queries
@@ -220,6 +223,32 @@ export default function OrderDetail() {
     },
   })
 
+  const confirmPaymentMutation = useMutation({
+    mutationFn: (orderId: string) => adminApi.confirmPayment(orderId),
+    onSuccess: () => {
+      invalidateAll()
+      setConfirmPaymentTarget(null)
+      addToast({ type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
+    },
+  })
+
+  const rejectPaymentMutation = useMutation({
+    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
+      adminApi.rejectPayment(orderId, reason),
+    onSuccess: () => {
+      invalidateAll()
+      setShowRejectForm(false)
+      setRejectReason('')
+      addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Reject payment failed', message: error.message })
+    },
+  })
+
   // -------------------------------------------------------------------------
   // Loading / Not Found states
   // -------------------------------------------------------------------------
@@ -261,7 +290,8 @@ export default function OrderDetail() {
   // -------------------------------------------------------------------------
 
   const cfg = statusConfig[order.status]
-  const canConfirmPayment = order.status === 'pending'
+  const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
+  const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
   const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
@@ -299,13 +329,34 @@ export default function OrderDetail() {
 
           {/* Action buttons */}
           <div className="flex flex-wrap gap-2">
-            {canConfirmPayment && (
+            {hasPaymentSubmission && (
+              <>
+                <button
+                  onClick={() => setConfirmPaymentTarget(order)}
+                  className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+                >
+                  <CheckCircle size={14} />
+                  Confirm Payment
+                </button>
+                <button
+                  onClick={() => {
+                    setShowRejectForm(!showRejectForm)
+                    if (showRejectForm) setRejectReason('')
+                  }}
+                  className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+                >
+                  <XCircle size={14} />
+                  Reject Payment
+                </button>
+              </>
+            )}
+            {canRecordManualPayment && (
               <button
                 onClick={() => setShowPaymentForm(!showPaymentForm)}
                 className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
               >
                 <CreditCard size={14} />
-                Confirm Payment
+                Record Payment
               </button>
             )}
             {canAssign && (
@@ -401,6 +452,11 @@ export default function OrderDetail() {
                     <span className="text-sm text-blue-400 font-medium">
                       <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
                     </span>
+                  </DetailRow>
+                )}
+                {order.payment_rejection_reason && (
+                  <DetailRow label="Previous Rejection">
+                    <span className="text-sm text-red-400">{order.payment_rejection_reason}</span>
                   </DetailRow>
                 )}
                 {order.completed_at && <DetailRow label="Completed" value={formatDate(order.completed_at)} green />}
@@ -522,7 +578,8 @@ export default function OrderDetail() {
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Total Gold for Order</label>
                 <input type="number" name="total_gold" defaultValue={order.total_gold} className="input w-full" />
-                                 <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>              </div>
+                <p className="text-xs text-gray-500 mt-1">Change if final price differs (affects booster cut)</p>
+              </div>
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Gold Amount Received Now</label>
                 <input type="number" name="amount" defaultValue={order.total_gold - order.gold_paid} className="input w-full" required />
@@ -549,6 +606,79 @@ export default function OrderDetail() {
                   className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
                   {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Payment Submission Info Panel */}
+        {hasPaymentSubmission && order && (
+          <div className="card p-5 border border-blue-500/30">
+            <h2 className="text-sm font-semibold text-blue-400 uppercase tracking-wider mb-4">Customer Payment Submission</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <span className="text-xs text-gray-400">Verification Code</span>
+                <p className="font-mono text-wow-gold text-lg tracking-wider">{order.verification_code}</p>
+              </div>
+              <div>
+                <span className="text-xs text-gray-400">Gold Amount</span>
+                <p className="text-white font-bold">{formatGold(order.total_gold)}g</p>
+              </div>
+              <div>
+                <span className="text-xs text-gray-400">Submitted</span>
+                <p className="text-white">
+                  <time dateTime={order.payment_submitted_at!}>{formatDate(order.payment_submitted_at!)}</time>
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Reject Payment Form */}
+        {showRejectForm && order && (
+          <div className="card p-5 border border-red-500/30">
+            <h2 className="text-sm font-semibold text-red-400 uppercase tracking-wider mb-4">Reject Payment</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (rejectReason.trim()) {
+                  rejectPaymentMutation.mutate({ orderId: order.id, reason: rejectReason.trim() })
+                }
+              }}
+            >
+              <label htmlFor="reject-reason" className="block text-xs text-gray-400 mb-1">
+                Rejection Reason (required, max 500 characters)
+              </label>
+              <textarea
+                id="reject-reason"
+                aria-label="Rejection reason"
+                aria-required="true"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                maxLength={500}
+                rows={3}
+                className="input w-full mb-3"
+                placeholder="Explain why the payment is being rejected..."
+                required
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRejectForm(false)
+                    setRejectReason('')
+                  }}
+                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rejectPaymentMutation.isPending || !rejectReason.trim()}
+                  className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+                >
+                  {rejectPaymentMutation.isPending ? 'Rejecting...' : 'Confirm Rejection'}
                 </button>
               </div>
             </form>
@@ -653,6 +783,22 @@ export default function OrderDetail() {
           </div>
         )}
       </div>
+
+      {/* Confirm Payment Confirmation */}
+      <ConfirmAction
+        isOpen={confirmPaymentTarget !== null}
+        onConfirm={() => {
+          if (confirmPaymentTarget) {
+            confirmPaymentMutation.mutate(confirmPaymentTarget.id)
+          }
+        }}
+        onCancel={() => setConfirmPaymentTarget(null)}
+        title="Confirm Payment"
+        message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to CONFIRMED status.`}
+        confirmLabel="Confirm Payment"
+        variant="warning"
+        isPending={confirmPaymentMutation.isPending}
+      />
 
       {/* Cancel Confirmation */}
       <ConfirmAction

@@ -71,6 +71,23 @@ class OrderUpdate(BaseModel):
     discord_channel_id: str | None = None
 
 
+class RejectPaymentRequest(BaseModel):
+    """Request body for rejecting a customer's payment claim."""
+    model_config = ConfigDict(strict=True)
+
+    reason: str
+
+    @field_validator('reason')
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Rejection reason is required")
+        if len(v) > 500:
+            raise ValueError("Rejection reason must be 500 characters or fewer")
+        return v
+
+
 class OrderRollResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,6 +134,7 @@ class OrderResponse(OrderBase):
     updated_at: datetime
     completed_at: datetime | None
     payment_submitted_at: datetime | None = None
+    payment_rejection_reason: str | None = None
     # Roll system fields
     roll_ends_at: datetime | None = None
     roll_count: int = 0

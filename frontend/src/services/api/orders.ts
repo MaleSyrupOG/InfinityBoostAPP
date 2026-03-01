@@ -39,6 +39,7 @@ export interface Order {
   updated_at: string
   completed_at: string | null
   payment_submitted_at: string | null
+  payment_rejection_reason: string | null
   // Roll system fields
   roll_ends_at: string | null
   roll_count: number

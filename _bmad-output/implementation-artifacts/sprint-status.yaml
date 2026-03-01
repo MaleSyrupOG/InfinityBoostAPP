@@ -59,7 +59,7 @@ development_status:
   2-2-save-character-profiles-for-reuse: done
   2-3-generate-payment-verification-codes: done
   2-4-submit-gold-payment-with-verification: done
-  2-5-admin-confirm-payment-and-advance-status: backlog
+  2-5-admin-confirm-payment-and-advance-status: done
   2-6-order-state-machine-tracking: backlog
   2-7-real-time-order-tracking-via-livetracker: backlog
   2-8-cancel-pending-orders: backlog

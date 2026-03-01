@@ -379,6 +379,17 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
+              {order.status === 'pending' && !isCustomOrder(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
+                <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4" role="alert">
+                  <h4 className="text-red-400 font-bold mb-2">Payment Rejected</h4>
+                  <p className="text-gray-300 text-sm">
+                    Your payment was not verified. Reason: <span className="text-red-300 font-medium">{order.payment_rejection_reason}</span>
+                  </p>
+                  <p className="text-gray-400 text-sm mt-2">
+                    Please resolve the issue and resubmit your payment below.
+                  </p>
+                </div>
+              )}
               {order.status === 'pending' && !isCustomOrder(order) && !order.payment_submitted_at && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>

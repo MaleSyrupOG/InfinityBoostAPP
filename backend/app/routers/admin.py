@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, func, update
 from sqlalchemy.orm import selectinload
@@ -19,9 +19,10 @@ from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service, ServiceCategory
 from app.models.customer import Review
+from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, RejectPaymentRequest
 from app.services.auth import get_admin_user
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
@@ -865,3 +866,211 @@ async def get_order_boosters(
         filled_slots=filled_slots,
         remaining_slots=max(0, order.required_boosters - filled_slots),
     )
+
+
+async def _notify_bot_payment_confirmed(
+    customer_discord_id: str,
+    order_number: str,
+    gold_amount: int,
+    service_name: str | None,
+) -> None:
+    """Fire-and-forget: notify bot that admin confirmed a payment."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/order-payment-confirmed",
+                json={
+                    "customer_discord_id": customer_discord_id,
+                    "order_number": order_number,
+                    "gold_amount": gold_amount,
+                    "service_name": service_name,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0,
+            )
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of payment confirmation for %s: %s", order_number, e)
+
+
+async def _notify_bot_payment_rejected(
+    customer_discord_id: str,
+    order_number: str,
+    rejection_reason: str,
+    gold_amount: int,
+) -> None:
+    """Fire-and-forget: notify bot that admin rejected a payment."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/order-payment-rejected",
+                json={
+                    "customer_discord_id": customer_discord_id,
+                    "order_number": order_number,
+                    "rejection_reason": rejection_reason,
+                    "gold_amount": gold_amount,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0,
+            )
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify bot of payment rejection for %s: %s", order_number, e)
+
+
+@router.post("/orders/{order_id}/confirm-payment", response_model=OrderResponse)
+async def confirm_order_payment(
+    order_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin confirms gold payment receipt, advancing PENDING -> CONFIRMED.
+
+    - Order must exist and be in PENDING status
+    - payment_submitted_at must be set (customer has claimed payment)
+    - Sets gold_paid = total_gold, status = CONFIRMED
+    - Creates audit log entry
+    - Notifies customer via Discord bot webhook
+    """
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.customer), selectinload(Order.service))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != OrderStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Order is not in pending status")
+    if order.payment_submitted_at is None:
+        raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
+
+    # Advance order
+    order.gold_paid = order.total_gold
+    order.status = OrderStatus.CONFIRMED
+    order.payment_rejection_reason = None
+
+    # Audit log
+    audit = AuditLog(
+        user_id=admin.id,
+        user_name=admin.discord_username,
+        user_role=admin.role.value,
+        action=AuditAction.PAYMENT_CONFIRMED,
+        resource_type="order",
+        resource_id=order.order_number,
+        resource_name=order.order_number,
+        details={
+            "verification_code": order.verification_code,
+            "gold_amount": order.total_gold,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.add(audit)
+
+    await db.flush()
+    await db.refresh(order)
+    response = OrderResponse.model_validate(order)
+
+    # Capture relationship values before commit — accessing relationships
+    # after commit() triggers implicit lazy loading which raises
+    # MissingGreenlet in async context.
+    customer_discord_id = order.customer.discord_id if order.customer else None
+    service_name = order.service.name if order.service else None
+    order_number = order.order_number
+    total_gold = order.total_gold
+
+    await db.commit()
+
+    # Fire-and-forget bot notification
+    if customer_discord_id:
+        background_tasks.add_task(
+            _notify_bot_payment_confirmed,
+            customer_discord_id,
+            order_number,
+            total_gold,
+            service_name,
+        )
+
+    return response
+
+
+@router.post("/orders/{order_id}/reject-payment", response_model=OrderResponse)
+async def reject_order_payment(
+    order_id: UUID,
+    data: RejectPaymentRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Admin rejects customer's payment claim, requiring resubmission.
+
+    - Order must exist and be in PENDING status
+    - payment_submitted_at must be set
+    - Clears payment_submitted_at, sets payment_rejection_reason
+    - Order stays PENDING
+    - Creates audit log entry
+    - Notifies customer via Discord bot webhook with rejection reason
+    """
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.customer))
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != OrderStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Order is not in pending status")
+    if order.payment_submitted_at is None:
+        raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
+
+    # Reject payment — clear submission, record reason
+    order.payment_submitted_at = None
+    order.payment_rejection_reason = data.reason
+
+    # Audit log
+    audit = AuditLog(
+        user_id=admin.id,
+        user_name=admin.discord_username,
+        user_role=admin.role.value,
+        action=AuditAction.PAYMENT_REJECTED,
+        resource_type="order",
+        resource_id=order.order_number,
+        resource_name=order.order_number,
+        details={
+            "rejection_reason": data.reason,
+            "verification_code": order.verification_code,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    db.add(audit)
+
+    await db.flush()
+    await db.refresh(order)
+    response = OrderResponse.model_validate(order)
+
+    # Capture relationship values before commit — accessing relationships
+    # after commit() triggers implicit lazy loading which raises
+    # MissingGreenlet in async context.
+    customer_discord_id = order.customer.discord_id if order.customer else None
+    order_number = order.order_number
+    total_gold = order.total_gold
+
+    await db.commit()
+
+    # Fire-and-forget bot notification
+    if customer_discord_id:
+        background_tasks.add_task(
+            _notify_bot_payment_rejected,
+            customer_discord_id,
+            order_number,
+            data.reason,
+            total_gold,
+        )
+
+    return response
