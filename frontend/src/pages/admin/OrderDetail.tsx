@@ -7,7 +7,7 @@ import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
-import { ArrowLeft, UserPlus, CheckCircle, XCircle, CreditCard, Shield } from 'lucide-react'
+import { ArrowLeft, UserPlus, RefreshCw, CheckCircle, XCircle, CreditCard, Shield } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -76,6 +76,9 @@ export default function OrderDetail() {
   const [overrideStatus, setOverrideStatus] = useState('')
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideConfirmPending, setOverrideConfirmPending] = useState(false)
+  const [showReassignForm, setShowReassignForm] = useState(false)
+  const [reassignBoosterId, setReassignBoosterId] = useState('')
+  const [reassignReason, setReassignReason] = useState('')
 
   // -------------------------------------------------------------------------
   // Queries
@@ -218,6 +221,21 @@ export default function OrderDetail() {
     },
   })
 
+  const reassignBoosterMutation = useMutation({
+    mutationFn: ({ orderId, boosterId, reason }: { orderId: string; boosterId: string; reason: string }) =>
+      adminApi.reassignBooster(orderId, boosterId, reason),
+    onSuccess: () => {
+      invalidateAll()
+      setShowReassignForm(false)
+      setReassignBoosterId('')
+      setReassignReason('')
+      addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
+    },
+    onError: (error: any) => {
+      addToast({ type: 'error', title: 'Reassign failed', message: error.response?.data?.detail || error.message })
+    },
+  })
+
   // -------------------------------------------------------------------------
   // Loading / Not Found states
   // -------------------------------------------------------------------------
@@ -262,6 +280,7 @@ export default function OrderDetail() {
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
   const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
   const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+  const canReassign = !!order.booster_id && ['confirmed', 'rolling', 'in_progress'].includes(order.status)
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -335,6 +354,15 @@ export default function OrderDetail() {
               >
                 <UserPlus size={14} />
                 Assign Booster
+              </button>
+            )}
+            {canReassign && (
+              <button
+                onClick={() => setShowReassignForm(!showReassignForm)}
+                className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+              >
+                <RefreshCw size={14} />
+                Reassign Booster
               </button>
             )}
             {canComplete && (
@@ -798,6 +826,101 @@ export default function OrderDetail() {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Inline Reassign Booster Form */}
+        {showReassignForm && order && (
+          <div className="card p-5 border border-purple-500/30">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-semibold text-purple-400 uppercase tracking-wider">Reassign Booster</h2>
+              <button
+                onClick={() => {
+                  setShowReassignForm(false)
+                  setReassignBoosterId('')
+                  setReassignReason('')
+                }}
+                className="text-xs text-gray-400 hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="text-xs text-yellow-400/80 mb-4">
+              This will reset the order to CONFIRMED status and notify both boosters.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (reassignBoosterId && reassignReason.trim()) {
+                  reassignBoosterMutation.mutate({
+                    orderId: order.id,
+                    boosterId: reassignBoosterId,
+                    reason: reassignReason.trim(),
+                  })
+                }
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label htmlFor="reassign-booster" className="block text-xs text-gray-400 mb-1">
+                  Select New Booster
+                </label>
+                <select
+                  id="reassign-booster"
+                  aria-label="New booster"
+                  value={reassignBoosterId}
+                  onChange={(e) => setReassignBoosterId(e.target.value)}
+                  className="input w-full"
+                  required
+                >
+                  <option value="">Select a booster...</option>
+                  {boosters
+                    .filter((b) => b.id !== order.booster_id)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.discord_username}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="reassign-reason" className="block text-xs text-gray-400 mb-1">
+                  Reason (required, max 500 characters)
+                </label>
+                <textarea
+                  id="reassign-reason"
+                  aria-label="Reassignment reason"
+                  aria-required="true"
+                  value={reassignReason}
+                  onChange={(e) => setReassignReason(e.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  className="input w-full"
+                  placeholder="Explain why the booster is being reassigned..."
+                  required
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReassignForm(false)
+                    setReassignBoosterId('')
+                    setReassignReason('')
+                  }}
+                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reassignBoosterMutation.isPending || !reassignBoosterId || !reassignReason.trim()}
+                  className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+                >
+                  {reassignBoosterMutation.isPending ? 'Reassigning...' : 'Confirm Reassignment'}
+                </button>
+              </div>
+            </form>
           </div>
         )}
       </div>

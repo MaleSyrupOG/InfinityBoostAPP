@@ -67,6 +67,9 @@ class AuditAction(str, enum.Enum):
     # Override actions
     OVERRIDE_STATUS = "override_status"
 
+    # Reassignment actions
+    ORDER_REASSIGNED = "order_reassigned"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

@@ -63,7 +63,7 @@ development_status:
   2-6-order-state-machine-tracking: done
   2-7-real-time-order-tracking-via-livetracker: done
   2-8-cancel-pending-orders: done
-  2-9-admin-reassign-booster: backlog
+  2-9-admin-reassign-booster: done
   2-10-order-state-transition-edge-case-handling: backlog
   2-11-one-click-reorder: backlog
   epic-2-retrospective: optional

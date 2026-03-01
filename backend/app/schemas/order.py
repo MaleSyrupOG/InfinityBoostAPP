@@ -106,6 +106,24 @@ class OverrideStatusRequest(BaseModel):
         return v
 
 
+class ReassignBoosterRequest(BaseModel):
+    """Request body for admin booster reassignment."""
+    model_config = ConfigDict()
+
+    new_booster_id: UUID
+    reason: str
+
+    @field_validator('reason')
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Reassignment reason is required")
+        if len(v) > 500:
+            raise ValueError("Reassignment reason must be 500 characters or fewer")
+        return v
+
+
 class OrderTransitionHistoryResponse(BaseModel):
     """Response schema for a single transition history record."""
     model_config = ConfigDict(from_attributes=True)

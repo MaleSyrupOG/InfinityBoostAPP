@@ -74,6 +74,8 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/reject-payment`, { reason }),
   overrideOrderStatus: (orderId: string, status: string, reason: string) =>
     api.post(`/admin/orders/${orderId}/override-status`, { status, reason }),
+  reassignBooster: (orderId: string, newBoosterId: string, reason: string) =>
+    api.post(`/admin/orders/${orderId}/reassign`, { new_booster_id: newBoosterId, reason }),
 
   // Audit Logs
   getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>

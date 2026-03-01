@@ -78,6 +78,7 @@ class OrderBoosterStatus(str, enum.Enum):
     ACTIVE = "active"
     COMPLETED = "completed"
     DECLINED = "declined"
+    REASSIGNED = "reassigned"
 
 
 class PaymentStatus(str, enum.Enum):

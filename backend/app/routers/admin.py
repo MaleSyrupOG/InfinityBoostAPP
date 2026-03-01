@@ -22,12 +22,14 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, RejectPaymentRequest, OverrideStatusRequest
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest
 from app.services.auth import get_admin_user
-from app.services.state_machine import execute_status_transition
+from app.services.state_machine import execute_status_transition, record_transition
+from app.models.order import TransitionType
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
-from app.services.notification_service import notify_gift_card_delivered
+from app.services.notification_service import notify_gift_card_delivered, notify_order_status_change, notify_booster_assigned
+from app.services.audit_service import log_order_event
 from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
 from app.websocket import manager
 
@@ -183,6 +185,197 @@ async def assign_booster(
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {"message": f"Booster {booster.discord_username} assigned to order {order.order_number}"}
+
+
+@router.post("/orders/{order_id}/reassign", response_model=OrderDetailResponse)
+async def reassign_booster(
+    order_id: UUID,
+    data: ReassignBoosterRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """Reassign an order to a different booster.
+
+    - Validates order is in a reassignable state (CONFIRMED, ROLLING, IN_PROGRESS)
+    - Marks old OrderBooster as REASSIGNED, creates new one as ACTIVE
+    - Resets order status to CONFIRMED if needed
+    - Records transition history and audit log
+    - Notifies old booster, new booster, and customer
+    """
+    # 1. Load order with relationships
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.service),
+            selectinload(Order.order_boosters),
+        )
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # 2. Validate reassignable status
+    reassignable_statuses = {OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS}
+    if order.status not in reassignable_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot reassign order in {order.status.value} status. "
+                   f"Only CONFIRMED, ROLLING, or IN_PROGRESS orders can be reassigned.",
+        )
+
+    # 3. Validate booster is assigned
+    if order.booster_id is None:
+        raise HTTPException(status_code=400, detail="No booster assigned to this order")
+
+    # 4. Load new booster
+    new_booster_result = await db.execute(select(User).where(User.id == data.new_booster_id))
+    new_booster = new_booster_result.scalar_one_or_none()
+    if not new_booster:
+        raise HTTPException(status_code=404, detail="Booster not found")
+
+    # 5. Validate new booster role
+    if new_booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=400, detail="User is not a booster")
+
+    # 6. Validate not same booster
+    if data.new_booster_id == order.booster_id:
+        raise HTTPException(status_code=400, detail="Cannot reassign to the same booster")
+
+    # 7. Save old IDs before mutations (MissingGreenlet prevention)
+    old_booster_id = str(order.booster_id)
+    ws_customer_id = str(order.customer_id)
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    original_status = order.status
+
+    # 8. Update Order.booster_id (dual-write: legacy field)
+    order.booster_id = data.new_booster_id
+
+    # 9. Mark old OrderBooster as REASSIGNED
+    old_ob = next(
+        (ob for ob in order.order_boosters
+         if str(ob.booster_id) == old_booster_id and ob.role == BoosterRole.LEAD),
+        None,
+    )
+    if old_ob:
+        old_ob.status = OrderBoosterStatus.REASSIGNED
+
+    # 10. Create or reactivate OrderBooster for new booster
+    # Check if new booster was previously assigned (unique constraint on order_id + booster_id)
+    existing_ob = next(
+        (ob for ob in order.order_boosters
+         if ob.booster_id == data.new_booster_id),
+        None,
+    )
+    if existing_ob:
+        existing_ob.role = BoosterRole.LEAD
+        existing_ob.status = OrderBoosterStatus.ACTIVE
+        existing_ob.accepted_at = _utc_now_naive()
+    else:
+        new_ob = OrderBooster(
+            order_id=order.id,
+            booster_id=data.new_booster_id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.ACTIVE,
+            invited_at=_utc_now_naive(),
+            accepted_at=_utc_now_naive(),
+        )
+        order.order_boosters.append(new_ob)
+
+    # 11. Handle status reset based on original status
+    if original_status == OrderStatus.ROLLING:
+        # ROLLING -> CONFIRMED is a valid transition
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.CONFIRMED,
+            actor_type=ActorType.ADMIN,
+            actor_id=admin.id,
+            reason=f"Reassigned booster: {data.reason}",
+        )
+        order.roll_ends_at = None
+        order.roll_winner_id = None
+    elif original_status == OrderStatus.IN_PROGRESS:
+        # IN_PROGRESS -> CONFIRMED requires override
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.CONFIRMED,
+            actor_type=ActorType.ADMIN,
+            actor_id=admin.id,
+            reason=f"Reassigned booster: {data.reason}",
+            is_override=True,
+        )
+        # current_step and started_at already cleared by execute_status_transition(is_override=True)
+        order.step_updated_at = None
+    elif original_status == OrderStatus.CONFIRMED:
+        # No status change — record a manual transition so reassignment appears in history
+        await record_transition(
+            db=db,
+            order_id=order.id,
+            transition_type=TransitionType.STATUS,
+            from_value="confirmed",
+            to_value="confirmed",
+            actor_type=ActorType.ADMIN,
+            actor_id=admin.id,
+            reason=f"Booster reassigned: {data.reason}",
+        )
+
+    # 12. Create audit log
+    await log_order_event(
+        db=db,
+        action=AuditAction.ORDER_REASSIGNED,
+        order=order,
+        user=admin,
+        details={
+            "old_booster_id": old_booster_id,
+            "new_booster_id": str(data.new_booster_id),
+            "reason": data.reason,
+            "original_status": original_status.value,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    # 13. Notifications before commit (DB records via flush)
+    if original_status != OrderStatus.CONFIRMED:
+        await notify_order_status_change(db, order, original_status, OrderStatus.CONFIRMED)
+    await notify_booster_assigned(db, order, new_booster.discord_username)
+
+    # 14. Commit
+    await db.commit()
+
+    # 15. WebSocket fire-and-forget after commit
+    try:
+        order_data = {
+            "id": ws_order_id,
+            "order_number": ws_order_number,
+            "status": "confirmed",
+            "booster_id": str(data.new_booster_id),
+        }
+        await manager.notify_order_update(order_data, ws_customer_id, str(data.new_booster_id))
+        await manager.send_personal(
+            {"type": "order_update", "data": {**order_data, "reassigned": True}},
+            old_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
+
+    # 16. Re-query with full eager loading for response serialization
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+        )
+        .where(Order.id == order_id)
+    )
+    refreshed_order = result.scalar_one()
+    return OrderDetailResponse.model_validate(refreshed_order)
 
 
 @router.post("/transactions", response_model=TransactionResponse)
@@ -1181,7 +1374,6 @@ async def override_order_status(
         is_override=True,
     )
 
-    from app.services.audit_service import log_order_event
     await log_order_event(
         db=db,
         action=AuditAction.OVERRIDE_STATUS,
