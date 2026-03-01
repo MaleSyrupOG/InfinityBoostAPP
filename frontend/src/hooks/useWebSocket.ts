@@ -2,17 +2,24 @@ import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 interface WebSocketMessage {
-  type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned' | 'order_completed' | 'rolling_update'
+  type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
+    | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
   data: {
     order_id?: string
     order_number?: string
     message?: string
     progress_percent?: number
     booster_name?: string
+    step?: string
+    step_name?: string
+    notification_type?: string
+    title?: string
+    id?: string
+    created_at?: string
   }
 }
 
-interface Notification {
+export interface Notification {
   id: string
   type: 'info' | 'success' | 'warning'
   title: string
@@ -20,10 +27,13 @@ interface Notification {
   timestamp: Date
 }
 
+const MAX_RECONNECT_ATTEMPTS = 20
+
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const reconnectAttemptsRef = useRef(0)
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [isConnected, setIsConnected] = useState(false)
 
@@ -51,6 +61,21 @@ export function useOrderWebSocket() {
 
     ws.onopen = () => {
       setIsConnected(true)
+      // Reset reconnect counter on successful connection
+      const wasReconnect = reconnectAttemptsRef.current > 0
+      reconnectAttemptsRef.current = 0
+      // Reconcile missed updates on reconnect by invalidating all order-related queries
+      if (wasReconnect) {
+        queryClient.invalidateQueries({ queryKey: ['orders'] })
+        queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+        queryClient.invalidateQueries({ queryKey: ['tracking'] })
+        queryClient.invalidateQueries({ queryKey: ['eta'] })
+        queryClient.invalidateQueries({ queryKey: ['order-history'] })
+        queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+        queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+        queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+        queryClient.invalidateQueries({ queryKey: ['order'] })
+      }
     }
 
     ws.onmessage = (event) => {
@@ -64,6 +89,9 @@ export function useOrderWebSocket() {
             queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
             queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
             queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['tracking'] })
+            queryClient.invalidateQueries({ queryKey: ['order-history'] })
+            queryClient.invalidateQueries({ queryKey: ['order'] })
             break
 
           case 'rolling_update':
@@ -108,6 +136,30 @@ export function useOrderWebSocket() {
               `Order ${message.data.order_number} has been completed!`
             )
             break
+
+          case 'step_update':
+            queryClient.invalidateQueries({ queryKey: ['tracking', message.data.order_id] })
+            queryClient.invalidateQueries({ queryKey: ['eta', message.data.order_id] })
+            queryClient.invalidateQueries({ queryKey: ['order-history', message.data.order_id] })
+            queryClient.invalidateQueries({ queryKey: ['order', message.data.order_id] })
+            if (message.data.step_name) {
+              addNotification('info', 'Progress Update',
+                `Order ${message.data.order_number}: ${message.data.step_name}`)
+            }
+            break
+
+          case 'notification': {
+            queryClient.invalidateQueries({ queryKey: ['notifications'] })
+            if (message.data.title && message.data.message) {
+              const nt = message.data.notification_type
+              const severity: Notification['type'] =
+                nt === 'order_cancelled' ? 'warning' :
+                nt === 'order_completed' || nt === 'payment_received' || nt === 'order_confirmed' || nt === 'booster_assigned' ? 'success' :
+                'info'
+              addNotification(severity, message.data.title, message.data.message)
+            }
+            break
+          }
         }
       } catch (err) {
         console.error('Failed to parse WebSocket message:', err)
@@ -116,9 +168,13 @@ export function useOrderWebSocket() {
 
     ws.onclose = () => {
       setIsConnected(false)
-      reconnectTimeoutRef.current = setTimeout(() => {
-        connect()
-      }, 5000)
+      if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
+        reconnectAttemptsRef.current += 1
+        reconnectTimeoutRef.current = setTimeout(() => {
+          connect()
+        }, delay)
+      }
     }
 
     ws.onerror = (error) => {

@@ -4,6 +4,7 @@ import { customerExperienceApi, LiveTracking } from '../services/api'
 interface LiveTrackerProps {
   orderId: string
   orderStatus: string
+  isWsConnected?: boolean
 }
 
 const STEP_ICONS: Record<string, string> = {
@@ -15,19 +16,19 @@ const STEP_ICONS: Record<string, string> = {
   completed: '🏆',
 }
 
-export default function LiveTracker({ orderId, orderStatus }: LiveTrackerProps) {
+export default function LiveTracker({ orderId, orderStatus, isWsConnected = false }: LiveTrackerProps) {
   const { data, isLoading } = useQuery({
     queryKey: ['tracking', orderId],
     queryFn: () => customerExperienceApi.getTracking(orderId),
     enabled: orderStatus === 'in_progress',
-    refetchInterval: 30000, // Refresh every 30 seconds
+    refetchInterval: isWsConnected ? false : 15000,
   })
 
   const { data: etaData } = useQuery({
     queryKey: ['eta', orderId],
     queryFn: () => customerExperienceApi.getETA(orderId),
     enabled: orderStatus === 'in_progress',
-    refetchInterval: 60000, // Refresh every minute
+    refetchInterval: isWsConnected ? false : 30000,
   })
 
   if (orderStatus !== 'in_progress') return null
@@ -62,6 +63,10 @@ export default function LiveTracker({ orderId, orderStatus }: LiveTrackerProps) 
         <h3 className="text-lg font-bold flex items-center gap-2">
           <span className="text-2xl">{STEP_ICONS[tracking.current_step || 'waiting']}</span>
           Live Tracking
+          <span className={`w-2 h-2 rounded-full ${isWsConnected ? 'bg-green-400' : 'bg-yellow-400 animate-pulse'}`} />
+          {!isWsConnected && (
+            <span className="text-xs text-yellow-400 font-normal">Updates may be delayed</span>
+          )}
         </h3>
         {eta?.progress_percent !== null && eta?.progress_percent !== undefined && (
           <span className="text-wow-gold font-bold">{eta.progress_percent}% Complete</span>

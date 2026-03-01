@@ -642,8 +642,24 @@ async def update_order(
     if data.discord_channel_id is not None:
         order.discord_channel_id = data.discord_channel_id
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
     await db.commit()
     await db.refresh(order)
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return OrderResponse.model_validate(order)
 
@@ -720,6 +736,12 @@ async def complete_order(
     # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
     await _process_advertiser_tier(db, order)
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
     await db.commit()
     await db.refresh(order)
 
@@ -740,6 +762,16 @@ async def complete_order(
         service.name if service else "[Deleted Service]",
         order.discord_channel_id
     )
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return OrderResponse.model_validate(order)
 

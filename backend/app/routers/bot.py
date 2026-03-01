@@ -24,6 +24,7 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
+from app.websocket import manager
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -817,7 +818,28 @@ async def update_bot_order_tracking(
         actor_id=order.booster_id,
     )
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+
     await db.commit()
+
+    # Fire-and-forget WebSocket step notification
+    try:
+        await manager.notify_step_update(
+            {
+                "order_id": ws_order_id,
+                "order_number": ws_order_number,
+                "step": data.step,
+                "step_name": STEP_INFO.get(data.step, {}).get("name", data.step),
+            },
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket step notification failed for order %s", ws_order_id, exc_info=True)
 
     # Send webhook to notify customer of tracking update
     try:

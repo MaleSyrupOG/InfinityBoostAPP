@@ -29,6 +29,7 @@ from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
 from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
+from app.websocket import manager
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -163,7 +164,23 @@ async def assign_booster(
                 actor_id=admin.id,
             )
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(booster_id)
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {"message": f"Booster {booster.discord_username} assigned to order {order.order_number}"}
 
@@ -836,7 +853,24 @@ async def approve_assembly(
         actor_type=ActorType.ADMIN,
         actor_id=admin.id,
     )
+
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {
         "message": "Order assembly approved, order now in progress",
@@ -995,6 +1029,9 @@ async def confirm_order_payment(
     service_name = order.service.name if order.service else None
     order_number = order.order_number
     total_gold = order.total_gold
+    ws_customer_id = str(order.customer_id)
+    ws_order_id = str(order.id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
 
     await db.flush()
     await db.refresh(order)
@@ -1011,6 +1048,16 @@ async def confirm_order_payment(
             total_gold,
             service_name,
         )
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return response
 
@@ -1149,10 +1196,26 @@ async def override_order_status(
         ip_address=request.client.host if request.client else None,
     )
 
+    # Save IDs before flush/refresh to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
     await db.flush()
     await db.refresh(order)
     response = OrderResponse.model_validate(order)
 
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return response

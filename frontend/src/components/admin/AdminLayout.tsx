@@ -1,6 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { WebSocketProvider } from '../../context/WebSocketContext'
 import { ToastProvider } from './shared/ToastProvider'
 import AdminSidebar from './AdminSidebar'
 import AdminHeader from './AdminHeader'
@@ -22,6 +23,7 @@ function AdminLayout() {
   }
 
   return (
+    <WebSocketProvider>
     <ToastProvider>
       <div className="flex h-screen bg-wow-bg overflow-hidden">
         <AdminSidebar
@@ -44,6 +46,7 @@ function AdminLayout() {
         </div>
       </div>
     </ToastProvider>
+    </WebSocketProvider>
   )
 }
 

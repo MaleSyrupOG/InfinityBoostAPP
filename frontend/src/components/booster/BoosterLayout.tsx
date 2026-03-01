@@ -1,7 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
-import { useOrderWebSocket } from '../../hooks/useWebSocket'
+import { WebSocketProvider } from '../../context/WebSocketContext'
 import BoosterSidebar from './BoosterSidebar'
 import BoosterHeader from './BoosterHeader'
 import BoosterStatsBar from './BoosterStatsBar'
@@ -12,7 +12,6 @@ function BoosterLayout() {
   const { user, isLoading, isAuthenticated } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
-  useOrderWebSocket()
 
   if (isLoading) {
     return null
@@ -23,6 +22,7 @@ function BoosterLayout() {
   }
 
   return (
+    <WebSocketProvider>
     <div className="flex h-screen bg-wow-bg overflow-hidden">
       <BoosterSidebar
         collapsed={sidebarCollapsed}
@@ -43,6 +43,7 @@ function BoosterLayout() {
         </main>
       </div>
     </div>
+    </WebSocketProvider>
   )
 }
 

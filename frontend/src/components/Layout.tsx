@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
+import { WebSocketProvider } from '../context/WebSocketContext'
 import NotificationBell from './NotificationBell'
 import { InstallPrompt } from './InstallPrompt'
 import { NotificationPrompt } from './NotificationPrompt'
@@ -58,6 +59,7 @@ function Layout() {
   }, [])
 
   return (
+    <WebSocketProvider>
     <div className="min-h-screen flex flex-col">
       {/* Header */}
       <header className="bg-black/50 backdrop-blur-md border-b border-midnight-purple/20 sticky top-0 z-40 shadow-lg shadow-midnight-purple/5">
@@ -436,6 +438,7 @@ function Layout() {
       {/* Push Notification Prompt */}
       <NotificationPrompt />
     </div>
+    </WebSocketProvider>
   )
 }
 

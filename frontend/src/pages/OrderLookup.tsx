@@ -10,6 +10,7 @@ import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import { useAuth } from '../context/AuthContext'
+import { useWsStatus } from '../context/WebSocketContext'
 import { SEO } from '../components/SEO'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
@@ -23,6 +24,7 @@ const statusConfig: Record<string, { label: string; color: string; bg: string }>
 
 function OrderLookup() {
   const { isAuthenticated } = useAuth()
+  const { isConnected } = useWsStatus()
   const [searchParams] = useSearchParams()
   const [orderNumber, setOrderNumber] = useState('')
   const [order, setOrder] = useState<Order | null>(null)
@@ -462,7 +464,7 @@ function OrderLookup() {
         {/* Live Tracking for in-progress orders */}
         {order && order.status === 'in_progress' && (
           <div className="mt-8">
-            <LiveTracker orderId={order.id} orderStatus={order.status} />
+            <LiveTracker orderId={order.id} orderStatus={order.status} isWsConnected={isConnected} />
           </div>
         )}
 

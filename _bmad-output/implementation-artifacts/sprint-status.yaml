@@ -61,7 +61,7 @@ development_status:
   2-4-submit-gold-payment-with-verification: done
   2-5-admin-confirm-payment-and-advance-status: done
   2-6-order-state-machine-tracking: done
-  2-7-real-time-order-tracking-via-livetracker: backlog
+  2-7-real-time-order-tracking-via-livetracker: done
   2-8-cancel-pending-orders: backlog
   2-9-admin-reassign-booster: backlog
   2-10-order-state-transition-edge-case-handling: backlog

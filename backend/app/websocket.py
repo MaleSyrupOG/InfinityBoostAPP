@@ -110,6 +110,20 @@ class ConnectionManager:
         # Broadcast to admins
         await self.broadcast(message)
 
+    async def notify_step_update(self, order_data: dict, customer_id: str, booster_id: str | None = None):
+        """Notify relevant users about boost step progress update."""
+        message = {
+            "type": "step_update",
+            "data": order_data
+        }
+        # Notify customer
+        await self.send_personal(message, customer_id)
+        # Notify booster if assigned
+        if booster_id:
+            await self.send_personal(message, booster_id)
+        # Broadcast to admins
+        await self.broadcast(message)
+
     async def close_all(self) -> int:
         """Close all WebSocket connections gracefully during shutdown.
 
