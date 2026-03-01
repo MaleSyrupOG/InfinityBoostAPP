@@ -396,6 +396,13 @@ export default function OrderDetail() {
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
                 <DetailRow label="Created" value={formatDate(order.created_at)} />
+                {order.payment_submitted_at && (
+                  <DetailRow label="Payment Submitted">
+                    <span className="text-sm text-blue-400 font-medium">
+                      <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
+                    </span>
+                  </DetailRow>
+                )}
                 {order.completed_at && <DetailRow label="Completed" value={formatDate(order.completed_at)} green />}
                 {order.notes && <DetailRow label="Notes" value={order.notes} />}
               </div>

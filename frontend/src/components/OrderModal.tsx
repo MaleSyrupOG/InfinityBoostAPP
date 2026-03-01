@@ -458,20 +458,28 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                 </dl>
               </div>
 
-              {/* Next Steps */}
+              {/* Payment Instructions */}
               <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
-                <h3 className="font-bold mb-2 text-sm sm:text-base">Next Steps:</h3>
+                <h3 className="font-bold mb-2 text-sm sm:text-base">How to Pay:</h3>
                 <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
-                  <li>Join our Discord server</li>
-                  <li>A staff member will contact you</li>
-                  <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}g</span> to our character</li>
-                  <li>Your boost will begin!</li>
+                  <li>Open World of Warcraft and log into your character</li>
+                  <li>Check your Discord payment ticket for the designated trade character</li>
+                  <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}g</span> to our designated character</li>
+                  <li>Whisper your verification code <span className="font-mono text-wow-gold">{verificationCode}</span> during the trade</li>
+                  <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
+                  <li>An admin will verify and confirm your payment</li>
                 </ol>
                 {discountAmount > 0 && (
                   <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm">
                     Affiliate balance discount applied: -{formatGold(discountAmount)}g
                   </div>
                 )}
+                <div className="mt-3 pt-3 border-t border-gray-700">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-gray-400">Amount Due:</span>
+                    <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}g</span>
+                  </div>
+                </div>
               </div>
 
               {/* Update Saved Character Prompt (AC #4) */}

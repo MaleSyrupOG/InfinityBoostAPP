@@ -116,6 +116,7 @@ class OrderResponse(OrderBase):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+    payment_submitted_at: datetime | None = None
     # Roll system fields
     roll_ends_at: datetime | None = None
     roll_count: int = 0

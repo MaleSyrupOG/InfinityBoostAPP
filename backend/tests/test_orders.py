@@ -614,3 +614,83 @@ class TestVerificationCode:
         body = resp.json()
         assert "verification_code" in body
         assert body["verification_code"] == order.verification_code
+
+
+# ---------------------------------------------------------------------------
+# Payment Submission
+# ---------------------------------------------------------------------------
+
+
+class TestPaymentSubmission:
+    """Verify the POST /orders/{id}/submit-payment endpoint."""
+
+    async def test_submit_payment_success(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer can mark payment as submitted; timestamp is set, status stays PENDING."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        resp = await customer_client.post(f"/orders/{order.id}/submit-payment")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["status"] == "pending"
+        assert body["payment_submitted_at"] is not None
+
+    async def test_submit_payment_not_owner(
+        self, booster_client, db_session, customer_user, test_service
+    ):
+        """Booster cannot submit payment for another user's order (403)."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        resp = await booster_client.post(f"/orders/{order.id}/submit-payment")
+        assert resp.status_code == 403
+
+    async def test_submit_payment_already_submitted(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Double-submission returns 409 Conflict."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        order.payment_submitted_at = _utc_now_naive()
+        await db_session.flush()
+
+        resp = await customer_client.post(f"/orders/{order.id}/submit-payment")
+        assert resp.status_code == 409
+
+    async def test_submit_payment_non_pending(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Cannot submit payment for orders not in PENDING status (400)."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.CONFIRMED,
+        )
+        resp = await customer_client.post(f"/orders/{order.id}/submit-payment")
+        assert resp.status_code == 400
+
+    async def test_submit_payment_order_not_found(self, customer_client):
+        """Submitting payment for a nonexistent order returns 404."""
+        fake_id = uuid.uuid4()
+        resp = await customer_client.post(f"/orders/{fake_id}/submit-payment")
+        assert resp.status_code == 404
+
+    async def test_payment_submitted_at_in_response(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """GET /orders/{id} includes payment_submitted_at field."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        # Initially null
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200
+        assert resp.json()["payment_submitted_at"] is None
+
+        # After submission, should be populated
+        await customer_client.post(f"/orders/{order.id}/submit-payment")
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200
+        assert resp.json()["payment_submitted_at"] is not None

@@ -498,6 +498,37 @@ async def create_order(
     return OrderResponse.model_validate(order)
 
 
+@router.post("/{order_id}/submit-payment", response_model=OrderResponse)
+async def submit_payment(
+    order_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Mark an order's gold payment as submitted by the customer.
+
+    The order must belong to the current user, be in PENDING status,
+    and not already have payment_submitted_at set.
+    Sets payment_submitted_at to current UTC time; keeps status PENDING.
+    """
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.customer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    if order.status != OrderStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Order is not in pending status")
+    if order.payment_submitted_at is not None:
+        raise HTTPException(status_code=409, detail="Payment already marked as submitted")
+
+    order.payment_submitted_at = _utc_now_naive()
+    await db.commit()
+    await db.refresh(order)
+
+    return OrderResponse.model_validate(order)
+
+
 @router.patch("/{order_id}", response_model=OrderResponse)
 async def update_order(
     order_id: UUID,

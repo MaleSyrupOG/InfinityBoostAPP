@@ -38,6 +38,7 @@ export interface Order {
   created_at: string
   updated_at: string
   completed_at: string | null
+  payment_submitted_at: string | null
   // Roll system fields
   roll_ends_at: string | null
   roll_count: number
@@ -88,6 +89,8 @@ export const ordersApi = {
   startRoll: (id: string, durationMinutes: number = 5) =>
     api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),
+  // Payment submission
+  submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
   // Multi-booster assembly
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
 }

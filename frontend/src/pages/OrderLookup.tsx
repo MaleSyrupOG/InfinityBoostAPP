@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { ordersApi, customerApi, Order } from '../services/api'
 import GroupComposition from '../components/GroupComposition'
@@ -27,6 +27,29 @@ function OrderLookup() {
   const [order, setOrder] = useState<Order | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [codeCopied, setCodeCopied] = useState(false)
+  const [showPaymentConfirm, setShowPaymentConfirm] = useState(false)
+  const [paymentError, setPaymentError] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+
+  const submitPaymentMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.submitPayment(orderId),
+    onSuccess: (response) => {
+      setOrder(response.data)
+      setShowPaymentConfirm(false)
+      setPaymentError(null)
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail
+      if (err.response?.status === 409) {
+        setPaymentError('Payment has already been marked as submitted.')
+      } else if (err.response?.status === 400) {
+        setPaymentError(detail || 'Order is not in a valid state for payment submission.')
+      } else {
+        setPaymentError(detail || 'Failed to submit payment. Please try again.')
+      }
+    },
+  })
 
   // Check if order already has a review
   const { data: hasReviewData, refetch: refetchHasReview } = useQuery({
@@ -42,6 +65,8 @@ function OrderLookup() {
     onSuccess: (response) => {
       setOrder(response.data)
       setError(null)
+      setShowPaymentConfirm(false)
+      setPaymentError(null)
     },
     onError: (err: any) => {
       if (err.response?.status === 403) {
@@ -52,6 +77,8 @@ function OrderLookup() {
         setError('Order not found. Please check the order number.')
       }
       setOrder(null)
+      setShowPaymentConfirm(false)
+      setPaymentError(null)
     },
   })
 
@@ -352,13 +379,78 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'pending' && !isCustomOrder(order) && (
+              {order.status === 'pending' && !isCustomOrder(order) && !order.payment_submitted_at && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
-                  <p className="text-yellow-400">
-                    <strong>Awaiting Payment:</strong> Please trade{' '}
-                    {formatGold(order.total_gold - order.gold_paid)}g to our designated
-                    character. Contact us on Discord for details.
+                  <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
+                  <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
+                    <li>Open World of Warcraft and log into your character</li>
+                    <li>Check your Discord payment ticket for the designated trade character</li>
+                    <li>Trade <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}g</span> to our designated character</li>
+                    <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
+                    <li>Return here and click the button below to notify us</li>
+                  </ol>
+                  <div className="mt-4 pt-3 border-t border-yellow-500/30">
+                    <div className="flex justify-between text-sm mb-3">
+                      <span className="text-gray-400">Amount Due:</span>
+                      <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}g</span>
+                    </div>
+                    {paymentError && (
+                      <div className="bg-red-500/20 border border-red-500/50 rounded p-2 mb-3 text-red-400 text-sm" role="alert">
+                        {paymentError}
+                      </div>
+                    )}
+                    {!showPaymentConfirm ? (
+                      <button
+                        onClick={() => setShowPaymentConfirm(true)}
+                        className="w-full bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-3 px-4 rounded transition-colors min-h-[44px]"
+                        aria-label="Mark payment as submitted"
+                      >
+                        Mark Payment Submitted
+                      </button>
+                    ) : (
+                      <div
+                        className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4"
+                        role="alertdialog"
+                        aria-describedby="payment-confirm-text"
+                      >
+                        <p id="payment-confirm-text" className="text-yellow-300 text-sm mb-3">
+                          Are you sure you've completed the gold trade in-game? This will notify our admins to verify your payment.
+                        </p>
+                        <div className="flex gap-3">
+                          <button
+                            onClick={() => submitPaymentMutation.mutate(order.id)}
+                            disabled={submitPaymentMutation.isPending}
+                            className="flex-1 bg-wow-gold hover:bg-wow-gold/80 text-black font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
+                          >
+                            {submitPaymentMutation.isPending ? 'Submitting...' : "Yes, I've Paid"}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setShowPaymentConfirm(false)
+                              setPaymentError(null)
+                            }}
+                            className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              {order.status === 'pending' && !isCustomOrder(order) && order.payment_submitted_at && (
+                <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
+                  <p className="text-blue-400">
+                    <strong>Payment Submitted</strong> — Awaiting admin confirmation.
                   </p>
+                  <p className="text-gray-400 text-sm mt-2">
+                    Submitted: <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
+                  </p>
+                  <p className="text-gray-400 text-sm mt-1">
+                    An admin will verify your gold trade and confirm the payment. You'll be notified when it's confirmed.
+                  </p>
+                  <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
                 </div>
               )}
               {order.status === 'confirmed' && (

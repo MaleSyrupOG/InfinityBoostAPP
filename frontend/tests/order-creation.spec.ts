@@ -509,3 +509,147 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     await expect(codeSection.getByRole('button', { name: 'Copy verification code' })).toBeVisible();
   });
 });
+
+test.describe('Payment submission (Story 2.4)', () => {
+  const MOCK_PENDING_ORDER = {
+    id: 'order-ps-001',
+    order_number: 'WOW-0100',
+    verification_code: 'PAY-ABC123',
+    status: 'pending',
+    total_gold: 80000,
+    character_name: 'Arthas',
+    character_realm: 'Silvermoon',
+    faction: 'alliance',
+    region: 'eu',
+    character_class: 'paladin',
+    customer_id: 'user-001',
+    booster_id: null,
+    advertiser_id: null,
+    service_id: '00000000-0000-0000-0000-000000000099',
+    gold_paid: 0,
+    selected_options: null,
+    notes: null,
+    discord_channel_id: null,
+    created_at: '2026-03-01T00:00:00',
+    updated_at: '2026-03-01T00:00:00',
+    completed_at: null,
+    payment_submitted_at: null,
+    roll_ends_at: null,
+    roll_count: 0,
+    assembly_status: null,
+    required_boosters: 1,
+  };
+
+  async function setupOrderLookup(page: Page, orderData = MOCK_PENDING_ORDER) {
+    await setupAuth(page);
+
+    await page.route('**/auth/me', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(MOCK_USER),
+      });
+    });
+
+    await page.route('**/orders/lookup/**', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(orderData),
+      });
+    });
+
+    await page.route('**/customer/orders/*/has-review', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ has_review: false }),
+      });
+    });
+  }
+
+  test('payment instructions displayed for pending order', async ({ page }) => {
+    await setupOrderLookup(page);
+
+    await page.goto('/lookup');
+    await page.waitForLoadState('networkidle');
+
+    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
+    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+
+    await expect(page.getByText('WOW-0100')).toBeVisible();
+
+    // Verify payment instructions are displayed
+    await expect(page.getByText('How to Pay:')).toBeVisible();
+    await expect(page.getByText(/verification code/i)).toBeVisible();
+    await expect(page.getByText('PAY-ABC123')).toBeVisible();
+    await expect(page.getByText('80,000g')).toBeVisible();
+
+    // Verify the submit button is present
+    await expect(page.getByRole('button', { name: /mark payment submitted/i })).toBeVisible();
+  });
+
+  test('mark payment submitted button updates UI', async ({ page }) => {
+    await setupOrderLookup(page);
+
+    // Mock submit-payment endpoint
+    await page.route('**/orders/*/submit-payment', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ...MOCK_PENDING_ORDER,
+          payment_submitted_at: '2026-03-01T14:30:00',
+        }),
+      });
+    });
+
+    await page.goto('/lookup');
+    await page.waitForLoadState('networkidle');
+
+    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
+    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+
+    await expect(page.getByText('WOW-0100')).toBeVisible();
+
+    // Click mark payment submitted
+    await page.getByRole('button', { name: /mark payment submitted/i }).click();
+
+    // Confirmation dialog should appear
+    await expect(page.getByText(/are you sure/i)).toBeVisible();
+
+    // Confirm
+    await page.getByRole('button', { name: /yes, i've paid/i }).click();
+
+    // After confirmation, should show submitted state
+    await expect(page.getByText(/payment submitted/i)).toBeVisible();
+    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+  });
+
+  test('already submitted order shows submitted state', async ({ page }) => {
+    const submittedOrder = {
+      ...MOCK_PENDING_ORDER,
+      payment_submitted_at: '2026-03-01T14:30:00',
+    };
+    await setupOrderLookup(page, submittedOrder);
+
+    await page.goto('/lookup');
+    await page.waitForLoadState('networkidle');
+
+    await page.getByPlaceholder(/enter.*order/i).fill('WOW-0100');
+    await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+
+    await expect(page.getByText('WOW-0100')).toBeVisible();
+
+    // Should show submitted state, not the submit button
+    await expect(page.getByText(/payment submitted/i)).toBeVisible();
+    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+
+    // Mark Payment Submitted button should NOT be visible
+    await expect(page.getByRole('button', { name: /mark payment submitted/i })).not.toBeVisible();
+  });
+});
