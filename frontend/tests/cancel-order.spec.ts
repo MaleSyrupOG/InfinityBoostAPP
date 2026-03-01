@@ -1,0 +1,165 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const MOCK_USER = {
+  id: 'user-001',
+  discord_id: '123456789',
+  discord_username: 'TestUser',
+  discord_avatar: null,
+  role: 'customer',
+  is_guild_member: true,
+};
+
+const MOCK_PENDING_ORDER = {
+  id: 'order-cx-001',
+  order_number: 'WOW-CX01',
+  verification_code: 'PAY-CX1234',
+  status: 'pending',
+  total_gold: 50000,
+  character_name: 'Testchar',
+  character_realm: 'Silvermoon',
+  faction: 'horde',
+  region: 'eu',
+  character_class: 'warrior',
+  customer_id: 'user-001',
+  booster_id: null,
+  advertiser_id: null,
+  service_id: '00000000-0000-0000-0000-000000000001',
+  gold_paid: 0,
+  selected_options: null,
+  notes: null,
+  discord_channel_id: null,
+  created_at: '2026-03-01T00:00:00',
+  updated_at: '2026-03-01T00:00:00',
+  completed_at: null,
+  payment_submitted_at: null,
+  payment_rejection_reason: null,
+  roll_ends_at: null,
+  roll_count: 0,
+  assembly_status: null,
+  required_boosters: 1,
+  current_step: null,
+  order_boosters: [],
+};
+
+async function setupAuth(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'mock-jwt-token');
+  });
+}
+
+function isApiRequest(route: { request: () => { resourceType: () => string } }): boolean {
+  const type = route.request().resourceType();
+  return type === 'fetch' || type === 'xhr';
+}
+
+async function setupOrderLookup(page: Page, orderData = MOCK_PENDING_ORDER) {
+  await setupAuth(page);
+
+  await page.route('**/auth/me', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(MOCK_USER),
+    });
+  });
+
+  await page.route('**/orders/lookup/**', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(orderData),
+    });
+  });
+
+  await page.route('**/customer/orders/*/has-review', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ has_review: false }),
+    });
+  });
+
+  await page.route('**/orders/*/history', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([]),
+    });
+  });
+}
+
+async function lookupOrder(page: Page) {
+  await page.goto('/lookup');
+  await page.waitForLoadState('networkidle');
+  await page.getByPlaceholder(/enter.*order/i).fill('WOW-CX01');
+  await page.getByRole('button', { name: /look.*up|search|find/i }).click();
+  await expect(page.getByText('WOW-CX01')).toBeVisible();
+}
+
+test.describe('Cancel order (Story 2.8)', () => {
+
+  test('cancel button visible on PENDING order', async ({ page }) => {
+    await setupOrderLookup(page);
+    await lookupOrder(page);
+
+    await expect(page.getByRole('button', { name: /cancel.*order/i })).toBeVisible();
+  });
+
+  test('cancel button NOT visible on non-PENDING orders', async ({ page }) => {
+    const confirmedOrder = { ...MOCK_PENDING_ORDER, status: 'confirmed' };
+    await setupOrderLookup(page, confirmedOrder);
+    await lookupOrder(page);
+
+    await expect(page.getByRole('button', { name: /cancel.*order/i })).not.toBeVisible();
+  });
+
+  test('cancel flow with confirmation dialog', async ({ page }) => {
+    await setupOrderLookup(page);
+
+    // Mock cancel endpoint
+    await page.route('**/orders/*/cancel', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...MOCK_PENDING_ORDER, status: 'cancelled' }),
+      });
+    });
+
+    // Re-mock lookup to return cancelled order after cancel
+    let cancelled = false;
+    await page.route('**/orders/lookup/**', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          cancelled
+            ? { ...MOCK_PENDING_ORDER, status: 'cancelled' }
+            : MOCK_PENDING_ORDER
+        ),
+      });
+    });
+
+    await lookupOrder(page);
+
+    // Click cancel button
+    await page.getByRole('button', { name: /cancel.*order/i }).click();
+
+    // Confirmation dialog should appear
+    await expect(page.getByText(/are you sure.*cancel/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /yes, cancel order/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /keep order/i })).toBeVisible();
+
+    // Confirm cancellation
+    cancelled = true;
+    await page.getByRole('button', { name: /yes, cancel order/i }).click();
+
+    // Should show cancelled status
+    await expect(page.getByText(/cancelled/i)).toBeVisible();
+  });
+});

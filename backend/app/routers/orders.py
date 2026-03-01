@@ -33,6 +33,7 @@ from app.schemas.order import (
     OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
+from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services.assembly_service import calculate_payout_per_booster
 from app.services.marketing_service import marketing_service
@@ -539,6 +540,60 @@ async def submit_payment(
     await db.commit()
     await db.refresh(order)
 
+    return OrderResponse.model_validate(order)
+
+
+@router.post("/{order_id}/cancel", response_model=OrderResponse)
+async def cancel_order(
+    order_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Cancel a pending order.
+
+    Only the order's customer can cancel, and only while the order is in PENDING status.
+    Records a transition history entry, sends notifications, and returns the updated order.
+    """
+    result = await db.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.customer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only cancel your own orders")
+    if order.status != OrderStatus.PENDING:
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending orders can be cancelled",
+        )
+
+    # Save IDs to local vars BEFORE commit (MissingGreenlet prevention)
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+
+    await execute_status_transition(
+        db, order, OrderStatus.CANCELLED, ActorType.CUSTOMER, current_user.id
+    )
+
+    # Notify BEFORE commit — creates DB notification records via flush()
+    await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
+
+    await db.commit()
+
+    # WebSocket order_update for TanStack Query cache invalidation (fire-and-forget)
+    try:
+        order_data = {
+            "id": ws_order_id,
+            "order_number": ws_order_number,
+            "status": "cancelled",
+        }
+        await manager.notify_order_update(order_data, ws_customer_id, ws_booster_id)
+    except Exception:
+        logger.debug("WebSocket notification failed for cancelled order %s", ws_order_id, exc_info=True)
+
+    await db.refresh(order)
     return OrderResponse.model_validate(order)
 
 

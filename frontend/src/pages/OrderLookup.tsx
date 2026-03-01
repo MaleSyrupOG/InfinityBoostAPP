@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../services/api'
 import GroupComposition from '../components/GroupComposition'
 import OrderProgressTracker from '../components/OrderProgressTracker'
@@ -32,6 +33,7 @@ function OrderLookup() {
   const [codeCopied, setCodeCopied] = useState(false)
   const [showPaymentConfirm, setShowPaymentConfirm] = useState(false)
   const [paymentError, setPaymentError] = useState<string | null>(null)
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
 
   const submitPaymentMutation = useMutation({
@@ -51,6 +53,20 @@ function OrderLookup() {
       } else {
         setPaymentError(detail || 'Failed to submit payment. Please try again.')
       }
+    },
+  })
+
+  const cancelOrderMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.cancel(orderId),
+    onSuccess: (response) => {
+      setOrder(response.data)
+      setShowCancelConfirm(false)
+      queryClient.invalidateQueries({ queryKey: ['orders'] })
+      toast.success('Order cancelled successfully')
+    },
+    onError: (err: any) => {
+      const detail = err.response?.data?.detail
+      toast.error(detail || 'Failed to cancel order')
     },
   })
 
@@ -77,6 +93,7 @@ function OrderLookup() {
       setError(null)
       setShowPaymentConfirm(false)
       setPaymentError(null)
+      setShowCancelConfirm(false)
     },
     onError: (err: any) => {
       if (err.response?.status === 403) {
@@ -89,6 +106,7 @@ function OrderLookup() {
       setOrder(null)
       setShowPaymentConfirm(false)
       setPaymentError(null)
+      setShowCancelConfirm(false)
     },
   })
 
@@ -433,6 +451,44 @@ function OrderLookup() {
                   <span className="sr-only" aria-live="polite">Payment has been submitted and is awaiting admin confirmation</span>
                 </div>
               )}
+              {order.status === 'pending' && (
+                <div className="mt-4">
+                  {!showCancelConfirm ? (
+                    <button
+                      onClick={() => setShowCancelConfirm(true)}
+                      className="w-full bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/50 font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+                      aria-label="Cancel this order"
+                    >
+                      Cancel Order
+                    </button>
+                  ) : (
+                    <div
+                      className="bg-red-500/10 border border-red-500/50 rounded p-4"
+                      role="alertdialog"
+                      aria-describedby="cancel-confirm-text"
+                    >
+                      <p id="cancel-confirm-text" className="text-red-300 text-sm mb-3">
+                        Are you sure you want to cancel this order? This action cannot be undone.
+                      </p>
+                      <div className="flex gap-3">
+                        <button
+                          onClick={() => cancelOrderMutation.mutate(order.id)}
+                          disabled={cancelOrderMutation.isPending}
+                          className="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded transition-colors disabled:opacity-50 min-h-[44px]"
+                        >
+                          {cancelOrderMutation.isPending ? 'Cancelling...' : 'Yes, Cancel Order'}
+                        </button>
+                        <button
+                          onClick={() => setShowCancelConfirm(false)}
+                          className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-medium py-2 px-4 rounded transition-colors min-h-[44px]"
+                        >
+                          Keep Order
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {order.status === 'confirmed' && (
                 <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
                   <p className="text-green-400">
@@ -454,6 +510,13 @@ function OrderLookup() {
                   <p className="text-wow-gold">
                     <strong>Completed!</strong> Your boost has been completed. Thank you
                     for using our services!
+                  </p>
+                </div>
+              )}
+              {order.status === 'cancelled' && (
+                <div className="bg-red-500/10 border border-red-500/50 rounded p-4">
+                  <p className="text-red-400">
+                    <strong>Order Cancelled</strong> — This order has been cancelled.
                   </p>
                 </div>
               )}

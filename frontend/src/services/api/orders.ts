@@ -112,6 +112,8 @@ export const ordersApi = {
   submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
   // Multi-booster assembly
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
+  // Cancel order
+  cancel: (id: string) => api.post(`/orders/${id}/cancel`),
   // Transition history
   getHistory: (id: string) => api.get(`/orders/${id}/history`),
 }
