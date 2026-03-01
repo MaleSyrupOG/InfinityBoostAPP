@@ -1,12 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
-import { Service, ServiceOption, ChoiceItem, ordersApi, marketingApi, CreateOrderData } from '../services/api'
+import { Service, ServiceOption, ChoiceItem, ordersApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
 import { getStoredReferralCode } from '../hooks/useReferral'
 import { useAuth } from '../context/AuthContext'
 import type { Region } from '../types/region'
 import { getRegionPrice } from '../types/region'
 import { AxiosError } from 'axios'
+import { WOW_CLASSES } from '../utils/wow-constants'
 
 interface OrderModalProps {
   service: Service
@@ -21,11 +22,6 @@ interface FormErrors {
   faction?: string
   [key: string]: string | undefined
 }
-
-const WOW_CLASSES = [
-  'Warrior', 'Paladin', 'Hunter', 'Rogue', 'Priest', 'Death Knight',
-  'Shaman', 'Mage', 'Warlock', 'Druid', 'Monk', 'Demon Hunter', 'Evoker',
-]
 
 function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (!choices) return []
@@ -58,6 +54,18 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
   } | null>(null)
   const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
+  const [selectedCharacterSnapshot, setSelectedCharacterSnapshot] = useState<SavedCharacter | null>(null)
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false)
+  const updatePromptYesRef = useRef<HTMLButtonElement>(null)
+
+  const { data: savedCharactersData } = useQuery({
+    queryKey: ['saved-characters'],
+    queryFn: () => customerApi.getCharacters(),
+    enabled: isAuthenticated && isOpen,
+  })
+
+  const savedCharacters: SavedCharacter[] = savedCharactersData?.data || []
 
   const { data: affiliateBalanceData } = useQuery({
     queryKey: ['affiliate-balance'],
@@ -76,6 +84,12 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
   }, [])
 
   useEffect(() => {
+    if (showUpdatePrompt && updatePromptYesRef.current) {
+      updatePromptYesRef.current.focus()
+    }
+  }, [showUpdatePrompt])
+
+  useEffect(() => {
     if (!isOpen) {
       setOrderNumber(null)
       setOrderDetails(null)
@@ -91,6 +105,9 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       setUseAffiliateBalance(false)
       setErrors({})
       setApiError(null)
+      setSelectedCharacterId(null)
+      setSelectedCharacterSnapshot(null)
+      setShowUpdatePrompt(false)
     }
   }, [isOpen])
 
@@ -106,6 +123,44 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       })
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+
+      // Check if saved character was modified (AC #4)
+      if (selectedCharacterId && selectedCharacterSnapshot) {
+        const hasChanges =
+          formData.character_name.trim() !== selectedCharacterSnapshot.name ||
+          formData.character_realm.trim() !== selectedCharacterSnapshot.realm ||
+          formData.faction !== selectedCharacterSnapshot.faction ||
+          (formData.character_class || '') !== (selectedCharacterSnapshot.character_class || '')
+        if (hasChanges) {
+          setShowUpdatePrompt(true)
+          return
+        }
+      }
+
+      // Auto-save character if new (AC #1)
+      if (isAuthenticated && savedCharacters.length < 10 && !selectedCharacterId) {
+        const submittedName = formData.character_name.trim().toLowerCase()
+        const submittedRealm = formData.character_realm.trim().toLowerCase()
+        const submittedRegion = region.toLowerCase()
+        const alreadyExists = savedCharacters.some(
+          c => c.name.toLowerCase() === submittedName
+            && c.realm.toLowerCase() === submittedRealm
+            && c.region.toLowerCase() === submittedRegion
+        )
+        if (!alreadyExists) {
+          customerApi.createCharacter({
+            name: formData.character_name.trim(),
+            realm: formData.character_realm.trim(),
+            region: region,
+            faction: formData.faction,
+            character_class: formData.character_class || undefined,
+          }).then(() => {
+            queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
+          }).catch((err) => {
+            console.error('Failed to auto-save character:', err)
+          })
+        }
+      }
     },
     onError: (error: AxiosError<{ detail?: string }>) => {
       const detail = error.response?.data?.detail
@@ -209,6 +264,46 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     }
   }
 
+  const clearCharacterErrors = () => {
+    setErrors(prev => {
+      const next = { ...prev }
+      delete next.character_name
+      delete next.character_realm
+      delete next.faction
+      return next
+    })
+  }
+
+  const handleCharacterSelect = (characterId: string) => {
+    if (characterId === '') {
+      setSelectedCharacterId(null)
+      setSelectedCharacterSnapshot(null)
+      setFormData(prev => ({
+        ...prev,
+        character_name: '',
+        character_realm: '',
+        character_class: '',
+        faction: 'alliance',
+      }))
+      clearCharacterErrors()
+      return
+    }
+
+    const character = savedCharacters.find(c => c.id === characterId)
+    if (!character) return
+
+    setSelectedCharacterId(characterId)
+    setSelectedCharacterSnapshot({ ...character })
+    setFormData(prev => ({
+      ...prev,
+      character_name: character.name,
+      character_realm: character.realm,
+      character_class: character.character_class || '',
+      faction: character.faction as 'alliance' | 'horde',
+    }))
+    clearCharacterErrors()
+  }
+
   const handleFieldChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }))
     // Clear field error on change
@@ -219,6 +314,38 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
         return next
       })
     }
+  }
+
+  const handleUpdateCharacterYes = () => {
+    if (!selectedCharacterId || !selectedCharacterSnapshot) return
+
+    const changedFields: UpdateCharacterData = {}
+    if (formData.character_name.trim() !== selectedCharacterSnapshot.name) {
+      changedFields.name = formData.character_name.trim()
+    }
+    if (formData.character_realm.trim() !== selectedCharacterSnapshot.realm) {
+      changedFields.realm = formData.character_realm.trim()
+    }
+    if (formData.faction !== selectedCharacterSnapshot.faction) {
+      changedFields.faction = formData.faction
+    }
+    if ((formData.character_class || '') !== (selectedCharacterSnapshot.character_class || '')) {
+      changedFields.character_class = formData.character_class || null
+    }
+
+    customerApi.updateCharacter(selectedCharacterId, changedFields)
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
+      })
+      .catch((err) => {
+        console.error('Failed to update saved character:', err)
+      })
+
+    setShowUpdatePrompt(false)
+  }
+
+  const handleUpdateCharacterNo = () => {
+    setShowUpdatePrompt(false)
   }
 
   const formatGold = (amount: number) => amount.toLocaleString()
@@ -302,6 +429,51 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                   </div>
                 )}
               </div>
+
+              {/* Update Saved Character Prompt (AC #4) */}
+              {showUpdatePrompt && (
+                <div
+                  className="bg-wow-accent border border-wow-gold/30 rounded-lg p-4 mb-4"
+                  role="alertdialog"
+                  aria-label="Update saved character"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Tab') {
+                      const focusable = e.currentTarget.querySelectorAll<HTMLElement>('button')
+                      if (focusable.length === 0) return
+                      const first = focusable[0]
+                      const last = focusable[focusable.length - 1]
+                      if (e.shiftKey && document.activeElement === first) {
+                        e.preventDefault()
+                        last.focus()
+                      } else if (!e.shiftKey && document.activeElement === last) {
+                        e.preventDefault()
+                        first.focus()
+                      }
+                    }
+                  }}
+                >
+                  <p className="text-sm font-medium mb-3">
+                    You modified your saved character. Update the saved profile with the new values?
+                  </p>
+                  <div className="flex gap-3">
+                    <button
+                      ref={updatePromptYesRef}
+                      onClick={handleUpdateCharacterYes}
+                      className="btn-primary flex-1 min-h-[44px] text-sm"
+                      aria-label="Yes, update saved character"
+                    >
+                      Yes, Update
+                    </button>
+                    <button
+                      onClick={handleUpdateCharacterNo}
+                      className="btn-secondary flex-1 min-h-[44px] text-sm"
+                      aria-label="No, keep original saved character"
+                    >
+                      No, Keep Original
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
@@ -402,6 +574,36 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                {/* Saved Character Selector */}
+                {isAuthenticated && savedCharacters.length > 0 && (
+                  <div>
+                    <label htmlFor="order-saved-character" className="block text-sm font-medium mb-1">
+                      Saved Character
+                    </label>
+                    <select
+                      id="order-saved-character"
+                      aria-label="Select saved character"
+                      className="input w-full min-h-[44px]"
+                      value={selectedCharacterId || ''}
+                      onChange={(e) => handleCharacterSelect(e.target.value)}
+                    >
+                      <option value="">New Character</option>
+                      {savedCharacters.map((char) => (
+                        <option key={char.id} value={char.id}>
+                          {char.name} - {char.realm} ({char.region.toUpperCase()})
+                          {char.is_default ? ' ★' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedCharacterId && selectedCharacterSnapshot &&
+                      selectedCharacterSnapshot.region !== region && (
+                      <p className="text-xs text-yellow-400 mt-1">
+                        Note: This character is on {selectedCharacterSnapshot.region.toUpperCase()} but you are viewing {region.toUpperCase()} prices.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Character Name */}
                 <div>
                   <label htmlFor="order-character-name" className="block text-sm font-medium mb-1">

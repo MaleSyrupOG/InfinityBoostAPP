@@ -29,6 +29,7 @@ export { customerApi } from './api/customer'
 export type {
   SavedCharacter,
   CreateCharacterData,
+  UpdateCharacterData,
   Review,
   CreateReviewData,
   ReferralInfo,

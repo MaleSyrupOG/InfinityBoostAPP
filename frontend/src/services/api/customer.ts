@@ -19,6 +19,15 @@ export interface CreateCharacterData {
   is_default?: boolean
 }
 
+export interface UpdateCharacterData {
+  name?: string
+  realm?: string
+  region?: string
+  faction?: string
+  character_class?: string | null
+  is_default?: boolean
+}
+
 export interface Review {
   id: string
   order_id: string
@@ -90,6 +99,7 @@ export const customerApi = {
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),
   createCharacter: (data: CreateCharacterData) => api.post('/customer/characters', data),
+  updateCharacter: (id: string, data: UpdateCharacterData) => api.patch(`/customer/characters/${id}`, data),
   deleteCharacter: (id: string) => api.delete(`/customer/characters/${id}`),
 
   // Reviews

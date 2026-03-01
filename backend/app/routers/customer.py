@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 import re
@@ -41,6 +41,8 @@ def validate_wow_name(value: str) -> str:
     if not value:
         return value
     sanitized = value.strip()
+    if len(sanitized) < 2:
+        raise ValueError("Name is too short (min 2 characters)")
     if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
         raise ValueError("Name contains invalid characters")
     if len(sanitized) > 50:
@@ -143,6 +145,8 @@ class SavedCharacterCreate(BaseModel):
     def validate_class(cls, v):
         if v is None:
             return v
+        if isinstance(v, str) and not v.strip():
+            return None
         return validate_wow_name(v)
 
 
@@ -156,6 +160,63 @@ class SavedCharacterResponse(BaseModel):
     faction: str
     character_class: str | None
     is_default: bool
+
+
+class SavedCharacterUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    name: str | None = None
+    realm: str | None = None
+    region: str | None = None
+    faction: str | None = None
+    character_class: str | None = None
+    is_default: bool | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def reject_null_for_required_fields(cls, data):
+        """Reject explicit null for name and realm — these are NOT NULL in the DB."""
+        if isinstance(data, dict):
+            for field in ('name', 'realm'):
+                if field in data and data[field] is None:
+                    raise ValueError(f"{field} cannot be set to null")
+        return data
+
+    @field_validator('name', 'realm')
+    @classmethod
+    def validate_names(cls, v):
+        if v is None:
+            return v
+        return validate_wow_name(v)
+
+    @field_validator('region')
+    @classmethod
+    def validate_region(cls, v):
+        if v is None:
+            return v
+        valid_regions = ['eu', 'us', 'kr', 'tw']
+        if v.lower() not in valid_regions:
+            raise ValueError(f"Invalid region. Must be one of: {', '.join(valid_regions)}")
+        return v.lower()
+
+    @field_validator('faction')
+    @classmethod
+    def validate_faction(cls, v):
+        if v is None:
+            return v
+        valid_factions = ['horde', 'alliance']
+        if v.lower() not in valid_factions:
+            raise ValueError(f"Invalid faction. Must be one of: {', '.join(valid_factions)}")
+        return v.lower()
+
+    @field_validator('character_class')
+    @classmethod
+    def validate_class(cls, v):
+        if v is None:
+            return v
+        if isinstance(v, str) and not v.strip():
+            return None
+        return validate_wow_name(v)
 
 
 class ReferralResponse(BaseModel):
@@ -484,6 +545,47 @@ async def create_saved_character(
     db.add(character)
     await db.commit()
     await db.refresh(character)
+
+    return SavedCharacterResponse.model_validate(character)
+
+
+@router.patch("/characters/{character_id}", response_model=SavedCharacterResponse)
+async def update_saved_character(
+    character_id: UUID,
+    data: SavedCharacterUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Update a saved character (partial update)."""
+    result = await db.execute(
+        select(SavedCharacter).where(
+            SavedCharacter.id == character_id,
+            SavedCharacter.user_id == user.id
+        )
+    )
+    character = result.scalar_one_or_none()
+
+    if not character:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    update_data = data.model_dump(exclude_unset=True)
+    if not update_data:
+        return SavedCharacterResponse.model_validate(character)
+
+    # If setting as default, unset others first
+    if update_data.get("is_default") is True:
+        await db.execute(
+            SavedCharacter.__table__.update()
+            .where(SavedCharacter.user_id == user.id)
+            .values(is_default=False)
+        )
+
+    for field, value in update_data.items():
+        setattr(character, field, value)
+
+    await db.flush()
+    await db.refresh(character)
+    await db.commit()
 
     return SavedCharacterResponse.model_validate(character)
 
