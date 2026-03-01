@@ -371,10 +371,11 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3 sm:p-4"
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="order-modal-title"
+      data-lenis-prevent
     >
       <div className="bg-wow-card rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto overscroll-contain">
         <div className="p-4 sm:p-6">

@@ -66,7 +66,7 @@ export function SlidePanel({
   if (!isOpen) return null
 
   return createPortal(
-    <div className="fixed inset-0 z-[80]">
+    <div className="fixed inset-0 z-[80]" data-lenis-prevent>
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/50 animate-fade-in"
