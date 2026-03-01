@@ -21,6 +21,8 @@ def validate_wow_name(value: str) -> str:
     if not value:
         return value
     sanitized = value.strip()
+    if len(sanitized) < 2:
+        raise ValueError("Name is too short (min 2 characters)")
     if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
         raise ValueError("Name contains invalid characters")
     if len(sanitized) > 50:

@@ -54,8 +54,8 @@ development_status:
   epic-1-retrospective: optional
 
   # Epic 2: Order Lifecycle & Real-Time Tracking
-  epic-2: backlog
-  2-1-create-order-with-character-details: backlog
+  epic-2: in-progress
+  2-1-create-order-with-character-details: done
   2-2-save-character-profiles-for-reuse: backlog
   2-3-generate-payment-verification-codes: backlog
   2-4-submit-gold-payment-with-verification: backlog

@@ -1,6 +1,6 @@
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { servicesApi, marketingApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
@@ -11,6 +11,14 @@ import CountdownTimer from '../components/CountdownTimer'
 import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
+
+const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
+const getDiscordRedirectUri = () => {
+  if (import.meta.env.VITE_DISCORD_REDIRECT_URI) {
+    return import.meta.env.VITE_DISCORD_REDIRECT_URI
+  }
+  return `${window.location.origin}/auth/callback`
+}
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
@@ -44,6 +52,30 @@ function ServiceDetail() {
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const [imgFailed, setImgFailed] = useState(false)
   const { isAuthenticated } = useAuth()
+
+  // Auto-open order modal when returning from auth with ?order=true
+  useEffect(() => {
+    if (searchParams.get('order') === 'true' && isAuthenticated) {
+      setIsOrderModalOpen(true)
+    }
+  }, [searchParams, isAuthenticated])
+
+  const handleOrderClick = () => {
+    if (!isAuthenticated) {
+      // Redirect to Discord OAuth with return URL preserving service page + order intent
+      const returnPath = `/services/${id}?order=true`
+      const params = new URLSearchParams({
+        client_id: DISCORD_CLIENT_ID,
+        redirect_uri: getDiscordRedirectUri(),
+        response_type: 'code',
+        scope: 'identify email',
+        state: returnPath,
+      })
+      window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+      return
+    }
+    setIsOrderModalOpen(true)
+  }
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['service', id],
@@ -308,9 +340,8 @@ function ServiceDetail() {
               </div>
             ) : (
               <button
-                onClick={() => setIsOrderModalOpen(true)}
-                disabled={!isAuthenticated}
-                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={handleOrderClick}
+                className="w-full btn-primary py-4 text-lg font-bold min-h-[44px]"
               >
                 {isAuthenticated ? 'Order Now' : 'Login with Discord to Order'}
               </button>

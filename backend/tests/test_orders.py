@@ -12,6 +12,7 @@ import pytest
 
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.user import User, UserRole
+from app.models.service import Service, ServiceCategory
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -128,6 +129,147 @@ class TestOrderCreation:
         }
         resp = await customer_client.post("/orders", json=payload)
         assert resp.status_code == 400
+
+    async def test_create_order_missing_required_fields(self, customer_client, test_service):
+        """Order with missing required character fields returns 422."""
+        # Missing character_name and character_realm
+        payload = {
+            "service_id": str(test_service.id),
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 422
+        body = resp.json()
+        # Pydantic v2 returns field-level errors in detail array
+        error_fields = [e["loc"][-1] for e in body["detail"]]
+        assert "character_name" in error_fields
+        assert "character_realm" in error_fields
+
+    async def test_create_order_invalid_character_name(self, customer_client, test_service):
+        """Order with invalid character name (special chars) returns 422."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "<script>alert('xss')</script>",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_create_order_character_name_too_long(self, customer_client, test_service):
+        """Order with character name exceeding 50 chars returns 422."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "A" * 51,
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_create_order_invalid_faction(self, customer_client, test_service):
+        """Order with invalid faction enum returns 422."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "neutral",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_create_order_invalid_region(self, customer_client, test_service):
+        """Order with invalid region enum returns 422."""
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "oce",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_create_order_inactive_service(
+        self, customer_client, db_session
+    ):
+        """Order with an inactive/disabled service returns 400."""
+        now = _utc_now_naive()
+        inactive_svc = Service(
+            id=uuid.uuid4(),
+            name="Inactive Test Service",
+            category=ServiceCategory.MYTHIC_PLUS,
+            description="Disabled service for testing.",
+            price_eu=10000,
+            price_us=9000,
+            is_active=False,
+            sort_order=999,
+            created_at=now,
+        )
+        db_session.add(inactive_svc)
+        await db_session.flush()
+
+        payload = {
+            "service_id": str(inactive_svc.id),
+            "character_name": "Testchar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 400
+        assert "not available" in resp.json()["detail"].lower()
+
+    async def test_create_order_generates_audit_log(
+        self, customer_client, db_session, test_service
+    ):
+        """Order creation generates an ORDER_CREATED audit log entry."""
+        from app.models.audit import AuditLog, AuditAction
+
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "AuditTestChar",
+            "character_realm": "Silvermoon",
+            "faction": "alliance",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+        order_number = resp.json()["order_number"]
+
+        # Query audit log for this order
+        from sqlalchemy import select
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.ORDER_CREATED,
+                AuditLog.resource_id == order_number,
+            )
+        )
+        audit_entry = result.scalar_one_or_none()
+        assert audit_entry is not None
+        assert audit_entry.resource_type == "order"
+        assert audit_entry.details["character_name"] == "AuditTestChar"
+        assert audit_entry.details["region"] == "eu"
+
+    async def test_create_order_region_specific_price(
+        self, customer_client, test_service
+    ):
+        """Order total_gold uses correct region-specific price."""
+        # test_service has price_eu=50000, price_us=45000
+        payload = {
+            "service_id": str(test_service.id),
+            "character_name": "PriceTest",
+            "character_realm": "Proudmoore",
+            "faction": "alliance",
+            "region": "us",
+        }
+        resp = await customer_client.post("/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["total_gold"] == test_service.price_us
 
 
 # ---------------------------------------------------------------------------

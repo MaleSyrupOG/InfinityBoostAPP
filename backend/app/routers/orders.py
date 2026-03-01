@@ -34,6 +34,7 @@ from app.services.auth import get_current_user, get_booster_or_admin, get_admin_
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services.assembly_service import calculate_payout_per_booster
 from app.services.marketing_service import marketing_service
+from app.models.audit import AuditLog, AuditAction
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -295,6 +296,7 @@ async def lookup_order(
 @router.post("", response_model=OrderResponse)
 async def create_order(
     data: OrderCreate,
+    request: Request,
     background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -427,6 +429,30 @@ async def create_order(
     )
 
     db.add(order)
+
+    # Audit log: record order creation in same transaction
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else None)
+    audit_entry = AuditLog(
+        user_id=user.id,
+        user_name=user.discord_username or str(user.id),
+        user_role=user.role.value,
+        action=AuditAction.ORDER_CREATED,
+        resource_type="order",
+        resource_id=order_number,
+        resource_name=f"{order_number} - {service_name}",
+        details={
+            "service_id": str(data.service_id) if data.service_id else None,
+            "bundle_id": str(data.bundle_id) if data.bundle_id else None,
+            "character_name": data.character_name,
+            "region": data.region.value,
+            "total_gold": total_gold,
+        },
+        ip_address=client_ip,
+        user_agent=request.headers.get("user-agent", "")[:500],
+    )
+    db.add(audit_entry)
+
     await db.commit()
     await db.refresh(order)
 
