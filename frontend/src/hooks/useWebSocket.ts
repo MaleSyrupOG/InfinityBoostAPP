@@ -97,6 +97,7 @@ export function useOrderWebSocket() {
           case 'rolling_update':
             queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
             queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['rolls'] })
             break
 
           case 'new_order':
@@ -119,6 +120,8 @@ export function useOrderWebSocket() {
           case 'booster_assigned':
             queryClient.invalidateQueries({ queryKey: ['orders'] })
             queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['rolls'] })
             addNotification(
               'success',
               'Booster Assigned',

@@ -95,6 +95,22 @@ export interface QueueOrder {
   roll_ends_at: string | null
 }
 
+export interface OrderRoll {
+  id: string
+  booster_id: string
+  booster_username: string | null
+  roll_value: number
+  rolled_at: string
+}
+
+export interface RollResult {
+  order_id: string
+  order_number: string
+  roll_value: number
+  current_rolls: OrderRoll[]
+  roll_ends_at: string | null
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -130,8 +146,8 @@ export const ordersApi = {
   getQueue: () => api.get<QueueOrder[]>('/orders/queue'),
   // Roll system
   getActiveRolls: () => api.get('/orders/rolling/active'),
-  roll: (id: string) => api.post(`/orders/${id}/roll`),
-  getRolls: (id: string) => api.get(`/orders/${id}/rolls`),
+  roll: (id: string) => api.post<RollResult>(`/orders/${id}/roll`),
+  getRolls: (id: string) => api.get<OrderRoll[]>(`/orders/${id}/rolls`),
   startRoll: (id: string, durationMinutes: number = 5) =>
     api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),
   endRoll: (id: string) => api.post(`/orders/${id}/end-roll`),

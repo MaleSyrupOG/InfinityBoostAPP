@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
-import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
+import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
 import { formatGold, getStatusColor } from './shared/boosterHelpers'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
@@ -55,9 +56,41 @@ export default function RollingPage() {
     },
   })
 
+  // Roll mutation
+  const rollMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.roll(orderId),
+    onSuccess: (response) => {
+      toast.success(`You rolled ${response.data.roll_value}!`)
+      queryClient.invalidateQueries({ queryKey: ['rolls', selectedOrder?.id] })
+      queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
+    },
+    onError: (error: any) => {
+      const msg = error.response?.data?.detail || 'Failed to roll'
+      toast.error(msg)
+    },
+  })
+
+  // Rolls query for selected order
+  const { data: rollsData, isLoading: rollsLoading } = useQuery({
+    queryKey: ['rolls', selectedOrder?.id],
+    queryFn: () => ordersApi.getRolls(selectedOrder!.id),
+    enabled: !!selectedOrder && selectedOrder.status === 'rolling',
+    refetchInterval: 5000,
+  })
+
   const rollingOrders: Order[] = rollingOrdersData?.data || []
   const tracking: LiveTracking | undefined = trackingData?.data
   const screenshots = screenshotsData?.data || []
+  const allRolls: OrderRoll[] = rollsData?.data || []
+  const myRoll = allRolls.find(r => r.booster_id === user?.id) || null
+
+  // Clear stale selectedOrder when it's no longer in the rolling list
+  // (e.g., admin ended the roll, order transitioned away from ROLLING)
+  useEffect(() => {
+    if (selectedOrder && rollingOrders.length > 0 && !rollingOrders.find(o => o.id === selectedOrder.id)) {
+      setSelectedOrder(null)
+    }
+  }, [rollingOrders, selectedOrder])
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -99,7 +132,7 @@ export default function RollingPage() {
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-medium text-green-400">
-                      {formatGold(Math.floor(order.total_gold * 0.65))}
+                      {formatGold(Math.floor((order.total_gold * 0.65) / (order.required_boosters || 1)))}
                     </div>
                     <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(order.status)}`}>
                       {'\uD83C\uDFB2'} ROLLING
@@ -140,6 +173,11 @@ export default function RollingPage() {
             screenshots={screenshots}
             updateTrackingMutation={updateTrackingMutation}
             uploadScreenshotMutation={uploadScreenshotMutation}
+            onRoll={(orderId) => rollMutation.mutate(orderId)}
+            isRolling={rollMutation.isPending}
+            myRoll={myRoll}
+            allRolls={allRolls}
+            rollsLoading={rollsLoading}
           />
         )}
       </div>

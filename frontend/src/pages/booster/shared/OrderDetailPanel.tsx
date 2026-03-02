@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
-import { Order, OrderBooster, LiveTracking } from '../../../services/api'
+import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS, formatGold, formatDate, getStatusColor } from './boosterHelpers'
 import RollCountdown from './RollCountdown'
@@ -12,6 +12,11 @@ interface OrderDetailPanelProps {
   screenshots: any[]
   updateTrackingMutation: UseMutationResult<any, any, { orderId: string; step: string }>
   uploadScreenshotMutation: UseMutationResult<any, any, { orderId: string; file: File; caption?: string }>
+  onRoll?: (orderId: string) => void
+  isRolling?: boolean
+  myRoll?: OrderRoll | null
+  allRolls?: OrderRoll[]
+  rollsLoading?: boolean
 }
 
 export default function OrderDetailPanel({
@@ -21,6 +26,11 @@ export default function OrderDetailPanel({
   screenshots,
   updateTrackingMutation,
   uploadScreenshotMutation,
+  onRoll,
+  isRolling,
+  myRoll,
+  allRolls,
+  rollsLoading,
 }: OrderDetailPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -113,20 +123,103 @@ export default function OrderDetailPanel({
           />
         </div>
 
-        {/* Roll Info for Rolling Orders */}
+        {/* Roll Section for Rolling Orders */}
         {selectedOrder.status === 'rolling' && (
           <div className="mt-6 p-4 bg-purple-500/10 border border-purple-500/30 rounded-lg">
             <h3 className="text-lg font-bold text-purple-400 mb-4 flex items-center gap-2">
               <span>{'\uD83C\uDFB2'}</span> Order Open for Roll
             </h3>
-            <div className="text-center">
-              <p className="text-gray-300 mb-2">
-                This order is currently open for rolling.
-              </p>
-              <p className="text-sm text-gray-400">
-                Head to Discord to roll for this order!
-              </p>
+
+            {/* Payout Display — visible BEFORE rolling (AC #1) */}
+            <div className="text-center mb-4">
+              <div className="text-sm text-gray-400 mb-1">Your Payout</div>
+              <div className="text-2xl font-bold text-green-400">
+                {(() => {
+                  const required = selectedOrder.required_boosters || 1
+                  const payout = Math.floor((selectedOrder.total_gold * 0.65) / required)
+                  return required > 1
+                    ? `${formatGold(payout)} (${required} boosters split)`
+                    : formatGold(payout)
+                })()}
+              </div>
             </div>
+
+            {/* Roll Button / Result */}
+            {(() => {
+              const rollExpired = selectedOrder.roll_ends_at
+                ? new Date(selectedOrder.roll_ends_at) < new Date()
+                : true
+
+              if (myRoll) {
+                return (
+                  <div className="text-center mb-4">
+                    <div className="text-sm text-gray-400 mb-1">You Rolled</div>
+                    <div className="text-4xl font-bold text-wow-gold">{myRoll.roll_value}</div>
+                    <p className="text-sm text-gray-400 mt-2">Waiting for roll period to end...</p>
+                  </div>
+                )
+              }
+
+              if (rollExpired) {
+                return (
+                  <div className="text-center mb-4">
+                    <p className="text-gray-400">Roll period has ended</p>
+                  </div>
+                )
+              }
+
+              return (
+                <div className="text-center mb-4">
+                  <button
+                    onClick={() => onRoll?.(selectedOrder.id)}
+                    disabled={isRolling}
+                    className="w-full py-3 px-6 rounded-lg font-bold text-lg transition-all
+                      bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isRolling ? 'Rolling...' : '\uD83C\uDFB2 Roll for this Order'}
+                  </button>
+                </div>
+              )
+            })()}
+
+            {/* Rolls Leaderboard */}
+            {rollsLoading && (
+              <div className="text-center text-sm text-gray-400 py-2">Loading rolls...</div>
+            )}
+            {!rollsLoading && allRolls && allRolls.length > 0 && (
+              <div className="mt-4">
+                <div className="text-sm text-gray-400 mb-2">
+                  {allRolls.length} booster{allRolls.length !== 1 ? 's have' : ' has'} rolled
+                </div>
+                <div className="space-y-1">
+                  {allRolls.map((roll, index) => (
+                    <div
+                      key={roll.id}
+                      className="flex items-center justify-between p-2 rounded bg-midnight-void/50"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-gray-500">#{index + 1}</span>
+                        <span className="font-medium">
+                          {roll.booster_username || 'Anonymous'}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-bold ${
+                          roll.booster_id === userId ? 'text-wow-gold' : 'text-gray-300'
+                        }`}
+                      >
+                        {roll.roll_value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!rollsLoading && (!allRolls || allRolls.length === 0) && (
+              <div className="text-center text-sm text-gray-500 mt-2">
+                No one has rolled yet
+              </div>
+            )}
           </div>
         )}
       </div>
