@@ -148,6 +148,23 @@ export interface BoosterEarnings {
   recent_entries: EarningsEntry[]
 }
 
+export interface RecentCompletion {
+  order_id: string
+  order_number: string
+  service_name: string
+  completed_at: string | null
+  rating: number | null
+}
+
+export interface BoosterPerformance {
+  total_completions: number
+  average_rating: number | null
+  review_count: number
+  avg_response_time_minutes: number | null
+  acceptance_rate: number | null
+  recent_completions: RecentCompletion[]
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -202,4 +219,6 @@ export const ordersApi = {
   declineAssignment: (id: string) => api.post(`/orders/${id}/decline-assignment`),
   // Earnings
   getMyEarnings: () => api.get<BoosterEarnings>('/orders/my-earnings'),
+  // Performance metrics
+  getMyPerformance: () => api.get<BoosterPerformance>('/orders/my-performance'),
 }

@@ -36,6 +36,7 @@ const RollingPage = lazy(() => import('./pages/booster/RollingPage'))
 const AssignedPage = lazy(() => import('./pages/booster/AssignedPage'))
 const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
 const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
+const PerformancePage = lazy(() => import('./pages/booster/PerformancePage'))
 
 // Admin layout and pages (lazy-loaded, code-split)
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'))
@@ -102,6 +103,7 @@ function App() {
           <Route path="assigned" element={<AssignedPage />} />
           <Route path="orders" element={<MyOrdersPage />} />
           <Route path="earnings" element={<EarningsPage />} />
+          <Route path="performance" element={<PerformancePage />} />
         </Route>
 
         {/* Advertiser dashboard with sidebar layout (separate from public layout) */}

@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router'
 import {
+  BarChart3,
   Dice6,
   LayoutList,
   Package,
@@ -48,6 +49,12 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'EARNINGS',
     items: [
       { label: 'Payments', to: '/booster/earnings', icon: Wallet },
+    ],
+  },
+  {
+    title: 'STATS',
+    items: [
+      { label: 'Performance', to: '/booster/performance', icon: BarChart3 },
     ],
   },
 ]

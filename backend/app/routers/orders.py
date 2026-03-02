@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case, select, or_, update
+from sqlalchemy import and_, case, select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
@@ -22,6 +22,7 @@ from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, Asse
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, get_transition_history, TransitionType
 from app.utils.code_generation import generate_payment_code
+from app.models.customer import Review
 from app.models.service import Service
 from app.models.user import User, UserRole
 from app.models.marketing import (
@@ -34,6 +35,7 @@ from app.schemas.order import (
     OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse,
     QueueOrderResponse, AssignedOrderResponse,
     BoosterEarningsResponse, EarningsEntryResponse,
+    BoosterPerformanceResponse, RecentCompletionEntry,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
@@ -428,6 +430,108 @@ async def get_my_earnings(
         confirmed_earnings=confirmed_earnings,
         lifetime_earnings=pending_earnings + confirmed_earnings,
         recent_entries=entries,
+    )
+
+
+@router.get("/my-performance", response_model=BoosterPerformanceResponse)
+async def get_my_performance(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get performance metrics for the current booster.
+
+    Returns total completions, average rating, average response time,
+    acceptance rate, and recent completions list.
+    """
+    # 1. Acceptance rate + response time from OrderBooster
+    agg_result = await db.execute(
+        select(
+            func.count().filter(
+                OrderBooster.status.in_([
+                    OrderBoosterStatus.ACCEPTED,
+                    OrderBoosterStatus.ACTIVE,
+                    OrderBoosterStatus.COMPLETED,
+                ])
+            ).label("accepted_count"),
+            func.count().filter(
+                OrderBooster.status != OrderBoosterStatus.REASSIGNED
+            ).label("total_invitations"),
+            func.avg(
+                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+            ).filter(
+                OrderBooster.accepted_at.isnot(None)
+            ).label("avg_response_minutes"),
+        )
+        .where(OrderBooster.booster_id == user.id)
+    )
+    agg_row = agg_result.one()
+    accepted_count = int(agg_row.accepted_count)
+    total_invitations = int(agg_row.total_invitations)
+    avg_response_minutes = float(agg_row.avg_response_minutes) if agg_row.avg_response_minutes is not None else None
+
+    if total_invitations > 0:
+        acceptance_rate = round(accepted_count / total_invitations, 4)
+    else:
+        acceptance_rate = None
+
+    if avg_response_minutes is not None:
+        avg_response_minutes = round(avg_response_minutes, 1)
+
+    # 2. Average rating from reviews (query Review table directly for accuracy)
+    # Join to Order and filter by COMPLETED status for defense-in-depth (AC2)
+    rating_result = await db.execute(
+        select(
+            func.avg(Review.rating).label("avg_rating"),
+            func.count(Review.id).label("review_count"),
+        )
+        .join(Order, Review.order_id == Order.id)
+        .where(Review.booster_id == user.id, Order.status == OrderStatus.COMPLETED)
+    )
+    rating_row = rating_result.one()
+    review_count = int(rating_row.review_count)
+    average_rating = round(float(rating_row.avg_rating), 1) if rating_row.avg_rating is not None else None
+
+    # 3. Total completions from denormalized field
+    total_completions = user.total_completed
+
+    # 4. Recent completions with optional rating
+    completions_result = await db.execute(
+        select(OrderBooster, Order, Service, Review)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .join(Service, Order.service_id == Service.id, isouter=True)
+        .outerjoin(Review, and_(Review.order_id == Order.id, Review.booster_id == user.id))
+        .where(
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+        )
+        .order_by(OrderBooster.completed_at.desc())
+        .limit(20)
+    )
+
+    recent_completions: list[RecentCompletionEntry] = []
+    seen_order_ids: set[str] = set()
+    for ob, order, service, review in completions_result.all():
+        oid = str(order.id)
+        if oid in seen_order_ids:
+            continue
+        seen_order_ids.add(oid)
+        recent_completions.append(
+            RecentCompletionEntry(
+                order_id=oid,
+                order_number=order.order_number,
+                service_name=service.name if service else "[Deleted Service]",
+                completed_at=ob.completed_at,
+                rating=review.rating if review else None,
+            )
+        )
+
+    return BoosterPerformanceResponse(
+        total_completions=total_completions,
+        average_rating=average_rating,
+        review_count=review_count,
+        avg_response_time_minutes=avg_response_minutes,
+        acceptance_rate=acceptance_rate,
+        recent_completions=recent_completions,
     )
 
 

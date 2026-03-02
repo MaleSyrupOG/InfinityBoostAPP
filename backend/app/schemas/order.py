@@ -385,3 +385,22 @@ class BoosterEarningsResponse(BaseModel):
     confirmed_earnings: int
     lifetime_earnings: int
     recent_entries: list[EarningsEntryResponse]
+
+
+class RecentCompletionEntry(BaseModel):
+    """A single recent completion for the booster performance dashboard."""
+    order_id: str
+    order_number: str
+    service_name: str
+    completed_at: datetime | None = None
+    rating: int | None = None
+
+
+class BoosterPerformanceResponse(BaseModel):
+    """Booster performance metrics aggregation."""
+    total_completions: int
+    average_rating: float | None = None
+    review_count: int
+    avg_response_time_minutes: float | None = None
+    acceptance_rate: float | None = None
+    recent_completions: list[RecentCompletionEntry]
