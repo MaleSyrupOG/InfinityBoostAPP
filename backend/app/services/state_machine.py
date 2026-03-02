@@ -61,8 +61,15 @@ def validate_status_transition(
 def validate_step_transition(
     from_step: BoostStep | None,
     to_step: BoostStep,
+    is_override: bool = False,
 ) -> None:
-    """Raise HTTPException(400) if the step transition is invalid."""
+    """Raise HTTPException(400) if the step transition is invalid.
+
+    Admin overrides bypass validation entirely.
+    """
+    if is_override:
+        return
+
     allowed = ALLOWED_STEP_TRANSITIONS.get(from_step, [])
     if to_step not in allowed:
         from_label = from_step.value if from_step else "None"
@@ -209,15 +216,18 @@ async def execute_step_transition(
     new_step: BoostStep,
     actor_type: ActorType,
     actor_id: uuid.UUID | None,
+    is_override: bool = False,
 ) -> Order:
     """Validate step transition, record history, update order.
 
     Sets step_updated_at. Also sets started_at if transitioning to IN_PROGRESS
     and started_at is not yet set (preserves existing logic).
+
+    When is_override is True, step validation is bypassed (admin force-completion).
     """
     old_step = order.current_step
 
-    validate_step_transition(old_step, new_step)
+    validate_step_transition(old_step, new_step, is_override=is_override)
 
     from_value = old_step.value if old_step else None
     await record_transition(
