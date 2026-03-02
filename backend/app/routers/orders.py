@@ -302,6 +302,7 @@ async def get_order(
             selectinload(Order.customer),
             selectinload(Order.booster),
             selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.service).selectinload(Service.game),
             selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
         )
         .where(Order.id == order_id)
