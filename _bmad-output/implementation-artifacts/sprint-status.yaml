@@ -41,7 +41,7 @@ story_location: _bmad-output/implementation-artifacts
 
 development_status:
   # Epic 1: Service Discovery & Catalog Management
-  epic-1: in-progress
+  epic-1: done
   1-1-browse-services-by-category: done
   1-2-view-service-details: done
   1-3-filter-and-search-services: done
@@ -51,10 +51,10 @@ development_status:
   1-7-admin-create-flash-sales: done
   1-8-region-specific-service-catalogs: done
   1-9-progressive-web-app-installation: done
-  epic-1-retrospective: optional
+  epic-1-retrospective: done
 
   # Epic 2: Order Lifecycle & Real-Time Tracking
-  epic-2: in-progress
+  epic-2: done
   2-1-create-order-with-character-details: done
   2-2-save-character-profiles-for-reuse: done
   2-3-generate-payment-verification-codes: done
@@ -65,12 +65,12 @@ development_status:
   2-8-cancel-pending-orders: done
   2-9-admin-reassign-booster: done
   2-10-order-state-transition-edge-case-handling: done
-  2-11-one-click-reorder: backlog
-  epic-2-retrospective: optional
+  2-11-one-click-reorder: done
+  epic-2-retrospective: done
 
   # Epic 3: Booster Workflow & Earnings
-  epic-3: backlog
-  3-1-view-available-orders-in-rolling-queue: backlog
+  epic-3: in-progress
+  3-1-view-available-orders-in-rolling-queue: done
   3-2-roll-for-order-assignment-with-visible-payouts: backlog
   3-3-accept-or-decline-assigned-orders: backlog
   3-4-update-order-progress-through-stages: backlog

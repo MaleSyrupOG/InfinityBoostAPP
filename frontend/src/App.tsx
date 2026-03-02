@@ -31,6 +31,7 @@ const AdvertiserPaymentsPage = lazy(() => import('./pages/advertiser/PaymentsPag
 
 // Booster layout and pages (lazy-loaded, code-split)
 const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
+const QueuePage = lazy(() => import('./pages/booster/QueuePage'))
 const RollingPage = lazy(() => import('./pages/booster/RollingPage'))
 const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
 const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
@@ -94,7 +95,8 @@ function App() {
 
         {/* Booster dashboard with sidebar layout (separate from public layout) */}
         <Route path="/booster" element={<BoosterLayout />}>
-          <Route index element={<Navigate to="/booster/rolling" replace />} />
+          <Route index element={<Navigate to="/booster/queue" replace />} />
+          <Route path="queue" element={<QueuePage />} />
           <Route path="rolling" element={<RollingPage />} />
           <Route path="orders" element={<MyOrdersPage />} />
           <Route path="earnings" element={<EarningsPage />} />

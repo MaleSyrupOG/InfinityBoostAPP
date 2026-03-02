@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router'
 import {
   Dice6,
+  LayoutList,
   Package,
   Wallet,
   ChevronsLeft,
@@ -36,6 +37,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'ORDERS',
     items: [
+      { label: 'Available Queue', to: '/booster/queue', icon: LayoutList },
       { label: 'Rolling', to: '/booster/rolling', icon: Dice6 },
       { label: 'My Orders', to: '/booster/orders', icon: Package },
     ],
@@ -147,13 +149,23 @@ function BoosterSidebar({
     enabled,
   })
 
+  const { data: queueData } = useQuery({
+    queryKey: ['orders', 'queue'],
+    queryFn: () => ordersApi.getQueue(),
+    enabled,
+  })
+
   const rollingCount = rollingData?.data?.length ?? 0
+  const queueCount = queueData?.data?.length ?? 0
 
   const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.map((item) => {
       if (item.to === '/booster/rolling') {
         return { ...item, badge: rollingCount }
+      }
+      if (item.to === '/booster/queue') {
+        return { ...item, badge: queueCount }
       }
       return item
     }),

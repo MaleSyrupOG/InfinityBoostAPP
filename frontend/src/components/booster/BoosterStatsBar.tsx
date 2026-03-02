@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Package, Dice6, CheckCircle } from 'lucide-react'
+import { Package, Dice6, CheckCircle, LayoutList } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
@@ -52,6 +52,13 @@ function BoosterStatsBar() {
     enabled,
   })
 
+  const { data: queueData } = useQuery({
+    queryKey: ['orders', 'queue'],
+    queryFn: () => ordersApi.getQueue(),
+    enabled,
+  })
+
+  const queueCount = queueData?.data?.length ?? 0
   const activeCount = inProgressData?.data?.orders?.length ?? 0
   const rollingCount = rollingData?.data?.length ?? 0
   const completedCount = completedData?.data?.orders?.length ?? 0
@@ -77,8 +84,16 @@ function BoosterStatsBar() {
         variants={containerVariants}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-1 md:grid-cols-3 gap-4"
+        className="grid grid-cols-2 md:grid-cols-4 gap-4"
       >
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Available"
+            value={queueCount}
+            icon={LayoutList}
+            color="text-blue-400"
+          />
+        </motion.div>
         <motion.div variants={itemVariants}>
           <StatCard
             label="Active"
