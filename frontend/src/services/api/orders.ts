@@ -111,6 +111,27 @@ export interface RollResult {
   roll_ends_at: string | null
 }
 
+export interface AssignedOrder {
+  id: string
+  order_number: string
+  status: string
+  total_gold: number
+  character_name: string
+  character_realm: string
+  character_class: string | null
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  notes: string | null
+  created_at: string
+  required_boosters: number
+  selected_options: Record<string, unknown> | null
+  service_name: string | null
+  service_category: string | null
+  estimated_minutes: number | null
+  payout_amount: number
+  invitation_expires_at: string | null
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -159,4 +180,8 @@ export const ordersApi = {
   cancel: (id: string) => api.post(`/orders/${id}/cancel`),
   // Transition history
   getHistory: (id: string) => api.get(`/orders/${id}/history`),
+  // Assignment accept/decline
+  getAssigned: () => api.get<AssignedOrder[]>('/orders/assigned'),
+  acceptAssignment: (id: string) => api.post(`/orders/${id}/accept-assignment`),
+  declineAssignment: (id: string) => api.post(`/orders/${id}/decline-assignment`),
 }

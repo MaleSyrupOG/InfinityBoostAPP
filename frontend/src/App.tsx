@@ -33,6 +33,7 @@ const AdvertiserPaymentsPage = lazy(() => import('./pages/advertiser/PaymentsPag
 const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
 const QueuePage = lazy(() => import('./pages/booster/QueuePage'))
 const RollingPage = lazy(() => import('./pages/booster/RollingPage'))
+const AssignedPage = lazy(() => import('./pages/booster/AssignedPage'))
 const MyOrdersPage = lazy(() => import('./pages/booster/MyOrdersPage'))
 const EarningsPage = lazy(() => import('./pages/booster/EarningsPage'))
 
@@ -98,6 +99,7 @@ function App() {
           <Route index element={<Navigate to="/booster/queue" replace />} />
           <Route path="queue" element={<QueuePage />} />
           <Route path="rolling" element={<RollingPage />} />
+          <Route path="assigned" element={<AssignedPage />} />
           <Route path="orders" element={<MyOrdersPage />} />
           <Route path="earnings" element={<EarningsPage />} />
         </Route>

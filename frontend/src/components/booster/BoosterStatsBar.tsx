@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Package, Dice6, CheckCircle, LayoutList } from 'lucide-react'
+import { Package, Dice6, CheckCircle, LayoutList, ClipboardCheck } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
@@ -58,7 +58,14 @@ function BoosterStatsBar() {
     enabled,
   })
 
+  const { data: assignedData } = useQuery({
+    queryKey: ['orders', 'assigned'],
+    queryFn: () => ordersApi.getAssigned(),
+    enabled,
+  })
+
   const queueCount = queueData?.data?.length ?? 0
+  const assignedCount = assignedData?.data?.length ?? 0
   const activeCount = inProgressData?.data?.orders?.length ?? 0
   const rollingCount = rollingData?.data?.length ?? 0
   const completedCount = completedData?.data?.orders?.length ?? 0
@@ -84,7 +91,7 @@ function BoosterStatsBar() {
         variants={containerVariants}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-2 md:grid-cols-4 gap-4"
+        className="grid grid-cols-2 md:grid-cols-5 gap-4"
       >
         <motion.div variants={itemVariants}>
           <StatCard
@@ -108,6 +115,14 @@ function BoosterStatsBar() {
             value={rollingCount}
             icon={Dice6}
             color="text-purple-400"
+          />
+        </motion.div>
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Pending"
+            value={assignedCount}
+            icon={ClipboardCheck}
+            color="text-amber-400"
           />
         </motion.div>
         <motion.div variants={itemVariants}>

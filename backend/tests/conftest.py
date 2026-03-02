@@ -142,6 +142,17 @@ async def _seed_data(session_factory):
         created_at=now,
         updated_at=now,
     )
+
+    booster2 = User(
+        id=uuid.uuid4(),
+        discord_id="test_booster2_100004",
+        discord_username="TestBooster2",
+        role=UserRole.BOOSTER,
+        is_guild_member=True,
+        is_available=True,
+        created_at=now,
+        updated_at=now,
+    )
     admin = User(
         id=uuid.uuid4(),
         discord_id="test_admin_100003",
@@ -165,12 +176,13 @@ async def _seed_data(session_factory):
     )
 
     async with session_factory() as session:
-        session.add_all([customer, booster, admin, service])
+        session.add_all([customer, booster, booster2, admin, service])
         await session.commit()
 
     return {
         "customer": customer,
         "booster": booster,
+        "booster2": booster2,
         "admin": admin,
         "service": service,
     }
@@ -191,6 +203,12 @@ async def customer_user(_seed_data):
 async def booster_user(_seed_data):
     """The booster user created during seed."""
     return _seed_data["booster"]
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def booster2_user(_seed_data):
+    """A second booster user created during seed."""
+    return _seed_data["booster2"]
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -276,6 +294,12 @@ async def booster_token(booster_user) -> str:
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def booster2_token(booster2_user) -> str:
+    """JWT token for the second booster user."""
+    return make_token(booster2_user.discord_id)
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def admin_token(admin_user) -> str:
     """JWT token for the admin user."""
     return make_token(admin_user.discord_id)
@@ -302,6 +326,17 @@ async def booster_client(test_app, booster_token):
     """Async HTTP client authenticated as a booster."""
     transport = httpx.ASGITransport(app=test_app)
     headers = {"Authorization": f"Bearer {booster_token}"}
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers=headers
+    ) as c:
+        yield c
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def booster2_client(test_app, booster2_token):
+    """Async HTTP client authenticated as a second booster."""
+    transport = httpx.ASGITransport(app=test_app)
+    headers = {"Authorization": f"Bearer {booster2_token}"}
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", headers=headers
     ) as c:

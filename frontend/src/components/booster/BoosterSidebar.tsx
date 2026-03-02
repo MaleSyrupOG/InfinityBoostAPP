@@ -4,6 +4,7 @@ import {
   LayoutList,
   Package,
   Wallet,
+  ClipboardCheck,
   ChevronsLeft,
   ChevronsRight,
   X,
@@ -39,6 +40,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: 'Available Queue', to: '/booster/queue', icon: LayoutList },
       { label: 'Rolling', to: '/booster/rolling', icon: Dice6 },
+      { label: 'Assigned', to: '/booster/assigned', icon: ClipboardCheck },
       { label: 'My Orders', to: '/booster/orders', icon: Package },
     ],
   },
@@ -155,8 +157,15 @@ function BoosterSidebar({
     enabled,
   })
 
+  const { data: assignedData } = useQuery({
+    queryKey: ['orders', 'assigned'],
+    queryFn: () => ordersApi.getAssigned(),
+    enabled,
+  })
+
   const rollingCount = rollingData?.data?.length ?? 0
   const queueCount = queueData?.data?.length ?? 0
+  const assignedCount = assignedData?.data?.length ?? 0
 
   const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
     ...section,
@@ -166,6 +175,9 @@ function BoosterSidebar({
       }
       if (item.to === '/booster/queue') {
         return { ...item, badge: queueCount }
+      }
+      if (item.to === '/booster/assigned') {
+        return { ...item, badge: assignedCount }
       }
       return item
     }),

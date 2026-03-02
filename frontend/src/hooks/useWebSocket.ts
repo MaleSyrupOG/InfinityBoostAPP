@@ -10,12 +10,16 @@ interface WebSocketMessage {
     message?: string
     progress_percent?: number
     booster_name?: string
+    booster_id?: string
     step?: string
     step_name?: string
     notification_type?: string
     title?: string
     id?: string
     created_at?: string
+    service_name?: string
+    payout_amount?: number
+    invitation_expires_at?: string
   }
 }
 
@@ -124,8 +128,8 @@ export function useOrderWebSocket() {
             queryClient.invalidateQueries({ queryKey: ['rolls'] })
             addNotification(
               'success',
-              'Booster Assigned',
-              `${message.data.booster_name} has been assigned to order ${message.data.order_number}`
+              'Order Assigned',
+              `You've been assigned order ${message.data.order_number}! Review and accept within 30 minutes.`
             )
             break
 

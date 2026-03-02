@@ -376,6 +376,89 @@ async def sla_monitoring_task():
             await asyncio.sleep(60)  # Wait a bit before retrying
 
 
+async def expired_assignment_task():
+    """Expire single-booster assignments that have timed out (30 min)."""
+    from app.database import async_session
+    from app.services.assembly_service import AssemblyService
+    from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    assembly = AssemblyService()
+
+    while True:
+        try:
+            await asyncio.sleep(60)  # Check every 60 seconds
+
+            async with async_session() as db:
+                expired_invitations = await assembly.get_expired_invitations(db)
+                for ob in expired_invitations:
+                    # Re-lock the OrderBooster and Order rows to prevent race
+                    # with concurrent accept_assignment (which also uses FOR UPDATE).
+                    ob_check = await db.execute(
+                        select(OrderBooster)
+                        .where(OrderBooster.id == ob.id)
+                        .with_for_update()
+                    )
+                    locked_ob = ob_check.scalar_one_or_none()
+                    if not locked_ob or locked_ob.status != OrderBoosterStatus.INVITED:
+                        # Already accepted/declined by another process — skip
+                        await db.rollback()
+                        continue
+
+                    order_result = await db.execute(
+                        select(Order).where(Order.id == locked_ob.order_id).with_for_update()
+                    )
+                    order = order_result.scalar_one_or_none()
+                    if not order:
+                        await db.rollback()
+                        continue
+
+                    # Only handle single-booster assignments here
+                    # Multi-booster assembly expiry is handled separately
+                    if order.required_boosters != 1:
+                        await db.rollback()
+                        continue
+
+                    await assembly.expire_invitation(db, locked_ob)
+                    booster_id_str = str(locked_ob.booster_id)
+                    order.booster_id = None
+                    order.roll_winner_id = None
+
+                    await db.commit()
+
+                    # Notify booster of expiry
+                    await manager.send_personal({
+                        "type": "notification",
+                        "data": {
+                            "notification_type": "assignment_expired",
+                            "title": "Assignment Expired",
+                            "message": f"Your assignment for order {order.order_number} has expired.",
+                            "order_id": str(order.id),
+                        }
+                    }, booster_id_str)
+
+                    # Broadcast order update so it reappears in queue
+                    await manager.broadcast({
+                        "type": "order_update",
+                        "data": {
+                            "order_id": str(order.id),
+                            "order_number": order.order_number,
+                            "status": order.status.value,
+                        }
+                    })
+
+                    audit_logger.info(
+                        "[ASSIGNMENT] Expired assignment for order %s, booster %s",
+                        order.order_number, booster_id_str
+                    )
+
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[ASSIGNMENT] Error in expiry task: %s", e, exc_info=True)
+
+
 async def stuck_order_monitoring_task():
     """Monitor for stuck orders (no progress beyond 2x SLA thresholds)."""
     from app.database import async_session
@@ -471,6 +554,10 @@ async def lifespan(app: FastAPI):
     stuck_task = asyncio.create_task(stuck_order_monitoring_task())
     logger.info("Stuck order monitor started")
 
+    # Start expired assignment monitoring background task (60s interval)
+    assignment_task = asyncio.create_task(expired_assignment_task())
+    logger.info("Assignment expiry monitor started")
+
     logger.info("Listening on port 8000")
 
     yield
@@ -487,9 +574,10 @@ async def lifespan(app: FastAPI):
         await rate_limiter.stop_cleanup()
     await login_tracker.stop_cleanup()
 
-    # 3. Cancel SLA monitor and stuck order monitor
+    # 3. Cancel SLA monitor, stuck order monitor, and assignment expiry monitor
     sla_task.cancel()
     stuck_task.cancel()
+    assignment_task.cancel()
     try:
         await sla_task
     except asyncio.CancelledError:
@@ -498,7 +586,11 @@ async def lifespan(app: FastAPI):
         await stuck_task
     except asyncio.CancelledError:
         pass
-    logger.info("SLA and stuck order monitors stopped")
+    try:
+        await assignment_task
+    except asyncio.CancelledError:
+        pass
+    logger.info("SLA, stuck order, and assignment monitors stopped")
 
     # 4. Dispose database engine
     from app.database import engine

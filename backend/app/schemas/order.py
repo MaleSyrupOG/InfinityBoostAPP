@@ -343,3 +343,27 @@ class QueueOrderResponse(BaseModel):
     service_category: str | None = None
     estimated_minutes: int | None = None
     payout_gold: int = 0
+
+
+class AssignedOrderResponse(BaseModel):
+    """Response schema for orders assigned to a booster pending acceptance."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_number: str
+    status: OrderStatus
+    total_gold: int
+    character_name: str
+    character_realm: str
+    character_class: str | None = None
+    faction: Faction
+    region: Region
+    notes: str | None = None
+    created_at: datetime
+    required_boosters: int
+    selected_options: dict | None = None
+    service_name: str | None = None
+    service_category: str | None = None
+    estimated_minutes: int | None = None
+    payout_amount: int = 0
+    invitation_expires_at: datetime | None = None
