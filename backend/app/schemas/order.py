@@ -367,3 +367,21 @@ class AssignedOrderResponse(BaseModel):
     estimated_minutes: int | None = None
     payout_amount: int = 0
     invitation_expires_at: datetime | None = None
+
+
+class EarningsEntryResponse(BaseModel):
+    """A single earnings entry for the booster earnings dashboard."""
+    order_id: str
+    order_number: str
+    service_name: str
+    gold_amount: int
+    status: str
+    completed_at: datetime | None = None
+
+
+class BoosterEarningsResponse(BaseModel):
+    """Aggregated booster earnings across all orders."""
+    pending_earnings: int
+    confirmed_earnings: int
+    lifetime_earnings: int
+    recent_entries: list[EarningsEntryResponse]

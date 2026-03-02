@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_, update
+from sqlalchemy import case, select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
@@ -18,7 +18,7 @@ from app.websocket import manager
 
 logger = logging.getLogger(__name__)
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType, BoostStep
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, get_transition_history, TransitionType
 from app.utils.code_generation import generate_payment_code
@@ -33,6 +33,7 @@ from app.schemas.order import (
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
     OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse,
     QueueOrderResponse, AssignedOrderResponse,
+    BoosterEarningsResponse, EarningsEntryResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
@@ -345,6 +346,89 @@ async def get_assigned_orders(
         )
 
     return responses
+
+
+@router.get("/my-earnings", response_model=BoosterEarningsResponse)
+async def get_my_earnings(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get aggregated earnings for the current booster.
+
+    Returns pending (UNPAID), confirmed (PAID), and lifetime totals
+    along with the 50 most recent earnings entries.
+    """
+    base_filter = [
+        OrderBooster.booster_id == user.id,
+        OrderBooster.status.in_([OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED]),
+    ]
+
+    # SQL expression for payout with NULL fallback
+    payout_expr = func.coalesce(
+        OrderBooster.payout_amount,
+        func.floor(Order.total_gold * BOOSTER_EARNINGS_RATE / Order.required_boosters),
+    )
+
+    # SQL-level aggregation — avoids loading all rows into Python memory
+    agg_result = await db.execute(
+        select(
+            func.coalesce(func.sum(case(
+                (OrderBooster.payment_status == PaymentStatus.UNPAID, payout_expr),
+                else_=0,
+            )), 0).label("pending_earnings"),
+            func.coalesce(func.sum(case(
+                (OrderBooster.payment_status == PaymentStatus.PAID, payout_expr),
+                else_=0,
+            )), 0).label("confirmed_earnings"),
+        )
+        .select_from(OrderBooster)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .where(*base_filter)
+    )
+    agg_row = agg_result.one()
+    pending_earnings = int(agg_row.pending_earnings)
+    confirmed_earnings = int(agg_row.confirmed_earnings)
+
+    # Recent entries with SQL-level LIMIT
+    entries_result = await db.execute(
+        select(OrderBooster, Order, Service)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .join(Service, Order.service_id == Service.id, isouter=True)
+        .where(*base_filter)
+        .order_by(Order.created_at.desc())
+        .limit(50)
+    )
+
+    entries: list[EarningsEntryResponse] = []
+    for ob, order, service in entries_result.all():
+        amount = ob.payout_amount
+        if amount is None:
+            amount = calculate_payout_per_booster(order.total_gold, order.required_boosters)
+
+        if ob.payment_status == PaymentStatus.PAID:
+            status_label = "confirmed"
+        elif ob.payment_status == PaymentStatus.UNPAID:
+            status_label = "pending"
+        else:
+            continue
+
+        entries.append(
+            EarningsEntryResponse(
+                order_id=str(order.id),
+                order_number=order.order_number,
+                service_name=service.name if service else "[Deleted Service]",
+                gold_amount=amount,
+                status=status_label,
+                completed_at=order.completed_at,
+            )
+        )
+
+    return BoosterEarningsResponse(
+        pending_earnings=pending_earnings,
+        confirmed_earnings=confirmed_earnings,
+        lifetime_earnings=pending_earnings + confirmed_earnings,
+        recent_entries=entries,
+    )
 
 
 @router.get("/{order_id}", response_model=OrderDetailResponse)

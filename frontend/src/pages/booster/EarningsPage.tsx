@@ -1,9 +1,14 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
-import { boosterPaymentsApi } from '../../services/api'
+import { boosterPaymentsApi, ordersApi } from '../../services/api'
+import type { EarningsEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+
+function formatGold(amount: number): string {
+  return amount.toLocaleString() + 'g'
+}
 
 export default function EarningsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -12,7 +17,15 @@ export default function EarningsPage() {
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
 
-  // Fetch my payments (earnings)
+  // Fetch per-order earnings aggregation (Story 3.6)
+  const { data: earningsData, isLoading: earningsLoading, isError: earningsError } = useQuery({
+    queryKey: ['booster-earnings'],
+    queryFn: () => ordersApi.getMyEarnings(),
+    enabled,
+    refetchInterval: 10000,
+  })
+
+  // Fetch my payments (existing payment confirmation flow)
   const { data: myPaymentsData, isLoading: paymentsLoading } = useQuery({
     queryKey: ['my-payments'],
     queryFn: () => boosterPaymentsApi.getMyPayments(),
@@ -26,13 +39,102 @@ export default function EarningsPage() {
     onSuccess: () => {
       setPaymentCode('')
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
+      queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
     },
   })
+
+  const earnings = earningsData?.data
 
   return (
     <div className="space-y-6">
       <SEO title="Earnings" description="View your booster earnings and payments." keywords="earnings, payments" noIndex />
-      {/* Confirm Payment Card */}
+
+      {/* Earnings Dashboard (Story 3.6) */}
+      <div className="card p-6">
+        <h2 className="text-xl font-bold mb-4">Earnings Dashboard</h2>
+        {earningsLoading ? (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="bg-wow-accent rounded-lg p-4 h-20 animate-pulse" />
+              ))}
+            </div>
+            <div className="h-6 w-40 bg-wow-accent animate-pulse rounded" />
+            <div className="space-y-2">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="h-10 bg-wow-accent/50 animate-pulse rounded" />
+              ))}
+            </div>
+          </div>
+        ) : earningsError ? (
+          <div className="text-center py-8">
+            <div className="text-red-400 mb-2">Failed to load earnings data.</div>
+            <button
+              onClick={() => queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })}
+              className="text-sm text-wow-gold hover:underline"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Summary Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div className="bg-wow-accent rounded-lg p-4 text-center">
+                <div className="text-3xl font-bold text-yellow-400">
+                  {formatGold(earnings?.pending_earnings ?? 0)}
+                </div>
+                <div className="text-gray-400 mt-1">Pending Earnings</div>
+              </div>
+              <div className="bg-wow-accent rounded-lg p-4 text-center">
+                <div className="text-3xl font-bold text-green-400">
+                  {formatGold(earnings?.confirmed_earnings ?? 0)}
+                </div>
+                <div className="text-gray-400 mt-1">Confirmed Earnings</div>
+              </div>
+              <div className="bg-wow-accent rounded-lg p-4 text-center">
+                <div className="text-3xl font-bold text-wow-gold">
+                  {formatGold(earnings?.lifetime_earnings ?? 0)}
+                </div>
+                <div className="text-gray-400 mt-1">Lifetime Earnings</div>
+              </div>
+            </div>
+
+            {/* Recent Earnings List */}
+            <h3 className="text-lg font-bold mb-3">Recent Earnings</h3>
+            {(earnings?.recent_entries?.length ?? 0) > 0 ? (
+              <div className="space-y-2">
+                {earnings?.recent_entries?.map((entry: EarningsEntry) => (
+                  <div key={entry.order_id} className="flex items-center justify-between py-2 border-b border-gray-700">
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-mono text-gray-300">{entry.order_number}</span>
+                      <span className="text-sm text-gray-400">{entry.service_name}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-wow-gold font-bold">{formatGold(entry.gold_amount)}</span>
+                      <span className={`px-2 py-0.5 rounded text-xs ${
+                        entry.status === 'confirmed'
+                          ? 'bg-green-500/20 text-green-400'
+                          : 'bg-yellow-500/20 text-yellow-400'
+                      }`}>
+                        {entry.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                variant="earnings"
+                title="No Earnings Yet"
+                description="Complete orders to start earning gold. Your per-order earnings will appear here."
+              />
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Confirm Payment Card (existing) */}
       <div className="card p-6">
         <h2 className="text-xl font-bold mb-4">Confirm Payment</h2>
         <p className="text-gray-400 mb-4">
@@ -77,7 +179,7 @@ export default function EarningsPage() {
         )}
       </div>
 
-      {/* Payment Summary */}
+      {/* Payment Summary (existing) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="card p-6 text-center">
           <div className="text-3xl font-bold text-green-400">
@@ -99,7 +201,7 @@ export default function EarningsPage() {
         </div>
       </div>
 
-      {/* Pending Payments */}
+      {/* Pending Payments (existing) */}
       {(myPaymentsData?.data?.pending?.length ?? 0) > 0 && (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4 text-yellow-400">Pending Payments</h3>
@@ -125,7 +227,7 @@ export default function EarningsPage() {
         </div>
       )}
 
-      {/* Confirmed Payments */}
+      {/* Confirmed Payments (existing) */}
       <div className="card p-6">
         <h3 className="text-lg font-bold mb-4 text-green-400">Payment History</h3>
         {paymentsLoading ? (

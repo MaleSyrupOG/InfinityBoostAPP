@@ -75,7 +75,7 @@ development_status:
   3-3-accept-or-decline-assigned-orders: done
   3-4-update-order-progress-through-stages: done
   3-5-mark-orders-as-completed: done
-  3-6-view-earnings-dashboard: backlog
+  3-6-view-earnings-dashboard: done
   3-7-view-performance-metrics: backlog
   3-8-detailed-performance-dashboards-with-historical-trends: backlog
   3-9-smart-order-recommendations: backlog

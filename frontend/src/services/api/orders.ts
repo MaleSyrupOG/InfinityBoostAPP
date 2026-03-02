@@ -132,6 +132,22 @@ export interface AssignedOrder {
   invitation_expires_at: string | null
 }
 
+export interface EarningsEntry {
+  order_id: string
+  order_number: string
+  service_name: string
+  gold_amount: number
+  status: 'pending' | 'confirmed'
+  completed_at: string | null
+}
+
+export interface BoosterEarnings {
+  pending_earnings: number
+  confirmed_earnings: number
+  lifetime_earnings: number
+  recent_entries: EarningsEntry[]
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -184,4 +200,6 @@ export const ordersApi = {
   getAssigned: () => api.get<AssignedOrder[]>('/orders/assigned'),
   acceptAssignment: (id: string) => api.post(`/orders/${id}/accept-assignment`),
   declineAssignment: (id: string) => api.post(`/orders/${id}/decline-assignment`),
+  // Earnings
+  getMyEarnings: () => api.get<BoosterEarnings>('/orders/my-earnings'),
 }
