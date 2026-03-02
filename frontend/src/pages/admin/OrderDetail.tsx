@@ -219,7 +219,7 @@ export default function OrderDetail() {
   })
 
   const overrideStatusMutation = useMutation({
-    mutationFn: ({ orderId, status, reason, version }: { orderId: string; status: string; reason: string; version?: number }) =>
+    mutationFn: ({ orderId, status, reason, version }: { orderId: string; status: string; reason: string; version: number }) =>
       adminApi.overrideOrderStatus(orderId, status, reason, version),
     onSuccess: () => {
       invalidateAll()
@@ -241,7 +241,7 @@ export default function OrderDetail() {
   })
 
   const reassignBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId, reason, version }: { orderId: string; boosterId: string; reason: string; version?: number }) =>
+    mutationFn: ({ orderId, boosterId, reason, version }: { orderId: string; boosterId: string; reason: string; version: number }) =>
       adminApi.reassignBooster(orderId, boosterId, reason, version),
     onSuccess: () => {
       invalidateAll()
@@ -261,7 +261,7 @@ export default function OrderDetail() {
   })
 
   const partialCompletionMutation = useMutation({
-    mutationFn: ({ orderId, decision, reason, version }: { orderId: string; decision: 'complete' | 'reassign' | 'continue'; reason: string; version?: number }) =>
+    mutationFn: ({ orderId, decision, reason, version }: { orderId: string; decision: 'complete' | 'reassign' | 'continue'; reason: string; version: number }) =>
       adminApi.reviewPartialCompletion(orderId, decision, reason, version),
     onSuccess: (_data, variables) => {
       invalidateAll()
