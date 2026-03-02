@@ -1,4 +1,6 @@
-from pydantic import BaseModel, ConfigDict, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
@@ -94,6 +96,7 @@ class OverrideStatusRequest(BaseModel):
 
     status: OrderStatus
     reason: str
+    version: int | None = None
 
     @field_validator('reason')
     @classmethod
@@ -112,6 +115,7 @@ class ReassignBoosterRequest(BaseModel):
 
     new_booster_id: UUID
     reason: str
+    version: int | None = None
 
     @field_validator('reason')
     @classmethod
@@ -121,6 +125,23 @@ class ReassignBoosterRequest(BaseModel):
             raise ValueError("Reassignment reason is required")
         if len(v) > 500:
             raise ValueError("Reassignment reason must be 500 characters or fewer")
+        return v
+
+
+class PartialCompletionReviewRequest(BaseModel):
+    """Request body for admin partial completion review."""
+    model_config = ConfigDict()
+
+    decision: Literal["complete", "reassign", "continue"]
+    reason: str = Field(..., min_length=1, max_length=500)
+    version: int | None = None
+
+    @field_validator('reason')
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Reason is required")
         return v
 
 
@@ -197,6 +218,8 @@ class OrderResponse(OrderBase):
     role_template_override: dict | None = None
     # Boost step tracking
     current_step: BoostStep | None = None
+    # Optimistic concurrency control
+    version: int = 1
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None

@@ -5,7 +5,7 @@ export interface OrderBooster {
   order_id: string
   booster_id: string
   role: 'lead' | 'tank' | 'healer' | 'mdps' | 'rdps'
-  status: 'invited' | 'accepted' | 'active' | 'completed' | 'declined'
+  status: 'invited' | 'accepted' | 'active' | 'completed' | 'declined' | 'reassigned'
   payout_amount: number | null
   payment_status: 'unpaid' | 'paid'
   booster_discord_username: string | null
@@ -52,6 +52,8 @@ export interface Order {
   required_boosters: number
   current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
   order_boosters?: OrderBooster[]
+  // Optimistic concurrency control
+  version: number
 }
 
 export type TransitionType = 'status' | 'step'

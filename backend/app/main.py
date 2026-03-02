@@ -376,6 +376,40 @@ async def sla_monitoring_task():
             await asyncio.sleep(60)  # Wait a bit before retrying
 
 
+async def stuck_order_monitoring_task():
+    """Monitor for stuck orders (no progress beyond 2x SLA thresholds)."""
+    from app.database import async_session
+    from app.services.stuck_order_service import check_stuck_orders
+
+    await asyncio.sleep(150)  # Offset from SLA task to reduce DB contention
+
+    while True:
+        try:
+            async with async_session() as db:
+                # check_stuck_orders deduplicates against 24h audit log entries,
+                # so it only returns newly-flagged orders. No in-memory set needed.
+                flagged = await check_stuck_orders(db)
+                for order_info in flagged:
+                    try:
+                        bot_url = settings.bot_webhook_url or "http://bot:8080"
+                        async with httpx.AsyncClient() as client:
+                            await client.post(
+                                f"{bot_url}/webhook/stuck-order",
+                                json=order_info,
+                                headers={"X-Bot-Key": settings.bot_api_key},
+                                timeout=10.0,
+                            )
+                    except Exception as e:
+                        audit_logger.warning("[STUCK] Failed to send alert webhook: %s", e)
+
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[STUCK] Error in monitoring: %s", e, exc_info=True)
+
+        await asyncio.sleep(300)  # 5 minutes
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
@@ -384,6 +418,38 @@ async def lifespan(app: FastAPI):
     # Startup
     await init_db()
     logger.info("DB connected")
+
+    # Recovery scan: identify orders in transitional states after startup
+    try:
+        from app.database import async_session
+        from app.services.recovery_service import scan_transitional_orders
+
+        async with async_session() as recovery_db:
+            recovery_flagged = await scan_transitional_orders(recovery_db)
+            if recovery_flagged:
+                # Build breakdown by status
+                breakdown: dict[str, int] = {}
+                for item in recovery_flagged:
+                    key = item["status"]
+                    breakdown[key] = breakdown.get(key, 0) + 1
+                # Fire-and-forget notification to bot
+                try:
+                    bot_url = settings.bot_webhook_url or "http://bot:8080"
+                    async with httpx.AsyncClient() as client:
+                        await client.post(
+                            f"{bot_url}/webhook/recovery-scan",
+                            json={
+                                "flagged_count": len(recovery_flagged),
+                                "breakdown": breakdown,
+                                "message": f"Startup recovery scan flagged {len(recovery_flagged)} orders for admin review.",
+                            },
+                            headers={"X-Bot-Key": settings.bot_api_key},
+                            timeout=10.0,
+                        )
+                except Exception as e:
+                    logger.warning("Failed to send recovery scan notification: %s", e)
+    except Exception as e:
+        logger.error("Recovery scan failed: %s", e, exc_info=True)
 
     # Force-build the middleware stack so BoundedRateLimiter is instantiated
     # and its singleton reference is available for lifecycle management.
@@ -401,6 +467,10 @@ async def lifespan(app: FastAPI):
     sla_task = asyncio.create_task(sla_monitoring_task())
     logger.info("SLA monitor started")
 
+    # Start stuck order monitoring background task
+    stuck_task = asyncio.create_task(stuck_order_monitoring_task())
+    logger.info("Stuck order monitor started")
+
     logger.info("Listening on port 8000")
 
     yield
@@ -417,13 +487,18 @@ async def lifespan(app: FastAPI):
         await rate_limiter.stop_cleanup()
     await login_tracker.stop_cleanup()
 
-    # 3. Cancel SLA monitor
+    # 3. Cancel SLA monitor and stuck order monitor
     sla_task.cancel()
+    stuck_task.cancel()
     try:
         await sla_task
     except asyncio.CancelledError:
         pass
-    logger.info("SLA monitor stopped")
+    try:
+        await stuck_task
+    except asyncio.CancelledError:
+        pass
+    logger.info("SLA and stuck order monitors stopped")
 
     # 4. Dispose database engine
     from app.database import engine

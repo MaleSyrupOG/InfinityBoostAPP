@@ -3,7 +3,7 @@
 import uuid
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
 from app.models.order import (
@@ -106,11 +106,15 @@ async def execute_status_transition(
     actor_id: uuid.UUID | None,
     reason: str | None = None,
     is_override: bool = False,
+    expected_version: int | None = None,
 ) -> Order:
     """Validate status transition, record history, update order.
 
     Handles started_at / completed_at timestamp updates.
     Business logic (gold_paid, webhooks, etc.) stays in the endpoint handler.
+
+    When expected_version is provided, uses atomic UPDATE with version check
+    for optimistic concurrency control. Raises HTTP 409 on version mismatch.
     """
     old_status = order.status
 
@@ -128,22 +132,73 @@ async def execute_status_transition(
         is_override=is_override,
     )
 
-    order.status = new_status
-
     now = _utc_now_naive()
-    if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
-        order.started_at = now
-    elif new_status == OrderStatus.COMPLETED and order.completed_at is None:
-        order.completed_at = now
 
-    # Clear stale timestamps when admin overrides backward
-    if is_override:
-        if new_status in (OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING):
-            order.completed_at = None
-            order.started_at = None
+    if expected_version is not None:
+        # Atomic UPDATE with version check — optimistic concurrency control
+        values: dict = {
+            "status": new_status,
+            "version": Order.version + 1,
+            "updated_at": now,
+        }
+        if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
+            values["started_at"] = now
+        elif new_status == OrderStatus.COMPLETED and order.completed_at is None:
+            values["completed_at"] = now
+
+        if is_override:
+            if new_status in (OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING):
+                values["completed_at"] = None
+                values["started_at"] = None
+                values["current_step"] = None
+            elif new_status == OrderStatus.IN_PROGRESS:
+                values["completed_at"] = None
+
+        result = await db.execute(
+            update(Order)
+            .where(Order.id == order.id, Order.version == expected_version)
+            .values(**values)
+        )
+        if result.rowcount == 0:
+            current = await db.execute(
+                select(Order.version).where(Order.id == order.id)
+            )
+            current_version = current.scalar_one()
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Order was modified concurrently. "
+                    f"Expected version {expected_version}, current version is {current_version}. "
+                    f"Please refresh and retry."
+                ),
+            )
+        # Sync in-memory state with what the atomic UPDATE wrote
+        order.status = new_status
+        order.version = expected_version + 1
+        order.updated_at = now
+        if "started_at" in values:
+            order.started_at = values["started_at"]
+        if "completed_at" in values:
+            order.completed_at = values["completed_at"]
+        if values.get("current_step") is None and is_override:
             order.current_step = None
-        elif new_status == OrderStatus.IN_PROGRESS:
-            order.completed_at = None
+    else:
+        # No version check — backward compatible path, still increment version
+        order.status = new_status
+        order.version += 1
+
+        if new_status == OrderStatus.IN_PROGRESS and order.started_at is None:
+            order.started_at = now
+        elif new_status == OrderStatus.COMPLETED and order.completed_at is None:
+            order.completed_at = now
+
+        if is_override:
+            if new_status in (OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING):
+                order.completed_at = None
+                order.started_at = None
+                order.current_step = None
+            elif new_status == OrderStatus.IN_PROGRESS:
+                order.completed_at = None
 
     return order
 
@@ -178,6 +233,7 @@ async def execute_step_transition(
     order.current_step = new_step
     now = _utc_now_naive()
     order.step_updated_at = now
+    order.version += 1
 
     if new_step == BoostStep.IN_PROGRESS and order.started_at is None:
         order.started_at = now

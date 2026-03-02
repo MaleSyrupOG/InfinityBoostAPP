@@ -179,6 +179,9 @@ class Order(Base):
     # Advertiser commission rate snapshot at completion time
     commission_rate_at_completion: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # Optimistic concurrency control
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
 

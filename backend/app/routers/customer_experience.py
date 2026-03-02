@@ -404,9 +404,18 @@ async def update_order_tracking(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Only booster or admin can update
-    if order.booster_id != user.id and user.role != UserRole.ADMIN:
-        raise HTTPException(status_code=403, detail="Only assigned booster or admin can update tracking")
+    # Stale booster guard: reject step updates from reassigned boosters
+    if user.role != UserRole.ADMIN and order.booster_id != user.id:
+        raise HTTPException(
+            status_code=409,
+            detail="This order has been reassigned to another booster. Your update cannot be applied.",
+        )
+
+    if order.status != OrderStatus.IN_PROGRESS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order is no longer in progress. Current status: {order.status.value}",
+        )
 
     # Update step via state machine (validates + records history + timestamps)
     actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER

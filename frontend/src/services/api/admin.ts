@@ -52,8 +52,8 @@ export const adminApi = {
     api.delete(`/admin/users/${id}`),
   listBoosters: (availableOnly?: boolean) =>
     api.get('/admin/boosters', { params: { available_only: availableOnly } }),
-  assignBooster: (orderId: string, boosterId: string) =>
-    api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId } }),
+  assignBooster: (orderId: string, boosterId: string, version?: number) =>
+    api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId, version } }),
   recordTransaction: (data: CreateTransactionData) =>
     api.post('/transactions', data),
   listTransactions: (params?: { order_id?: string; page?: number; page_size?: number }) =>
@@ -72,10 +72,12 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/confirm-payment`),
   rejectPayment: (orderId: string, reason: string) =>
     api.post(`/admin/orders/${orderId}/reject-payment`, { reason }),
-  overrideOrderStatus: (orderId: string, status: string, reason: string) =>
-    api.post(`/admin/orders/${orderId}/override-status`, { status, reason }),
-  reassignBooster: (orderId: string, newBoosterId: string, reason: string) =>
-    api.post(`/admin/orders/${orderId}/reassign`, { new_booster_id: newBoosterId, reason }),
+  overrideOrderStatus: (orderId: string, status: string, reason: string, version: number) =>
+    api.post(`/admin/orders/${orderId}/override-status`, { status, reason, version }),
+  reassignBooster: (orderId: string, newBoosterId: string, reason: string, version: number) =>
+    api.post(`/admin/orders/${orderId}/reassign`, { new_booster_id: newBoosterId, reason, version }),
+  reviewPartialCompletion: (orderId: string, decision: 'complete' | 'reassign' | 'continue', reason: string, version: number) =>
+    api.post(`/admin/orders/${orderId}/review-partial-completion`, { decision, reason, version }),
 
   // Audit Logs
   getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>

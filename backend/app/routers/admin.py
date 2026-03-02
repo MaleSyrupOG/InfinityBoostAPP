@@ -22,7 +22,7 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest
 from app.services.auth import get_admin_user
 from app.services.state_machine import execute_status_transition, record_transition
 from app.models.order import TransitionType
@@ -121,6 +121,7 @@ async def list_boosters(
 async def assign_booster(
     order_id: UUID,
     booster_id: UUID,
+    version: int | None = Query(None, description="Order version for optimistic concurrency control"),
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -130,6 +131,17 @@ async def assign_booster(
     order = order_result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    # Optimistic concurrency check
+    if version is not None and order.version != version:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Order was modified concurrently. "
+                f"Expected version {version}, current version is {order.version}. "
+                f"Please refresh and retry."
+            ),
+        )
 
     # Get booster (can be booster or admin role)
     booster_result = await db.execute(select(User).where(User.id == booster_id))
@@ -157,6 +169,7 @@ async def assign_booster(
         if order.required_boosters > 1:
             await AssemblyService().begin_assembly(db, order)
             # Stay in CONFIRMED -- don't go to IN_PROGRESS until group ready
+            order.version += 1
         else:
             await execute_status_transition(
                 db=db,
@@ -164,7 +177,11 @@ async def assign_booster(
                 new_status=OrderStatus.IN_PROGRESS,
                 actor_type=ActorType.ADMIN,
                 actor_id=admin.id,
+                expected_version=version,
             )
+    else:
+        # Non-CONFIRMED assignment (e.g., ROLLING) — still bump version
+        order.version += 1
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -244,6 +261,17 @@ async def reassign_booster(
     if data.new_booster_id == order.booster_id:
         raise HTTPException(status_code=400, detail="Cannot reassign to the same booster")
 
+    # 6.5 Optimistic concurrency check
+    if data.version is not None and order.version != data.version:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Order was modified concurrently. "
+                f"Expected version {data.version}, current version is {order.version}. "
+                f"Please refresh and retry."
+            ),
+        )
+
     # 7. Save old IDs before mutations (MissingGreenlet prevention)
     old_booster_id = str(order.booster_id)
     ws_customer_id = str(order.customer_id)
@@ -252,6 +280,7 @@ async def reassign_booster(
     original_status = order.status
 
     # 8. Update Order.booster_id (dual-write: legacy field)
+    # Version increment handled per-path below (state machine or manual)
     order.booster_id = data.new_booster_id
 
     # 9. Mark old OrderBooster as REASSIGNED
@@ -295,6 +324,7 @@ async def reassign_booster(
             actor_type=ActorType.ADMIN,
             actor_id=admin.id,
             reason=f"Reassigned booster: {data.reason}",
+            expected_version=data.version,
         )
         order.roll_ends_at = None
         order.roll_winner_id = None
@@ -308,11 +338,14 @@ async def reassign_booster(
             actor_id=admin.id,
             reason=f"Reassigned booster: {data.reason}",
             is_override=True,
+            expected_version=data.version,
         )
         # current_step and started_at already cleared by execute_status_transition(is_override=True)
         order.step_updated_at = None
     elif original_status == OrderStatus.CONFIRMED:
-        # No status change — record a manual transition so reassignment appears in history
+        # No status change — manually increment version for the booster_id mutation
+        order.version += 1
+        # Record a manual transition so reassignment appears in history
         await record_transition(
             db=db,
             order_id=order.id,
@@ -1372,6 +1405,7 @@ async def override_order_status(
         actor_id=admin.id,
         reason=data.reason,
         is_override=True,
+        expected_version=data.version,
     )
 
     await log_order_event(
@@ -1411,3 +1445,108 @@ async def override_order_status(
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return response
+
+
+@router.post("/orders/{order_id}/review-partial-completion", response_model=OrderDetailResponse)
+async def review_partial_completion(
+    order_id: UUID,
+    data: PartialCompletionReviewRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """Admin reviews a partially-completed order and decides next action.
+
+    Decisions:
+    - "complete": Override status to COMPLETED, set completed_at.
+    - "reassign": Return redirect hint to use /reassign endpoint (no status change).
+    - "continue": No status change; record admin approval to continue.
+    """
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+        )
+        .where(Order.id == order_id)
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status != OrderStatus.IN_PROGRESS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Can only review partial completion for IN_PROGRESS orders. Current status: {order.status.value}",
+        )
+
+    # Save IDs before mutations (MissingGreenlet prevention)
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
+    # Version check for all decisions (state machine handles it for "complete")
+    if data.decision == "complete":
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.COMPLETED,
+            actor_type=ActorType.ADMIN,
+            actor_id=admin.id,
+            reason=data.reason,
+            is_override=True,
+            expected_version=data.version,
+        )
+        # completed_at is set by execute_status_transition for COMPLETED transitions
+    else:
+        # "continue" and "reassign" — no status change, but still check + bump version
+        if data.version is not None and order.version != data.version:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Order was modified concurrently. "
+                    f"Expected version {data.version}, current version is {order.version}. "
+                    f"Please refresh and retry."
+                ),
+            )
+        order.version += 1
+
+    # Audit log for all decisions
+    await log_order_event(
+        db=db,
+        action=AuditAction.ORDER_PARTIAL_COMPLETION_REVIEWED,
+        order=order,
+        user=admin,
+        details={
+            "decision": data.decision,
+            "reason": data.reason,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
+
+    # Re-query with full eager loading for response serialization
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+        )
+        .where(Order.id == order_id)
+    )
+    refreshed_order = result.scalar_one()
+    return OrderDetailResponse.model_validate(refreshed_order)

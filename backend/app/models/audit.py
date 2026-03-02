@@ -70,6 +70,11 @@ class AuditAction(str, enum.Enum):
     # Reassignment actions
     ORDER_REASSIGNED = "order_reassigned"
 
+    # Edge case handling actions
+    ORDER_FLAGGED_STUCK = "order_flagged_stuck"
+    ORDER_PARTIAL_COMPLETION_REVIEWED = "order_partial_completion_reviewed"
+    ORDER_RECOVERY_FLAGGED = "order_recovery_flagged"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

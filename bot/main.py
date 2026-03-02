@@ -1766,6 +1766,119 @@ async def handle_sla_alert(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_stuck_order(request):
+    """Handle stuck order alert webhook - DM booster and post to admin channel."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        booster_discord_id = data.get("booster_discord_id")
+        booster_name = data.get("booster_name")
+        service_name = data.get("service_name")
+        hours_stuck = data.get("hours_stuck", 0)
+        status = data.get("status")
+        reason = data.get("reason", "Order stuck")
+
+        if not order_number or not status:
+            return web.json_response({"error": "Missing required fields: order_number, status"}, status=400)
+
+        logger.info("[STUCK] Alert for %s: %s (%.1fh)", order_number, status, hours_stuck)
+
+        embed = discord.Embed(
+            title="Stuck Order Detected",
+            description=f"Order **{order_number}** appears stuck in **{status}** status.",
+            color=discord.Color.red(),
+        )
+        embed.add_field(name="Service", value=service_name or "Unknown", inline=True)
+        embed.add_field(name="Status", value=status or "Unknown", inline=True)
+        embed.add_field(name="Time Stuck", value=f"{hours_stuck:.1f} hours", inline=True)
+        embed.add_field(name="Reason", value=reason, inline=False)
+        if booster_name:
+            embed.add_field(name="Booster", value=booster_name, inline=True)
+
+        # Post to admin SLA alert channel
+        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        try:
+            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            if not channel:
+                channel = await bot.fetch_channel(SLA_ALERT_CHANNEL_ID)
+            if channel:
+                await channel.send(embed=embed)
+        except discord.HTTPException as e:
+            logger.error("[STUCK] Failed to post to admin channel: %s", e)
+
+        # DM the assigned booster
+        if booster_discord_id:
+            try:
+                booster_user = await bot.fetch_user(int(booster_discord_id))
+                if booster_user:
+                    dm_embed = discord.Embed(
+                        title="Order Needs Attention",
+                        description=f"Your order **{order_number}** ({service_name}) hasn't had progress updates. Please check in.",
+                        color=discord.Color.orange(),
+                    )
+                    dm_embed.add_field(name="Time Since Update", value=f"{hours_stuck:.1f} hours", inline=True)
+                    await booster_user.send(embed=dm_embed)
+            except discord.Forbidden:
+                logger.warning("[STUCK] Cannot DM booster %s - DMs disabled", booster_name)
+            except discord.HTTPException as e:
+                logger.error("[STUCK] Failed to DM booster: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Stuck order alert error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_recovery_scan(request):
+    """Handle recovery scan webhook - post summary to admin channel."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        flagged_count = data.get("flagged_count", 0)
+        breakdown = data.get("breakdown", {})
+        message = data.get("message", "Recovery scan completed.")
+
+        logger.info("[RECOVERY] Scan results: %d flagged orders", flagged_count)
+
+        if flagged_count == 0:
+            return web.json_response({"success": True, "message": "No issues found"})
+
+        embed = discord.Embed(
+            title="Startup Recovery Scan",
+            description=message,
+            color=discord.Color.dark_orange(),
+        )
+        embed.add_field(name="Total Flagged", value=str(flagged_count), inline=True)
+        for status_name, count in breakdown.items():
+            if count > 0:
+                embed.add_field(name=status_name.replace("_", " ").title(), value=str(count), inline=True)
+        embed.set_footer(text="Review flagged orders in the admin dashboard")
+
+        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        try:
+            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            if not channel:
+                channel = await bot.fetch_channel(SLA_ALERT_CHANNEL_ID)
+            if channel:
+                await channel.send(embed=embed)
+        except discord.HTTPException as e:
+            logger.error("[RECOVERY] Failed to post to admin channel: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Recovery scan error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def start_webhook_server():
     """Start the webhook server."""
     app = web.Application()
@@ -1789,6 +1902,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
     app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
     app.router.add_post("/webhook/sla-alert", handle_sla_alert)
+    app.router.add_post("/webhook/stuck-order", handle_stuck_order)
+    app.router.add_post("/webhook/recovery-scan", handle_recovery_scan)
 
     runner = web.AppRunner(app)
     await runner.setup()
