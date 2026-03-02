@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
-import { formatGold } from './shared/boosterHelpers'
+import { toast } from 'sonner'
+import { formatGold, BOOST_STEPS } from './shared/boosterHelpers'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -45,7 +46,20 @@ export default function MyOrdersPage() {
   const updateTrackingMutation = useMutation({
     mutationFn: ({ orderId, step }: { orderId: string; step: string }) =>
       customerExperienceApi.updateTracking(orderId, step),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      const stepInfo = BOOST_STEPS.find((s) => s.value === variables.step)
+      toast.success(`Stage updated: ${stepInfo?.label || variables.step}`)
+      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+    },
+    onError: (err: any) => {
+      const status = err.response?.status
+      const detail = err.response?.data?.detail || 'Failed to update progress'
+      if (status === 409) {
+        toast.error('This order has been reassigned')
+      } else {
+        toast.error(detail)
+      }
       queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
     },
@@ -57,6 +71,20 @@ export default function MyOrdersPage() {
       customerExperienceApi.uploadScreenshot(orderId, file, caption),
     onSuccess: () => {
       refetchScreenshots()
+    },
+  })
+
+  // Complete order mutation
+  const completeMutation = useMutation({
+    mutationFn: (orderId: string) => ordersApi.complete(orderId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
+      toast.success('Order marked as completed! Payout has been queued.')
+    },
+    onError: (err: any) => {
+      const detail = err?.response?.data?.detail || 'Failed to complete order'
+      toast.error(detail)
     },
   })
 
@@ -187,6 +215,8 @@ export default function MyOrdersPage() {
             screenshots={screenshots}
             updateTrackingMutation={updateTrackingMutation}
             uploadScreenshotMutation={uploadScreenshotMutation}
+            onComplete={(orderId) => completeMutation.mutate(orderId)}
+            completePending={completeMutation.isPending}
           />
         )}
       </div>

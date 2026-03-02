@@ -17,10 +17,10 @@ from app.database import get_db
 from app.websocket import manager
 
 logger = logging.getLogger(__name__)
-from app.models.order import Order, OrderStatus, OrderRoll, ActorType
+from app.models.order import Order, OrderStatus, OrderRoll, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.services.state_machine import execute_status_transition, record_transition, get_transition_history, TransitionType
+from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, get_transition_history, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
 from app.models.user import User, UserRole
@@ -32,12 +32,12 @@ from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
     OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse,
-    QueueOrderResponse,
+    QueueOrderResponse, AssignedOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
-from app.services.notification_service import notify_order_status_change
+from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assembly_service import calculate_payout_per_booster, BOOSTER_EARNINGS_RATE
+from app.services.assembly_service import calculate_payout_per_booster, BOOSTER_EARNINGS_RATE, INVITATION_TIMEOUT_MINUTES
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -289,6 +289,64 @@ async def get_queue_orders(
     return responses
 
 
+@router.get("/assigned", response_model=list[AssignedOrderResponse])
+async def get_assigned_orders(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get orders assigned to the current booster pending acceptance."""
+    result = await db.execute(
+        select(Order)
+        .join(OrderBooster, OrderBooster.order_id == Order.id)
+        .options(
+            selectinload(Order.service),
+            selectinload(Order.order_boosters),
+        )
+        .where(
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.INVITED,
+        )
+        .order_by(OrderBooster.invitation_expires_at.asc())
+    )
+    orders = result.scalars().unique().all()
+
+    responses = []
+    for order in orders:
+        svc = order.service
+        # Find the INVITED OrderBooster from eager-loaded relationship (no extra query)
+        ob = next(
+            (ob for ob in order.order_boosters
+             if ob.booster_id == user.id and ob.status == OrderBoosterStatus.INVITED),
+            None,
+        )
+        payout = calculate_payout_per_booster(order.total_gold, order.required_boosters) if ob else 0
+
+        responses.append(
+            AssignedOrderResponse(
+                id=order.id,
+                order_number=order.order_number,
+                status=order.status,
+                total_gold=order.total_gold,
+                character_name=order.character_name,
+                character_realm=order.character_realm,
+                character_class=order.character_class,
+                faction=order.faction,
+                region=order.region,
+                notes=order.notes,
+                created_at=order.created_at,
+                required_boosters=order.required_boosters,
+                selected_options=order.selected_options,
+                service_name=svc.name if svc else None,
+                service_category=svc.category.value if svc else None,
+                estimated_minutes=svc.estimated_minutes if svc else None,
+                payout_amount=payout,
+                invitation_expires_at=ob.invitation_expires_at if ob else None,
+            )
+        )
+
+    return responses
+
+
 @router.get("/{order_id}", response_model=OrderDetailResponse)
 async def get_order(
     order_id: UUID,
@@ -512,6 +570,7 @@ async def create_order(
     )
 
     db.add(order)
+    await db.flush()  # Populate order.id before recording transition
 
     # Record initial state transition
     await record_transition(
@@ -788,12 +847,13 @@ async def update_order(
 @router.post("/{order_id}/complete", response_model=OrderResponse)
 async def complete_order(
     order_id: UUID,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark order as completed."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
     order = result.scalar_one_or_none()
 
     if not order:
@@ -806,6 +866,13 @@ async def complete_order(
     if user.role == UserRole.BOOSTER and order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="Not assigned to this order")
 
+    # Boosters must be at WAITING_COMPLETION step; admins bypass for dispute resolution
+    if user.role != UserRole.ADMIN and order.current_step != BoostStep.WAITING_COMPLETION:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order must be at {BoostStep.WAITING_COMPLETION.value} step to complete. Current step: {order.current_step.value if order.current_step else 'none'}"
+        )
+
     actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
     await execute_status_transition(
         db=db,
@@ -813,6 +880,15 @@ async def complete_order(
         new_status=OrderStatus.COMPLETED,
         actor_type=actor_type,
         actor_id=user.id,
+    )
+
+    await execute_step_transition(
+        db=db,
+        order=order,
+        new_step=BoostStep.COMPLETED,
+        actor_type=actor_type,
+        actor_id=user.id,
+        is_override=user.role == UserRole.ADMIN,
     )
 
     # Complete all active/accepted OrderBooster records
@@ -857,6 +933,17 @@ async def complete_order(
     # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
     await _process_advertiser_tier(db, order)
 
+    # Get service name for notification
+    service_name = "[Deleted Service]"
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+        if service:
+            service_name = service.name
+
+    # Create notification record + send Discord DM / push / email
+    await notify_order_status_change(db, order, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, service_name)
+
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
     ws_order_number = order.order_number
@@ -865,24 +952,6 @@ async def complete_order(
 
     await db.commit()
     await db.refresh(order)
-
-    # Get customer and service info for bot notification
-    customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-    customer = customer_result.scalar_one()
-
-    service = None
-    if order.service_id:
-        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-        service = service_result.scalar_one_or_none()
-
-    # Notify bot in background
-    background_tasks.add_task(
-        notify_bot_order_complete,
-        order.order_number,
-        customer.discord_id,
-        service.name if service else "[Deleted Service]",
-        order.discord_channel_id
-    )
 
     # Fire-and-forget WebSocket notification
     try:
@@ -1115,7 +1184,10 @@ async def end_roll(
     """End roll period and determine winner (admin only). Highest roll wins."""
     result = await db.execute(
         select(Order)
-        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
+        .options(
+            selectinload(Order.rolls).selectinload(OrderRoll.booster),
+            selectinload(Order.service),
+        )
         .where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
@@ -1168,18 +1240,18 @@ async def end_roll(
 
     # Dual-write: create OrderBooster record for lead booster
     from app.services.assembly_service import AssemblyService
-    order_booster = OrderBooster(
-        order_id=order.id,
-        booster_id=winning_roll.booster_id,
-        role=BoosterRole.LEAD,
-        status=OrderBoosterStatus.ACTIVE,
-        invited_at=_utc_now_naive(),
-        accepted_at=_utc_now_naive(),
-    )
-    db.add(order_booster)
 
-    # Multi-booster orders enter assembly instead of starting immediately
     if order.required_boosters > 1:
+        # Multi-booster: immediate ACTIVE, enters assembly
+        order_booster = OrderBooster(
+            order_id=order.id,
+            booster_id=winning_roll.booster_id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.ACTIVE,
+            invited_at=_utc_now_naive(),
+            accepted_at=_utc_now_naive(),
+        )
+        db.add(order_booster)
         await AssemblyService().begin_assembly(db, order)
         await execute_status_transition(
             db=db,
@@ -1189,26 +1261,36 @@ async def end_roll(
             actor_id=user.id,
         )
     else:
+        # Single-booster: INVITED with acceptance timeout
+        now = _utc_now_naive()
+        order_booster = OrderBooster(
+            order_id=order.id,
+            booster_id=winning_roll.booster_id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.INVITED,
+            invited_at=now,
+            invitation_expires_at=now + timedelta(minutes=INVITATION_TIMEOUT_MINUTES),
+        )
+        db.add(order_booster)
         await execute_status_transition(
             db=db,
             order=order,
-            new_status=OrderStatus.IN_PROGRESS,
+            new_status=OrderStatus.CONFIRMED,
             actor_type=ActorType.ADMIN,
             actor_id=user.id,
         )
 
-    await db.commit()
-    await db.refresh(order)
+    # Save fields before commit/refresh to avoid MissingGreenlet
+    is_single_booster = order.required_boosters == 1
+    booster_assigned_id = str(winning_roll.booster_id)
+    ob_expires_at = order_booster.invitation_expires_at
+    service_name = order.service.name if order.service else None
+    order_total_gold = order.total_gold
+    order_required_boosters = order.required_boosters
+    saved_order_id = order.id
+    saved_order_number = order.order_number
 
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {
-            "order_id": str(order.id),
-            "order_number": order.order_number,
-        }
-    })
-
-    # Build roll responses
+    # Build roll responses BEFORE commit (relationships are still loaded)
     roll_responses = [
         OrderRollResponse(
             id=r.id,
@@ -1219,24 +1301,205 @@ async def end_roll(
         )
         for r in sorted_rolls
     ]
+    winner_username = winning_roll.booster.discord_username if winning_roll.booster else None
+    winner_discord_id = winning_roll.booster.discord_id if winning_roll.booster else None
+    winner_roll_value = winning_roll.roll_value
+
+    await db.commit()
+
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {
+            "order_id": str(saved_order_id),
+            "order_number": saved_order_number,
+        }
+    })
+
+    # Notify the assigned booster for single-booster orders (acceptance step)
+    if is_single_booster:
+        await manager.send_personal({
+            "type": "booster_assigned",
+            "data": {
+                "order_id": str(saved_order_id),
+                "order_number": saved_order_number,
+                "booster_id": booster_assigned_id,
+                "service_name": service_name,
+                "total_gold": order_total_gold,
+                "payout_amount": calculate_payout_per_booster(order_total_gold, order_required_boosters),
+                "invitation_expires_at": ob_expires_at.isoformat() if ob_expires_at else None,
+            }
+        }, booster_assigned_id)
 
     # Notify bot about winner
-    if winning_roll.booster and winning_roll.booster.discord_id:
+    if winner_discord_id:
         background_tasks.add_task(
             notify_bot_roll_winner,
-            order.order_number,
-            winning_roll.booster.discord_id,
-            winning_roll.roll_value
+            saved_order_number,
+            winner_discord_id,
+            winner_roll_value
         )
 
     return RollWinnerResponse(
-        order_id=order.id,
-        order_number=order.order_number,
+        order_id=saved_order_id,
+        order_number=saved_order_number,
         winner_id=winning_roll.booster_id,
-        winner_username=winning_roll.booster.discord_username if winning_roll.booster else None,
-        winning_roll=winning_roll.roll_value,
+        winner_username=winner_username,
+        winning_roll=winner_roll_value,
         all_rolls=roll_responses
     )
+
+
+@router.post("/{order_id}/accept-assignment", response_model=OrderResponse)
+async def accept_assignment(
+    order_id: UUID,
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Accept an assigned order (booster only)."""
+    # Lock the order row
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(status_code=400, detail="This order has been cancelled")
+    if order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="You are not the assigned booster")
+
+    # Lock the OrderBooster row (separate query — FOR UPDATE + joinedload incompatible)
+    ob_result = await db.execute(
+        select(OrderBooster).where(
+            OrderBooster.order_id == order_id,
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.INVITED,
+        ).with_for_update()
+    )
+    order_booster = ob_result.scalar_one_or_none()
+    if not order_booster:
+        raise HTTPException(status_code=400, detail="No pending assignment found")
+
+    # Check expiry
+    if order_booster.invitation_expires_at and order_booster.invitation_expires_at < _utc_now_naive():
+        raise HTTPException(status_code=400, detail="Assignment has expired")
+
+    # Transition OrderBooster to ACTIVE and lock payout
+    order_booster.status = OrderBoosterStatus.ACTIVE
+    order_booster.accepted_at = _utc_now_naive()
+    order_booster.payout_amount = calculate_payout_per_booster(order.total_gold, order.required_boosters)
+
+    # Transition order to IN_PROGRESS
+    await execute_status_transition(
+        db=db,
+        order=order,
+        new_status=OrderStatus.IN_PROGRESS,
+        actor_type=ActorType.BOOSTER,
+        actor_id=user.id,
+    )
+
+    # Auto-set initial tracking step to WAITING
+    await execute_step_transition(
+        db=db,
+        order=order,
+        new_step=BoostStep.WAITING,
+        actor_type=ActorType.SYSTEM,
+        actor_id=None,
+    )
+
+    await db.flush()
+
+    # Save IDs before commit to avoid MissingGreenlet
+    customer_id = str(order.customer_id)
+    booster_username = user.discord_username
+    order_id_str = str(order.id)
+
+    await db.commit()
+
+    # Eagerly reload order with service for response
+    reload_result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.id == order_id)
+    )
+    order = reload_result.scalar_one()
+
+    # Notify customer that booster accepted
+    await notify_booster_assigned(db, order, booster_username)
+
+    # Broadcast order update via WebSocket
+    await manager.broadcast({
+        "type": "order_update",
+        "data": {
+            "order_id": order_id_str,
+            "order_number": order.order_number,
+            "status": order.status.value,
+        }
+    })
+
+    return OrderResponse.model_validate(order)
+
+
+@router.post("/{order_id}/decline-assignment", response_model=OrderResponse)
+async def decline_assignment(
+    order_id: UUID,
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Decline an assigned order (booster only). Returns order to queue."""
+    # Lock the order row
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(status_code=400, detail="This order has been cancelled")
+    if order.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="You are not the assigned booster")
+
+    # Lock the OrderBooster row
+    ob_result = await db.execute(
+        select(OrderBooster).where(
+            OrderBooster.order_id == order_id,
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.INVITED,
+        ).with_for_update()
+    )
+    order_booster = ob_result.scalar_one_or_none()
+    if not order_booster:
+        raise HTTPException(status_code=400, detail="No pending assignment found")
+
+    # Decline: set status, clear assignment
+    order_booster.status = OrderBoosterStatus.DECLINED
+    order.booster_id = None
+    order.roll_winner_id = None
+    # Order stays CONFIRMED — returns to queue
+
+    order_id_str = str(order.id)
+
+    await db.commit()
+
+    # Reload order for response
+    reload_result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.id == order_id)
+    )
+    order = reload_result.scalar_one()
+
+    # Broadcast order update so queue refreshes
+    await manager.broadcast({
+        "type": "order_update",
+        "data": {
+            "order_id": order_id_str,
+            "order_number": order.order_number,
+            "status": order.status.value,
+        }
+    })
+
+    return OrderResponse.model_validate(order)
 
 
 def _verify_bot_key(request: Request):

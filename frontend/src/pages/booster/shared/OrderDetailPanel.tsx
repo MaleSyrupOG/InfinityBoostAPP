@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
 import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
@@ -17,6 +17,8 @@ interface OrderDetailPanelProps {
   myRoll?: OrderRoll | null
   allRolls?: OrderRoll[]
   rollsLoading?: boolean
+  onComplete?: (orderId: string) => void
+  completePending?: boolean
 }
 
 export default function OrderDetailPanel({
@@ -31,8 +33,13 @@ export default function OrderDetailPanel({
   myRoll,
   allRolls,
   rollsLoading,
+  onComplete,
+  completePending,
 }: OrderDetailPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const completeButtonRef = useRef<HTMLButtonElement>(null)
+  const [showStepConfirm, setShowStepConfirm] = useState(false)
+  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false)
 
   const handleFileUpload = async (orderId: string, file: File) => {
     const caption = prompt('Add a caption (optional):')
@@ -231,54 +238,86 @@ export default function OrderDetailPanel({
             <span>{'\uD83D\uDCCD'}</span> Update Progress
           </h3>
 
-          <div className="space-y-3">
-            {BOOST_STEPS.slice(0, -1).map((step, index) => {
-              const currentStepIndex = BOOST_STEPS.findIndex(
-                (s) => s.value === (tracking?.current_step || 'waiting')
-              )
-              const isActive = index <= currentStepIndex
-              const isCurrent = step.value === (tracking?.current_step || 'waiting')
+          {/* Step Progress Timeline */}
+          {(() => {
+            const currentStepIndex = BOOST_STEPS.findIndex(
+              (s) => s.value === (tracking?.current_step || 'waiting')
+            )
+            const nextStep = BOOST_STEPS[currentStepIndex + 1]
+            const showAdvance = nextStep && nextStep.value !== 'completed'
 
-              return (
-                <button
-                  key={step.value}
-                  onClick={() =>
-                    updateTrackingMutation.mutate({
-                      orderId: selectedOrder.id,
-                      step: step.value,
-                    })
-                  }
-                  disabled={updateTrackingMutation.isPending}
-                  className={`w-full p-4 rounded-lg text-left transition-all flex items-center gap-4 ${
-                    isCurrent
-                      ? 'bg-wow-gold/20 border-2 border-wow-gold'
-                      : isActive
-                      ? 'bg-green-500/10 border border-green-500/30'
-                      : 'bg-midnight-void/50 border border-gray-700 hover:border-gray-600'
-                  }`}
-                >
-                  <span className="text-2xl">{step.icon}</span>
-                  <div className="flex-1">
-                    <div className={`font-medium ${isCurrent ? 'text-wow-gold' : ''}`}>
-                      {step.label}
-                    </div>
-                    <div className="text-sm text-gray-500">{step.description}</div>
-                  </div>
-                  {isCurrent && (
-                    <span className="text-xs bg-wow-gold text-black px-2 py-1 rounded">
-                      CURRENT
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+            return (
+              <>
+                <div className="space-y-2 mb-6">
+                  {BOOST_STEPS.filter((s) => s.value !== 'completed').map((step, index) => {
+                    const isCompleted = index < currentStepIndex
+                    const isCurrent = index === currentStepIndex
+
+                    return (
+                      <div key={step.value} className={`flex items-center gap-3 p-3 rounded-lg ${
+                        isCurrent ? 'bg-wow-gold/20 border border-wow-gold' :
+                        isCompleted ? 'bg-green-500/10 border border-green-500/30' :
+                        'bg-midnight-void/30 border border-gray-700/50'
+                      }`}>
+                        <span className="text-xl">{isCompleted ? '\u2705' : isCurrent ? step.icon : '\u26AA'}</span>
+                        <div className="flex-1">
+                          <div className={`font-medium ${isCurrent ? 'text-wow-gold' : isCompleted ? 'text-green-400' : 'text-gray-500'}`}>
+                            {step.label}
+                          </div>
+                          <div className="text-xs text-gray-500">{step.description}</div>
+                        </div>
+                        {isCurrent && (
+                          <span className="text-xs bg-wow-gold text-black px-2 py-1 rounded font-bold">CURRENT</span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Advance Button */}
+                {showAdvance && (
+                  <button
+                    onClick={() => {
+                      if (nextStep.value === 'waiting_completion') {
+                        setShowStepConfirm(true)
+                      } else {
+                        updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: nextStep.value })
+                      }
+                    }}
+                    disabled={updateTrackingMutation.isPending}
+                    className="w-full py-3 px-6 rounded-lg font-bold text-lg bg-wow-gold/90 hover:bg-wow-gold text-black transition-colors disabled:opacity-50"
+                  >
+                    {updateTrackingMutation.isPending ? 'Updating...' : `Advance to: ${nextStep.label}`}
+                  </button>
+                )}
+              </>
+            )
+          })()}
 
           {tracking?.step_updated_at && (
             <div className="text-xs text-gray-500 mt-4 text-center">
               Last updated: {formatDate(tracking.step_updated_at)}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Mark Complete Button — only at waiting_completion */}
+      {tracking?.current_step === 'waiting_completion' &&
+        selectedOrder.status === 'in_progress' &&
+        selectedOrder.booster_id === userId && (
+        <div className="card p-6">
+          <button
+            ref={completeButtonRef}
+            onClick={() => setShowCompleteConfirm(true)}
+            disabled={completePending}
+            className="w-full py-4 px-6 rounded-lg font-bold text-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
+          >
+            {completePending ? 'Completing...' : 'Mark Order Complete'}
+          </button>
+          <p className="text-xs text-gray-500 mt-2 text-center">
+            This will notify the customer and queue your payout for admin processing.
+          </p>
         </div>
       )}
 
@@ -346,6 +385,89 @@ export default function OrderDetailPanel({
               No screenshots uploaded yet
             </div>
           )}
+        </div>
+      )}
+
+      {/* Order Completion Confirmation Dialog */}
+      {showCompleteConfirm && (
+        <div
+          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setShowCompleteConfirm(false)
+              completeButtonRef.current?.focus()
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
+          ref={(el) => el?.focus()}
+        >
+          <div className="card p-6 max-w-md w-full">
+            <h3 className="text-lg font-bold text-emerald-400 mb-3">Complete This Order?</h3>
+            <p className="text-sm text-gray-300 mb-6">
+              The customer will be notified and your payout will be queued for admin processing.
+              This action cannot be undone.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  setShowCompleteConfirm(false)
+                  completeButtonRef.current?.focus()
+                }}
+                className="flex-1 py-2 px-4 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setShowCompleteConfirm(false)
+                  onComplete?.(selectedOrder.id)
+                }}
+                className="flex-1 py-2 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition-colors"
+              >
+                Complete Order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step Completion Confirmation Dialog */}
+      {showStepConfirm && (
+        <div
+          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4"
+          onKeyDown={(e) => { if (e.key === 'Escape') setShowStepConfirm(false) }}
+          role="dialog"
+          aria-modal="true"
+          tabIndex={-1}
+          ref={(el) => el?.focus()}
+        >
+          <div className="card p-6 max-w-md w-full">
+            <h3 className="text-lg font-bold text-wow-gold mb-3">Mark as Ready for Completion?</h3>
+            <p className="text-sm text-gray-300 mb-6">
+              This signals that the boost is finished and ready for admin review.
+              Make sure all objectives are completed before proceeding.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowStepConfirm(false)}
+                className="flex-1 py-2 px-4 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  updateTrackingMutation.mutate({ orderId: selectedOrder.id, step: 'waiting_completion' })
+                  setShowStepConfirm(false)
+                }}
+                disabled={updateTrackingMutation.isPending}
+                className="flex-1 py-2 px-4 rounded-lg bg-wow-gold/90 hover:bg-wow-gold text-black font-medium transition-colors disabled:opacity-50"
+              >
+                {updateTrackingMutation.isPending ? 'Updating...' : 'Confirm'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
