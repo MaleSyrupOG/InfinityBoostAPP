@@ -18,7 +18,7 @@ export type { Service, ServiceOption, ChoiceItem, GameBrief, Category, CreateSer
 
 // Orders
 export { ordersApi } from './api/orders'
-export type { Order, OrderBooster, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory } from './api/orders'
+export type { Order, OrderBooster, QueueOrder, CreateOrderData, UpdateOrderData, TransitionType, ActorType, OrderTransitionHistory } from './api/orders'
 
 // Admin
 export { adminApi } from './api/admin'

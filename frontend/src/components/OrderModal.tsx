@@ -10,11 +10,24 @@ import { AxiosError } from 'axios'
 import { WOW_CLASSES } from '../utils/wow-constants'
 import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
 
+interface ReorderData {
+  character_name: string
+  character_realm: string
+  character_class: string | null
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  selected_options: Record<string, unknown> | null
+  notes: string | null
+  reorder_from_id: string
+  order_number: string
+}
+
 interface OrderModalProps {
   service: Service
   region: Region
   isOpen: boolean
   onClose: () => void
+  reorderData?: ReorderData
 }
 
 interface FormErrors {
@@ -31,7 +44,7 @@ function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   return []
 }
 
-function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
+function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModalProps) {
   const { isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -116,6 +129,20 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
     }
   }, [isOpen])
 
+  // Pre-fill form from reorder data when modal opens
+  useEffect(() => {
+    if (!isOpen || !reorderData) return
+    setFormData({
+      character_name: reorderData.character_name,
+      character_realm: reorderData.character_realm,
+      character_class: reorderData.character_class || '',
+      faction: reorderData.faction,
+      notes: reorderData.notes || '',
+      referral_code: getStoredReferralCode() || '',
+      selected_options: reorderData.selected_options || {},
+    })
+  }, [isOpen, reorderData])
+
   // Lock body scroll while modal is open
   useEffect(() => {
     if (!isOpen) return
@@ -136,6 +163,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       })
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })
+      queryClient.invalidateQueries({ queryKey: ['my-orders'] })
 
       // Check if saved character was modified (AC #4)
       if (selectedCharacterId && selectedCharacterSnapshot) {
@@ -259,6 +287,7 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
       notes: formData.notes || undefined,
       referral_code: formData.referral_code || undefined,
       use_affiliate_balance: useAffiliateBalance,
+      reorder_from_id: reorderData?.reorder_from_id,
     })
   }
 
@@ -561,6 +590,13 @@ function OrderModal({ service, region, isOpen, onClose }: OrderModalProps) {
                   ✕
                 </button>
               </div>
+
+              {/* Reorder Info Banner */}
+              {reorderData && (
+                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3 mb-4 text-sm text-blue-300" data-testid="reorder-banner">
+                  Reordering from order {reorderData.order_number}. Prices reflect current rates.
+                </div>
+              )}
 
               {/* Service Summary */}
               <div className="bg-wow-accent rounded p-3 sm:p-4 mb-4 sm:mb-6">

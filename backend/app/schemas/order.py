@@ -53,6 +53,7 @@ class OrderCreate(OrderBase):
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
     affiliate_balance_amount: int | None = None  # Specific amount to use (optional, defaults to max available)
+    reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
 
     @field_validator('referral_code')
     @classmethod
@@ -220,6 +221,8 @@ class OrderResponse(OrderBase):
     current_step: BoostStep | None = None
     # Optimistic concurrency control
     version: int = 1
+    # One-click reorder tracking
+    reorder_from_id: UUID | None = None
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
@@ -317,3 +320,26 @@ class GroupStatusResponse(BaseModel):
     filled_slots: int
     remaining_slots: int
     is_ready: bool
+
+
+class QueueOrderResponse(BaseModel):
+    """Response schema for orders in the available queue (CONFIRMED, unassigned)."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_number: str
+    status: OrderStatus
+    total_gold: int
+    character_name: str
+    character_realm: str
+    faction: Faction
+    region: Region
+    created_at: datetime
+    required_boosters: int
+    assembly_status: AssemblyStatus | None = None
+    roll_ends_at: datetime | None = None
+    selected_options: dict | None = None
+    service_name: str | None = None
+    service_category: str | None = None
+    estimated_minutes: int | None = None
+    payout_gold: int = 0

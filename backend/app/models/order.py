@@ -182,6 +182,14 @@ class Order(Base):
     # Optimistic concurrency control
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
 
+    # One-click reorder tracking
+    reorder_from_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("orders.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
 
@@ -228,6 +236,9 @@ class Order(Base):
     )
     transition_history: Mapped[list["OrderTransitionHistory"]] = relationship(
         "OrderTransitionHistory", back_populates="order", cascade="all, delete-orphan"
+    )
+    reorder_from: Mapped["Order | None"] = relationship(
+        "Order", remote_side="Order.id", foreign_keys="Order.reorder_from_id",
     )
 
     @property

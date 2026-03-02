@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi, Order } from '../services/api'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
 import { SEO } from '../components/SEO'
@@ -24,6 +24,7 @@ const dummyData4 = [{v:50}, {v:120}, {v:80}, {v:150}, {v:200}, {v:180}, {v:250},
 
 function Dashboard() {
   const { user, isAuthenticated } = useAuth()
+  const navigate = useNavigate()
 
   const { data: ordersData, isLoading } = useQuery({
     queryKey: ['my-orders'],
@@ -216,6 +217,15 @@ function Dashboard() {
                           >
                             View
                           </Link>
+                          {order.status === 'completed' && order.service_id && (
+                            <button
+                              onClick={() => navigate(`/service/${order.service_id}?reorder=${order.id}`)}
+                              className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+                              aria-label="Reorder this service"
+                            >
+                              Reorder
+                            </button>
+                          )}
                           {order.status !== 'cancelled' && order.status !== 'pending' && (
                             <Link
                               to={`/disputes?order=${order.id}`}

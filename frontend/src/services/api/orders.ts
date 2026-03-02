@@ -23,7 +23,7 @@ export interface Order {
   customer_id: string
   booster_id: string | null
   advertiser_id: string | null
-  service_id: string
+  service_id: string | null
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   gold_paid: number
@@ -54,6 +54,8 @@ export interface Order {
   order_boosters?: OrderBooster[]
   // Optimistic concurrency control
   version: number
+  // One-click reorder tracking
+  reorder_from_id: string | null
 }
 
 export type TransitionType = 'status' | 'step'
@@ -73,6 +75,26 @@ export interface OrderTransitionHistory {
   created_at: string
 }
 
+export interface QueueOrder {
+  id: string
+  order_number: string
+  status: string
+  total_gold: number
+  payout_gold: number
+  character_name: string
+  character_realm: string
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  created_at: string
+  required_boosters: number
+  assembly_status: string | null
+  service_name: string | null
+  service_category: string | null
+  estimated_minutes: number | null
+  selected_options: Record<string, unknown> | null
+  roll_ends_at: string | null
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -86,6 +108,7 @@ export interface CreateOrderData {
   referral_code?: string
   use_affiliate_balance?: boolean  // Apply affiliate balance as discount
   affiliate_balance_amount?: number  // Specific amount to use (optional)
+  reorder_from_id?: string  // Original order ID for one-click reorder tracking
 }
 
 export interface UpdateOrderData {
@@ -103,6 +126,8 @@ export const ordersApi = {
   create: (data: CreateOrderData) => api.post('/orders', data),
   update: (id: string, data: UpdateOrderData) => api.patch(`/orders/${id}`, data),
   complete: (id: string) => api.post(`/orders/${id}/complete`),
+  // Queue
+  getQueue: () => api.get<QueueOrder[]>('/orders/queue'),
   // Roll system
   getActiveRolls: () => api.get('/orders/rolling/active'),
   roll: (id: string) => api.post(`/orders/${id}/roll`),

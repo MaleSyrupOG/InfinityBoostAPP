@@ -1,7 +1,7 @@
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
-import { servicesApi, marketingApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale } from '../services/api'
+import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
@@ -47,11 +47,32 @@ function formatGold(amount: number): string {
 
 function ServiceDetail() {
   const { id } = useParams<{ id: string }>()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [region, setRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
   const [imgFailed, setImgFailed] = useState(false)
   const { isAuthenticated } = useAuth()
+
+  const reorderId = searchParams.get('reorder')
+  const [savedReorderOrder, setSavedReorderOrder] = useState<Order | undefined>()
+
+  // Fetch original order for reorder pre-fill
+  const { data: reorderOrderData } = useQuery({
+    queryKey: ['order-detail', reorderId],
+    queryFn: () => ordersApi.get(reorderId!),
+    enabled: !!reorderId && isAuthenticated,
+  })
+
+  const fetchedReorderOrder: Order | undefined = reorderOrderData?.data
+
+  // Persist reorder order in state so it survives the search param being cleared
+  useEffect(() => {
+    if (fetchedReorderOrder && !savedReorderOrder) {
+      setSavedReorderOrder(fetchedReorderOrder)
+    }
+  }, [fetchedReorderOrder, savedReorderOrder])
+
+  const reorderOrder = savedReorderOrder || fetchedReorderOrder
 
   // Auto-open order modal when returning from auth with ?order=true
   useEffect(() => {
@@ -63,7 +84,7 @@ function ServiceDetail() {
   const handleOrderClick = () => {
     if (!isAuthenticated) {
       // Redirect to Discord OAuth with return URL preserving service page + order intent
-      const returnPath = `/services/${id}?order=true`
+      const returnPath = `/service/${id}?order=true`
       const params = new URLSearchParams({
         client_id: DISCORD_CLIENT_ID,
         redirect_uri: getDiscordRedirectUri(),
@@ -84,6 +105,30 @@ function ServiceDetail() {
   })
 
   const service: Service | undefined = data?.data
+
+  // Auto-open order modal when reorder data is loaded (for active services)
+  useEffect(() => {
+    if (reorderOrder && service && service.is_active && !isOrderModalOpen) {
+      setIsOrderModalOpen(true)
+      // Clear reorder param to prevent re-triggering on refresh
+      const next = new URLSearchParams(searchParams)
+      next.delete('reorder')
+      setSearchParams(next, { replace: true })
+    }
+  }, [reorderOrder, service]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Build reorder pre-fill data for OrderModal
+  const reorderData = reorderOrder ? {
+    character_name: reorderOrder.character_name,
+    character_realm: reorderOrder.character_realm,
+    character_class: reorderOrder.character_class,
+    faction: reorderOrder.faction,
+    region: reorderOrder.region,
+    selected_options: reorderOrder.selected_options,
+    notes: reorderOrder.notes,
+    reorder_from_id: reorderOrder.id,
+    order_number: reorderOrder.order_number,
+  } : undefined
 
   const { data: flashSaleData } = useQuery({
     queryKey: ['flashSale', id, service?.category],
@@ -121,10 +166,12 @@ function ServiceDetail() {
             <div className="text-6xl mb-4">😕</div>
             <h1 className="text-xl font-bold mb-2">Service Not Found</h1>
             <p className="text-gray-400 mb-4">
-              This service may have been removed or doesn't exist.
+              {reorderId
+                ? 'The original service no longer exists.'
+                : 'This service may have been removed or doesn\'t exist.'}
             </p>
-            <Link to={backUrl} className="btn-primary">
-              View All Services
+            <Link to="/services" className="btn-primary">
+              Browse All Services
             </Link>
           </div>
         </div>
@@ -151,10 +198,14 @@ function ServiceDetail() {
             <div className="text-6xl mb-4">🚫</div>
             <h1 className="text-xl font-bold mb-2">Service Unavailable</h1>
             <p className="text-gray-400 mb-4">
-              <strong>{service.name}</strong> is currently unavailable. Please check back later or browse our other services.
+              <strong>{service.name}</strong> is no longer available.
+              {reorderId && ' The service from your original order has been discontinued.'}
             </p>
-            <Link to={backUrl} className="btn-primary">
-              Browse Services
+            <Link
+              to={`/services?category=${service.category}`}
+              className="btn-primary"
+            >
+              Browse {CATEGORY_DISPLAY[service.category] || service.category} Services
             </Link>
           </div>
         </div>
@@ -370,9 +421,13 @@ function ServiceDetail() {
       {service && (
         <OrderModal
           service={service}
-          region={region}
+          region={reorderData?.region || region}
           isOpen={isOrderModalOpen}
-          onClose={() => setIsOrderModalOpen(false)}
+          onClose={() => {
+            setIsOrderModalOpen(false)
+            setSavedReorderOrder(undefined)
+          }}
+          reorderData={reorderData}
         />
       )}
     </main>

@@ -6,6 +6,7 @@ from sqlalchemy import select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
+import math
 import httpx
 import random
 import secrets
@@ -30,12 +31,13 @@ from app.models.marketing import (
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
-    OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse
+    OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse,
+    QueueOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assembly_service import calculate_payout_per_booster
+from app.services.assembly_service import calculate_payout_per_booster, BOOSTER_EARNINGS_RATE
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -239,6 +241,54 @@ async def list_orders(
 from sqlalchemy import func
 
 
+@router.get("/queue", response_model=list[QueueOrderResponse])
+async def get_queue_orders(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get all CONFIRMED unassigned orders available for boosters."""
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(
+            Order.status == OrderStatus.CONFIRMED,
+            Order.booster_id.is_(None),
+        )
+        .order_by(Order.created_at.asc())
+        .limit(100)
+    )
+    orders = result.scalars().all()
+
+    responses: list[QueueOrderResponse] = []
+    for order in orders:
+        svc = order.service
+        payout = math.floor(
+            (order.total_gold * BOOSTER_EARNINGS_RATE) / max(order.required_boosters, 1)
+        )
+        responses.append(
+            QueueOrderResponse(
+                id=order.id,
+                order_number=order.order_number,
+                status=order.status,
+                total_gold=order.total_gold,
+                character_name=order.character_name,
+                character_realm=order.character_realm,
+                faction=order.faction,
+                region=order.region,
+                created_at=order.created_at,
+                required_boosters=order.required_boosters,
+                assembly_status=order.assembly_status,
+                roll_ends_at=order.roll_ends_at,
+                selected_options=order.selected_options,
+                service_name=svc.name if svc else None,
+                service_category=svc.category.value if svc else None,
+                estimated_minutes=svc.estimated_minutes if svc else None,
+                payout_gold=payout,
+            )
+        )
+    return responses
+
+
 @router.get("/{order_id}", response_model=OrderDetailResponse)
 async def get_order(
     order_id: UUID,
@@ -381,6 +431,19 @@ async def create_order(
         total_gold = 0
         service_name = "[Custom Order]"
 
+    # Validate reorder_from_id if provided (one-click reorder)
+    if data.reorder_from_id:
+        original_result = await db.execute(
+            select(Order).where(Order.id == data.reorder_from_id)
+        )
+        original_order = original_result.scalar_one_or_none()
+        if not original_order:
+            raise HTTPException(status_code=404, detail="Original order not found")
+        if original_order.customer_id != user.id:
+            raise HTTPException(status_code=403, detail="Cannot reorder another customer's order")
+        if original_order.status != OrderStatus.COMPLETED:
+            raise HTTPException(status_code=400, detail="Can only reorder completed orders")
+
     # Handle affiliate balance discount
     affiliate_balance_used = 0
     if data.use_affiliate_balance:
@@ -444,6 +507,7 @@ async def create_order(
         selected_options=data.selected_options,
         notes=data.notes,
         required_boosters=required_boosters,
+        reorder_from_id=data.reorder_from_id,
     )
 
     db.add(order)
@@ -476,6 +540,7 @@ async def create_order(
             "character_name": data.character_name,
             "region": data.region.value,
             "total_gold": total_gold,
+            **({"reorder_from": str(data.reorder_from_id)} if data.reorder_from_id else {}),
         },
         ip_address=client_ip,
         user_agent=request.headers.get("user-agent", "")[:500],
