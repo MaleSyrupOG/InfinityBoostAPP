@@ -19,6 +19,14 @@ from app.models.order import (
 from app.models.user import User
 
 
+class RoleCapacityError(ValueError):
+    """Raised when a role slot is fully filled and cannot accept more boosters."""
+
+
+class InvalidStateError(ValueError):
+    """Raised when an operation is attempted on an OrderBooster in an invalid state."""
+
+
 class RoleBreakdownBooster(TypedDict):
     """Typed dict for a single booster entry in the role breakdown."""
     booster_id: uuid.UUID
@@ -326,7 +334,11 @@ class AssemblyService:
         return order_booster
 
     async def accept_invitation(
-        self, db: AsyncSession, order_booster: OrderBooster
+        self,
+        db: AsyncSession,
+        order_booster: OrderBooster,
+        *,
+        order: Order | None = None,
     ) -> OrderBooster:
         """Accept an outstanding invitation.
 
@@ -334,12 +346,19 @@ class AssemblyService:
         transitions to ACCEPTED.  Also triggers ``auto_transition_to_ready``
         on the parent order.
 
+        Args:
+            db: Database session.
+            order_booster: The OrderBooster to accept.
+            order: Pre-loaded Order (avoids redundant query when caller
+                already holds the row, e.g. under FOR UPDATE).
+
         Raises:
-            ValueError: If the invitation is not in INVITED status or has
-                expired.
+            InvalidStateError: If the invitation is not in INVITED status.
+            ValueError: If the invitation has expired.
+            RoleCapacityError: If the booster's role slot is already full.
         """
         if order_booster.status is not OrderBoosterStatus.INVITED:
-            raise ValueError(
+            raise InvalidStateError(
                 f"Cannot accept: current status is {order_booster.status.value}"
             )
 
@@ -349,14 +368,39 @@ class AssemblyService:
         ):
             raise ValueError("Invitation has expired")
 
+        # Use pre-loaded order or fetch it
+        if order is None:
+            order_result = await db.execute(
+                select(Order).where(Order.id == order_booster.order_id)
+            )
+            order = order_result.scalar_one()
+
+        # Role capacity check: prevent over-filling a specific role
+        if order.role_template_override:
+            role_key = order_booster.role.value
+            required_for_role = order.role_template_override.get(role_key, 0)
+
+            filled_result = await db.execute(
+                select(func.count()).select_from(OrderBooster).where(
+                    OrderBooster.order_id == order.id,
+                    OrderBooster.role == order_booster.role,
+                    OrderBooster.id != order_booster.id,
+                    OrderBooster.status.in_([
+                        OrderBoosterStatus.ACCEPTED,
+                        OrderBoosterStatus.ACTIVE,
+                    ]),
+                )
+            )
+            filled_for_role = filled_result.scalar() or 0
+
+            if filled_for_role >= required_for_role:
+                raise RoleCapacityError(
+                    f"Role {role_key} is fully filled ({filled_for_role}/{required_for_role})"
+                )
+
         order_booster.status = OrderBoosterStatus.ACCEPTED
         order_booster.accepted_at = _utc_now_naive()
 
-        # Load the order for auto-transition check
-        order_result = await db.execute(
-            select(Order).where(Order.id == order_booster.order_id)
-        )
-        order = order_result.scalar_one()
         await self.auto_transition_to_ready(db, order)
 
         return order_booster
@@ -369,10 +413,10 @@ class AssemblyService:
         Sets the OrderBooster status to DECLINED.
 
         Raises:
-            ValueError: If the invitation is not in INVITED status.
+            InvalidStateError: If the invitation is not in INVITED status.
         """
         if order_booster.status is not OrderBoosterStatus.INVITED:
-            raise ValueError(
+            raise InvalidStateError(
                 f"Cannot decline: current status is {order_booster.status.value}"
             )
 

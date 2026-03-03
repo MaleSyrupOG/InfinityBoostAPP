@@ -15,7 +15,15 @@ from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, Boo
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition
-from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
+from app.services.assembly_service import (
+    AssemblyService,
+    InvalidStateError,
+    RoleCapacityError,
+    assembly_service,
+    calculate_payout_per_booster,
+    BOOSTER_EARNINGS_RATE,
+    INVITATION_TIMEOUT_MINUTES,
+)
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
 import random
@@ -1705,6 +1713,43 @@ async def bot_invite_boosters(
     return {"invited": invited, "errors": errors, "order_context": order_context}
 
 
+async def _compute_available_slots(
+    db: AsyncSession, order: Order
+) -> list[dict]:
+    """Compute which role slots still have capacity for an order.
+
+    Returns a list of dicts with role, required, and filled counts for
+    roles that are not yet fully occupied.
+    """
+    if not order.role_template_override:
+        return []
+
+    available: list[dict] = []
+    for role_name, required_count in order.role_template_override.items():
+        try:
+            role_enum = BoosterRole(role_name)
+        except ValueError:
+            continue
+        filled_result = await db.execute(
+            select(func.count()).select_from(OrderBooster).where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.role == role_enum,
+                OrderBooster.status.in_([
+                    OrderBoosterStatus.ACCEPTED,
+                    OrderBoosterStatus.ACTIVE,
+                ]),
+            )
+        )
+        filled_count = filled_result.scalar() or 0
+        if filled_count < required_count:
+            available.append({
+                "role": role_name,
+                "required": required_count,
+                "filled": filled_count,
+            })
+    return available
+
+
 @router.post("/assembly/accept/{order_booster_id}")
 async def bot_accept_invitation(
     order_booster_id: UUID,
@@ -1722,22 +1767,53 @@ async def bot_accept_invitation(
     if not ob:
         raise HTTPException(status_code=404, detail="OrderBooster not found")
 
-    # Lock the order row too
+    # Lock the order row too (selectinload for service name in response)
     order_result = await db.execute(
-        select(Order).where(Order.id == ob.order_id).with_for_update()
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.id == ob.order_id)
+        .with_for_update()
     )
     order = order_result.scalar_one()
 
+    # Capture service name before refresh() invalidates the eagerly-loaded relationship
+    service_name = order.service.name if order.service else "N/A"
+
     try:
-        await assembly_service.accept_invitation(db, ob)
+        await assembly_service.accept_invitation(db, ob, order=order)
+    except RoleCapacityError as exc:
+        error_msg = str(exc)
+        logger.warning("Accept invitation %s failed: %s", order_booster_id, error_msg)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": error_msg,
+                "order_number": order.order_number,
+                "available_slots": await _compute_available_slots(db, order),
+            },
+        )
+    except InvalidStateError as exc:
+        error_msg = str(exc)
+        logger.warning("Accept invitation %s failed: %s", order_booster_id, error_msg)
+        raise HTTPException(
+            status_code=409,
+            detail={"message": error_msg, "order_number": order.order_number},
+        )
     except ValueError as exc:
-        logger.warning("Accept invitation %s failed: %s", order_booster_id, exc)
-        raise HTTPException(status_code=400, detail="Cannot accept invitation")
+        error_msg = str(exc)
+        logger.warning("Accept invitation %s failed: %s", order_booster_id, error_msg)
+        raise HTTPException(
+            status_code=400,
+            detail={"message": error_msg, "order_number": order.order_number},
+        )
 
     # Flush so the in-memory assembly_status change is persisted before refresh
     await db.flush()
     await db.refresh(order)
     ready = order.assembly_status is AssemblyStatus.READY
+
+    # Count filled slots (ACCEPTED + ACTIVE)
+    filled_slots = await assembly_service.get_filled_slots(db, order)
 
     # Collect team member discord_ids when group is complete
     team_members: list[str] = []
@@ -1759,6 +1835,16 @@ async def bot_accept_invitation(
 
     await db.commit()
 
+    # Post-commit: load order_boosters with booster relationship for role_breakdown
+    # (separate query avoids FOR UPDATE + joinedload conflict)
+    ob_result_rb = await db.execute(
+        select(OrderBooster)
+        .options(selectinload(OrderBooster.booster))
+        .where(OrderBooster.order_id == order.id)
+    )
+    order_boosters_all = list(ob_result_rb.scalars().all())
+    role_breakdown = await assembly_service.get_role_breakdown(order, order_boosters_all)
+
     return {
         "order_booster_id": str(ob.id),
         "status": ob.status.value,
@@ -1766,6 +1852,14 @@ async def bot_accept_invitation(
         "assembly_status": order.assembly_status.value if order.assembly_status else None,
         "order_number": order.order_number,
         "team_members": team_members,
+        "role": ob.role.value,
+        "filled_slots": filled_slots,
+        "required_boosters": order.required_boosters,
+        "payout_per_booster": calculate_payout_per_booster(
+            order.total_gold, order.required_boosters
+        ),
+        "service_name": service_name,
+        "role_breakdown": role_breakdown,
     }
 
 
@@ -1793,9 +1887,13 @@ async def bot_decline_invitation(
 
     try:
         await assembly_service.decline_invitation(db, ob)
-    except ValueError as exc:
-        logger.warning("Decline invitation %s failed: %s", order_booster_id, exc)
-        raise HTTPException(status_code=400, detail="Cannot decline invitation")
+    except InvalidStateError as exc:
+        error_msg = str(exc)
+        logger.warning("Decline invitation %s failed: %s", order_booster_id, error_msg)
+        raise HTTPException(
+            status_code=400,
+            detail={"message": error_msg, "order_number": order.order_number},
+        )
 
     await db.commit()
 
@@ -1918,6 +2016,7 @@ async def bot_get_group_status(
         "filled_slots": filled,
         "remaining_slots": remaining,
         "is_ready": is_ready,
+        "role_template_override": order.role_template_override,
         "boosters": [
             {
                 "id": str(ob.id),

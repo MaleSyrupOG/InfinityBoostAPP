@@ -1625,3 +1625,323 @@ class TestEnrichedInviteEndpoint:
         assert len(body["invited"]) == 1
         # Tank is filled, so should auto-assign healer (next unfilled)
         assert body["invited"][0]["role"] == "healer"
+
+
+# ---------------------------------------------------------------------------
+# Class: TestAcceptDeclineEnhanced (story 4.4)
+# ---------------------------------------------------------------------------
+
+
+class TestAcceptDeclineEnhanced:
+    """Tests for enriched accept/decline endpoint responses and role capacity checks.
+
+    Covers: enriched accept response fields, role capacity validation with 409,
+    expired 400, already-processed 409, flat group capacity skip,
+    decline already-declined 400, and group_ready role_breakdown.
+    """
+
+    async def _create_booster(self, db_session, suffix: str) -> "User":
+        """Create a unique booster user for test isolation."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"test_ade_{suffix}_{uuid.uuid4().hex[:6]}",
+            discord_username=f"ADE_Booster_{suffix}",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            is_available=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.flush()
+        return user
+
+    async def _create_order(
+        self,
+        db_session,
+        customer_id: uuid.UUID,
+        service_id: uuid.UUID,
+        *,
+        required_boosters: int = 2,
+        role_template: dict[str, int] | None = None,
+    ) -> Order:
+        """Create a CONFIRMED order in ASSEMBLING state."""
+        now = _utc_now_naive()
+        order = Order(
+            id=uuid.uuid4(),
+            order_number=_unique_order_number(),
+            customer_id=customer_id,
+            service_id=service_id,
+            status=OrderStatus.CONFIRMED,
+            total_gold=100000,
+            gold_paid=100000,
+            character_name="ADEChar",
+            character_realm="Silvermoon",
+            faction=Faction.HORDE,
+            region=Region.EU,
+            required_boosters=required_boosters,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            role_template_override=role_template,
+            verification_code=generate_payment_code(),
+            created_at=now,
+            updated_at=now,
+        )
+        db_session.add(order)
+        await db_session.flush()
+        return order
+
+    async def _bot_post(self, test_app, path: str):
+        """POST to a bot endpoint and return (status_code, json_body)."""
+        import httpx
+        from app.config import get_settings
+        settings = get_settings()
+        transport = httpx.ASGITransport(app=test_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost",
+            headers={"X-Bot-Key": settings.bot_api_key},
+        ) as client:
+            resp = await client.post(path)
+            return resp.status_code, resp.json()
+
+    async def _bot_accept(self, test_app, ob_id: uuid.UUID):
+        """Call bot accept endpoint."""
+        return await self._bot_post(test_app, f"/bot/assembly/accept/{ob_id}")
+
+    async def _bot_decline(self, test_app, ob_id: uuid.UUID):
+        """Call bot decline endpoint."""
+        return await self._bot_post(test_app, f"/bot/assembly/decline/{ob_id}")
+
+    async def test_accept_enriched_response(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Accept returns role, filled_slots, required_boosters, payout_per_booster, role_breakdown, service_name."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        booster = await self._create_booster(db_session, "enrich")
+        ob = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
+        )
+        db_session.add(ob)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob.id)
+        assert status_code == 200, body
+
+        assert body["role"] == "tank"
+        assert body["filled_slots"] == 1
+        assert body["required_boosters"] == 2
+        assert body["payout_per_booster"] == calculate_payout_per_booster(100000, 2)
+        assert body["service_name"] == test_service.name
+        assert "role_breakdown" in body
+        assert body["role_breakdown"]["tank"]["filled"] == 1
+        assert body["role_breakdown"]["healer"]["filled"] == 0
+
+    async def test_accept_role_filled_returns_409(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """When role is fully filled by other ACCEPTED boosters, returns 409 with available_slots."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Fill the tank slot
+        b1 = await self._create_booster(db_session, "fill_tank")
+        ob1 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        db_session.add(ob1)
+
+        # Invite another booster for the same tank role
+        b2 = await self._create_booster(db_session, "dup_tank")
+        ob2 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b2.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
+        )
+        db_session.add(ob2)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob2.id)
+        assert status_code == 409
+        assert "fully filled" in body["detail"]["message"]
+        assert "available_slots" in body["detail"]
+        # Healer should be available
+        available_roles = [s["role"] for s in body["detail"]["available_slots"]]
+        assert "healer" in available_roles
+
+    async def test_accept_expired_returns_400(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Expired invitation returns 400 with specific message."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        booster = await self._create_booster(db_session, "expired")
+        ob = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() - timedelta(hours=1),
+        )
+        db_session.add(ob)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob.id)
+        assert status_code == 400
+        assert "expired" in body["detail"]["message"].lower()
+        assert body["detail"]["order_number"] == order.order_number
+
+    async def test_accept_already_accepted_returns_409(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """OrderBooster already ACCEPTED returns 409 with specific message."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        booster = await self._create_booster(db_session, "already_acc")
+        ob = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        db_session.add(ob)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob.id)
+        assert status_code == 409
+        assert "Cannot accept" in body["detail"]["message"]
+
+    async def test_accept_all_roles_filled_empty_available(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """When ALL template roles are filled, 409 has available_slots: []."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Fill both roles
+        b1 = await self._create_booster(db_session, "all_tank")
+        ob1 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        b2 = await self._create_booster(db_session, "all_healer")
+        ob2 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b2.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        db_session.add_all([ob1, ob2])
+
+        # Third booster invited as tank (already filled)
+        b3 = await self._create_booster(db_session, "all_extra")
+        ob3 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b3.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
+        )
+        db_session.add(ob3)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob3.id)
+        assert status_code == 409
+        assert body["detail"]["available_slots"] == []
+
+    async def test_accept_flat_group_no_capacity_check(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Order without role_template_override allows accept (flat group, no role capacity check)."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=3, role_template=None,
+        )
+        # Accept multiple boosters for the same default role
+        b1 = await self._create_booster(db_session, "flat1")
+        ob1 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b1.id,
+            role=BoosterRole.MDPS, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        b2 = await self._create_booster(db_session, "flat2")
+        ob2 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b2.id,
+            role=BoosterRole.MDPS, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
+        )
+        db_session.add_all([ob1, ob2])
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob2.id)
+        assert status_code == 200
+        assert body["role"] == "mdps"
+        assert body["role_breakdown"] is None  # No template → None
+
+    async def test_decline_already_declined_returns_400(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Declining an already-declined invitation returns 400 with specific message."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        booster = await self._create_booster(db_session, "decl_twice")
+        ob = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.DECLINED,
+            invited_at=_utc_now_naive(),
+        )
+        db_session.add(ob)
+        await db_session.commit()
+
+        status_code, body = await self._bot_decline(test_app, ob.id)
+        assert status_code == 400
+        assert "Cannot decline" in body["detail"]["message"]
+
+    async def test_accept_group_ready_includes_role_breakdown(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """When accept triggers group_ready=true, response includes team_members, role_breakdown."""
+        order = await self._create_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Fill one slot already
+        b1 = await self._create_booster(db_session, "ready_tank")
+        ob1 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        db_session.add(ob1)
+
+        # Invite healer — accepting this should complete the group
+        b2 = await self._create_booster(db_session, "ready_healer")
+        ob2 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=b2.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
+        )
+        db_session.add(ob2)
+        await db_session.commit()
+
+        status_code, body = await self._bot_accept(test_app, ob2.id)
+        assert status_code == 200
+        assert body["group_ready"] is True
+        assert body["filled_slots"] == body["required_boosters"]
+        assert len(body["team_members"]) == 2
+        assert body["role_breakdown"]["tank"]["filled"] == 1
+        assert body["role_breakdown"]["healer"]["filled"] == 1

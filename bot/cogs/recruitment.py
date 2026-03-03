@@ -244,14 +244,69 @@ class InvitationButton(
     ) -> None:
         result = await cog.api.accept_invitation(self.order_booster_id)
         if not result:
-            await interaction.followup.send(
-                "Failed to accept invitation. It may have expired or already been processed.",
-                ephemeral=True,
+            # Stale/failed acceptance — try to provide helpful info
+            order_number = _parse_order_from_embed(interaction.message)
+            msg = "Failed to accept invitation. It may have expired or already been processed."
+
+            if order_number:
+                group = await cog.api.get_group(order_number)
+                if group:
+                    available = _get_available_roles(group)
+                    if available:
+                        roles_str = ", ".join(available)
+                        msg = (
+                            "This invitation is no longer valid. "
+                            f"Available roles: {roles_str}. "
+                            "Ask the lead to re-invite you for an available role."
+                        )
+                    else:
+                        msg = "This invitation is no longer valid. All roles are now filled."
+
+            await _disable_buttons(
+                interaction, discord.Color.dark_grey(), "Invitation expired or filled",
             )
+            await interaction.followup.send(msg, ephemeral=True)
             return
 
-        # Disable buttons and recolour embed
-        await _disable_buttons(interaction, discord.Color.green(), "You accepted this invitation")
+        # Build enhanced DM update with role and team status
+        role = result.get("role", "unknown")
+        role_display = role.upper() if role in ("mdps", "rdps") else role.title()
+        emoji = _ROLE_EMOJI.get(role, "\u2694\ufe0f")
+        filled = result.get("filled_slots", "?")
+        required = result.get("required_boosters", "?")
+
+        # Mutate existing embed — _disable_buttons reads the same object reference
+        embed = (
+            interaction.message.embeds[0]
+            if interaction.message and interaction.message.embeds
+            else None
+        )
+        if embed:
+            embed.title = f"Accepted \u2014 {emoji} {role_display}"
+
+            if result.get("group_ready"):
+                embed.add_field(
+                    name="Team Status",
+                    value=f"\U0001f389 All {required} slots filled! Team ready.",
+                    inline=False,
+                )
+            else:
+                remaining = (
+                    required - filled
+                    if isinstance(required, int) and isinstance(filled, int)
+                    else "?"
+                )
+                embed.add_field(
+                    name="Team Status",
+                    value=f"{filled}/{required} slots filled. Waiting for {remaining} more...",
+                    inline=False,
+                )
+
+        # Disable buttons, set green color + footer, edit message in-place
+        await _disable_buttons(
+            interaction, discord.Color.green(), "You accepted this invitation",
+        )
+
         await interaction.followup.send(
             "You have accepted the invitation!", ephemeral=True,
         )
@@ -279,7 +334,6 @@ class InvitationButton(
             await ticket_channel.send(embed=ready_embed)
 
         # Refresh the group embed after acceptance
-        order_number = result.get("order_number")
         if order_number:
             await cog.update_group_embed(order_number)
 
@@ -290,11 +344,29 @@ class InvitationButton(
     ) -> None:
         result = await cog.api.decline_invitation(self.order_booster_id)
         if not result:
+            await _disable_buttons(
+                interaction, discord.Color.dark_grey(), "Unable to process",
+            )
             await interaction.followup.send(
                 "Failed to decline invitation. It may have already been processed.",
                 ephemeral=True,
             )
             return
+
+        # Parse role from the embed title (format: "Group Invitation — {Role}")
+        role_display = "Unknown"
+        embed = (
+            interaction.message.embeds[0]
+            if interaction.message and interaction.message.embeds
+            else None
+        )
+        if embed and embed.title:
+            title_match = re.search(r"\u2014\s*(.+)$", embed.title)
+            if title_match:
+                role_display = title_match.group(1).strip()
+
+        if embed:
+            embed.title = f"Declined \u2014 {role_display}"
 
         await _disable_buttons(interaction, discord.Color.red(), "You declined this invitation")
         await interaction.followup.send(
@@ -432,6 +504,42 @@ def _parse_mentions_with_roles(
             current_id = None
 
     return discord_ids, roles if roles else None
+
+
+def _parse_order_from_embed(message: discord.Message | None) -> str | None:
+    """Extract order number from the invite embed description."""
+    if not message or not message.embeds:
+        return None
+    desc = message.embeds[0].description or ""
+    match = re.search(r"order \*\*(.+?)\*\*", desc)
+    return match.group(1) if match else None
+
+
+def _get_available_roles(group: dict) -> list[str]:
+    """Determine which roles still have open slots from group data."""
+    role_template = group.get("role_template_override")
+    if not role_template:
+        filled = group.get("filled_slots", 0)
+        required = group.get("required_boosters", 0)
+        if filled < required:
+            return ["Any role"]
+        return []
+
+    filled_per_role: dict[str, int] = {}
+    for b in group.get("boosters", []):
+        status = b.get("status", "")
+        if status.lower() in ("accepted", "active"):
+            role = b.get("role", "").lower()
+            filled_per_role[role] = filled_per_role.get(role, 0) + 1
+
+    available: list[str] = []
+    for role, required in role_template.items():
+        filled = filled_per_role.get(role, 0)
+        if filled < required:
+            display = role.upper() if role in ("mdps", "rdps") else role.title()
+            available.append(f"{display} ({filled}/{required})")
+
+    return available
 
 
 def _build_invite_embed(
