@@ -3,8 +3,10 @@
 Provides /invite, /start, /leave slash commands and DynamicItem-based
 DM Accept/Decline buttons that survive bot restarts.
 """
+import asyncio
 import logging
 import re
+from datetime import datetime, timezone
 
 import discord
 from discord import app_commands
@@ -28,13 +30,19 @@ class APIClient:
         return self._bot.api_client.session
 
     async def invite_boosters(
-        self, order_number: str, discord_ids: list[str]
+        self,
+        order_number: str,
+        discord_ids: list[str],
+        roles: dict[str, str] | None = None,
     ) -> dict | None:
         """POST /bot/orders/{order_number}/invite"""
         try:
+            payload: dict = {"booster_discord_ids": discord_ids}
+            if roles is not None:
+                payload["roles"] = roles
             async with self._session.post(
                 f"/bot/orders/{order_number}/invite",
-                json={"booster_discord_ids": discord_ids},
+                json=payload,
             ) as resp:
                 if resp.status == 200:
                     return await resp.json()
@@ -380,6 +388,140 @@ def _find_lead_in_group(group: dict) -> dict | None:
         if b.get("role") == "LEAD":
             return b
     return None
+
+
+_VALID_ROLE_KEYWORDS = {"tank", "healer", "mdps", "rdps"}
+
+_ROLE_EMOJI: dict[str, str] = {
+    "tank": "\U0001f6e1\ufe0f",   # shield
+    "healer": "\u2695\ufe0f",     # medical cross
+    "mdps": "\u2694\ufe0f",       # crossed swords
+    "rdps": "\U0001f3af",         # bullseye
+    "lead": "\u2b50",             # star
+}
+
+
+def _parse_mentions_with_roles(
+    text: str,
+) -> tuple[list[str], dict[str, str] | None]:
+    """Parse mention text to extract discord IDs and optional role assignments.
+
+    Supports two formats:
+      - Plain: ``@user1 @user2`` → (["123","456"], None)
+      - With roles: ``@user1 tank @user2 healer`` → (["123","456"], {"123":"tank","456":"healer"})
+
+    Returns (discord_ids, roles_dict_or_None).
+    """
+    tokens = re.split(r"(<@!?\d+>)", text)
+    discord_ids: list[str] = []
+    roles: dict[str, str] = {}
+    current_id: str | None = None
+
+    for token in tokens:
+        token = token.strip()
+        if not token:
+            continue
+        match = _MENTION_RE.match(token)
+        if match:
+            current_id = match.group(1)
+            discord_ids.append(current_id)
+        elif current_id is not None and token.lower() in _VALID_ROLE_KEYWORDS:
+            roles[current_id] = token.lower()
+            current_id = None
+        else:
+            current_id = None
+
+    return discord_ids, roles if roles else None
+
+
+def _build_invite_embed(
+    order_number: str,
+    inv: dict,
+    order_context: dict,
+) -> discord.Embed:
+    """Build an enriched DM embed for a booster invitation.
+
+    Uses role, payout, and group composition data from the enriched
+    invite response.
+    """
+    role = inv.get("role", "mdps")
+    role_display = role.upper() if role in ("mdps", "rdps") else role.title()
+    emoji = _ROLE_EMOJI.get(role, "\u2694\ufe0f")
+
+    embed = discord.Embed(
+        title=f"Group Invitation \u2014 {role_display}",
+        description=f"You have been invited to join order **{order_number}**.",
+        color=discord.Color.from_str("#FFD700"),
+    )
+
+    # Service, Character, Region from order_context
+    embed.add_field(
+        name="Service",
+        value=order_context.get("service_name", "N/A"),
+        inline=True,
+    )
+    char_name = order_context.get("character_name", "?")
+    char_realm = order_context.get("character_realm", "?")
+    embed.add_field(name="Character", value=f"{char_name}-{char_realm}", inline=True)
+    region = order_context.get("region", "?")
+    embed.add_field(name="Region", value=region.upper() if region else "?", inline=True)
+
+    # Role and payout
+    embed.add_field(name="Your Role", value=f"{emoji} {role_display}", inline=True)
+    payout = inv.get("payout_per_booster", 0)
+    embed.add_field(
+        name="Estimated Payout",
+        value=f"{payout:,} gold",
+        inline=True,
+    )
+    total_gold = order_context.get("total_gold", 0)
+    embed.add_field(
+        name="Total Order Value",
+        value=f"{total_gold:,} gold",
+        inline=True,
+    )
+
+    # Estimated duration from service config
+    estimated_minutes = order_context.get("estimated_minutes")
+    if estimated_minutes:
+        if estimated_minutes >= 60:
+            hours = estimated_minutes // 60
+            mins = estimated_minutes % 60
+            duration_str = f"{hours}h {mins}m" if mins else f"{hours}h"
+        else:
+            duration_str = f"{estimated_minutes}m"
+        embed.add_field(name="Expected Duration", value=duration_str, inline=True)
+
+    # Group composition (full-width field)
+    role_breakdown = order_context.get("role_breakdown")
+    if role_breakdown:
+        comp_parts: list[str] = []
+        for rname, rdata in role_breakdown.items():
+            rdisp = rname.upper() if rname in ("mdps", "rdps") else rname.title()
+            comp_parts.append(f"{rdisp}: {rdata['filled']}/{rdata['required']}")
+        embed.add_field(
+            name="Group Composition",
+            value=" | ".join(comp_parts),
+            inline=False,
+        )
+
+    # Discord relative timestamp for expiry countdown
+    # Timestamps render in description/fields but NOT in footer text,
+    # so we append the countdown to the description.
+    expires_at = inv.get("invitation_expires_at", "")
+    if expires_at:
+        try:
+            dt = datetime.fromisoformat(expires_at)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            epoch = int(dt.timestamp())
+            embed.description += f"\nExpires <t:{epoch}:R>"
+        except (ValueError, OSError):
+            embed.set_footer(text=f"This invitation expires at {expires_at}")
+    else:
+        embed.set_footer(text="This invitation will expire in 30 minutes")
+
+    return embed
 
 
 async def _disable_buttons(
@@ -730,7 +872,7 @@ class RecruitmentCog(commands.Cog):
         description="Invite boosters to this order's group (no args = show available boosters)",
     )
     @app_commands.describe(
-        mentions="Mention the boosters to invite (e.g. @user1 @user2). Omit to see recommendations.",
+        mentions="Mention boosters with optional roles: @user1 tank @user2 healer @user3. Omit to see recommendations.",
     )
     @app_commands.guild_only()
     async def invite(
@@ -751,10 +893,15 @@ class RecruitmentCog(commands.Cog):
             await self._show_available_boosters(interaction, order_number)
             return
 
-        discord_ids = _MENTION_RE.findall(mentions)
+        # Parse mentions and optional role assignments
+        # Supports: @user1 tank @user2 healer @user3 mdps
+        # or plain: @user1 @user2 @user3
+        discord_ids, roles = _parse_mentions_with_roles(mentions)
+
         if not discord_ids:
             await interaction.followup.send(
-                "Please mention at least one booster (e.g. @user).",
+                "Please mention at least one booster (e.g. @user).\n"
+                "Optional role syntax: `/invite @user1 tank @user2 healer @user3 mdps`",
                 ephemeral=True,
             )
             return
@@ -780,8 +927,10 @@ class RecruitmentCog(commands.Cog):
                 )
                 return
 
-        # Call backend
-        result = await self.api.invite_boosters(order_number, discord_ids)
+        # Call backend with optional roles
+        result = await self.api.invite_boosters(
+            order_number, discord_ids, roles=roles,
+        )
         if not result:
             await interaction.followup.send(
                 "Failed to process invitations. The order may not be in assembling state.",
@@ -791,13 +940,18 @@ class RecruitmentCog(commands.Cog):
 
         invited = result.get("invited", [])
         errors = result.get("errors", [])
+        order_context = result.get("order_context", {})
 
-        # Send DMs to successfully invited boosters
+        # Send DMs to successfully invited boosters with rate limiting
+        dm_successes = 0
         dm_failures: list[str] = []
         guild = interaction.guild
-        order_info = await self.api.get_order(order_number)
 
-        for inv in invited:
+        for i, inv in enumerate(invited):
+            # Rate limit: 0.5s delay between DMs (stays under Discord ~5/5s limit)
+            if i > 0:
+                await asyncio.sleep(0.5)
+
             booster_discord_id = inv["discord_id"]
             order_booster_id = inv["order_booster_id"]
             try:
@@ -808,49 +962,54 @@ class RecruitmentCog(commands.Cog):
                 dm_failures.append(f"<@{booster_discord_id}> (not found in server)")
                 continue
 
-            # Build invitation embed
-            embed = discord.Embed(
-                title="Group Invitation",
-                description=(
-                    f"You have been invited to join order **{order_number}**."
-                ),
-                color=discord.Color.blue(),
-            )
-            if order_info:
-                embed.add_field(
-                    name="Service", value=order_info.get("service_name", "N/A"), inline=True,
-                )
-                embed.add_field(
-                    name="Character",
-                    value=f"{order_info.get('character_name', '?')}-{order_info.get('character_realm', '?')}",
-                    inline=True,
-                )
-                embed.add_field(
-                    name="Region", value=order_info.get("region", "?").upper(), inline=True,
-                )
-            expires_at = inv.get("invitation_expires_at", "")
-            if expires_at:
-                embed.set_footer(text=f"This invitation expires at {expires_at}")
-            else:
-                embed.set_footer(text="This invitation will expire in 30 minutes")
-
+            embed = _build_invite_embed(order_number, inv, order_context)
             view = InvitationView(order_booster_id)
+
             try:
                 await booster_member.send(embed=embed, view=view)
+                dm_successes += 1
+                # Update composition so next DM reflects this invite
+                inv_role = inv.get("role")
+                rb = order_context.get("role_breakdown")
+                if rb and inv_role and inv_role in rb:
+                    rb[inv_role]["filled"] += 1
             except discord.Forbidden:
                 dm_failures.append(f"{booster_member.mention} (DMs closed)")
             except discord.HTTPException as exc:
-                logger.error(
-                    "Failed to DM booster %s for invite: %s",
-                    booster_discord_id, exc,
-                )
-                dm_failures.append(f"{booster_member.mention} (DM error)")
+                if exc.status == 429:
+                    # Rate limited — wait and retry once
+                    retry_after = getattr(exc, "retry_after", 5.0) or 5.0
+                    logger.warning(
+                        "Rate limited sending DM to %s, retrying after %.1fs",
+                        booster_discord_id, retry_after,
+                    )
+                    await asyncio.sleep(retry_after)
+                    try:
+                        await booster_member.send(embed=embed, view=view)
+                        dm_successes += 1
+                        # Update composition after successful retry
+                        inv_role = inv.get("role")
+                        rb = order_context.get("role_breakdown")
+                        if rb and inv_role and inv_role in rb:
+                            rb[inv_role]["filled"] += 1
+                    except (discord.Forbidden, discord.HTTPException) as retry_exc:
+                        logger.error(
+                            "DM retry failed for %s: %s", booster_discord_id, retry_exc,
+                        )
+                        dm_failures.append(f"{booster_member.mention} (DM error after retry)")
+                else:
+                    logger.error(
+                        "Failed to DM booster %s for invite: %s",
+                        booster_discord_id, exc,
+                    )
+                    dm_failures.append(f"{booster_member.mention} (DM error)")
 
         # Build summary message for the ticket channel
         parts: list[str] = []
         if invited:
             names = ", ".join(f"<@{inv['discord_id']}>" for inv in invited)
             parts.append(f"Invited: {names}")
+            parts.append(f"DMs sent: {dm_successes}/{len(invited)}")
         if dm_failures:
             parts.append(f"DM failed for: {', '.join(dm_failures)}")
         if errors:

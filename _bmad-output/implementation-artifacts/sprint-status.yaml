@@ -86,7 +86,7 @@ development_status:
   epic-4: in-progress
   4-1-admin-create-multi-booster-orders: done
   4-2-track-assembly-state: done
-  4-3-dm-invitations-with-role-and-payout-details: backlog
+  4-3-dm-invitations-with-role-and-payout-details: done
   4-4-accept-or-decline-multi-booster-invitations-via-persistent-dm-buttons: backlog
   4-5-real-time-group-composition-status: backlog
   4-6-assembly-edge-case-handling: backlog

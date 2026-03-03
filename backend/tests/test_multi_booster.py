@@ -33,7 +33,8 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.service import Service, ServiceCategory
-from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService
+from app.models.user import User, UserRole
+from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService, calculate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -1314,3 +1315,313 @@ class TestAssemblyStateTracking:
         assert body["filled_slots"] == 1
         assert body["remaining_slots"] == 1
         assert len(body["boosters"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Class 6: TestEnrichedInviteEndpoint
+# ---------------------------------------------------------------------------
+
+
+class TestEnrichedInviteEndpoint:
+    """Tests for the enriched POST /bot/orders/{order_number}/invite endpoint.
+
+    Covers explicit role assignments, auto-role-assignment, payout calculation,
+    order_context, invalid roles, filled roles, and skip-filled logic.
+    """
+
+    async def _create_assembling_order(
+        self,
+        db_session,
+        customer_id: uuid.UUID,
+        service_id: uuid.UUID,
+        *,
+        required_boosters: int = 4,
+        role_template: dict[str, int] | None = None,
+        total_gold: int = 100000,
+    ) -> Order:
+        """Create a CONFIRMED order in ASSEMBLING state with optional role template."""
+        from datetime import timedelta
+        now = _utc_now_naive()
+        order = Order(
+            id=uuid.uuid4(),
+            order_number=_unique_order_number(),
+            customer_id=customer_id,
+            service_id=service_id,
+            status=OrderStatus.CONFIRMED,
+            total_gold=total_gold,
+            gold_paid=total_gold,
+            character_name="TestChar",
+            character_realm="Silvermoon",
+            faction=Faction.HORDE,
+            region=Region.EU,
+            required_boosters=required_boosters,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            assembly_timeout_at=now + timedelta(minutes=60),
+            role_template_override=role_template,
+            verification_code=generate_payment_code(),
+            created_at=now,
+            updated_at=now,
+        )
+        db_session.add(order)
+        await db_session.flush()
+        return order
+
+    async def _create_booster(self, db_session, suffix: str) -> User:
+        """Create a unique booster user for test isolation."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"enr_inv_{suffix}_{uuid.uuid4().hex[:6]}",
+            discord_username=f"EnrInv_{suffix}",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            is_available=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.flush()
+        return user
+
+    async def _bot_invite(self, test_app, order_number, discord_ids, roles=None):
+        """Send a bot invite request and return (status_code, body)."""
+        import httpx
+        from app.config import get_settings
+        settings = get_settings()
+        transport = httpx.ASGITransport(app=test_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost",
+            headers={"X-Bot-Key": settings.bot_api_key},
+        ) as bot_client:
+            payload = {"booster_discord_ids": discord_ids}
+            if roles is not None:
+                payload["roles"] = roles
+            resp = await bot_client.post(
+                f"/bot/orders/{order_number}/invite",
+                json=payload,
+            )
+            return resp.status_code, resp.json()
+
+    async def test_invite_with_explicit_roles(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Invite with explicit roles dict assigns correct role per booster."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            role_template={"tank": 1, "healer": 1, "mdps": 2},
+        )
+        b1 = await self._create_booster(db_session, "expl_tank")
+        b2 = await self._create_booster(db_session, "expl_healer")
+        await db_session.commit()
+
+        roles = {b1.discord_id: "tank", b2.discord_id: "healer"}
+        status, body = await self._bot_invite(
+            test_app, order.order_number,
+            [b1.discord_id, b2.discord_id], roles=roles,
+        )
+        assert status == 200, body
+        assert len(body["invited"]) == 2
+        assert len(body["errors"]) == 0
+
+        inv_map = {inv["discord_id"]: inv for inv in body["invited"]}
+        assert inv_map[b1.discord_id]["role"] == "tank"
+        assert inv_map[b2.discord_id]["role"] == "healer"
+
+    async def test_invite_auto_assigns_roles_from_template(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Invite without roles auto-assigns from role_template_override unfilled slots."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            role_template={"tank": 1, "healer": 1, "mdps": 2},
+        )
+        b1 = await self._create_booster(db_session, "auto_1")
+        b2 = await self._create_booster(db_session, "auto_2")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number,
+            [b1.discord_id, b2.discord_id],
+        )
+        assert status == 200, body
+        assert len(body["invited"]) == 2
+
+        # Should auto-assign first unfilled: tank, then healer
+        assert body["invited"][0]["role"] == "tank"
+        assert body["invited"][1]["role"] == "healer"
+
+    async def test_invite_auto_assign_defaults_to_mdps_no_template(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Without role_template_override, role defaults to MDPS (backward compat)."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=3, role_template=None,
+        )
+        b1 = await self._create_booster(db_session, "notempl")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [b1.discord_id],
+        )
+        assert status == 200, body
+        assert len(body["invited"]) == 1
+        assert body["invited"][0]["role"] == "mdps"
+
+    async def test_invite_response_includes_payout(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Response includes payout_per_booster with correct integer math."""
+        total_gold = 100000
+        required = 4
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=required, total_gold=total_gold,
+        )
+        b1 = await self._create_booster(db_session, "payout")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [b1.discord_id],
+        )
+        assert status == 200, body
+        expected_payout = calculate_payout_per_booster(total_gold, required)
+        assert body["invited"][0]["payout_per_booster"] == expected_payout
+        # Verify integer math: floor((100000 * 0.65) / 4) = floor(16250.0) = 16250
+        assert expected_payout == 16250
+
+    async def test_invite_response_includes_order_context(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Response includes order_context with service, gold, boosters, and breakdown."""
+        role_template = {"tank": 1, "healer": 1, "mdps": 2}
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=4, role_template=role_template,
+        )
+        b1 = await self._create_booster(db_session, "ctx")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [b1.discord_id],
+        )
+        assert status == 200, body
+        ctx = body["order_context"]
+        assert ctx["total_gold"] == order.total_gold
+        assert ctx["required_boosters"] == 4
+        assert ctx["service_name"] is not None
+        assert ctx["character_name"] == "TestChar"
+        assert ctx["character_realm"] == "Silvermoon"
+        assert ctx["region"] is not None
+
+        # role_breakdown should have the template roles
+        rb = ctx["role_breakdown"]
+        assert rb is not None
+        assert "tank" in rb
+        assert rb["tank"]["required"] == 1
+        assert "healer" in rb
+        assert "mdps" in rb
+        assert rb["mdps"]["required"] == 2
+
+        # notes and estimated_minutes are present in order_context
+        assert "notes" in ctx
+        assert "estimated_minutes" in ctx
+
+    async def test_invite_lead_role_rejected(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """LEAD role is a valid BoosterRole but prohibited for invitations."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+        )
+        b1 = await self._create_booster(db_session, "leadrole")
+        await db_session.commit()
+
+        roles = {b1.discord_id: "lead"}
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [b1.discord_id], roles=roles,
+        )
+        assert status == 422
+        assert "LEAD" in body["detail"] or "Cannot assign LEAD" in body["detail"]
+
+    async def test_invite_invalid_role_rejected(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Invalid role value in roles dict returns 422."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+        )
+        b1 = await self._create_booster(db_session, "badrole")
+        await db_session.commit()
+
+        roles = {b1.discord_id: "wizard"}
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [b1.discord_id], roles=roles,
+        )
+        assert status == 422
+
+    async def test_invite_no_unfilled_roles_returns_error(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """When all template roles are filled, additional invites return per-booster error."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Fill both template slots with INVITED boosters
+        existing1 = await self._create_booster(db_session, "filled1")
+        ob1 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=existing1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+        )
+        db_session.add(ob1)
+        existing2 = await self._create_booster(db_session, "filled2")
+        ob2 = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=existing2.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
+            invited_at=_utc_now_naive(),
+        )
+        db_session.add(ob2)
+        await db_session.flush()
+
+        # Try to invite a third booster — no unfilled roles
+        extra = await self._create_booster(db_session, "extra")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [extra.discord_id],
+        )
+        assert status == 200, body
+        assert len(body["invited"]) == 0
+        assert len(body["errors"]) == 1
+        assert "No unfilled roles" in body["errors"][0]["error"]
+
+    async def test_invite_auto_assign_skips_filled_roles(
+        self, test_app, db_session, customer_user, test_service,
+    ):
+        """Auto-assignment skips roles already filled by INVITED/ACCEPTED boosters."""
+        order = await self._create_assembling_order(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=4, role_template={"tank": 1, "healer": 1, "mdps": 2},
+        )
+        # Pre-fill tank slot with an ACCEPTED booster
+        tank_booster = await self._create_booster(db_session, "prefill_tank")
+        ob = OrderBooster(
+            id=uuid.uuid4(), order_id=order.id, booster_id=tank_booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            invited_at=_utc_now_naive(), accepted_at=_utc_now_naive(),
+        )
+        db_session.add(ob)
+        await db_session.flush()
+
+        # Invite a new booster — should skip tank (filled) and assign healer
+        new_booster = await self._create_booster(db_session, "newb")
+        await db_session.commit()
+
+        status, body = await self._bot_invite(
+            test_app, order.order_number, [new_booster.discord_id],
+        )
+        assert status == 200, body
+        assert len(body["invited"]) == 1
+        # Tank is filled, so should auto-assign healer (next unfilled)
+        assert body["invited"][0]["role"] == "healer"

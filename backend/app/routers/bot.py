@@ -15,7 +15,7 @@ from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, Boo
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition
-from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES, BOOSTER_EARNINGS_RATE
+from app.services.assembly_service import AssemblyService, assembly_service, INVITATION_TIMEOUT_MINUTES, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
 import random
@@ -1531,6 +1531,7 @@ class InviteBoostersBody(BaseModel):
     model_config = ConfigDict()
 
     booster_discord_ids: list[str]
+    roles: dict[str, str] | None = None
 
 
 class StartOrderBody(BaseModel):
@@ -1549,7 +1550,8 @@ async def bot_invite_boosters(
     """Invite one or more boosters to a multi-booster order by Discord ID.
 
     Creates OrderBooster records with INVITED status for each valid booster.
-    Returns per-booster results so the bot can report individual outcomes.
+    Returns per-booster results with role, payout, and order context so the
+    bot can build enriched DM embeds.
     """
     # Lock the order row to prevent concurrent invite races
     result = await db.execute(
@@ -1567,8 +1569,27 @@ async def bot_invite_boosters(
             detail=f"Order is not assembling (current: {order.assembly_status.value if order.assembly_status else 'none'})",
         )
 
+    # Validate explicit role assignments if provided
+    valid_invite_roles = {r for r in BoosterRole if r is not BoosterRole.LEAD}
+    if data.roles is not None:
+        for did, role_str in data.roles.items():
+            try:
+                role_enum = BoosterRole(role_str.lower())
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid role '{role_str}' for booster {did}. "
+                           f"Valid roles: {[r.value for r in valid_invite_roles]}",
+                )
+            if role_enum is BoosterRole.LEAD:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Cannot assign LEAD role to invited booster {did}",
+                )
+
     # Determine invitation timeout from service config or default
     timeout_minutes = INVITATION_TIMEOUT_MINUTES
+    svc: Service | None = None
     if order.service_id:
         svc_result = await db.execute(
             select(Service).where(Service.id == order.service_id)
@@ -1576,6 +1597,34 @@ async def bot_invite_boosters(
         svc = svc_result.scalar_one_or_none()
         if svc and svc.invitation_timeout_minutes is not None:
             timeout_minutes = svc.invitation_timeout_minutes
+
+    # Load existing OrderBoosters for role breakdown and auto-assignment
+    # (separate query — FOR UPDATE incompatible with joinedload)
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.order_id == order.id)
+        .options(selectinload(OrderBooster.booster))
+    )
+    existing_obs = list(ob_result.scalars().all())
+
+    # Compute role breakdown for response (counts ACCEPTED/ACTIVE as filled)
+    role_breakdown_raw = await assembly_service.get_role_breakdown(order, existing_obs)
+
+    # Build auto-assignment fill counts (INVITED + ACCEPTED + ACTIVE occupy slots)
+    role_fill_counts: dict[str, int] = {}
+    if order.role_template_override:
+        for role_name in order.role_template_override:
+            role_fill_counts[role_name] = 0
+        for ob in existing_obs:
+            if ob.status not in (OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED):
+                role_key = ob.role.value
+                if role_key in role_fill_counts:
+                    role_fill_counts[role_key] += 1
+
+    # Calculate payout estimate
+    payout_per_booster = calculate_payout_per_booster(
+        order.total_gold, order.required_boosters
+    )
 
     invited: list[dict] = []
     errors: list[dict] = []
@@ -1595,9 +1644,27 @@ async def bot_invite_boosters(
             errors.append({"discord_id": discord_id, "error": "User is not a booster"})
             continue
 
+        # Resolve role for this booster
+        resolved_role = BoosterRole.MDPS  # default for flat groups
+        if data.roles is not None and discord_id in data.roles:
+            resolved_role = BoosterRole(data.roles[discord_id].lower())
+        elif order.role_template_override:
+            # Auto-assign from first unfilled template slot
+            assigned = False
+            for role_name, required in order.role_template_override.items():
+                current = role_fill_counts.get(role_name, 0)
+                if current < required:
+                    resolved_role = BoosterRole(role_name)
+                    role_fill_counts[role_name] = current + 1
+                    assigned = True
+                    break
+            if not assigned:
+                errors.append({"discord_id": discord_id, "error": "No unfilled roles available"})
+                continue
+
         try:
             ob = await assembly_service.invite_booster(
-                db, order, booster_user, timeout_minutes=timeout_minutes,
+                db, order, booster_user, role=resolved_role, timeout_minutes=timeout_minutes,
             )
             await db.flush()  # Populate defaults (id, invited_at)
             invited.append({
@@ -1605,6 +1672,8 @@ async def bot_invite_boosters(
                 "booster_id": str(ob.booster_id),
                 "discord_id": discord_id,
                 "status": ob.status.value,
+                "role": ob.role.value,
+                "payout_per_booster": payout_per_booster,
                 "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
             })
         except ValueError as exc:
@@ -1612,7 +1681,28 @@ async def bot_invite_boosters(
             errors.append({"discord_id": discord_id, "error": "Invitation failed"})
 
     await db.commit()
-    return {"invited": invited, "errors": errors}
+
+    # Serialize role breakdown for response (required/filled only)
+    serialized_breakdown: dict[str, dict[str, int]] | None = None
+    if role_breakdown_raw:
+        serialized_breakdown = {
+            role_name: {"required": entry["required"], "filled": entry["filled"]}
+            for role_name, entry in role_breakdown_raw.items()
+        }
+
+    order_context = {
+        "service_name": svc.name if svc else "Unknown",
+        "total_gold": order.total_gold,
+        "required_boosters": order.required_boosters,
+        "role_breakdown": serialized_breakdown,
+        "notes": order.notes,
+        "character_name": order.character_name,
+        "character_realm": order.character_realm,
+        "region": order.region.value if order.region else None,
+        "estimated_minutes": svc.estimated_minutes if svc else None,
+    }
+
+    return {"invited": invited, "errors": errors, "order_context": order_context}
 
 
 @router.post("/assembly/accept/{order_booster_id}")
