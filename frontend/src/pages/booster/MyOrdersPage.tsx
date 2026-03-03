@@ -17,7 +17,13 @@ export default function MyOrdersPage() {
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
 
-  // Fetch booster's assigned orders (in_progress and completed)
+  // Fetch booster's orders by status
+  const { data: myOrdersConfirmedData, isLoading: myOrdersConfirmedLoading } = useQuery({
+    queryKey: ['booster-orders', 'confirmed'],
+    queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true }),
+    enabled,
+  })
+
   const { data: myOrdersInProgressData, isLoading: myOrdersInProgressLoading } = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
     queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
@@ -90,7 +96,8 @@ export default function MyOrdersPage() {
     },
   })
 
-  const myOrdersLoading = myOrdersInProgressLoading || myOrdersCompletedLoading
+  const myOrdersLoading = myOrdersConfirmedLoading || myOrdersInProgressLoading || myOrdersCompletedLoading
+  const myOrdersConfirmed: Order[] = myOrdersConfirmedData?.data?.orders || []
   const myOrdersInProgress: Order[] = myOrdersInProgressData?.data?.orders || []
   const myOrdersCompleted: Order[] = myOrdersCompletedData?.data?.orders || []
   const tracking: LiveTracking | undefined = trackingData?.data
@@ -108,7 +115,7 @@ export default function MyOrdersPage() {
             <div className="text-center py-8 text-gray-400">Loading...</div>
           )}
 
-          {!myOrdersLoading && myOrdersInProgress.length === 0 && myOrdersCompleted.length === 0 && (
+          {!myOrdersLoading && myOrdersConfirmed.length === 0 && myOrdersInProgress.length === 0 && myOrdersCompleted.length === 0 && (
             <EmptyState
               variant="orders"
               title="No Orders Yet"
@@ -117,6 +124,44 @@ export default function MyOrdersPage() {
           )}
 
           <div className="space-y-3">
+            {/* Assembling / Assigned Orders */}
+            {myOrdersConfirmed.length > 0 && (
+              <div className="mb-4">
+                <div className="text-xs text-blue-400 font-bold uppercase tracking-wide mb-2">
+                  {'\uD83D\uDEE0\uFE0F'} Assembling ({myOrdersConfirmed.length})
+                </div>
+                {myOrdersConfirmed.map((order) => (
+                  <div
+                    key={order.id}
+                    onClick={() => setSelectedOrder(order)}
+                    className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
+                      selectedOrder?.id === order.id
+                        ? 'bg-blue-500/20 border border-blue-500'
+                        : 'bg-midnight-void/50 hover:bg-midnight-void/70 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-bold text-wow-gold">{order.order_number}</div>
+                        <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                        <div className="text-xs text-gray-500 mt-1">
+                          {order.character_name}-{order.character_realm} ({order.region.toUpperCase()})
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-sm font-medium text-green-400">
+                          {formatGold(calculatePayout(order.total_gold, earningsRate))}
+                        </div>
+                        <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
+                          assembling
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* In Progress Orders */}
             {myOrdersInProgress.length > 0 && (
               <div className="mb-4">

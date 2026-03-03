@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Package, Dice6, CheckCircle, LayoutList, ClipboardCheck } from 'lucide-react'
+import { Package, Dice6, CheckCircle, LayoutList, ClipboardCheck, Wrench } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
@@ -34,6 +34,12 @@ function BoosterStatsBar() {
   const { isAuthenticated, user } = useAuth()
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
 
+  const { data: confirmedData } = useQuery({
+    queryKey: ['booster-orders', 'confirmed'],
+    queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true }),
+    enabled,
+  })
+
   const { data: inProgressData } = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
     queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
@@ -65,6 +71,7 @@ function BoosterStatsBar() {
   })
 
   const queueCount = queueData?.data?.length ?? 0
+  const assemblingCount = confirmedData?.data?.orders?.length ?? 0
   const assignedCount = assignedData?.data?.length ?? 0
   const activeCount = inProgressData?.data?.orders?.length ?? 0
   const rollingCount = rollingData?.data?.length ?? 0
@@ -91,13 +98,21 @@ function BoosterStatsBar() {
         variants={containerVariants}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-2 md:grid-cols-5 gap-4"
+        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4"
       >
         <motion.div variants={itemVariants}>
           <StatCard
             label="Available"
             value={queueCount}
             icon={LayoutList}
+            color="text-blue-400"
+          />
+        </motion.div>
+        <motion.div variants={itemVariants}>
+          <StatCard
+            label="Assembling"
+            value={assemblingCount}
+            icon={Wrench}
             color="text-blue-400"
           />
         </motion.div>
