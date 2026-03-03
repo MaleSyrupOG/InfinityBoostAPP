@@ -7,6 +7,7 @@ Tests cover:
   booster removal, begin_assembly timeout)
 - Dual-write API endpoints (admin assign, boosters list, completion cascade,
   assembly approve rejection, single vs multi-booster flow divergence)
+- Assembly state tracking: role breakdown, RBAC, auto-transition, response filtering
 
 All tests run against the real PostgreSQL test database via SSH tunnel.
 """
@@ -939,3 +940,377 @@ class TestAdminOrderCreation:
         customer = cust_result.scalar_one()
         assert customer.discord_id == new_discord_id
         assert customer.role.value == "customer"
+
+
+# ---------------------------------------------------------------------------
+# Class 5: TestAssemblyStateTracking (Story 4.2)
+# ---------------------------------------------------------------------------
+
+
+class TestAssemblyStateTracking:
+    """Integration tests for enhanced assembly state tracking (story 4.2).
+
+    Covers: role breakdown, multi-booster RBAC, response filtering,
+    auto-transition ASSEMBLING→READY, and bot accept team_members.
+    """
+
+    async def _create_multi_booster_order_with_template(
+        self,
+        db_session,
+        customer_id: uuid.UUID,
+        service_id: uuid.UUID,
+        *,
+        required_boosters: int = 4,
+        role_template: dict[str, int] | None = None,
+    ) -> Order:
+        """Create a CONFIRMED order with assembly in ASSEMBLING state and role template."""
+        now = _utc_now_naive()
+        order = Order(
+            id=uuid.uuid4(),
+            order_number=_unique_order_number(),
+            customer_id=customer_id,
+            service_id=service_id,
+            status=OrderStatus.CONFIRMED,
+            total_gold=100000,
+            gold_paid=100000,
+            character_name="AssemblyChar",
+            character_realm="Silvermoon",
+            faction=Faction.HORDE,
+            region=Region.EU,
+            required_boosters=required_boosters,
+            assembly_status=AssemblyStatus.ASSEMBLING,
+            role_template_override=role_template,
+            verification_code=generate_payment_code(),
+            created_at=now,
+            updated_at=now,
+        )
+        db_session.add(order)
+        await db_session.flush()
+        return order
+
+    async def _create_booster_user(self, db_session, suffix: str) -> "User":
+        """Create a unique booster user for test isolation."""
+        from app.models.user import User, UserRole
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"test_assembly_{suffix}_{uuid.uuid4().hex[:6]}",
+            discord_username=f"AssemblyBooster_{suffix}",
+            role=UserRole.BOOSTER,
+            is_guild_member=True,
+            is_available=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.flush()
+        return user
+
+    async def test_assembly_state_includes_role_breakdown(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """GET /orders/{id}/boosters returns role_breakdown with required/filled per role."""
+        role_template = {"tank": 1, "healer": 1, "mdps": 2}
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=4, role_template=role_template,
+        )
+
+        # Add a tank booster (ACCEPTED)
+        tank_booster = await self._create_booster_user(db_session, "tank")
+        await _create_test_order_booster(
+            db_session, order.id, tank_booster.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        assert body["role_breakdown"] is not None
+        rb = body["role_breakdown"]
+
+        # Tank: 1 required, 1 filled
+        assert rb["tank"]["required"] == 1
+        assert rb["tank"]["filled"] == 1
+        assert len(rb["tank"]["boosters"]) == 1
+
+        # Healer: 1 required, 0 filled
+        assert rb["healer"]["required"] == 1
+        assert rb["healer"]["filled"] == 0
+
+        # MDPS: 2 required, 0 filled
+        assert rb["mdps"]["required"] == 2
+        assert rb["mdps"]["filled"] == 0
+
+    async def test_booster_can_view_own_assembly(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster with OrderBooster record can access /orders/{id}/boosters."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        await db_session.commit()
+
+        resp = await booster_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["order_id"] == str(order.id)
+        assert body["filled_slots"] == 1
+
+    async def test_booster_cannot_view_other_assembly(
+        self, db_session, customer_user, test_service, test_app
+    ):
+        """Booster without OrderBooster record gets 403."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Create a booster NOT in this order
+        outsider = await self._create_booster_user(db_session, "outsider")
+        await db_session.commit()
+
+        # Create an authenticated client for the outsider
+        from app.services.auth import create_access_token
+        import httpx
+        token = create_access_token({"sub": outsider.discord_id})
+        transport = httpx.ASGITransport(app=test_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as outsider_client:
+            resp = await outsider_client.get(f"/orders/{order.id}/boosters")
+            assert resp.status_code == 403
+
+    async def test_booster_sees_filtered_response(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster response hides other boosters' discord_id and payout_amount."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        # Add booster_user as tank
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            payout_amount=32500,
+        )
+        # Add another booster as healer
+        other_booster = await self._create_booster_user(db_session, "other")
+        await _create_test_order_booster(
+            db_session, order.id, other_booster.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
+            payout_amount=32500,
+        )
+        await db_session.commit()
+
+        resp = await booster_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        for b in body["boosters"]:
+            if b["booster_id"] == str(booster_user.id):
+                # Own record: can see own details
+                assert b["payout_amount"] == 32500
+            else:
+                # Other booster: sensitive fields filtered out
+                assert b["booster_discord_username"] is None
+                assert b["booster_discord_avatar"] is None
+                assert b["payout_amount"] is None
+
+        # Verify role_breakdown filtering matches boosters list filtering
+        rb = body["role_breakdown"]
+        assert rb is not None
+        for role_name, role_info in rb.items():
+            for sb in role_info["boosters"]:
+                if sb["booster_id"] == str(booster_user.id):
+                    assert sb["payout_amount"] == 32500
+                else:
+                    assert sb["discord_username"] is None
+                    assert sb["discord_avatar"] is None
+                    assert sb["payout_amount"] is None
+
+    async def test_admin_sees_full_response(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Admin response includes all booster details including discord_id and payout."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+            payout_amount=32500,
+        )
+        other_booster = await self._create_booster_user(db_session, "admin_view")
+        await _create_test_order_booster(
+            db_session, order.id, other_booster.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
+            payout_amount=32500,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        # Admin sees ALL booster details — no fields are None due to filtering
+        for b in body["boosters"]:
+            assert b["payout_amount"] == 32500
+            # discord_username should be populated (from User relationship)
+            assert b["booster_discord_username"] is not None
+
+        # Verify role_breakdown also shows full details for admin
+        rb = body["role_breakdown"]
+        assert rb is not None
+        for role_name, role_info in rb.items():
+            for sb in role_info["boosters"]:
+                assert sb["payout_amount"] == 32500
+                assert sb["discord_username"] is not None
+
+    async def test_auto_transition_assembling_to_ready(
+        self, db_session, customer_user, test_service
+    ):
+        """Accept enough boosters → assembly_status transitions to READY."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+
+        b1 = await self._create_booster_user(db_session, "auto1")
+        ob1 = await _create_test_order_booster(
+            db_session, order.id, b1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
+        )
+        b2 = await self._create_booster_user(db_session, "auto2")
+        ob2 = await _create_test_order_booster(
+            db_session, order.id, b2.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
+        )
+        await db_session.commit()
+
+        svc = AssemblyService()
+
+        # Accept first — should still be ASSEMBLING
+        await svc.accept_invitation(db_session, ob1)
+        await db_session.flush()
+        await db_session.refresh(order)
+        assert order.assembly_status == AssemblyStatus.ASSEMBLING
+
+        # Accept second — should auto-transition to READY
+        await svc.accept_invitation(db_session, ob2)
+        await db_session.flush()
+        await db_session.refresh(order)
+        assert order.assembly_status == AssemblyStatus.READY
+
+    async def test_bot_accept_returns_team_members_on_ready(
+        self, db_session, customer_user, test_service, test_app
+    ):
+        """Bot accept returns team_members list when group_ready=true."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template={"tank": 1, "healer": 1},
+        )
+
+        b1 = await self._create_booster_user(db_session, "bot1")
+        ob1 = await _create_test_order_booster(
+            db_session, order.id, b1.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        b2 = await self._create_booster_user(db_session, "bot2")
+        ob2 = await _create_test_order_booster(
+            db_session, order.id, b2.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
+        )
+        await db_session.commit()
+
+        # Call bot accept endpoint for ob2
+        from app.config import get_settings
+        import httpx
+        settings = get_settings()
+        transport = httpx.ASGITransport(app=test_app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://localhost",
+            headers={"X-Bot-Key": settings.bot_api_key},
+        ) as bot_client:
+            resp = await bot_client.post(f"/bot/assembly/accept/{ob2.id}")
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+
+            assert body["group_ready"] is True
+            assert body["assembly_status"] == "ready"
+            assert "team_members" in body
+            # Both boosters' discord_ids should be in team_members
+            assert b1.discord_id in body["team_members"]
+            assert b2.discord_id in body["team_members"]
+
+    async def test_role_breakdown_updates_on_acceptance(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Role breakdown reflects correct filled count after booster acceptance."""
+        role_template = {"tank": 1, "healer": 1, "mdps": 2}
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=4, role_template=role_template,
+        )
+
+        # Add 1 tank (ACCEPTED) and 1 mdps (ACCEPTED)
+        tank = await self._create_booster_user(db_session, "rb_tank")
+        await _create_test_order_booster(
+            db_session, order.id, tank.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        mdps1 = await self._create_booster_user(db_session, "rb_mdps1")
+        await _create_test_order_booster(
+            db_session, order.id, mdps1.id,
+            role=BoosterRole.MDPS, status=OrderBoosterStatus.ACCEPTED,
+        )
+        # 1 healer still INVITED (not filled)
+        healer = await self._create_booster_user(db_session, "rb_healer")
+        await _create_test_order_booster(
+            db_session, order.id, healer.id,
+            role=BoosterRole.HEALER, status=OrderBoosterStatus.INVITED,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        rb = body["role_breakdown"]
+        assert rb["tank"]["required"] == 1
+        assert rb["tank"]["filled"] == 1
+        assert rb["healer"]["required"] == 1
+        assert rb["healer"]["filled"] == 0  # INVITED doesn't count as filled
+        assert rb["mdps"]["required"] == 2
+        assert rb["mdps"]["filled"] == 1  # 1 of 2 filled
+
+    async def test_no_role_template_returns_null_breakdown(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Orders without role_template_override return role_breakdown=None."""
+        order = await self._create_multi_booster_order_with_template(
+            db_session, customer_user.id, test_service.id,
+            required_boosters=2, role_template=None,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, booster_user.id,
+            role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/orders/{order.id}/boosters")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+
+        assert body["role_breakdown"] is None
+        assert body["filled_slots"] == 1
+        assert body["remaining_slots"] == 1
+        assert len(body["boosters"]) == 1

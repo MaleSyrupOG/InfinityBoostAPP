@@ -338,6 +338,27 @@ class OrderBoosterListResponse(BaseModel):
     remaining_slots: int
 
 
+class SlotBoosterInfo(BaseModel):
+    """Booster info for a filled role slot."""
+    booster_id: UUID
+    status: OrderBoosterStatus
+    discord_username: str | None = None
+    discord_avatar: str | None = None
+    payout_amount: int | None = None
+
+
+class RoleSlotInfo(BaseModel):
+    """Role breakdown entry showing required vs filled for a single role."""
+    required: int
+    filled: int
+    boosters: list[SlotBoosterInfo]
+
+
+class AssemblyStateResponse(OrderBoosterListResponse):
+    """Extended assembly response with role breakdown for multi-booster orders."""
+    role_breakdown: dict[str, RoleSlotInfo] | None = None
+
+
 class InviteBoostersRequest(BaseModel):
     """Request to invite boosters to a multi-booster order."""
     model_config = ConfigDict()

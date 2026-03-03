@@ -22,7 +22,7 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse
 from app.services.auth import get_admin_user
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -31,7 +31,7 @@ from app.utils.code_generation import generate_payment_code
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered, notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
-from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, ASSEMBLY_TIMEOUT_MINUTES, calculate_payout_per_booster
+from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, BOOSTER_EARNINGS_RATE, ASSEMBLY_TIMEOUT_MINUTES, calculate_payout_per_booster
 from app.websocket import manager
 
 _settings = get_settings()
@@ -1255,13 +1255,13 @@ async def approve_assembly(
     }
 
 
-@router.get("/orders/{order_id}/boosters", response_model=OrderBoosterListResponse)
+@router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)
 async def get_order_boosters(
     order_id: UUID,
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all boosters assigned to a multi-booster order."""
+    """Get all boosters assigned to a multi-booster order with role breakdown."""
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
 
@@ -1274,14 +1274,36 @@ async def get_order_boosters(
         .where(OrderBooster.order_id == order.id)
         .order_by(OrderBooster.invited_at)
     )
-    boosters = boosters_result.scalars().all()
+    boosters = list(boosters_result.scalars().all())
 
     filled_slots = sum(
         1 for b in boosters
         if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
     )
 
-    return OrderBoosterListResponse(
+    role_breakdown_raw = await _assembly_svc.get_role_breakdown(order, boosters)
+
+    # Admin sees all — no filtering needed
+    role_breakdown_typed: dict[str, RoleSlotInfo] | None = None
+    if role_breakdown_raw is not None:
+        role_breakdown_typed = {}
+        for role_name, info in role_breakdown_raw.items():
+            role_breakdown_typed[role_name] = RoleSlotInfo(
+                required=info["required"],
+                filled=info["filled"],
+                boosters=[
+                    SlotBoosterInfo(
+                        booster_id=sb["booster_id"],
+                        status=sb["status"],
+                        discord_username=sb["discord_username"],
+                        discord_avatar=sb["discord_avatar"],
+                        payout_amount=sb["payout_amount"],
+                    )
+                    for sb in info["boosters"]
+                ],
+            )
+
+    return AssemblyStateResponse(
         order_id=order.id,
         order_number=order.order_number,
         required_boosters=order.required_boosters,
@@ -1289,6 +1311,7 @@ async def get_order_boosters(
         boosters=[OrderBoosterResponse.model_validate(b) for b in boosters],
         filled_slots=filled_slots,
         remaining_slots=max(0, order.required_boosters - filled_slots),
+        role_breakdown=role_breakdown_typed,
     )
 
 

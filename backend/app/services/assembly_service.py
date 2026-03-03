@@ -2,6 +2,7 @@
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import TypedDict
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,22 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
+
+
+class RoleBreakdownBooster(TypedDict):
+    """Typed dict for a single booster entry in the role breakdown."""
+    booster_id: uuid.UUID
+    status: OrderBoosterStatus
+    discord_username: str | None
+    discord_avatar: str | None
+    payout_amount: int | None
+
+
+class RoleBreakdownEntry(TypedDict):
+    """Typed dict for a single role's breakdown (required/filled/boosters)."""
+    required: int
+    filled: int
+    boosters: list[RoleBreakdownBooster]
 
 ASSEMBLY_TIMEOUT_MINUTES: int = 60
 INVITATION_TIMEOUT_MINUTES: int = 30
@@ -157,6 +174,66 @@ class AssemblyService:
                 )
 
         return order
+
+    # ------------------------------------------------------------------
+    # Assembly state query methods
+    # ------------------------------------------------------------------
+
+    async def get_role_breakdown(
+        self,
+        order: Order,
+        order_boosters: list[OrderBooster],
+    ) -> dict[str, RoleBreakdownEntry] | None:
+        """Compute role breakdown from role_template_override and OrderBooster records.
+
+        Returns a dict keyed by role name (e.g. "tank", "healer") with
+        required/filled counts and booster info for each role.  Returns
+        ``None`` if the order has no ``role_template_override`` (flat list
+        mode, no role grouping).
+
+        Args:
+            order: The order with ``role_template_override``.
+            order_boosters: Pre-loaded OrderBooster records for the order.
+                **Must** have the ``booster`` relationship eager-loaded
+                (e.g. via ``selectinload(OrderBooster.booster)``) since the
+                method accesses ``ob.booster_discord_username`` and
+                ``ob.booster_discord_avatar`` which proxy through it.
+        """
+        if not order.role_template_override:
+            return None
+
+        breakdown: dict[str, RoleBreakdownEntry] = {}
+        for role_name, required_count in order.role_template_override.items():
+            breakdown[role_name] = RoleBreakdownEntry(
+                required=required_count,
+                filled=0,
+                boosters=[],
+            )
+
+        for ob in order_boosters:
+            role_key = ob.role.value
+            if role_key not in breakdown:
+                # Boosters with roles not in the template (e.g. lead)
+                # get their own entry with required=0
+                breakdown[role_key] = RoleBreakdownEntry(
+                    required=0,
+                    filled=0,
+                    boosters=[],
+                )
+            if ob.status in (
+                OrderBoosterStatus.ACCEPTED,
+                OrderBoosterStatus.ACTIVE,
+            ):
+                breakdown[role_key]["filled"] += 1
+            breakdown[role_key]["boosters"].append(RoleBreakdownBooster(
+                booster_id=ob.booster_id,
+                status=ob.status,
+                discord_username=ob.booster_discord_username,
+                discord_avatar=ob.booster_discord_avatar,
+                payout_amount=ob.payout_amount,
+            ))
+
+        return breakdown
 
     # ------------------------------------------------------------------
     # Recruitment flow methods (Phase 9)

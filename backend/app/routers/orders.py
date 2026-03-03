@@ -34,6 +34,7 @@ from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
     OrderBoosterResponse, OrderBoosterListResponse, OrderTransitionHistoryResponse,
+    AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
     QueueOrderResponse, AssignedOrderResponse,
     BoosterEarningsResponse, EarningsEntryResponse,
     BoosterPerformanceResponse, RecentCompletionEntry,
@@ -44,7 +45,7 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assembly_service import calculate_payout_per_booster, BOOSTER_EARNINGS_RATE, INVITATION_TIMEOUT_MINUTES
+from app.services.assembly_service import assembly_service as _assembly_svc, calculate_payout_per_booster, BOOSTER_EARNINGS_RATE, INVITATION_TIMEOUT_MINUTES
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -2077,25 +2078,39 @@ async def get_active_rolls(
     return responses
 
 
-@router.get("/{order_id}/boosters", response_model=OrderBoosterListResponse)
+@router.get("/{order_id}/boosters", response_model=AssemblyStateResponse)
 async def get_order_boosters(
     order_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get all boosters assigned to this order."""
+    """Get all boosters assigned to this order with role breakdown."""
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Access check: admin, customer, or assigned booster
+    # Access check: admin, customer, assigned booster (legacy), or OrderBooster participant
     is_admin = user.role == UserRole.ADMIN
     is_customer = order.customer_id == user.id
-    is_booster = order.booster_id == user.id
-    if not (is_admin or is_customer or is_booster):
-        raise HTTPException(status_code=403, detail="Not authorized to view this order's boosters")
+    is_legacy_booster = order.booster_id == user.id
+    is_participant = False
+    if not (is_admin or is_customer or is_legacy_booster):
+        # Check OrderBooster table for multi-booster participation
+        participant_result = await db.execute(
+            select(OrderBooster.id).where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.booster_id == user.id,
+                OrderBooster.status.notin_([
+                    OrderBoosterStatus.DECLINED,
+                    OrderBoosterStatus.REASSIGNED,
+                ]),
+            )
+        )
+        is_participant = participant_result.scalar_one_or_none() is not None
+        if not is_participant:
+            raise HTTPException(status_code=403, detail="Not authorized to view this order's boosters")
 
     boosters_result = await db.execute(
         select(OrderBooster)
@@ -2103,21 +2118,66 @@ async def get_order_boosters(
         .where(OrderBooster.order_id == order.id)
         .order_by(OrderBooster.invited_at)
     )
-    boosters = boosters_result.scalars().all()
+    boosters = list(boosters_result.scalars().all())
 
     filled_slots = sum(
         1 for b in boosters
         if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
     )
 
-    return OrderBoosterListResponse(
+    # Compute role breakdown for multi-booster orders
+    role_breakdown_raw = await _assembly_svc.get_role_breakdown(order, boosters)
+
+    # Filter response based on caller role
+    is_full_access = is_admin
+    booster_responses = []
+    for b in boosters:
+        ob_resp = OrderBoosterResponse.model_validate(b)
+        if not is_full_access and b.booster_id != user.id:
+            # Non-admin callers cannot see other boosters' sensitive fields
+            ob_resp.booster_discord_username = None
+            ob_resp.booster_discord_avatar = None
+            ob_resp.payout_amount = None
+        booster_responses.append(ob_resp)
+
+    # Build role breakdown with same filtering
+    role_breakdown_typed: dict[str, RoleSlotInfo] | None = None
+    if role_breakdown_raw is not None:
+        role_breakdown_typed = {}
+        for role_name, info in role_breakdown_raw.items():
+            slot_boosters = []
+            for sb in info["boosters"]:
+                if is_full_access or sb["booster_id"] == user.id:
+                    slot_boosters.append(SlotBoosterInfo(
+                        booster_id=sb["booster_id"],
+                        status=sb["status"],
+                        discord_username=sb["discord_username"],
+                        discord_avatar=sb["discord_avatar"],
+                        payout_amount=sb["payout_amount"],
+                    ))
+                else:
+                    slot_boosters.append(SlotBoosterInfo(
+                        booster_id=sb["booster_id"],
+                        status=sb["status"],
+                        discord_username=None,
+                        discord_avatar=None,
+                        payout_amount=None,
+                    ))
+            role_breakdown_typed[role_name] = RoleSlotInfo(
+                required=info["required"],
+                filled=info["filled"],
+                boosters=slot_boosters,
+            )
+
+    return AssemblyStateResponse(
         order_id=order.id,
         order_number=order.order_number,
         required_boosters=order.required_boosters,
         assembly_status=order.assembly_status,
-        boosters=[OrderBoosterResponse.model_validate(b) for b in boosters],
+        boosters=booster_responses,
         filled_slots=filled_slots,
         remaining_slots=max(0, order.required_boosters - filled_slots),
+        role_breakdown=role_breakdown_typed,
     )
 
 

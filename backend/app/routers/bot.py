@@ -1649,6 +1649,24 @@ async def bot_accept_invitation(
     await db.refresh(order)
     ready = order.assembly_status is AssemblyStatus.READY
 
+    # Collect team member discord_ids when group is complete
+    team_members: list[str] = []
+    if ready:
+        members_result = await db.execute(
+            select(OrderBooster)
+            .options(selectinload(OrderBooster.booster))
+            .where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.status.in_([
+                    OrderBoosterStatus.ACCEPTED,
+                    OrderBoosterStatus.ACTIVE,
+                ]),
+            )
+        )
+        for member in members_result.scalars().all():
+            if member.booster and member.booster.discord_id:
+                team_members.append(member.booster.discord_id)
+
     await db.commit()
 
     return {
@@ -1657,6 +1675,7 @@ async def bot_accept_invitation(
         "group_ready": ready,
         "assembly_status": order.assembly_status.value if order.assembly_status else None,
         "order_number": order.order_number,
+        "team_members": team_members,
     }
 
 
