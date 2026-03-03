@@ -62,6 +62,7 @@ from app.routers.push import router as push_router
 from app.routers.booster_payments import router as booster_payments_router
 from app.routers.advertiser import router as advertiser_router
 from app.routers.advertiser_payments import router as advertiser_payments_router
+from app.routers.config import router as config_router
 from app.websocket import manager
 from app.services.auth import decode_token
 
@@ -686,6 +687,7 @@ app.include_router(push_router)
 app.include_router(booster_payments_router)
 app.include_router(advertiser_router)
 app.include_router(advertiser_payments_router)
+app.include_router(config_router)
 
 # Serve uploaded files
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
