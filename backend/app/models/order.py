@@ -337,12 +337,14 @@ class OrderTransitionHistory(Base):
         UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
     )
     transition_type: Mapped[TransitionType] = mapped_column(
-        Enum(TransitionType, name="transitiontype", create_type=False)
+        Enum(TransitionType, name="transitiontype", create_type=False,
+             values_callable=lambda e: [x.value for x in e])
     )
     from_value: Mapped[str | None] = mapped_column(String(50), nullable=True)
     to_value: Mapped[str] = mapped_column(String(50))
     actor_type: Mapped[ActorType] = mapped_column(
-        Enum(ActorType, name="actortype", create_type=False)
+        Enum(ActorType, name="actortype", create_type=False,
+             values_callable=lambda e: [x.value for x in e])
     )
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
