@@ -24,6 +24,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   const earningsRate = useBoosterEarningsRate()
 
   // Form state
+  const [customerDiscordId, setCustomerDiscordId] = useState('')
   const [serviceId, setServiceId] = useState('')
   const [totalGold, setTotalGold] = useState('')
   const [characterName, setCharacterName] = useState('')
@@ -73,11 +74,12 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
 
   // Validation
   const isValid = useMemo(() => {
+    if (!customerDiscordId.trim() || !/^\d+$/.test(customerDiscordId.trim())) return false
     if (!serviceId || !totalGold || goldNum < 1) return false
     if (!characterName.trim() || !characterRealm.trim()) return false
     if (isMultiBooster && totalSlots < 2) return false
     return true
-  }, [serviceId, totalGold, goldNum, characterName, characterRealm, isMultiBooster, totalSlots])
+  }, [customerDiscordId, serviceId, totalGold, goldNum, characterName, characterRealm, isMultiBooster, totalSlots])
 
   // Mutation
   const createMutation = useMutation({
@@ -103,6 +105,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   })
 
   function resetForm() {
+    setCustomerDiscordId('')
     setServiceId('')
     setTotalGold('')
     setCharacterName('')
@@ -121,6 +124,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
 
     const payload: AdminCreateOrderData = {
       service_id: serviceId,
+      customer_discord_id: customerDiscordId.trim(),
       total_gold: goldNum,
       character_name: characterName.trim(),
       character_realm: characterRealm.trim(),
@@ -165,6 +169,22 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
       }
     >
       <form id="create-order-form" onSubmit={handleSubmit} className="space-y-5">
+        {/* Customer Discord ID */}
+        <div>
+          <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Customer Discord ID *</label>
+          <input
+            type="text"
+            value={customerDiscordId}
+            onChange={(e) => setCustomerDiscordId(e.target.value)}
+            className="input w-full"
+            placeholder="e.g., 123456789012345678"
+            required
+          />
+          {customerDiscordId.trim() && !/^\d+$/.test(customerDiscordId.trim()) && (
+            <p className="text-xs text-red-400 mt-1">Discord ID must contain only digits</p>
+          )}
+        </div>
+
         {/* Service Selection */}
         <div>
           <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Service *</label>

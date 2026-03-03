@@ -731,10 +731,19 @@ class TestDualWriteAPI:
 class TestAdminOrderCreation:
     """HTTP integration tests for POST /admin/orders (story 4.1)."""
 
+    # Unique Discord ID counter to avoid collisions across tests
+    _discord_counter = 900000000000000000
+
+    @classmethod
+    def _next_discord_id(cls) -> str:
+        cls._discord_counter += 1
+        return str(cls._discord_counter)
+
     def _order_payload(self, service_id: uuid.UUID, **overrides) -> dict:
         """Build a valid admin order creation payload."""
         payload = {
             "service_id": str(service_id),
+            "customer_discord_id": self._next_discord_id(),
             "total_gold": 100000,
             "character_name": "AdminChar",
             "character_realm": "Silvermoon",
@@ -830,6 +839,7 @@ class TestAdminOrderCreation:
         """Customer/booster token -> 403."""
         payload = {
             "service_id": str(test_service.id),
+            "customer_discord_id": "111222333444555666",
             "total_gold": 50000,
             "character_name": "TestChar",
             "character_realm": "Silvermoon",
@@ -845,6 +855,7 @@ class TestAdminOrderCreation:
         """Non-existent service_id -> 404."""
         payload = {
             "service_id": str(uuid.uuid4()),
+            "customer_discord_id": "111222333444555667",
             "total_gold": 50000,
             "character_name": "TestChar",
             "character_realm": "Silvermoon",
@@ -881,3 +892,50 @@ class TestAdminOrderCreation:
         resp = await admin_client.post("/admin/orders", json=payload)
         assert resp.status_code == 400
         assert "not available" in resp.json()["detail"].lower()
+
+    async def test_admin_create_order_existing_customer(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Known Discord ID resolves to existing user -> customer_id matches that user."""
+        payload = self._order_payload(
+            test_service.id,
+            customer_discord_id=customer_user.discord_id,
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        order_id = resp.json()["id"]
+        result = await db_session.execute(
+            select(Order).where(Order.id == uuid.UUID(order_id))
+        )
+        order = result.scalar_one()
+        assert order.customer_id == customer_user.id
+
+    async def test_admin_create_order_new_customer(
+        self, admin_client, db_session, admin_user, test_service
+    ):
+        """Unknown Discord ID creates a new customer -> customer_id is NOT the admin."""
+        new_discord_id = self._next_discord_id()
+        payload = self._order_payload(
+            test_service.id,
+            customer_discord_id=new_discord_id,
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        order_id = resp.json()["id"]
+        result = await db_session.execute(
+            select(Order).where(Order.id == uuid.UUID(order_id))
+        )
+        order = result.scalar_one()
+        # customer_id must NOT be the admin
+        assert order.customer_id != admin_user.id
+
+        # Verify the new customer user was created with the right discord_id
+        from app.models.user import User
+        cust_result = await db_session.execute(
+            select(User).where(User.id == order.customer_id)
+        )
+        customer = cust_result.scalar_one()
+        assert customer.discord_id == new_discord_id
+        assert customer.role.value == "customer"

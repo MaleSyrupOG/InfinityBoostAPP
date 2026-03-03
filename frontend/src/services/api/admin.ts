@@ -43,6 +43,7 @@ export interface AdminReviewStats {
 
 export interface AdminCreateOrderData {
   service_id: string
+  customer_discord_id: string
   total_gold: number
   character_name: string
   character_realm: string

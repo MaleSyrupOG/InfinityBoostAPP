@@ -69,9 +69,20 @@ class AdminOrderCreate(OrderBase):
     model_config = ConfigDict()
 
     service_id: UUID  # Required for admin orders (override Optional from OrderBase)
+    customer_discord_id: str = Field(..., description="Customer's Discord ID (snowflake)")
     total_gold: int = Field(..., ge=1, description="Total gold price set by admin")
     required_boosters: int = Field(default=1, ge=1, le=20)
     role_template_override: dict[str, int] | None = None
+
+    @field_validator('customer_discord_id')
+    @classmethod
+    def validate_customer_discord_id(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Customer Discord ID is required")
+        if not v.isdigit():
+            raise ValueError("Customer Discord ID must contain only digits")
+        return v
 
     @field_validator('role_template_override')
     @classmethod

@@ -151,11 +151,26 @@ async def create_admin_order(
     else:
         raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
+    # Resolve customer by Discord ID (find existing or create new)
+    customer_result = await db.execute(
+        select(User).where(User.discord_id == data.customer_discord_id)
+    )
+    customer = customer_result.scalar_one_or_none()
+    if not customer:
+        customer = User(
+            discord_id=data.customer_discord_id,
+            discord_username=f"Customer_{data.customer_discord_id[-4:]}",
+            role=UserRole.CUSTOMER,
+            is_guild_member=False,
+        )
+        db.add(customer)
+        await db.flush()
+
     # Build order — admin-created orders start CONFIRMED (payment pre-confirmed)
     order = Order(
         order_number=order_number,
         verification_code=verification_code,
-        customer_id=admin.id,
+        customer_id=customer.id,
         service_id=data.service_id,
         status=OrderStatus.CONFIRMED,
         total_gold=data.total_gold,
