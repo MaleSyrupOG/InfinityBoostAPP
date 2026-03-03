@@ -78,8 +78,8 @@ development_status:
   3-6-view-earnings-dashboard: done
   3-7-view-performance-metrics: done
   3-8-detailed-performance-dashboards-with-historical-trends: done
-  3-9-smart-order-recommendations: backlog
-  3-10-role-based-matching-for-group-content: backlog
+  3-9-smart-order-recommendations: done
+  3-10-role-based-matching-for-group-content: done
   epic-3-retrospective: optional
 
   # Epic 4: Multi-Booster Team Assembly

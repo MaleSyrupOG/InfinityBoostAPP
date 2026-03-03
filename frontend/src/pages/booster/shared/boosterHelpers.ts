@@ -22,6 +22,15 @@ export function formatDate(dateString: string): string {
   })
 }
 
+export const ROLE_DISPLAY: Record<string, string> = {
+  tank: 'Tank',
+  healer: 'Healer',
+  dps: 'DPS',
+  mdps: 'Melee DPS',
+  rdps: 'Ranged DPS',
+  lead: 'Lead',
+}
+
 export function getStatusColor(status: string): string {
   switch (status) {
     case 'pending': return 'bg-yellow-500/20 text-yellow-400'

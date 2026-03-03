@@ -4,7 +4,7 @@ export const authApi = {
   discordCallback: (code: string, redirectUri: string) =>
     api.post('/auth/discord', null, { params: { code, redirect_uri: redirectUri } }),
   getMe: () => api.get('/auth/me'),
-  updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean }) =>
+  updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean; wow_roles?: string[] }) =>
     api.patch('/auth/me', data),
 }
 
@@ -28,6 +28,7 @@ export interface User {
   average_rating: number | null
   email_order_updates?: boolean
   email_marketing?: boolean
+  wow_roles?: string[] | null
   created_at: string
   updated_at: string
 }

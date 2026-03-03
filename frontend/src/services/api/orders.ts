@@ -93,6 +93,8 @@ export interface QueueOrder {
   estimated_minutes: number | null
   selected_options: Record<string, unknown> | null
   roll_ends_at: string | null
+  required_roles: Record<string, number> | null
+  filled_roles: Record<string, number> | null
 }
 
 export interface OrderRoll {
@@ -196,6 +198,30 @@ export interface BoosterPercentiles {
   peer_count: number
 }
 
+export interface RecommendedOrder {
+  id: string
+  order_number: string
+  status: string
+  total_gold: number
+  payout_gold: number
+  character_name: string
+  character_realm: string
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  created_at: string
+  required_boosters: number
+  assembly_status: string | null
+  service_name: string | null
+  service_category: string | null
+  estimated_minutes: number | null
+  selected_options: Record<string, unknown> | null
+  roll_ends_at: string | null
+  required_roles: Record<string, number> | null
+  filled_roles: Record<string, number> | null
+  match_score: number
+  reasons: string[]
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -229,6 +255,8 @@ export const ordersApi = {
   complete: (id: string) => api.post(`/orders/${id}/complete`),
   // Queue
   getQueue: () => api.get<QueueOrder[]>('/orders/queue'),
+  getRecommended: (limit?: number) =>
+    api.get<RecommendedOrder[]>('/orders/recommended', { params: limit ? { limit } : undefined }),
   // Roll system
   getActiveRolls: () => api.get('/orders/rolling/active'),
   roll: (id: string) => api.post<RollResult>(`/orders/${id}/roll`),

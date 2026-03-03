@@ -18,12 +18,34 @@ class UserCreate(UserBase):
     discord_avatar: str | None = None
 
 
+_VALID_WOW_ROLES = frozenset({"tank", "healer", "mdps", "rdps", "lead"})
+
+
 class UserSelfUpdate(BaseModel):
     """Fields a user can update on their own profile via PATCH /me."""
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
     email_order_updates: bool | None = None
     email_marketing: bool | None = None
+    wow_roles: list[str] | None = None
+
+    @field_validator("wow_roles")
+    @classmethod
+    def validate_wow_roles(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        if len(v) > 5:
+            raise ValueError("Maximum 5 WoW roles allowed")
+        seen: set[str] = set()
+        for role in v:
+            if role not in _VALID_WOW_ROLES:
+                raise ValueError(
+                    f"Invalid role '{role}'. Must be one of: {', '.join(sorted(_VALID_WOW_ROLES))}"
+                )
+            if role in seen:
+                raise ValueError(f"Duplicate role '{role}'")
+            seen.add(role)
+        return v
 
 
 class AdminUserUpdate(BaseModel):
@@ -43,11 +65,20 @@ class AdminUserUpdate(BaseModel):
 
     @field_validator('wow_roles')
     @classmethod
-    def validate_wow_roles(cls, v):
-        if v is not None:
-            if len(v) > 20:
-                raise ValueError("Maximum 20 roles allowed")
-            return [r[:50] for r in v]
+    def validate_wow_roles(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        if len(v) > 5:
+            raise ValueError("Maximum 5 WoW roles allowed")
+        seen: set[str] = set()
+        for role in v:
+            if role not in _VALID_WOW_ROLES:
+                raise ValueError(
+                    f"Invalid role '{role}'. Must be one of: {', '.join(sorted(_VALID_WOW_ROLES))}"
+                )
+            if role in seen:
+                raise ValueError(f"Duplicate role '{role}'")
+            seen.add(role)
         return v
 
 

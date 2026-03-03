@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, QueueOrder, CATEGORY_DISPLAY } from '../../services/api'
-import { formatGold } from './shared/boosterHelpers'
+import { formatGold, ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
+import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import { SEO } from '../../components/SEO'
 
 function formatDuration(minutes: number): string {
@@ -50,7 +51,16 @@ export default function QueuePage() {
     refetchInterval: 15000,
   })
 
+  const { data: recommendedData, isLoading: isRecLoading } = useQuery({
+    queryKey: ['booster-recommended'],
+    queryFn: () => ordersApi.getRecommended(),
+    enabled,
+    staleTime: 60000,
+    refetchInterval: 30000,
+  })
+
   const queueOrders: QueueOrder[] = queueData?.data || []
+  const recommendedOrders = recommendedData?.data || []
 
   const sortedOrders = sortNewestFirst
     ? [...queueOrders].reverse()
@@ -69,6 +79,27 @@ export default function QueuePage() {
 
       {/* Order List */}
       <div className="lg:col-span-1">
+        {isRecLoading && (
+          <div className="bg-wow-accent rounded-lg p-5 mb-6 animate-pulse" data-testid="recommendations-skeleton">
+            <div className="h-4 bg-gray-700 rounded w-40 mb-4" />
+            <div className="space-y-3">
+              <div className="h-16 bg-midnight-void/50 rounded-lg" />
+              <div className="h-16 bg-midnight-void/50 rounded-lg" />
+            </div>
+          </div>
+        )}
+        {!isRecLoading && recommendedOrders.length > 0 && (
+          <RecommendedOrders
+            orders={recommendedOrders}
+            onOrderClick={(id) => {
+              setSelectedOrderId(id)
+              document.getElementById(`queue-order-${id}`)?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'nearest',
+              })
+            }}
+          />
+        )}
         <div className="card p-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-bold">Available Orders</h2>
@@ -100,6 +131,7 @@ export default function QueuePage() {
             {sortedOrders.map((order) => (
               <div
                 key={order.id}
+                id={`queue-order-${order.id}`}
                 onClick={() => setSelectedOrderId(order.id)}
                 className={`p-4 rounded-lg cursor-pointer transition-all border-2 ${
                   selectedOrderId === order.id
@@ -178,6 +210,13 @@ export default function QueuePage() {
 }
 
 function QueueOrderDetail({ order }: { order: QueueOrder }) {
+  const filledTotal = order.filled_roles
+    ? Object.values(order.filled_roles).reduce((s, n) => s + n, 0)
+    : 0
+  const requiredTotal = order.required_roles
+    ? Object.values(order.required_roles).reduce((s, n) => s + n, 0)
+    : 0
+
   return (
     <div className="card p-6">
       <div className="flex items-start justify-between gap-4 mb-6">
@@ -230,6 +269,30 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
           <div>
             <span className="text-gray-500">Boosters Needed:</span>
             <div className="font-medium">{order.required_boosters}</div>
+          </div>
+        )}
+        {order.required_roles && (
+          <div className="col-span-2">
+            <span className="text-gray-500">Roles Required:</span>
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              {Object.entries(order.required_roles).map(([role, count]) => {
+                const filled = order.filled_roles?.[role] ?? 0
+                return (
+                  <span
+                    key={role}
+                    className="bg-purple-500/20 text-xs px-2 py-1 rounded text-purple-300"
+                  >
+                    {ROLE_DISPLAY[role] || role} x{count}
+                    {filled > 0 && (
+                      <span className="text-green-400 ml-1">({filled} filled)</span>
+                    )}
+                  </span>
+                )
+              })}
+              <span className="text-xs text-gray-500">
+                {filledTotal}/{requiredTotal} slots filled
+              </span>
+            </div>
           </div>
         )}
         <div className="col-span-2">

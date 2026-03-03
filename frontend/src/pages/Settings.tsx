@@ -9,6 +9,7 @@ export default function Settings() {
   const [battleTag, setBattleTag] = useState(user?.battle_tag || '')
   const [emailOrderUpdates, setEmailOrderUpdates] = useState(user?.email_order_updates ?? true)
   const [emailMarketing, setEmailMarketing] = useState(user?.email_marketing ?? false)
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(user?.wow_roles || [])
   const [isSaving, setIsSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
@@ -21,7 +22,8 @@ export default function Settings() {
         email: email || undefined,
         battle_tag: battleTag || undefined,
         email_order_updates: emailOrderUpdates,
-        email_marketing: emailMarketing
+        email_marketing: emailMarketing,
+        ...(isBooster ? { wow_roles: selectedRoles } : {}),
       })
       await refreshUser()
       setSaveMessage({ type: 'success', text: 'Settings saved successfully!' })
@@ -39,6 +41,21 @@ export default function Settings() {
       <div className="container mx-auto px-4 py-8">
         <p className="text-gray-400">Please log in to access settings.</p>
       </div>
+    )
+  }
+
+  const isBooster = user.role === 'booster' || user.role === 'admin'
+
+  const WOW_ROLE_OPTIONS = [
+    { value: 'tank', label: 'Tank' },
+    { value: 'healer', label: 'Healer' },
+    { value: 'mdps', label: 'Melee DPS' },
+    { value: 'rdps', label: 'Ranged DPS' },
+  ] as const
+
+  const toggleRole = (role: string) => {
+    setSelectedRoles((prev) =>
+      prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
     )
   }
 
@@ -141,6 +158,33 @@ export default function Settings() {
           </div>
         )}
       </div>
+
+      {/* WoW Roles Section (booster/admin only) */}
+      {isBooster && (
+        <div className="bg-wow-card border border-midnight-purple/30 rounded-lg p-6 mb-6">
+          <h2 className="text-lg font-semibold text-white mb-4">WoW Roles</h2>
+          <p className="text-sm text-gray-400 mb-4">
+            Select your preferred WoW roles. This helps match you with group content orders.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            {WOW_ROLE_OPTIONS.map((opt) => (
+              <label
+                key={opt.value}
+                className="flex items-center gap-3 p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors"
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedRoles.includes(opt.value)}
+                  onChange={() => toggleRole(opt.value)}
+                  className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-wow-gold focus:ring-wow-gold focus:ring-offset-0"
+                />
+                <span className="text-white font-medium">{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Save Button */}
       <div className="flex items-center gap-4">

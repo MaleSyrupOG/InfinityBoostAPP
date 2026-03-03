@@ -343,6 +343,8 @@ class QueueOrderResponse(BaseModel):
     service_category: str | None = None
     estimated_minutes: int | None = None
     payout_gold: int = 0
+    required_roles: dict[str, int] | None = None
+    filled_roles: dict[str, int] | None = None
 
 
 class AssignedOrderResponse(BaseModel):
@@ -439,3 +441,30 @@ class BoosterPercentilesResponse(BaseModel):
     response_time_percentile: float | None = None
     acceptance_rate_percentile: float | None = None
     peer_count: int
+
+
+class RecommendedOrderResponse(BaseModel):
+    """A queue order augmented with recommendation scoring data."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_number: str
+    status: OrderStatus
+    total_gold: int
+    character_name: str
+    character_realm: str
+    faction: Faction
+    region: Region
+    created_at: datetime
+    required_boosters: int
+    assembly_status: AssemblyStatus | None = None
+    roll_ends_at: datetime | None = None
+    selected_options: dict | None = None
+    service_name: str | None = None
+    service_category: str | None = None
+    estimated_minutes: int | None = None
+    payout_gold: int = 0
+    required_roles: dict[str, int] | None = None
+    filled_roles: dict[str, int] | None = None
+    match_score: int  # 0-100 percentage
+    reasons: list[str]

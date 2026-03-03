@@ -23,6 +23,7 @@ from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, get_transition_history, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.customer import Review
+from app.services.recommendation_service import _compute_filled_roles
 from app.models.service import Service
 from app.models.user import User, UserRole
 from app.models.marketing import (
@@ -38,6 +39,7 @@ from app.schemas.order import (
     BoosterPerformanceResponse, RecentCompletionEntry,
     PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse,
     BoosterPercentilesResponse,
+    RecommendedOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
@@ -246,15 +248,15 @@ async def list_orders(
 from sqlalchemy import func
 
 
-@router.get("/queue", response_model=list[QueueOrderResponse])
-async def get_queue_orders(
-    user: User = Depends(get_booster_or_admin),
-    db: AsyncSession = Depends(get_db),
-):
-    """Get all CONFIRMED unassigned orders available for boosters."""
+async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:
+    """Fetch CONFIRMED, unassigned orders with services eagerly loaded.
+
+    Shared by the queue listing and the recommendation engine so the
+    filter criteria live in exactly one place.
+    """
     result = await db.execute(
         select(Order)
-        .options(selectinload(Order.service))
+        .options(selectinload(Order.service), selectinload(Order.order_boosters))
         .where(
             Order.status == OrderStatus.CONFIRMED,
             Order.booster_id.is_(None),
@@ -262,36 +264,83 @@ async def get_queue_orders(
         .order_by(Order.created_at.asc())
         .limit(100)
     )
-    orders = result.scalars().all()
+    return list(result.scalars().all())
 
-    responses: list[QueueOrderResponse] = []
-    for order in orders:
-        svc = order.service
-        payout = math.floor(
-            (order.total_gold * BOOSTER_EARNINGS_RATE) / max(order.required_boosters, 1)
+
+def _build_queue_fields(order: Order) -> dict:
+    """Build the common field dict shared by QueueOrderResponse and
+    RecommendedOrderResponse.  Caller can merge additional fields."""
+    svc = order.service
+    payout = math.floor(
+        (order.total_gold * BOOSTER_EARNINGS_RATE) / max(order.required_boosters, 1)
+    )
+
+    # Effective role template: override takes precedence over service default
+    effective_template = order.role_template_override or (
+        svc.role_template if svc else None
+    )
+
+    # Compute filled roles from eagerly loaded order_boosters
+    obs = order.order_boosters or []
+    filled_roles = _compute_filled_roles(obs) if effective_template else None
+
+    return {
+        "id": order.id,
+        "order_number": order.order_number,
+        "status": order.status,
+        "total_gold": order.total_gold,
+        "character_name": order.character_name,
+        "character_realm": order.character_realm,
+        "faction": order.faction,
+        "region": order.region,
+        "created_at": order.created_at,
+        "required_boosters": order.required_boosters,
+        "assembly_status": order.assembly_status,
+        "roll_ends_at": order.roll_ends_at,
+        "selected_options": order.selected_options,
+        "service_name": svc.name if svc else None,
+        "service_category": svc.category.value if svc else None,
+        "estimated_minutes": svc.estimated_minutes if svc else None,
+        "payout_gold": payout,
+        "required_roles": effective_template,
+        "filled_roles": filled_roles,
+    }
+
+
+@router.get("/queue", response_model=list[QueueOrderResponse])
+async def get_queue_orders(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get all CONFIRMED unassigned orders available for boosters."""
+    orders = await _fetch_queue_orders(db)
+    return [QueueOrderResponse(**_build_queue_fields(o)) for o in orders]
+
+
+@router.get("/recommended", response_model=list[RecommendedOrderResponse])
+async def get_recommended_orders(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(default=5, ge=1, le=20),
+):
+    """Get personalized order recommendations for the current booster.
+
+    Returns an empty list for boosters with fewer than 3 completed orders.
+    """
+    from app.services.recommendation_service import (
+        get_recommended_orders as _get_recommended,
+    )
+
+    queue_orders = await _fetch_queue_orders(db)
+    results = await _get_recommended(db, user, queue_orders=queue_orders, limit=limit)
+    return [
+        RecommendedOrderResponse(
+            **_build_queue_fields(rec.order),
+            match_score=rec.match_score,
+            reasons=rec.reasons,
         )
-        responses.append(
-            QueueOrderResponse(
-                id=order.id,
-                order_number=order.order_number,
-                status=order.status,
-                total_gold=order.total_gold,
-                character_name=order.character_name,
-                character_realm=order.character_realm,
-                faction=order.faction,
-                region=order.region,
-                created_at=order.created_at,
-                required_boosters=order.required_boosters,
-                assembly_status=order.assembly_status,
-                roll_ends_at=order.roll_ends_at,
-                selected_options=order.selected_options,
-                service_name=svc.name if svc else None,
-                service_category=svc.category.value if svc else None,
-                estimated_minutes=svc.estimated_minutes if svc else None,
-                payout_gold=payout,
-            )
-        )
-    return responses
+        for rec in results
+    ]
 
 
 @router.get("/assigned", response_model=list[AssignedOrderResponse])
