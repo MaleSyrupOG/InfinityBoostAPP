@@ -1833,7 +1833,23 @@ async def bot_accept_invitation(
             if member.booster and member.booster.discord_id:
                 team_members.append(member.booster.discord_id)
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(ob.booster_id)
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     # Post-commit: load order_boosters with booster relationship for role_breakdown
     # (separate query avoids FOR UPDATE + joinedload conflict)
@@ -1895,7 +1911,23 @@ async def bot_decline_invitation(
             detail={"message": error_msg, "order_number": order.order_number},
         )
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(ob.booster_id)
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {
         "order_booster_id": str(ob.id),
@@ -1932,7 +1964,23 @@ async def bot_leave_group(
         logger.warning("Leave group for booster %s failed: %s", ob.booster_id, exc)
         raise HTTPException(status_code=400, detail="Cannot leave group")
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(ob.booster_id)
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {
         "order_number": order.order_number,
@@ -1973,7 +2021,23 @@ async def bot_start_order(
         logger.warning("Start order %s failed: %s", order_number, exc)
         raise HTTPException(status_code=400, detail="Cannot start order")
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(order.booster_id) if order.booster_id else None
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {
         "order_number": order.order_number,
@@ -2100,7 +2164,23 @@ async def bot_expire_invitation(
         logger.warning("Expire invitation %s failed: %s", order_booster_id, exc)
         raise HTTPException(status_code=400, detail="Cannot expire invitation")
 
+    # Save IDs before commit to avoid MissingGreenlet on lazy-load
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+    ws_booster_id = str(ob.booster_id)
+
     await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+            ws_booster_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     return {
         "order_booster_id": str(ob.id),
@@ -2108,3 +2188,80 @@ async def bot_expire_invitation(
         "order_number": order.order_number,
         "booster_discord_id": booster.discord_id if booster else None,
     }
+
+
+@router.get("/assembly/timed-out")
+async def bot_get_timed_out_assemblies(
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Return orders with expired assembly timeouts that haven't been notified."""
+    now = _utc_now_naive()
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.order_boosters),
+            selectinload(Order.service),
+            selectinload(Order.customer),
+        )
+        .where(
+            Order.assembly_status == AssemblyStatus.ASSEMBLING,
+            Order.assembly_timeout_at < now,
+            Order.timeout_notified_at.is_(None),
+        )
+    )
+    orders = result.scalars().all()
+
+    timed_out = []
+    for order in orders:
+        filled = sum(
+            1 for ob in order.order_boosters
+            if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+        )
+        role_breakdown = {}
+        if order.role_template_override:
+            for role_name, required_count in order.role_template_override.items():
+                role_filled = sum(
+                    1 for ob in order.order_boosters
+                    if ob.role.value == role_name
+                    and ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+                )
+                role_breakdown[role_name] = {"required": required_count, "filled": role_filled}
+
+        timed_out.append({
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "service_name": order.service.name if order.service else None,
+            "required_boosters": order.required_boosters,
+            "filled_slots": filled,
+            "role_breakdown": role_breakdown,
+            "assembly_timeout_at": order.assembly_timeout_at.isoformat() if order.assembly_timeout_at else None,
+            "customer_discord_id": order.customer.discord_id if order.customer else None,
+        })
+
+    return {"timed_out": timed_out}
+
+
+@router.post("/assembly/timeout-notify/{order_id}")
+async def bot_mark_timeout_notified(
+    order_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Mark an order's assembly timeout as notified to prevent duplicate notifications."""
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.assembly_status != AssemblyStatus.ASSEMBLING:
+        raise HTTPException(status_code=400, detail="Order is not assembling")
+
+    order.timeout_notified_at = _utc_now_naive()
+
+    ws_order_number = order.order_number
+    await db.commit()
+
+    return {"success": True, "order_number": ws_order_number}

@@ -255,6 +255,7 @@ class OrderResponse(OrderBase):
     roll_count: int = 0
     # Multi-booster assembly fields
     assembly_status: AssemblyStatus | None = None
+    assembly_timeout_at: datetime | None = None
     required_boosters: int = 1
     role_template_override: dict | None = None
     # Boost step tracking
@@ -320,6 +321,13 @@ class RollWinnerResponse(BaseModel):
     winner_username: str | None
     winning_roll: int | None
     all_rolls: list[OrderRollResponse]
+
+
+class ExtendTimeoutRequest(BaseModel):
+    """Request to extend assembly timeout for a multi-booster order."""
+    model_config = ConfigDict()
+
+    minutes: int = Field(..., ge=15, le=1440, description="Minutes to extend timeout by (15-1440)")
 
 
 class AssemblyApproveRequest(BaseModel):

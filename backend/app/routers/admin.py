@@ -22,7 +22,7 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse, ExtendTimeoutRequest
 from app.services.auth import get_admin_user
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -1255,6 +1255,60 @@ async def approve_assembly(
     }
 
 
+@router.delete("/orders/{order_id}/boosters/{booster_id}")
+async def admin_remove_booster(
+    order_id: UUID,
+    booster_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove a booster from a multi-booster order during assembly."""
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
+        if order.assembly_status is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Order is not a multi-booster assembly order",
+            )
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot remove boosters after order has started",
+        )
+
+    service = AssemblyService()
+    try:
+        await service.remove_booster(db, order, booster_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+
+    await db.commit()
+
+    # Fire-and-forget WebSocket notification
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
+
+    return {
+        "message": "Booster removed",
+        "order_number": order.order_number,
+        "assembly_status": order.assembly_status.value if order.assembly_status else None,
+    }
+
+
 @router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)
 async def get_order_boosters(
     order_id: UUID,
@@ -1713,6 +1767,146 @@ async def review_partial_completion(
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
     # Re-query with full eager loading for response serialization
+    result = await db.execute(
+        select(Order)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+        )
+        .where(Order.id == order_id)
+    )
+    refreshed_order = result.scalar_one()
+    return OrderDetailResponse.model_validate(refreshed_order)
+
+
+@router.post("/orders/{order_id}/assembly/extend-timeout")
+async def extend_assembly_timeout(
+    order_id: UUID,
+    data: ExtendTimeoutRequest,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Extend the assembly timeout for a multi-booster order."""
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.assembly_status != AssemblyStatus.ASSEMBLING:
+        raise HTTPException(status_code=400, detail="Order is not assembling")
+
+    order.assembly_timeout_at = _utc_now_naive() + timedelta(minutes=data.minutes)
+    order.timeout_notified_at = None
+
+    await log_order_event(
+        db=db,
+        action=AuditAction.EXTEND_TIMEOUT,
+        order=order,
+        user=admin,
+        details={
+            "minutes": data.minutes,
+            "new_timeout_at": order.assembly_timeout_at.isoformat(),
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+
+    await db.commit()
+
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
+
+    return {
+        "message": "Timeout extended",
+        "order_number": ws_order_number,
+        "new_timeout_at": order.assembly_timeout_at.isoformat(),
+    }
+
+
+@router.post("/orders/{order_id}/assembly/partial-approve")
+async def partial_approve_assembly(
+    order_id: UUID,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Approve assembly with fewer boosters than originally required."""
+    # Use separate queries: FOR UPDATE on Order, then load order_boosters separately
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.assembly_status != AssemblyStatus.ASSEMBLING:
+        raise HTTPException(status_code=400, detail="Order is not assembling")
+
+    # Load order_boosters separately (FOR UPDATE + selectinload incompatible in same query)
+    ob_result = await db.execute(
+        select(OrderBooster).where(OrderBooster.order_id == order.id)
+    )
+    order_boosters = list(ob_result.scalars().all())
+
+    filled = sum(
+        1 for ob in order_boosters
+        if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+    )
+    if filled == 0:
+        raise HTTPException(status_code=400, detail="Cannot approve with no accepted boosters")
+
+    original_required = order.required_boosters
+    order.required_boosters = filled
+
+    # Decline all pending invitations
+    for ob in order_boosters:
+        if ob.status == OrderBoosterStatus.INVITED:
+            ob.status = OrderBoosterStatus.DECLINED
+
+    # Transition to READY (filled_slots now >= required_boosters)
+    service = AssemblyService()
+    await service.auto_transition_to_ready(db, order)
+
+    # Audit log
+    await log_order_event(
+        db=db,
+        action=AuditAction.PARTIAL_APPROVE,
+        order=order,
+        user=admin,
+        details={
+            "original_required": original_required,
+            "new_required": filled,
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    ws_order_id = str(order.id)
+    ws_order_number = order.order_number
+    ws_customer_id = str(order.customer_id)
+
+    await db.commit()
+
+    try:
+        await manager.notify_order_update(
+            {"order_id": ws_order_id, "order_number": ws_order_number},
+            ws_customer_id,
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
+
+    # Re-query with full eager loading for response
     result = await db.execute(
         select(Order)
         .options(

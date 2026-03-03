@@ -144,6 +144,34 @@ class APIClient:
             logger.error("API connection error (get_group): %s", e)
             return None
 
+    async def get_timed_out(self) -> dict | None:
+        """GET /bot/assembly/timed-out"""
+        try:
+            async with self._session.get("/bot/assembly/timed-out") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_timed_out): %s", e)
+            return None
+
+    async def mark_timeout_notified(self, order_id: str) -> dict | None:
+        """POST /bot/assembly/timeout-notify/{order_id}"""
+        try:
+            async with self._session.post(
+                f"/bot/assembly/timeout-notify/{order_id}",
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.warning(
+                    "mark_timeout_notified returned %d for order %s",
+                    resp.status, order_id,
+                )
+                return None
+        except Exception as e:
+            logger.error("API connection error (mark_timeout_notified): %s", e)
+            return None
+
     async def get_expired(self) -> dict | None:
         """GET /bot/assembly/expired"""
         try:
@@ -705,9 +733,11 @@ class RecruitmentCog(commands.Cog):
         self.api = APIClient(bot)
         self.group_embed_messages: dict[str, int] = {}  # order_number -> message_id
         self.check_expired_task.start()
+        self.check_assembly_timeout_task.start()
 
     def cog_unload(self) -> None:
         self.check_expired_task.cancel()
+        self.check_assembly_timeout_task.cancel()
 
     # -- group embed ----------------------------------------------------------
 
@@ -882,6 +912,91 @@ class RecruitmentCog(commands.Cog):
 
     @check_expired_task.before_loop
     async def before_check_expired(self) -> None:
+        await self.bot.wait_until_ready()
+
+    # -- assembly timeout background task -------------------------------------
+
+    @tasks.loop(seconds=60)
+    async def check_assembly_timeout_task(self) -> None:
+        """Poll for timed-out assemblies and notify admins."""
+        try:
+            result = await self.api.get_timed_out()
+            if not result:
+                return
+
+            for item in result.get("timed_out", []):
+                order_id = item["order_id"]
+                order_number = item["order_number"]
+                filled = item["filled_slots"]
+                required = item["required_boosters"]
+                service_name = item.get("service_name", "Unknown Service")
+
+                guild = self.bot.get_guild(Config.GUILD_ID)
+                if not guild:
+                    continue
+
+                channel_name = f"order-{order_number.lower()}"
+                ticket_channel = discord.utils.get(
+                    guild.text_channels, name=channel_name,
+                )
+
+                embed = discord.Embed(
+                    title="Assembly Timeout",
+                    description=f"Order **{order_number}** ({service_name}) assembly has timed out.",
+                    color=discord.Color.orange(),
+                )
+                embed.add_field(
+                    name="Fill Status",
+                    value=f"{filled}/{required} slots filled",
+                    inline=True,
+                )
+
+                role_breakdown = item.get("role_breakdown", {})
+                if role_breakdown:
+                    role_lines = []
+                    for role_name, info in role_breakdown.items():
+                        role_lines.append(
+                            f"**{role_name.capitalize()}**: {info['filled']}/{info['required']}"
+                        )
+                    embed.add_field(
+                        name="Role Breakdown",
+                        value="\n".join(role_lines),
+                        inline=True,
+                    )
+
+                embed.add_field(
+                    name="Admin Actions",
+                    value=(
+                        "Use the admin panel to:\n"
+                        "- **Extend Timeout** (give more time)\n"
+                        "- **Approve Partial** (proceed with current team)\n"
+                        "- **Cancel Order** (via Override Status)"
+                    ),
+                    inline=False,
+                )
+
+                if ticket_channel:
+                    await ticket_channel.send(embed=embed)
+
+                # Mark notified AFTER sending embed so admins always get at least one notification.
+                # If mark fails, the order re-appears on next tick (acceptable duplicate).
+                mark_result = await self.api.mark_timeout_notified(order_id)
+                if mark_result is None:
+                    logger.warning(
+                        "[Recruitment] Failed to mark timeout notified for order %s — may re-notify",
+                        order_number,
+                    )
+
+                logger.info(
+                    "[Recruitment] Assembly timeout notification sent for order %s (%d/%d filled)",
+                    order_number, filled, required,
+                )
+
+        except Exception as e:
+            logger.error("[Recruitment] Error checking assembly timeouts: %s", e, exc_info=True)
+
+    @check_assembly_timeout_task.before_loop
+    async def before_check_assembly_timeout(self) -> None:
         await self.bot.wait_until_ready()
 
     # -- booster recommendations ----------------------------------------------

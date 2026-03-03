@@ -75,6 +75,10 @@ class AuditAction(str, enum.Enum):
     ORDER_PARTIAL_COMPLETION_REVIEWED = "order_partial_completion_reviewed"
     ORDER_RECOVERY_FLAGGED = "order_recovery_flagged"
 
+    # Assembly actions
+    PARTIAL_APPROVE = "partial_approve"
+    EXTEND_TIMEOUT = "extend_timeout"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""
