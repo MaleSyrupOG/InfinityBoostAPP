@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, ActorType
+from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
 from app.models.order import _utc_now_naive
 from app.models.transaction import Transaction, TransactionType
@@ -24,7 +24,7 @@ from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest
 from app.services.auth import get_admin_user
-from app.services.state_machine import execute_status_transition, record_transition
+from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.order_service import get_order_stats
 from app.services.marketing_service import marketing_service
@@ -178,6 +178,14 @@ async def assign_booster(
                 actor_type=ActorType.ADMIN,
                 actor_id=admin.id,
                 expected_version=version,
+            )
+            # Initialize tracking step to WAITING (same as accept_assignment)
+            await execute_step_transition(
+                db=db,
+                order=order,
+                new_step=BoostStep.WAITING,
+                actor_type=ActorType.SYSTEM,
+                actor_id=None,
             )
     else:
         # Non-CONFIRMED assignment (e.g., ROLLING) — still bump version
@@ -1079,6 +1087,15 @@ async def approve_assembly(
         actor_type=ActorType.ADMIN,
         actor_id=admin.id,
     )
+    # Initialize tracking step to WAITING
+    if order.current_step is None:
+        await execute_step_transition(
+            db=db,
+            order=order,
+            new_step=BoostStep.WAITING,
+            actor_type=ActorType.SYSTEM,
+            actor_id=None,
+        )
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)

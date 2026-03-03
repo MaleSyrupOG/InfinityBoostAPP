@@ -1262,6 +1262,15 @@ async def update_order(
             actor_type=actor_type,
             actor_id=user.id,
         )
+        # Auto-initialize tracking step when entering IN_PROGRESS
+        if data.status == OrderStatus.IN_PROGRESS and order.current_step is None:
+            await execute_step_transition(
+                db=db,
+                order=order,
+                new_step=BoostStep.WAITING,
+                actor_type=ActorType.SYSTEM,
+                actor_id=None,
+            )
         if data.status == OrderStatus.COMPLETED:
 
             # Complete all active/accepted OrderBooster records

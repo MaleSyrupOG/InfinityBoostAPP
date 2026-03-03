@@ -809,6 +809,16 @@ async def update_bot_order_tracking(
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Order is not in progress")
 
+    # Safety net: auto-initialize step to WAITING if missing
+    if order.current_step is None:
+        await execute_step_transition(
+            db=db,
+            order=order,
+            new_step=BoostStep.WAITING,
+            actor_type=ActorType.SYSTEM,
+            actor_id=None,
+        )
+
     # Update step via state machine (validates + records history + timestamps)
     await execute_step_transition(
         db=db,

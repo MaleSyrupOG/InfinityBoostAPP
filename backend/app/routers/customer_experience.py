@@ -417,6 +417,17 @@ async def update_order_tracking(
             detail=f"Order is no longer in progress. Current status: {order.status.value}",
         )
 
+    # Safety net: auto-initialize step to WAITING if missing (fixes orders
+    # that entered IN_PROGRESS without step initialization, e.g. admin assign)
+    if order.current_step is None:
+        await execute_step_transition(
+            db=db,
+            order=order,
+            new_step=BoostStep.WAITING,
+            actor_type=ActorType.SYSTEM,
+            actor_id=None,
+        )
+
     # Update step via state machine (validates + records history + timestamps)
     actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
     await execute_step_transition(
