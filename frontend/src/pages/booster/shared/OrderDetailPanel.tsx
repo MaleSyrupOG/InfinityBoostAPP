@@ -4,6 +4,7 @@ import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS, formatGold, formatDate, getStatusColor } from './boosterHelpers'
 import RollCountdown from './RollCountdown'
+import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
 
 interface OrderDetailPanelProps {
   selectedOrder: Order
@@ -36,6 +37,7 @@ export default function OrderDetailPanel({
   onComplete,
   completePending,
 }: OrderDetailPanelProps) {
+  const earningsRate = useBoosterEarningsRate()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const completeButtonRef = useRef<HTMLButtonElement>(null)
   const [showStepConfirm, setShowStepConfirm] = useState(false)
@@ -92,7 +94,7 @@ export default function OrderDetailPanel({
                   return formatGold(myBoosterRecord.payout_amount)
                 }
                 return selectedOrder.total_gold > 0
-                  ? formatGold(Math.floor(selectedOrder.total_gold * 0.65))
+                  ? formatGold(calculatePayout(selectedOrder.total_gold, earningsRate))
                   : 'TBD'
               })()}
             </div>
@@ -143,7 +145,7 @@ export default function OrderDetailPanel({
               <div className="text-2xl font-bold text-green-400">
                 {(() => {
                   const required = selectedOrder.required_boosters || 1
-                  const payout = Math.floor((selectedOrder.total_gold * 0.65) / required)
+                  const payout = calculatePayout(selectedOrder.total_gold, earningsRate, required)
                   return required > 1
                     ? `${formatGold(payout)} (${required} boosters split)`
                     : formatGold(payout)

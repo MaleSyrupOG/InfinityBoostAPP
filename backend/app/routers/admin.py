@@ -1342,16 +1342,16 @@ async def reject_order_payment(
     )
     db.add(audit)
 
-    await db.flush()
-    await db.refresh(order)
-    response = OrderResponse.model_validate(order)
-
-    # Capture relationship values before commit — accessing relationships
-    # after commit() triggers implicit lazy loading which raises
-    # MissingGreenlet in async context.
+    # Capture relationship values before flush/refresh — db.refresh()
+    # expires eagerly-loaded relationships, and accessing them afterwards
+    # triggers sync lazy loading which raises MissingGreenlet in async.
     customer_discord_id = order.customer.discord_id if order.customer else None
     order_number = order.order_number
     total_gold = order.total_gold
+
+    await db.flush()
+    await db.refresh(order)
+    response = OrderResponse.model_validate(order)
 
     await db.commit()
 
