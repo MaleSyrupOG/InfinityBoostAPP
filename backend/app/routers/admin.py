@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, func, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -22,15 +22,16 @@ from app.models.customer import Review
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
-from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest
+from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse
 from app.services.auth import get_admin_user
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
-from app.services.order_service import get_order_stats
+from app.services.order_service import get_order_stats, generate_order_number
+from app.utils.code_generation import generate_payment_code
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered, notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
-from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, calculate_payout_per_booster
+from app.services.assembly_service import AssemblyService, BOOSTER_EARNINGS_RATE, ASSEMBLY_TIMEOUT_MINUTES, calculate_payout_per_booster
 from app.websocket import manager
 
 _settings = get_settings()
@@ -115,6 +116,124 @@ async def list_boosters(
     boosters = result.scalars().all()
 
     return [UserResponse.model_validate(b) for b in boosters]
+
+
+@router.post("/orders", response_model=AdminOrderResponse)
+async def create_admin_order(
+    data: AdminOrderCreate,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a new order as admin. Admin-created orders start in CONFIRMED status."""
+    # Validate service exists and is active
+    result = await db.execute(
+        select(Service).where(Service.id == data.service_id)
+    )
+    service = result.scalar_one_or_none()
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+    if not service.is_active:
+        raise HTTPException(status_code=400, detail="Service is not available")
+
+    # Generate order number and payment code
+    order_number = await generate_order_number(db)
+
+    verification_code = generate_payment_code()
+    for _attempt in range(100):
+        existing = await db.execute(
+            select(Order).where(Order.verification_code == verification_code)
+        )
+        if not existing.scalar_one_or_none():
+            break
+        verification_code = generate_payment_code()
+    else:
+        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
+
+    # Build order — admin-created orders start CONFIRMED (payment pre-confirmed)
+    order = Order(
+        order_number=order_number,
+        verification_code=verification_code,
+        customer_id=admin.id,
+        service_id=data.service_id,
+        status=OrderStatus.CONFIRMED,
+        total_gold=data.total_gold,
+        gold_paid=data.total_gold,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        character_class=data.character_class,
+        faction=data.faction,
+        region=data.region,
+        selected_options=data.selected_options,
+        notes=data.notes,
+        required_boosters=data.required_boosters,
+        role_template_override=data.role_template_override,
+    )
+
+    # Multi-booster: set assembly_status and timeout
+    if data.required_boosters > 1:
+        order.assembly_status = AssemblyStatus.ASSEMBLING
+        order.assembly_timeout_at = _utc_now_naive() + timedelta(
+            minutes=ASSEMBLY_TIMEOUT_MINUTES
+        )
+
+    db.add(order)
+    await db.flush()
+
+    # Record initial state transition (directly to CONFIRMED)
+    await record_transition(
+        db=db,
+        order_id=order.id,
+        transition_type=TransitionType.STATUS,
+        from_value=None,
+        to_value=OrderStatus.CONFIRMED.value,
+        actor_type=ActorType.ADMIN,
+        actor_id=admin.id,
+    )
+
+    # Audit log
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else None)
+    audit_entry = AuditLog(
+        user_id=admin.id,
+        user_name=admin.discord_username or str(admin.id),
+        user_role=admin.role.value,
+        action=AuditAction.ORDER_CREATED,
+        resource_type="order",
+        resource_id=order_number,
+        resource_name=f"{order_number} - {service.name}",
+        details={
+            "service_id": str(data.service_id),
+            "character_name": data.character_name,
+            "region": data.region.value,
+            "total_gold": data.total_gold,
+            "required_boosters": data.required_boosters,
+            "admin_created": True,
+        },
+        ip_address=client_ip,
+        user_agent=request.headers.get("user-agent", "")[:500],
+    )
+    db.add(audit_entry)
+
+    await db.commit()
+    await db.refresh(order)
+
+    # Calculate payout preview
+    payout = calculate_payout_per_booster(data.total_gold, data.required_boosters)
+
+    # WebSocket broadcast
+    try:
+        await manager.broadcast({
+            "type": "order_update",
+            "data": {"order_id": str(order.id), "action": "created", "order_number": order_number},
+        })
+    except Exception:
+        logger.warning("WebSocket broadcast failed for admin order creation", exc_info=True)
+
+    response_data = AdminOrderResponse.model_validate(order)
+    response_data.payout_per_booster = payout
+    return response_data
 
 
 @router.post("/orders/{order_id}/assign", response_model=dict)

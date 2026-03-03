@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
 import { formatGold, getStatusColor } from './shared/boosterHelpers'
+import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
@@ -12,6 +13,7 @@ import { SEO } from '../../components/SEO'
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
+  const earningsRate = useBoosterEarningsRate()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
@@ -132,7 +134,7 @@ export default function RollingPage() {
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-medium text-green-400">
-                      {formatGold(Math.floor((order.total_gold * 0.65) / (order.required_boosters || 1)))}
+                      {formatGold(calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                     </div>
                     <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(order.status)}`}>
                       {'\uD83C\uDFB2'} ROLLING

@@ -120,10 +120,10 @@ class TestOrderCreation:
         resp = await customer_client.post("/orders", json=payload)
         assert resp.status_code == 404
 
-    async def test_create_order_without_service_or_bundle_returns_400(
+    async def test_create_order_without_service_or_bundle_creates_custom_order(
         self, customer_client
     ):
-        """Order with neither service_id nor bundle_id is rejected."""
+        """Order with neither service_id nor bundle_id creates a custom order (price TBD by admin)."""
         payload = {
             "character_name": "Testchar",
             "character_realm": "Silvermoon",
@@ -131,7 +131,11 @@ class TestOrderCreation:
             "region": "eu",
         }
         resp = await customer_client.post("/orders", json=payload)
-        assert resp.status_code == 400
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["status"] == "pending"
+        assert body["total_gold"] == 0  # Custom order: price TBD by admin
+        assert body["service_id"] is None
 
     async def test_create_order_missing_required_fields(self, customer_client, test_service):
         """Order with missing required character fields returns 422."""
@@ -410,19 +414,23 @@ class TestBoosterAssignment:
     async def test_booster_cannot_set_booster_id(
         self, booster_client, db_session, customer_user, booster_user, test_service
     ):
-        """Booster role cannot set booster_id (admin-only field)."""
+        """Booster role cannot change booster_id (admin-only field)."""
+        # Order must be assigned to the booster so the access check passes
         order = await _create_order_in_db(
             db_session,
             customer_user.id,
             test_service.id,
             status=OrderStatus.CONFIRMED,
+            booster_id=booster_user.id,
         )
+        fake_booster_id = str(uuid.uuid4())
         resp = await booster_client.patch(
-            f"/orders/{order.id}", json={"booster_id": str(booster_user.id)}
+            f"/orders/{order.id}", json={"booster_id": fake_booster_id}
         )
-        # The request succeeds (booster can PATCH), but booster_id is not applied
+        # The request succeeds (booster can PATCH their assigned order),
+        # but the booster_id field is NOT changed (admin-only)
         assert resp.status_code == 200
-        assert resp.json()["booster_id"] is None
+        assert resp.json()["booster_id"] == str(booster_user.id)
 
 
 # ---------------------------------------------------------------------------

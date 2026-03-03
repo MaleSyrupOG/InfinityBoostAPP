@@ -721,3 +721,163 @@ class TestDualWriteAPI:
         resp = await admin_client.post(f"/admin/orders/{order.id}/assembly/approve")
         assert resp.status_code == 400
         assert "not all required booster slots are filled" in resp.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Class 4: TestAdminOrderCreation
+# ---------------------------------------------------------------------------
+
+
+class TestAdminOrderCreation:
+    """HTTP integration tests for POST /admin/orders (story 4.1)."""
+
+    def _order_payload(self, service_id: uuid.UUID, **overrides) -> dict:
+        """Build a valid admin order creation payload."""
+        payload = {
+            "service_id": str(service_id),
+            "total_gold": 100000,
+            "character_name": "AdminChar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+            "required_boosters": 1,
+        }
+        payload.update(overrides)
+        return payload
+
+    async def test_admin_create_single_booster_order(
+        self, admin_client, db_session, test_service
+    ):
+        """POST /admin/orders with required_boosters=1 creates CONFIRMED order, assembly_status=NULL."""
+        payload = self._order_payload(test_service.id)
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        body = resp.json()
+        assert body["status"] == "confirmed"
+        assert body["total_gold"] == 100000
+        assert body["gold_paid"] == 100000
+        assert body["required_boosters"] == 1
+        assert body["assembly_status"] is None
+        assert body["order_number"].startswith("WOW-")
+        assert body["verification_code"].startswith("PAY-")
+        assert body["payout_per_booster"] == 65000  # floor(100000 * 0.65 / 1)
+
+    async def test_admin_create_multi_booster_order(
+        self, admin_client, db_session, test_service
+    ):
+        """POST /admin/orders with required_boosters=5, role_template -> CONFIRMED + ASSEMBLING."""
+        payload = self._order_payload(
+            test_service.id,
+            required_boosters=5,
+            role_template_override={"tank": 1, "healer": 1, "mdps": 2, "rdps": 1},
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        body = resp.json()
+        assert body["status"] == "confirmed"
+        assert body["assembly_status"] == "assembling"
+        assert body["required_boosters"] == 5
+        assert body["role_template_override"] == {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1}
+        assert body["payout_per_booster"] == 13000  # floor(100000 * 0.65 / 5)
+
+    async def test_admin_create_order_role_template_validation(
+        self, admin_client, test_service
+    ):
+        """role_template sum != required_boosters -> 422."""
+        payload = self._order_payload(
+            test_service.id,
+            required_boosters=3,
+            role_template_override={"tank": 1, "healer": 1},  # sum=2 != 3
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_admin_create_order_invalid_roles(
+        self, admin_client, test_service
+    ):
+        """role_template with invalid role keys -> 422."""
+        payload = self._order_payload(
+            test_service.id,
+            required_boosters=2,
+            role_template_override={"warrior": 1, "mage": 1},  # invalid roles
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 422
+
+    async def test_admin_create_order_payout_calculation(
+        self, admin_client, test_service
+    ):
+        """Response includes correct payout_per_booster (integer math)."""
+        payload = self._order_payload(
+            test_service.id,
+            total_gold=77777,
+            required_boosters=3,
+            role_template_override={"tank": 1, "healer": 1, "mdps": 1},
+        )
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        body = resp.json()
+        import math
+        expected = math.floor((77777 * 0.65) / 3)
+        assert body["payout_per_booster"] == expected
+
+    async def test_admin_create_order_non_admin_rejected(
+        self, customer_client, test_service
+    ):
+        """Customer/booster token -> 403."""
+        payload = {
+            "service_id": str(test_service.id),
+            "total_gold": 50000,
+            "character_name": "TestChar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await customer_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 403
+
+    async def test_admin_create_order_invalid_service(
+        self, admin_client
+    ):
+        """Non-existent service_id -> 404."""
+        payload = {
+            "service_id": str(uuid.uuid4()),
+            "total_gold": 50000,
+            "character_name": "TestChar",
+            "character_realm": "Silvermoon",
+            "faction": "horde",
+            "region": "eu",
+        }
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 404
+
+    async def test_admin_create_order_generates_codes(
+        self, admin_client, test_service
+    ):
+        """order_number and payment_code are generated."""
+        payload = self._order_payload(test_service.id)
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 200, resp.text
+
+        body = resp.json()
+        assert body["order_number"] is not None
+        assert len(body["order_number"]) > 0
+        assert body["verification_code"] is not None
+        assert body["verification_code"].startswith("PAY-")
+        assert len(body["verification_code"]) == 10  # PAY- + 6 chars
+
+    async def test_admin_create_order_inactive_service_rejected(
+        self, admin_client, db_session
+    ):
+        """Inactive service_id -> 400."""
+        inactive_svc = await _create_multi_booster_service(db_session, boosters_required=1)
+        inactive_svc.is_active = False
+        await db_session.commit()
+
+        payload = self._order_payload(inactive_svc.id)
+        resp = await admin_client.post("/admin/orders", json=payload)
+        assert resp.status_code == 400
+        assert "not available" in resp.json()["detail"].lower()

@@ -22,7 +22,7 @@ export type { Order, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOr
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CreateTransactionData, AdminReview, AdminReviewStats } from './api/admin'
+export type { CreateTransactionData, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'

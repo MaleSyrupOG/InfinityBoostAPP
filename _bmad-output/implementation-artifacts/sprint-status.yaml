@@ -69,7 +69,7 @@ development_status:
   epic-2-retrospective: done
 
   # Epic 3: Booster Workflow & Earnings
-  epic-3: in-progress
+  epic-3: done
   3-1-view-available-orders-in-rolling-queue: done
   3-2-roll-for-order-assignment-with-visible-payouts: done
   3-3-accept-or-decline-assigned-orders: done
@@ -80,11 +80,11 @@ development_status:
   3-8-detailed-performance-dashboards-with-historical-trends: done
   3-9-smart-order-recommendations: done
   3-10-role-based-matching-for-group-content: done
-  epic-3-retrospective: optional
+  epic-3-retrospective: done
 
   # Epic 4: Multi-Booster Team Assembly
-  epic-4: backlog
-  4-1-admin-create-multi-booster-orders: backlog
+  epic-4: in-progress
+  4-1-admin-create-multi-booster-orders: done
   4-2-track-assembly-state: backlog
   4-3-dm-invitations-with-role-and-payout-details: backlog
   4-4-accept-or-decline-multi-booster-invitations-via-persistent-dm-buttons: backlog
@@ -156,6 +156,7 @@ development_status:
   10-5-persistent-dm-buttons-for-multi-booster-workflows: backlog
   10-6-background-tasks-for-sla-monitoring-and-cleanup: backlog
   10-7-web-discord-data-synchronization: backlog
+  10-8-auto-availability-from-discord-presence: backlog
   epic-10-retrospective: optional
 
   # Epic 11: Affiliate Marketing & SEO

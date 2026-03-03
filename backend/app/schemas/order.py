@@ -64,6 +64,35 @@ class OrderCreate(OrderBase):
         return v.strip().upper()[:20]
 
 
+class AdminOrderCreate(OrderBase):
+    """Schema for admin-created orders. Admins set price directly and can configure multi-booster."""
+    model_config = ConfigDict()
+
+    service_id: UUID  # Required for admin orders (override Optional from OrderBase)
+    total_gold: int = Field(..., ge=1, description="Total gold price set by admin")
+    required_boosters: int = Field(default=1, ge=1, le=20)
+    role_template_override: dict[str, int] | None = None
+
+    @field_validator('role_template_override')
+    @classmethod
+    def validate_role_template(cls, v, info):
+        if v is None:
+            return v
+        valid_roles = {r.value for r in BoosterRole if r != BoosterRole.LEAD}
+        for key, count in v.items():
+            if key not in valid_roles:
+                raise ValueError(f"Invalid role '{key}'. Valid roles: {', '.join(sorted(valid_roles))}")
+            if not isinstance(count, int) or count < 1:
+                raise ValueError(f"Role '{key}' count must be a positive integer")
+        role_sum = sum(v.values())
+        required = info.data.get('required_boosters', 1)
+        if role_sum != required:
+            raise ValueError(
+                f"Role template sum ({role_sum}) must equal required_boosters ({required})"
+            )
+        return v
+
+
 class OrderUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: same reason as OrderCreate
 
@@ -226,6 +255,13 @@ class OrderResponse(OrderBase):
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
+
+
+class AdminOrderResponse(OrderResponse):
+    """Admin order creation response with computed payout preview."""
+    model_config = ConfigDict(from_attributes=True)
+
+    payout_per_booster: int = 0
 
 
 class OrderDetailResponse(OrderResponse):

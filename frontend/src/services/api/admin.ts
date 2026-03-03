@@ -41,7 +41,34 @@ export interface AdminReviewStats {
   rating_distribution: Record<number, number>
 }
 
+export interface AdminCreateOrderData {
+  service_id: string
+  total_gold: number
+  character_name: string
+  character_realm: string
+  character_class?: string | null
+  faction: 'alliance' | 'horde'
+  region: 'eu' | 'us' | 'kr' | 'tw'
+  notes?: string | null
+  required_boosters?: number
+  role_template_override?: Record<string, number> | null
+}
+
+export interface AdminOrderResponse {
+  id: string
+  order_number: string
+  verification_code: string
+  status: string
+  total_gold: number
+  required_boosters: number
+  assembly_status: string | null
+  role_template_override: Record<string, number> | null
+  payout_per_booster: number
+}
+
 export const adminApi = {
+  createOrder: (data: AdminCreateOrderData) =>
+    api.post<AdminOrderResponse>('/admin/orders', data),
   getStats: () => api.get('/admin/stats'),
   listUsers: (role?: string) => api.get('/admin/users', { params: { role } }),
   updateUser: (id: string, data: { role?: string; is_available?: boolean; is_banned?: boolean; ban_reason?: string; advertiser_tier?: string }) =>

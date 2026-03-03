@@ -6,7 +6,8 @@ import { ordersApi, adminApi, operationsApi, Order, User } from '../../../servic
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
-import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard } from 'lucide-react'
+import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
+import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -136,6 +137,7 @@ export default function OrdersTab() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [showAssignForm, setShowAssignForm] = useState(false)
+  const [showCreateModal, setShowCreateModal] = useState(false)
 
   // -------------------------------------------------------------------------
   // Queries
@@ -404,18 +406,27 @@ export default function OrdersTab() {
       <div className="card p-4 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <h2 className="text-lg sm:text-xl font-bold">Orders</h2>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="select w-full sm:w-40"
-          >
-            <option value="">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="in_progress">In Progress</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowCreateModal(true)}
+              className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors flex items-center gap-1.5"
+            >
+              <Plus size={14} />
+              Create Order
+            </button>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="select w-full sm:w-40"
+            >
+              <option value="">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="in_progress">In Progress</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
         </div>
 
         <DataTable<Order>
@@ -771,6 +782,12 @@ export default function OrdersTab() {
         variant="danger"
         requireConfirmText="CANCEL"
         isPending={cancelOrderMutation.isPending}
+      />
+
+      {/* Create Order Modal */}
+      <CreateOrderModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
       />
     </>
   )
