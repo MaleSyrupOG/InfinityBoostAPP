@@ -49,7 +49,9 @@ export interface Order {
   customer_discord_avatar?: string | null
   // Multi-booster assembly fields
   assembly_status: 'assembling' | 'ready' | 'in_progress' | 'completed' | null
+  assembly_timeout_at: string | null
   required_boosters: number
+  role_template_override: Record<string, number> | null
   current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
   order_boosters?: OrderBooster[]
   // Optimistic concurrency control

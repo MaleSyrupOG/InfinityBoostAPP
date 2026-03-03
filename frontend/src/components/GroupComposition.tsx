@@ -8,6 +8,8 @@ interface GroupCompositionProps {
   fallbackBoosterName?: string | null
   /** Whether to show payout amounts (admin-only, never for customers) */
   showPayouts?: boolean
+  /** Admin callback to remove a booster from the group (only during assembling/ready) */
+  onRemoveBooster?: (boosterId: string, boosterName: string) => void
 }
 
 const ROLE_STYLES: Record<string, { label: string; bg: string; text: string }> = {
@@ -178,6 +180,7 @@ export default function GroupComposition({
   assemblyStatus,
   fallbackBoosterName,
   showPayouts = false,
+  onRemoveBooster,
 }: GroupCompositionProps) {
   const slots = buildSlots(orderBoosters, requiredBoosters, fallbackBoosterName)
   const filledCount = slots.filter((s) => s.type === 'filled').length
@@ -199,6 +202,7 @@ export default function GroupComposition({
               key={slot.booster?.id ?? `fallback-${slot.slotNumber}`}
               slot={slot}
               showPayouts={showPayouts}
+              onRemoveBooster={onRemoveBooster}
             />
           ) : (
             <EmptySlot key={`empty-${slot.slotNumber}`} slotNumber={slot.slotNumber} />
@@ -209,11 +213,20 @@ export default function GroupComposition({
   )
 }
 
-function FilledSlot({ slot, showPayouts }: { slot: SlotData; showPayouts: boolean }) {
+function FilledSlot({
+  slot,
+  showPayouts,
+  onRemoveBooster,
+}: {
+  slot: SlotData
+  showPayouts: boolean
+  onRemoveBooster?: (boosterId: string, boosterName: string) => void
+}) {
   const booster = slot.booster
   const displayName = booster?.booster_discord_username ?? slot.fallbackName ?? 'Unknown Booster'
   const role = booster?.role ? getRoleStyle(booster.role) : null
   const status = booster?.status ?? 'active'
+  const isLead = booster?.role?.toLowerCase() === 'lead'
 
   return (
     <div className="bg-gray-800 border border-gray-700 rounded-lg p-3 flex flex-col gap-2">
@@ -221,11 +234,24 @@ function FilledSlot({ slot, showPayouts }: { slot: SlotData; showPayouts: boolea
         <span className="text-sm font-medium text-white truncate" title={displayName}>
           {displayName}
         </span>
-        {role && (
-          <span className={`text-xs px-2 py-0.5 rounded ${role.bg} ${role.text} font-medium`}>
-            {role.label}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {role && (
+            <span className={`text-xs px-2 py-0.5 rounded ${role.bg} ${role.text} font-medium`}>
+              {role.label}
+            </span>
+          )}
+          {onRemoveBooster && booster && !isLead && (
+            <button
+              onClick={() => onRemoveBooster(booster.booster_id, displayName)}
+              className="text-red-400 hover:text-red-300 text-xs p-0.5 rounded hover:bg-red-500/10 transition-colors"
+              title="Remove from group"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
       <div className="flex items-center justify-between">
         <StatusIndicator status={status} />

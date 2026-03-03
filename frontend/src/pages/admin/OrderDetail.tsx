@@ -82,6 +82,9 @@ export default function OrderDetail() {
   const [showPartialReview, setShowPartialReview] = useState(false)
   const [partialDecision, setPartialDecision] = useState<'complete' | 'reassign' | 'continue'>('continue')
   const [partialReason, setPartialReason] = useState('')
+  const [removeBoosterTarget, setRemoveBoosterTarget] = useState<{ id: string; name: string } | null>(null)
+  const [showPartialApproveConfirm, setShowPartialApproveConfirm] = useState(false)
+  const [extendMinutes, setExtendMinutes] = useState('')
 
   // -------------------------------------------------------------------------
   // Queries
@@ -103,6 +106,18 @@ export default function OrderDetail() {
   const order = orders.find((o) => o.id === id) ?? null
   const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
+
+  const isAssemblyTimedOut = useMemo(() => {
+    if (!order?.assembly_timeout_at || order.assembly_status !== 'assembling') return false
+    return new Date(order.assembly_timeout_at) < new Date()
+  }, [order?.assembly_timeout_at, order?.assembly_status])
+
+  const filledSlots = useMemo(() => {
+    if (!order?.order_boosters) return 0
+    return order.order_boosters.filter(
+      (ob) => ob.status.toLowerCase() === 'accepted' || ob.status.toLowerCase() === 'active'
+    ).length
+  }, [order?.order_boosters])
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
     queryKey: ['booster-recommendations', id],
@@ -257,6 +272,45 @@ export default function OrderDetail() {
       } else {
         addToast({ type: 'error', title: 'Reassign failed', message: error.response?.data?.detail || error.message })
       }
+    },
+  })
+
+  const removeBoosterMutation = useMutation({
+    mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
+      adminApi.removeBooster(orderId, boosterId),
+    onSuccess: () => {
+      invalidateAll()
+      setRemoveBoosterTarget(null)
+      addToast({ type: 'success', title: 'Booster removed', message: 'The booster has been removed from the group' })
+    },
+    onError: (error: any) => {
+      addToast({ type: 'error', title: 'Remove failed', message: error.response?.data?.detail || error.message })
+    },
+  })
+
+  const extendTimeoutMutation = useMutation({
+    mutationFn: ({ orderId, minutes }: { orderId: string; minutes: number }) =>
+      adminApi.extendAssemblyTimeout(orderId, minutes),
+    onSuccess: () => {
+      invalidateAll()
+      addToast({ type: 'success', title: 'Timeout extended', message: 'Assembly timeout has been extended' })
+    },
+    onError: (error: any) => {
+      addToast({ type: 'error', title: 'Extend failed', message: error.response?.data?.detail || error.message })
+    },
+  })
+
+  const partialApproveMutation = useMutation({
+    mutationFn: (orderId: string) =>
+      adminApi.partialApproveAssembly(orderId),
+    onSuccess: () => {
+      invalidateAll()
+      setShowPartialApproveConfirm(false)
+      addToast({ type: 'success', title: 'Partial approve', message: 'Assembly approved with current team' })
+    },
+    onError: (error: any) => {
+      setShowPartialApproveConfirm(false)
+      addToast({ type: 'error', title: 'Approve failed', message: error.response?.data?.detail || error.message })
     },
   })
 
@@ -507,6 +561,48 @@ export default function OrderDetail() {
 
           {/* Right column: Group Composition + Booster Payments */}
           <div className="space-y-6">
+            {/* Assembly timeout warning */}
+            {isAssemblyTimedOut && isMultiBoosterOrder(order) && (
+              <div className="bg-amber-900/40 border border-amber-500/50 rounded-lg p-4">
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <div>
+                    <p className="text-amber-400 font-semibold">Assembly Timeout Reached</p>
+                    <p className="text-amber-300/70 text-sm">
+                      {filledSlots}/{order.required_boosters} slots filled. Choose an action below.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <select
+                      value={extendMinutes}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val) {
+                          setExtendMinutes('')
+                          extendTimeoutMutation.mutate({ orderId: order.id, minutes: parseInt(val) })
+                        }
+                      }}
+                      className="bg-wow-card border border-wow-gold/30 text-wow-gold rounded px-2 py-1 text-sm"
+                      disabled={extendTimeoutMutation.isPending}
+                    >
+                      <option value="" disabled>Extend Timeout</option>
+                      <option value="30">+30 minutes</option>
+                      <option value="60">+1 hour</option>
+                      <option value="120">+2 hours</option>
+                    </select>
+                    {filledSlots > 0 && (
+                      <button
+                        onClick={() => setShowPartialApproveConfirm(true)}
+                        className="bg-green-700 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"
+                        disabled={partialApproveMutation.isPending}
+                      >
+                        Approve Partial
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* GroupComposition for multi-booster */}
             {isMultiBoosterOrder(order) && (
               <div className="card p-5">
@@ -515,6 +611,11 @@ export default function OrderDetail() {
                   requiredBoosters={order.required_boosters || 1}
                   assemblyStatus={order.assembly_status}
                   showPayouts={true}
+                  onRemoveBooster={
+                    order.assembly_status === 'assembling' || order.assembly_status === 'ready'
+                      ? (boosterId, boosterName) => setRemoveBoosterTarget({ id: boosterId, name: boosterName })
+                      : undefined
+                  }
                 />
               </div>
             )}
@@ -1135,6 +1236,35 @@ export default function OrderDetail() {
         confirmLabel="Confirm Override"
         variant="warning"
         isPending={overrideStatusMutation.isPending}
+      />
+
+      <ConfirmAction
+        isOpen={removeBoosterTarget !== null}
+        onConfirm={() => {
+          if (order && removeBoosterTarget) {
+            removeBoosterMutation.mutate({ orderId: order.id, boosterId: removeBoosterTarget.id })
+          }
+        }}
+        onCancel={() => setRemoveBoosterTarget(null)}
+        title="Remove Booster"
+        message={`Remove ${removeBoosterTarget?.name ?? 'this booster'} from the group? The slot will become vacant.`}
+        confirmLabel="Remove"
+        variant="danger"
+        isPending={removeBoosterMutation.isPending}
+      />
+      <ConfirmAction
+        isOpen={showPartialApproveConfirm}
+        onConfirm={() => {
+          if (order) {
+            partialApproveMutation.mutate(order.id)
+          }
+        }}
+        onCancel={() => setShowPartialApproveConfirm(false)}
+        title="Approve Partial Assembly"
+        message={`Approve assembly with ${filledSlots}/${order?.required_boosters ?? 0} slots filled? The required booster count will be reduced and pending invitations will be declined.`}
+        confirmLabel="Approve Partial"
+        variant="warning"
+        isPending={partialApproveMutation.isPending}
       />
     </>
   )
