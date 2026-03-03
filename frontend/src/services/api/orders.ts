@@ -246,7 +246,7 @@ export interface UpdateOrderData {
 }
 
 export const ordersApi = {
-  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean }) =>
+  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean }) =>
     api.get('/orders', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),

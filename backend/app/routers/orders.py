@@ -170,16 +170,19 @@ async def notify_bot_order_created(
 async def list_orders(
     status: OrderStatus | None = None,
     my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
+    booster_orders: bool = Query(False, description="If true, only show orders where user is the assigned booster"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """List orders. Customers see their own, staff see all (unless my_orders=true)."""
+    """List orders. Customers see their own, staff see all (unless my_orders/booster_orders=true)."""
     query = select(Order).options(selectinload(Order.customer))
 
-    # If my_orders=true, always filter by current user as customer (for "My Orders" page)
-    if my_orders:
+    # Explicit filter params take priority over role-based defaults
+    if booster_orders:
+        query = query.where(Order.booster_id == user.id)
+    elif my_orders:
         query = query.where(Order.customer_id == user.id)
     # Otherwise, filter by role
     elif user.role == UserRole.CUSTOMER:
@@ -194,14 +197,16 @@ async def list_orders(
         )
     elif user.role == UserRole.ADVERTISER:
         query = query.where(Order.advertiser_id == user.id)
-    # Admins see all (when my_orders=false)
+    # Admins see all (when no filter params set)
 
     if status:
         query = query.where(Order.status == status)
 
     # Count total (without selectinload for counting)
     count_query = select(Order)
-    if my_orders:
+    if booster_orders:
+        count_query = count_query.where(Order.booster_id == user.id)
+    elif my_orders:
         count_query = count_query.where(Order.customer_id == user.id)
     elif user.role == UserRole.CUSTOMER:
         count_query = count_query.where(Order.customer_id == user.id)

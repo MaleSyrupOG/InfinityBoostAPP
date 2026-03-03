@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { toast } from 'sonner'
 import { formatGold, BOOST_STEPS } from './shared/boosterHelpers'
+import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -11,6 +12,7 @@ import { SEO } from '../../components/SEO'
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
+  const earningsRate = useBoosterEarningsRate()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
@@ -18,13 +20,13 @@ export default function MyOrdersPage() {
   // Fetch booster's assigned orders (in_progress and completed)
   const { data: myOrdersInProgressData, isLoading: myOrdersInProgressLoading } = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
-    queryFn: () => ordersApi.list({ status: 'in_progress', my_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
     enabled,
   })
 
   const { data: myOrdersCompletedData, isLoading: myOrdersCompletedLoading } = useQuery({
     queryKey: ['booster-orders', 'completed'],
-    queryFn: () => ordersApi.list({ status: 'completed', my_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'completed', booster_orders: true }),
     enabled,
   })
 
@@ -141,7 +143,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          {formatGold(Math.floor(order.total_gold * 0.65))}
+                          {formatGold(calculatePayout(order.total_gold, earningsRate))}
                         </div>
                         <div className="text-xs text-gray-500">your cut</div>
                       </div>
@@ -177,7 +179,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          +{formatGold(Math.floor(order.total_gold * 0.65))}
+                          +{formatGold(calculatePayout(order.total_gold, earningsRate))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-green-500/20 text-green-400">
                           completed

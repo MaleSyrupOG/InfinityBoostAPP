@@ -36,13 +36,13 @@ function BoosterStatsBar() {
 
   const { data: inProgressData } = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
-    queryFn: () => ordersApi.list({ status: 'in_progress', my_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
     enabled,
   })
 
   const { data: completedData } = useQuery({
     queryKey: ['booster-orders', 'completed'],
-    queryFn: () => ordersApi.list({ status: 'completed', my_orders: true }),
+    queryFn: () => ordersApi.list({ status: 'completed', booster_orders: true }),
     enabled,
   })
 
