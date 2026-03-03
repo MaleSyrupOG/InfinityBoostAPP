@@ -1,0 +1,57 @@
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from 'recharts'
+import type { PerformanceTrendPoint } from '../../../services/api'
+import ChartTooltip from './ChartTooltip'
+
+interface EarningsTrendChartProps {
+  data: PerformanceTrendPoint[]
+}
+
+function renderValue(point: PerformanceTrendPoint) {
+  return { text: `${point.earnings.toLocaleString()}g`, color: 'text-green-400' }
+}
+
+function EarningsTrendChart({ data }: EarningsTrendChartProps) {
+  if (data.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-full text-gray-500 text-sm">
+        No earnings data
+      </div>
+    )
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" vertical={false} />
+        <XAxis
+          dataKey="period"
+          tick={{ fill: '#9CA3AF', fontSize: 11 }}
+          tickLine={false}
+          axisLine={false}
+        />
+        <YAxis
+          tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+          tick={{ fill: '#9CA3AF', fontSize: 11 }}
+          tickLine={false}
+          axisLine={false}
+        />
+        <Tooltip content={(props) => <ChartTooltip {...props} renderValue={renderValue} />} cursor={{ fill: 'rgba(52,211,153,0.1)' }} />
+        <Bar
+          dataKey="earnings"
+          fill="#34d399"
+          radius={[4, 4, 0, 0]}
+        />
+      </BarChart>
+    </ResponsiveContainer>
+  )
+}
+
+export default EarningsTrendChart

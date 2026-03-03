@@ -404,3 +404,38 @@ class BoosterPerformanceResponse(BaseModel):
     avg_response_time_minutes: float | None = None
     acceptance_rate: float | None = None
     recent_completions: list[RecentCompletionEntry]
+
+
+class PerformanceTrendPoint(BaseModel):
+    """A single data point in the performance trend chart."""
+    period: str
+    completions: int
+    avg_rating: float | None = None
+    avg_response_time_minutes: float | None = None
+    earnings: int
+
+
+class PeriodComparison(BaseModel):
+    """Percentage deltas comparing current period to previous equivalent period."""
+    completions_delta: float | None = None
+    rating_delta: float | None = None
+    response_time_delta: float | None = None
+    earnings_delta: float | None = None
+
+
+class PerformanceTrendsResponse(BaseModel):
+    """Historical trend data for booster performance dashboard."""
+    data: list[PerformanceTrendPoint]
+    comparison: PeriodComparison
+    start_date: str
+    end_date: str
+    granularity: str
+
+
+class BoosterPercentilesResponse(BaseModel):
+    """Booster percentile rankings relative to active peers."""
+    completions_percentile: float | None = None
+    rating_percentile: float | None = None
+    response_time_percentile: float | None = None
+    acceptance_rate_percentile: float | None = None
+    peer_count: int

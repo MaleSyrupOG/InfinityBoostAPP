@@ -165,6 +165,37 @@ export interface BoosterPerformance {
   recent_completions: RecentCompletion[]
 }
 
+export interface PerformanceTrendPoint {
+  period: string
+  completions: number
+  avg_rating: number | null
+  avg_response_time_minutes: number | null
+  earnings: number
+}
+
+export interface PeriodComparison {
+  completions_delta: number | null
+  rating_delta: number | null
+  response_time_delta: number | null
+  earnings_delta: number | null
+}
+
+export interface PerformanceTrendsResponse {
+  data: PerformanceTrendPoint[]
+  comparison: PeriodComparison
+  start_date: string
+  end_date: string
+  granularity: string
+}
+
+export interface BoosterPercentiles {
+  completions_percentile: number | null
+  rating_percentile: number | null
+  response_time_percentile: number | null
+  acceptance_rate_percentile: number | null
+  peer_count: number
+}
+
 export interface CreateOrderData {
   service_id?: string | null  // null for custom orders, omitted for bundle orders
   bundle_id?: string   // For bundle orders
@@ -221,4 +252,7 @@ export const ordersApi = {
   getMyEarnings: () => api.get<BoosterEarnings>('/orders/my-earnings'),
   // Performance metrics
   getMyPerformance: () => api.get<BoosterPerformance>('/orders/my-performance'),
+  getMyPerformanceTrends: (params?: { start_date?: string; end_date?: string; granularity?: 'week' | 'month' }) =>
+    api.get<PerformanceTrendsResponse>('/orders/my-performance/trends', { params }),
+  getMyPercentiles: () => api.get<BoosterPercentiles>('/orders/my-performance/percentiles'),
 }

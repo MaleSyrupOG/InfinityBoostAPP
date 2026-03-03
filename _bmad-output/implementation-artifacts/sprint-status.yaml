@@ -77,7 +77,7 @@ development_status:
   3-5-mark-orders-as-completed: done
   3-6-view-earnings-dashboard: done
   3-7-view-performance-metrics: done
-  3-8-detailed-performance-dashboards-with-historical-trends: backlog
+  3-8-detailed-performance-dashboards-with-historical-trends: done
   3-9-smart-order-recommendations: backlog
   3-10-role-based-matching-for-group-content: backlog
   epic-3-retrospective: optional

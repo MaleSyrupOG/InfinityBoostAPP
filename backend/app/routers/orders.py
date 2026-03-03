@@ -2,10 +2,10 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, case, select, or_, update
+from sqlalchemy import Float, and_, case, select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import math
 import httpx
 import random
@@ -36,6 +36,8 @@ from app.schemas.order import (
     QueueOrderResponse, AssignedOrderResponse,
     BoosterEarningsResponse, EarningsEntryResponse,
     BoosterPerformanceResponse, RecentCompletionEntry,
+    PerformanceTrendPoint, PeriodComparison, PerformanceTrendsResponse,
+    BoosterPercentilesResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
@@ -532,6 +534,270 @@ async def get_my_performance(
         avg_response_time_minutes=avg_response_minutes,
         acceptance_rate=acceptance_rate,
         recent_completions=recent_completions,
+    )
+
+
+def _compute_delta(current: float | int | None, previous: float | int | None) -> float | None:
+    """Compute percentage delta: (current - previous) / previous * 100.
+
+    Returns None if previous is zero/None or current is None.
+    """
+    if current is None or previous is None or previous == 0:
+        return None
+    return round((current - previous) / previous * 100, 1)
+
+
+@router.get("/my-performance/trends", response_model=PerformanceTrendsResponse)
+async def get_performance_trends(
+    start_date: date | None = None,
+    end_date: date | None = None,
+    granularity: str = Query("week"),
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get historical trend data for the current booster's performance.
+
+    Returns per-period aggregates (completions, avg rating, avg response time,
+    earnings) bucketed by week or month, plus comparison deltas vs the previous
+    equivalent period.
+    """
+    if granularity not in ("week", "month"):
+        raise HTTPException(422, "granularity must be 'week' or 'month'")
+
+    if end_date is None:
+        end_date = datetime.now(timezone.utc).date()
+    if start_date is None:
+        start_date = end_date - timedelta(weeks=12)
+
+    start_dt = datetime.combine(start_date, time.min)
+    end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
+
+    # Previous equivalent period for comparison
+    duration = end_date - start_date
+    prev_start_dt = datetime.combine(start_date - duration, time.min)
+
+    # Payout expression with NULL fallback (reuse /my-earnings formula)
+    payout_expr = func.coalesce(
+        OrderBooster.payout_amount,
+        func.floor(Order.total_gold * BOOSTER_EARNINGS_RATE / Order.required_boosters),
+    )
+
+    trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
+
+    # Query 1: Per-period trend data points
+    data_result = await db.execute(
+        select(
+            trunc_expr.label("period"),
+            func.count().label("completions"),
+            func.avg(Review.rating).label("avg_rating"),
+            func.avg(
+                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            func.sum(payout_expr).label("earnings"),
+        )
+        .select_from(OrderBooster)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == user.id))
+        .where(
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            OrderBooster.completed_at >= start_dt,
+            OrderBooster.completed_at < end_dt,
+        )
+        .group_by(trunc_expr)
+        .order_by(trunc_expr)
+    )
+
+    trend_points: list[PerformanceTrendPoint] = []
+    for row in data_result.all():
+        trend_points.append(PerformanceTrendPoint(
+            period=row.period.date().isoformat(),
+            completions=int(row.completions),
+            avg_rating=round(float(row.avg_rating), 1) if row.avg_rating is not None else None,
+            avg_response_time_minutes=round(float(row.avg_response_minutes), 1) if row.avg_response_minutes is not None else None,
+            earnings=int(row.earnings) if row.earnings is not None else 0,
+        ))
+
+    # Query 2: Aggregates for current + previous periods (comparison)
+    comp_result = await db.execute(
+        select(
+            case(
+                (OrderBooster.completed_at >= start_dt, "current"),
+                else_="previous",
+            ).label("period_type"),
+            func.count().label("completions"),
+            func.avg(Review.rating).label("avg_rating"),
+            func.avg(
+                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            func.sum(payout_expr).label("earnings"),
+        )
+        .select_from(OrderBooster)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == user.id))
+        .where(
+            OrderBooster.booster_id == user.id,
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            OrderBooster.completed_at >= prev_start_dt,
+            OrderBooster.completed_at < end_dt,
+        )
+        .group_by("period_type")
+    )
+
+    current_agg = {"completions": 0, "avg_rating": None, "avg_response_minutes": None, "earnings": 0}
+    prev_agg = {"completions": 0, "avg_rating": None, "avg_response_minutes": None, "earnings": 0}
+    for row in comp_result.all():
+        target = current_agg if row.period_type == "current" else prev_agg
+        target["completions"] = int(row.completions)
+        target["avg_rating"] = float(row.avg_rating) if row.avg_rating is not None else None
+        target["avg_response_minutes"] = float(row.avg_response_minutes) if row.avg_response_minutes is not None else None
+        target["earnings"] = int(row.earnings) if row.earnings is not None else 0
+
+    comparison = PeriodComparison(
+        completions_delta=_compute_delta(current_agg["completions"], prev_agg["completions"]),
+        rating_delta=_compute_delta(current_agg["avg_rating"], prev_agg["avg_rating"]),
+        response_time_delta=_compute_delta(current_agg["avg_response_minutes"], prev_agg["avg_response_minutes"]),
+        earnings_delta=_compute_delta(current_agg["earnings"], prev_agg["earnings"]),
+    )
+
+    return PerformanceTrendsResponse(
+        data=trend_points,
+        comparison=comparison,
+        start_date=start_date.isoformat(),
+        end_date=end_date.isoformat(),
+        granularity=granularity,
+    )
+
+
+@router.get("/my-performance/percentiles", response_model=BoosterPercentilesResponse)
+async def get_performance_percentiles(
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get the current booster's percentile rankings relative to all active peers.
+
+    Uses PERCENT_RANK() window functions across all boosters with at least 1
+    completed order. Returns percentile values (0.0-1.0) where 1.0 = best.
+    No individual booster data is exposed — only the requesting booster's own
+    percentile ranks and the total peer count.
+    """
+    # CTE: per-booster aggregates for boosters with >= 1 completion
+    booster_agg = (
+        select(
+            OrderBooster.booster_id,
+            func.count().label("completions"),
+            func.avg(
+                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+        )
+        .where(OrderBooster.status == OrderBoosterStatus.COMPLETED)
+        .group_by(OrderBooster.booster_id)
+        .having(func.count() >= 1)
+        .cte("booster_agg")
+    )
+
+    # CTE: per-booster rating averages
+    booster_ratings = (
+        select(
+            Review.booster_id,
+            func.avg(Review.rating).label("avg_rating"),
+        )
+        .join(Order, Review.order_id == Order.id)
+        .where(Order.status == OrderStatus.COMPLETED)
+        .group_by(Review.booster_id)
+        .cte("booster_ratings")
+    )
+
+    # CTE: per-booster acceptance rates
+    booster_acceptance = (
+        select(
+            OrderBooster.booster_id,
+            (
+                func.count().filter(
+                    OrderBooster.status.in_([
+                        OrderBoosterStatus.ACCEPTED,
+                        OrderBoosterStatus.ACTIVE,
+                        OrderBoosterStatus.COMPLETED,
+                    ])
+                ).cast(Float)
+                / func.count().filter(
+                    OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                ).cast(Float)
+            ).label("acceptance_rate"),
+        )
+        .group_by(OrderBooster.booster_id)
+        .having(func.count().filter(OrderBooster.status != OrderBoosterStatus.REASSIGNED) > 0)
+        .cte("booster_acceptance")
+    )
+
+    # Main query: compute PERCENT_RANK for the target booster across all peers
+    ranked = (
+        select(
+            booster_agg.c.booster_id,
+            booster_agg.c.completions,
+            booster_agg.c.avg_response_minutes,
+            booster_ratings.c.avg_rating,
+            booster_acceptance.c.acceptance_rate,
+            func.percent_rank().over(
+                order_by=booster_agg.c.completions.asc()
+            ).label("completions_pctile"),
+            func.percent_rank().over(
+                order_by=booster_ratings.c.avg_rating.asc().nulls_first()
+            ).label("rating_pctile"),
+            # Response time: lower is better, so ORDER BY DESC (fastest = highest rank)
+            func.percent_rank().over(
+                order_by=booster_agg.c.avg_response_minutes.desc().nulls_first()
+            ).label("response_time_pctile"),
+            func.percent_rank().over(
+                order_by=booster_acceptance.c.acceptance_rate.asc().nulls_first()
+            ).label("acceptance_rate_pctile"),
+        )
+        .select_from(booster_agg)
+        .outerjoin(booster_ratings, booster_agg.c.booster_id == booster_ratings.c.booster_id)
+        .outerjoin(booster_acceptance, booster_agg.c.booster_id == booster_acceptance.c.booster_id)
+    ).subquery("ranked")
+
+    # Get total peer count
+    peer_count_result = await db.execute(
+        select(func.count()).select_from(booster_agg)
+    )
+    peer_count = int(peer_count_result.scalar_one())
+
+    if peer_count == 0:
+        return BoosterPercentilesResponse(peer_count=0)
+
+    # Single booster edge case: PERCENT_RANK returns 0.0 for 1 row; override to 1.0
+    if peer_count == 1:
+        # Check if the single booster is the requesting user
+        single_check = await db.execute(
+            select(booster_agg.c.booster_id).limit(1)
+        )
+        single_id = single_check.scalar_one_or_none()
+        if single_id == user.id:
+            return BoosterPercentilesResponse(
+                completions_percentile=1.0,
+                rating_percentile=1.0,
+                response_time_percentile=1.0,
+                acceptance_rate_percentile=1.0,
+                peer_count=1,
+            )
+        return BoosterPercentilesResponse(peer_count=1)
+
+    # Fetch the requesting booster's percentile row
+    result = await db.execute(
+        select(ranked).where(ranked.c.booster_id == user.id)
+    )
+    row = result.one_or_none()
+
+    if row is None:
+        return BoosterPercentilesResponse(peer_count=peer_count)
+
+    return BoosterPercentilesResponse(
+        completions_percentile=round(float(row.completions_pctile), 3) if row.completions_pctile is not None else None,
+        rating_percentile=round(float(row.rating_pctile), 3) if row.rating_pctile is not None else None,
+        response_time_percentile=round(float(row.response_time_pctile), 3) if row.response_time_pctile is not None else None,
+        acceptance_rate_percentile=round(float(row.acceptance_rate_pctile), 3) if row.acceptance_rate_pctile is not None else None,
+        peer_count=peer_count,
     )
 
 
