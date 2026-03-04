@@ -1,0 +1,32 @@
+## Interface: 120000
+## Title: OblivionAdTools |TInterface\Addons\OblivionAdTools\media\OblivionNew:0|t 
+## Notes: Includes several tools to make common operations for Oblivion members easier.
+## Author: Honorax
+## Version: 6.0.0
+## OptionalDeps: LibStub, CallbackHandler-1.0, Ace3
+## IconTexture: Interface\AddOns\OblivionAdTools\media\OblivionNew.tga
+## SavedVariables: OblivionAdToolsDB , OblivionMacrosDB
+## OptionalDeps: Ace3, LibDataBroker-1.1, LibDBIcon-1.0
+
+
+libs\LibStub\LibStub.lua
+libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+
+embeds.xml
+
+libs\StdUi\StdUi.xml
+libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+libs\LibUIDropDownMenu\LibUIDropDownMenu.lua
+libs\LibDeflate\LibDeflate.lua
+libs\LibSerialize\lib.xml
+
+OblivionAdTools.lua
+modules\OblivionMailSender.lua
+modules\OblivionMailLogViewer.lua
+modules\OblivionBuyerWhisperer.lua
+modules\OblivionGroupInviter.lua
+modules\OblivionTradeLogViewer.lua
+modules\OblivionMacros.lua
+modules\OblivionCurrentRealm.lua
+modules\OblivionGoldPanel.lua

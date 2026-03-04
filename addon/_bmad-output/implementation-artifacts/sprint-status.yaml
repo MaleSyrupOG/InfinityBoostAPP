@@ -1,0 +1,103 @@
+# generated: 2026-03-04
+# project: InfinityBoost Tools (WoW Addon)
+# project_key: IBTOOL
+# tracking_system: file-system
+# story_location: addon/_bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Epic Status Transitions:
+#   - backlog → in-progress: Automatically when first story is created (via create-story)
+#   - in-progress → done: Manually when all stories reach 'done' status
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - SM typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+
+generated: 2026-03-04
+project: InfinityBoost Tools (WoW Addon)
+project_key: IBTOOL
+tracking_system: file-system
+story_location: addon/_bmad-output/implementation-artifacts
+
+development_status:
+  # Epic 0: Core & Scaffolding
+  epic-0: done
+  0-1-toc-and-file-structure: done
+  0-2-core-addon-init: done
+  0-3-bindings-xml: done
+  0-4-media-assets: done
+
+  # Epic 1: Macro System (IBMacros)
+  epic-1: in-progress
+  1-1-data-model-and-macro-persistence: done
+  1-2-variable-interpolation-engine: review
+  1-3-predefined-infinityboost-variables: backlog
+  1-4-secureactionbutton-and-keybind: backlog
+  1-5-visual-cooldown-system: backlog
+  1-6-macro-rotation: backlog
+  1-7-multi-channel-simultaneous-sending: backlog
+  1-8-real-time-preview: backlog
+  1-9-ui-main-macro-window: backlog
+  1-10-ui-macro-editor: backlog
+  1-11-bnet-macro-sync: backlog
+  1-12-import-export-macros: backlog
+  1-13-usage-statistics: backlog
+
+  # Epic 2: Group Inviter (IBGroupInviter)
+  epic-2: backlog
+  2-1-inviter-data-model: backlog
+  2-2-sequential-invitation-engine: backlog
+  2-3-ui-invitation-window: backlog
+  2-4-gold-formatting-in-invites: backlog
+
+  # Epic 3: Buyer Whisperer (IBBuyerWhisperer)
+  epic-3: backlog
+  3-1-buyer-input-and-parsing: backlog
+  3-2-sequential-whisper-engine: backlog
+  3-3-ui-whisper-window: backlog
+
+  # Epic 4: Mail Sender (IBMailSender)
+  epic-4: backlog
+  4-1-mail-input-and-parsing: backlog
+  4-2-sequential-mail-sending-engine: backlog
+  4-3-ui-mail-sender-window: backlog
+
+  # Epic 5: Mail Log (IBMailLog)
+  epic-5: backlog
+  5-1-mail-event-capture: backlog
+  5-2-ui-mail-log-viewer: backlog
+
+  # Epic 6: Trade Log (IBTradeLog)
+  epic-6: backlog
+  6-1-trade-event-capture: backlog
+  6-2-ui-trade-log-viewer: backlog
+
+  # Epic 7: Gold Panel (IBGoldPanel)
+  epic-7: backlog
+  7-1-current-gold-display: backlog
+
+  # Epic 8: Quality of Life (Future)
+  epic-8: backlog
+  8-1-macro-templates-library: backlog
+  8-2-discord-bot-integration: backlog
+  8-3-advanced-statistics-dashboard: backlog

@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="Run Macro" header="Oblivion Tools" category="ADDONS">
+    OblivionMacros_RunMainMacroAsli()
+  </Binding>
+</Bindings>
