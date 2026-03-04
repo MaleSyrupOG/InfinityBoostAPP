@@ -34,7 +34,7 @@ from app.models.order import (
 )
 from app.models.service import Service, ServiceCategory
 from app.models.user import User, UserRole
-from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService, calculate_payout_per_booster
+from app.services.assembly_service import ASSEMBLY_TIMEOUT_MINUTES, AssemblyService, calculate_payout_per_booster, estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -1527,9 +1527,11 @@ class TestEnrichedInviteEndpoint:
             test_app, order.order_number, [b1.discord_id],
         )
         assert status == 200, body
-        expected_payout = calculate_payout_per_booster(total_gold, required)
+        from app.config import get_settings
+        rate_bp = get_settings().booster_earnings_rate_bp
+        expected_payout = estimate_payout_per_booster(total_gold, required, rate_bp)
         assert body["invited"][0]["payout_per_booster"] == expected_payout
-        # Verify integer math: floor((100000 * 0.65) / 4) = floor(16250.0) = 16250
+        # Verify integer math: 100000 * 6500 // 10000 // 4 = 65000 // 4 = 16250
         assert expected_payout == 16250
 
     async def test_invite_response_includes_order_context(
@@ -1778,7 +1780,8 @@ class TestAcceptDeclineEnhanced:
         assert body["role"] == "tank"
         assert body["filled_slots"] == 1
         assert body["required_boosters"] == 2
-        assert body["payout_per_booster"] == calculate_payout_per_booster(100000, 2)
+        from app.config import get_settings
+        assert body["payout_per_booster"] == estimate_payout_per_booster(100000, 2, get_settings().booster_earnings_rate_bp)
         assert body["service_name"] == test_service.name
         assert "role_breakdown" in body
         assert body["role_breakdown"]["tank"]["filled"] == 1

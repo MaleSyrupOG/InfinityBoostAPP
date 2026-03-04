@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 
@@ -46,6 +47,9 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_public_key: str = ""
     vapid_claims_email: str = "admin@infinityboost.me"
+
+    # Payout
+    booster_earnings_rate_bp: int = Field(default=6500, ge=1, le=10000)  # Basis points: 6500 = 65.00%
 
     # ngrok domain (for public access)
     ngrok_domain: str = ""

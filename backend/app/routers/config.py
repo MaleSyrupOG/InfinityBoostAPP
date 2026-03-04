@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from app.services.assembly_service import BOOSTER_EARNINGS_RATE
+from app.config import get_settings
 
 router = APIRouter(prefix="/config", tags=["Config"])
 
@@ -16,6 +16,7 @@ class PublicConfigResponse(BaseModel):
 @router.get("", response_model=PublicConfigResponse)
 async def get_public_config() -> PublicConfigResponse:
     """Return public configuration values. No authentication required."""
+    settings = get_settings()
     return PublicConfigResponse(
-        booster_earnings_rate=BOOSTER_EARNINGS_RATE,
+        booster_earnings_rate=settings.booster_earnings_rate_bp / 10000,
     )

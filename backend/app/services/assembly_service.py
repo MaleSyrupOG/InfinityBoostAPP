@@ -1,5 +1,4 @@
 """Group assembly state machine for multi-booster orders."""
-import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import TypedDict
@@ -16,6 +15,7 @@ from app.models.order import (
     OrderStatus,
     _utc_now_naive,
 )
+from app.config import get_settings
 from app.models.user import User
 
 
@@ -44,12 +44,49 @@ class RoleBreakdownEntry(TypedDict):
 
 ASSEMBLY_TIMEOUT_MINUTES: int = 60
 INVITATION_TIMEOUT_MINUTES: int = 30
-BOOSTER_EARNINGS_RATE: float = 0.65
 
 
-def calculate_payout_per_booster(total_gold: int, num_boosters: int) -> int:
-    """Calculate equal payout per booster.  Remainder stays with platform."""
-    return math.floor((total_gold * BOOSTER_EARNINGS_RATE) / num_boosters)
+def calculate_payout_per_booster(total_gold: int, num_boosters: int, rate_bp: int) -> int:
+    """Calculate equal payout per booster using integer arithmetic.
+
+    Formula: total_gold * rate_bp // 10000 // num_boosters
+    Remainder stays with the platform.
+
+    Args:
+        total_gold: Total gold amount for the order (must be > 0).
+        num_boosters: Number of boosters splitting the payout (must be > 0).
+        rate_bp: Earnings rate in basis points (6500 = 65.00%, must be > 0).
+
+    Returns:
+        Integer gold payout per booster.
+
+    Raises:
+        ValueError: If any input is <= 0 or if the computed payout is zero.
+    """
+    if total_gold <= 0:
+        raise ValueError(f"total_gold must be positive, got {total_gold}")
+    if num_boosters <= 0:
+        raise ValueError(f"num_boosters must be positive, got {num_boosters}")
+    if rate_bp <= 0:
+        raise ValueError(f"rate_bp must be positive, got {rate_bp}")
+    payout = total_gold * rate_bp // 10000 // num_boosters
+    if payout <= 0:
+        raise ValueError(
+            f"Computed payout is zero (total_gold={total_gold}, rate_bp={rate_bp}, "
+            f"num_boosters={num_boosters}) — order gold too small for this rate"
+        )
+    return payout
+
+
+def estimate_payout_per_booster(total_gold: int, num_boosters: int, rate_bp: int) -> int:
+    """Non-raising payout estimate for display and preview use.
+
+    Same formula as calculate_payout_per_booster but returns 0 instead of
+    raising ValueError for invalid inputs or zero results.
+    """
+    if total_gold <= 0 or num_boosters <= 0 or rate_bp <= 0:
+        return 0
+    return total_gold * rate_bp // 10000 // num_boosters
 
 
 class AssemblyService:
@@ -500,7 +537,8 @@ class AssemblyService:
 
         # Lock payout amounts for all ACTIVE boosters at order start time
         payout_per_booster = calculate_payout_per_booster(
-            order.total_gold, order.required_boosters
+            order.total_gold, order.required_boosters,
+            get_settings().booster_earnings_rate_bp,
         )
         await db.execute(
             update(OrderBooster)

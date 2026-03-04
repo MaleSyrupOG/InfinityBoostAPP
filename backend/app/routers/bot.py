@@ -20,8 +20,7 @@ from app.services.assembly_service import (
     InvalidStateError,
     RoleCapacityError,
     assembly_service,
-    calculate_payout_per_booster,
-    BOOSTER_EARNINGS_RATE,
+    estimate_payout_per_booster,
     INVITATION_TIMEOUT_MINUTES,
 )
 from sqlalchemy.orm import selectinload, joinedload
@@ -1049,7 +1048,7 @@ async def get_booster_orders(
             "character_realm": order.character_realm,
             "region": order.region.value,
             "total_gold": order.total_gold,
-            "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE) if order.total_gold else 0,
+            "booster_earnings": estimate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp),
             "customer_discord_id": customer.discord_id if customer else None,
             "customer_name": customer.discord_username if customer else "Unknown",
             "created_at": order.created_at.isoformat()
@@ -1112,7 +1111,7 @@ async def bot_start_roll(
         "roll_ends_at": order.roll_ends_at.isoformat(),
         "service_name": service_name,
         "total_gold": order.total_gold,
-        "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE)
+        "booster_earnings": estimate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp),
     }
 
 
@@ -1400,7 +1399,7 @@ async def bot_get_rolling_orders(
             "order_number": order.order_number,
             "service_name": service_name,
             "total_gold": order.total_gold,
-            "booster_earnings": int(order.total_gold * BOOSTER_EARNINGS_RATE),
+            "booster_earnings": estimate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp),
             "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
             "roll_count": roll_count,
             "region": order.region.value
@@ -1630,8 +1629,9 @@ async def bot_invite_boosters(
                     role_fill_counts[role_key] += 1
 
     # Calculate payout estimate
-    payout_per_booster = calculate_payout_per_booster(
-        order.total_gold, order.required_boosters
+    payout_per_booster = estimate_payout_per_booster(
+        order.total_gold, order.required_boosters,
+        get_settings().booster_earnings_rate_bp,
     )
 
     invited: list[dict] = []
@@ -1871,8 +1871,9 @@ async def bot_accept_invitation(
         "role": ob.role.value,
         "filled_slots": filled_slots,
         "required_boosters": order.required_boosters,
-        "payout_per_booster": calculate_payout_per_booster(
-            order.total_gold, order.required_boosters
+        "payout_per_booster": estimate_payout_per_booster(
+            order.total_gold, order.required_boosters,
+            get_settings().booster_earnings_rate_bp,
         ),
         "service_name": service_name,
         "role_breakdown": role_breakdown,

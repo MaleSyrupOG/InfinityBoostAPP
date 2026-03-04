@@ -15,13 +15,10 @@ All tests run against the real PostgreSQL test database via SSH tunnel.
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import timedelta
 
-import httpx
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
 
 from app.models.order import (
@@ -47,15 +44,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 # ---------------------------------------------------------------------------
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def bot_client(test_app):
-    """HTTP client with bot API key for /bot/ endpoints."""
-    transport = httpx.ASGITransport(app=test_app)
-    headers = {"X-Bot-Key": os.getenv("BOT_API_KEY", "bot-secret-key")}
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://localhost", headers=headers
-    ) as c:
-        yield c
+# bot_client fixture is defined in conftest.py (uses get_settings().bot_api_key)
 
 
 # ---------------------------------------------------------------------------

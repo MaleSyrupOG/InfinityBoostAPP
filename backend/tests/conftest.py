@@ -352,3 +352,15 @@ async def admin_client(test_app, admin_token):
         transport=transport, base_url="http://localhost", headers=headers
     ) as c:
         yield c
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def bot_client(test_app):
+    """Async HTTP client with bot API key for /bot/ endpoints."""
+    from app.config import get_settings
+    transport = httpx.ASGITransport(app=test_app)
+    headers = {"X-Bot-Key": get_settings().bot_api_key}
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers=headers
+    ) as c:
+        yield c

@@ -83,18 +83,18 @@ development_status:
   epic-3-retrospective: done
 
   # Epic 4: Multi-Booster Team Assembly
-  epic-4: in-progress
+  epic-4: done
   4-1-admin-create-multi-booster-orders: done
   4-2-track-assembly-state: done
   4-3-dm-invitations-with-role-and-payout-details: done
   4-4-accept-or-decline-multi-booster-invitations-via-persistent-dm-buttons: done
   4-5-real-time-group-composition-status: done
   4-6-assembly-edge-case-handling: done
-  epic-4-retrospective: optional
+  epic-4-retrospective: done
 
   # Epic 5: Payment & Payout Management
-  epic-5: backlog
-  5-1-calculate-booster-payouts-at-earnings-rate: backlog
+  epic-5: in-progress
+  5-1-calculate-booster-payouts-at-earnings-rate: done
   5-2-admin-initiate-payouts-with-verification-codes: backlog
   5-3-booster-confirm-payout-receipt: backlog
   5-4-payment-status-lifecycle-tracking: backlog

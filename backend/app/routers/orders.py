@@ -3,10 +3,10 @@ import logging
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Float, and_, case, select, or_, update
+from sqlalchemy.sql.expression import literal
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import date, datetime, time, timedelta, timezone
-import math
 import httpx
 import random
 import secrets
@@ -45,7 +45,7 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assembly_service import assembly_service as _assembly_svc, calculate_payout_per_booster, BOOSTER_EARNINGS_RATE, INVITATION_TIMEOUT_MINUTES
+from app.services.assembly_service import assembly_service as _assembly_svc, calculate_payout_per_booster, estimate_payout_per_booster, INVITATION_TIMEOUT_MINUTES
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -277,8 +277,9 @@ def _build_queue_fields(order: Order) -> dict:
     """Build the common field dict shared by QueueOrderResponse and
     RecommendedOrderResponse.  Caller can merge additional fields."""
     svc = order.service
-    payout = math.floor(
-        (order.total_gold * BOOSTER_EARNINGS_RATE) / max(order.required_boosters, 1)
+    payout = estimate_payout_per_booster(
+        order.total_gold, max(order.required_boosters, 1),
+        get_settings().booster_earnings_rate_bp,
     )
 
     # Effective role template: override takes precedence over service default
@@ -379,7 +380,7 @@ async def get_assigned_orders(
              if ob.booster_id == user.id and ob.status == OrderBoosterStatus.INVITED),
             None,
         )
-        payout = calculate_payout_per_booster(order.total_gold, order.required_boosters) if ob else 0
+        payout = estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp) if ob else 0
 
         responses.append(
             AssignedOrderResponse(
@@ -423,9 +424,10 @@ async def get_my_earnings(
     ]
 
     # SQL expression for payout with NULL fallback
+    settings = get_settings()
     payout_expr = func.coalesce(
         OrderBooster.payout_amount,
-        func.floor(Order.total_gold * BOOSTER_EARNINGS_RATE / Order.required_boosters),
+        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / Order.required_boosters),
     )
 
     # SQL-level aggregation — avoids loading all rows into Python memory
@@ -462,7 +464,7 @@ async def get_my_earnings(
     for ob, order, service in entries_result.all():
         amount = ob.payout_amount
         if amount is None:
-            amount = calculate_payout_per_booster(order.total_gold, order.required_boosters)
+            amount = estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp)
 
         if ob.payment_status == PaymentStatus.PAID:
             status_label = "confirmed"
@@ -632,9 +634,10 @@ async def get_performance_trends(
     prev_start_dt = datetime.combine(start_date - duration, time.min)
 
     # Payout expression with NULL fallback (reuse /my-earnings formula)
+    settings = get_settings()
     payout_expr = func.coalesce(
         OrderBooster.payout_amount,
-        func.floor(Order.total_gold * BOOSTER_EARNINGS_RATE / Order.required_boosters),
+        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / Order.required_boosters),
     )
 
     trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
@@ -1296,7 +1299,7 @@ async def update_order(
 
             # Populate payout_amount for single-booster orders (no assembly flow)
             if order.required_boosters == 1:
-                payout_amount = calculate_payout_per_booster(order.total_gold, 1)
+                payout_amount = calculate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
                 await db.execute(
                     update(OrderBooster)
                     .where(
@@ -1431,7 +1434,7 @@ async def complete_order(
 
     # Populate payout_amount for single-booster orders (no assembly flow)
     if order.required_boosters == 1:
-        payout_amount = calculate_payout_per_booster(order.total_gold, 1)
+        payout_amount = calculate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
         await db.execute(
             update(OrderBooster)
             .where(
@@ -1843,7 +1846,7 @@ async def end_roll(
                 "booster_id": booster_assigned_id,
                 "service_name": service_name,
                 "total_gold": order_total_gold,
-                "payout_amount": calculate_payout_per_booster(order_total_gold, order_required_boosters),
+                "payout_amount": calculate_payout_per_booster(order_total_gold, order_required_boosters, get_settings().booster_earnings_rate_bp),
                 "invitation_expires_at": ob_expires_at.isoformat() if ob_expires_at else None,
             }
         }, booster_assigned_id)
@@ -1905,7 +1908,7 @@ async def accept_assignment(
     # Transition OrderBooster to ACTIVE and lock payout
     order_booster.status = OrderBoosterStatus.ACTIVE
     order_booster.accepted_at = _utc_now_naive()
-    order_booster.payout_amount = calculate_payout_per_booster(order.total_gold, order.required_boosters)
+    order_booster.payout_amount = calculate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp)
 
     # Transition order to IN_PROGRESS
     await execute_status_transition(

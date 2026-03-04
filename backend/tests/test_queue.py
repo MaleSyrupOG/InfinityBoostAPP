@@ -5,15 +5,15 @@ Tests the queue endpoint against the real PostgreSQL test database.
 
 from __future__ import annotations
 
-import math
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 
+from app.config import get_settings
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.user import User
-from app.services.assembly_service import BOOSTER_EARNINGS_RATE
+from app.services.assembly_service import estimate_payout_per_booster
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -107,7 +107,8 @@ class TestQueueEndpoint:
         assert match is not None
         assert match["service_name"] == test_service.name
         assert match["estimated_minutes"] == test_service.estimated_minutes
-        expected_payout = math.floor(100000 * BOOSTER_EARNINGS_RATE)
+        rate_bp = get_settings().booster_earnings_rate_bp
+        expected_payout = estimate_payout_per_booster(100000, 1, rate_bp)
         assert match["payout_gold"] == expected_payout
 
     async def test_payout_gold_multi_booster(
@@ -125,7 +126,8 @@ class TestQueueEndpoint:
 
         match = next((o for o in resp.json() if o["id"] == str(order.id)), None)
         assert match is not None
-        expected_payout = math.floor((100000 * BOOSTER_EARNINGS_RATE) / 4)
+        rate_bp = get_settings().booster_earnings_rate_bp
+        expected_payout = estimate_payout_per_booster(100000, 4, rate_bp)
         assert match["payout_gold"] == expected_payout
 
     async def test_rolling_orders_excluded(

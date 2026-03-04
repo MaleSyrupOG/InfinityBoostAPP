@@ -31,7 +31,7 @@ from app.utils.code_generation import generate_payment_code
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered, notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
-from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, BOOSTER_EARNINGS_RATE, ASSEMBLY_TIMEOUT_MINUTES, calculate_payout_per_booster
+from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
 from app.websocket import manager
 
 _settings = get_settings()
@@ -235,7 +235,7 @@ async def create_admin_order(
     await db.refresh(order)
 
     # Calculate payout preview
-    payout = calculate_payout_per_booster(data.total_gold, data.required_boosters)
+    payout = estimate_payout_per_booster(data.total_gold, data.required_boosters, get_settings().booster_earnings_rate_bp)
 
     # WebSocket broadcast
     try:
@@ -745,9 +745,10 @@ async def get_booster_earnings(
             continue
 
         service = order.service
-        # Use stored payout_amount, fall back to calculation
-        booster_earnings = ob.payout_amount or calculate_payout_per_booster(
-            order.total_gold, order.required_boosters
+        # Use stored payout_amount, fall back to estimate
+        booster_earnings = ob.payout_amount or estimate_payout_per_booster(
+            order.total_gold, order.required_boosters,
+            get_settings().booster_earnings_rate_bp,
         )
         paid_out = payout_map.get(order.id, 0)
         # Split payout proportionally among boosters on this order
@@ -798,7 +799,7 @@ async def get_booster_earnings(
             continue
 
         service = order.service
-        booster_earnings = int(order.gold_paid * BOOSTER_EARNINGS_RATE)
+        booster_earnings = estimate_payout_per_booster(order.gold_paid, 1, get_settings().booster_earnings_rate_bp)
         paid_out = payout_map.get(order.id, 0)
         unpaid = booster_earnings - paid_out
 

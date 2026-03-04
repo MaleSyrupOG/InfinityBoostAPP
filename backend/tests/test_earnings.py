@@ -313,7 +313,8 @@ class TestBoosterEarnings:
         )
         await db_session.commit()
 
-        expected_fallback = calculate_payout_per_booster(100000, 1)
+        from app.config import get_settings
+        expected_fallback = calculate_payout_per_booster(100000, 1, get_settings().booster_earnings_rate_bp)
 
         resp = await booster2_client.get("/orders/my-earnings")
         assert resp.status_code == 200
@@ -398,3 +399,39 @@ class TestBoosterEarnings:
         """No auth token returns 401."""
         resp = await client.get("/orders/my-earnings")
         assert resp.status_code == 401
+
+    async def test_earnings_use_integer_arithmetic(
+        self, booster_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Earnings endpoint returns values matching integer basis-point formula."""
+        from app.config import get_settings
+
+        total_gold = 99999
+        rate_bp = get_settings().booster_earnings_rate_bp
+        expected = total_gold * rate_bp // 10000
+
+        await _create_order_with_booster(
+            db_session, customer_user.id, booster_user.id, test_service.id,
+            payout_amount=expected, total_gold=total_gold,
+        )
+        await db_session.commit()
+
+        resp = await booster_client.get("/orders/my-earnings")
+        assert resp.status_code == 200
+        entries = resp.json()["recent_entries"]
+        amounts = [e["gold_amount"] for e in entries]
+        assert expected in amounts
+
+
+class TestConfigEndpoint:
+    """GET /config endpoint — returns public config values."""
+
+    async def test_config_returns_rate_from_settings(self, client):
+        """Config endpoint returns float rate derived from basis points."""
+        from app.config import get_settings
+
+        resp = await client.get("/config")
+        assert resp.status_code == 200
+        body = resp.json()
+        expected_float = get_settings().booster_earnings_rate_bp / 10000
+        assert body["booster_earnings_rate"] == expected_float

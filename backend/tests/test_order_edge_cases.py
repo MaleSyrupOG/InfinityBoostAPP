@@ -215,7 +215,7 @@ class TestOptimisticConcurrency:
         )
         await db_session.commit()
 
-        resp = await admin_client.get("/admin/orders")
+        resp = await admin_client.get("/orders")
         assert resp.status_code == 200
         orders = resp.json().get("orders", [])
         matching = [o for o in orders if o["id"] == str(order.id)]

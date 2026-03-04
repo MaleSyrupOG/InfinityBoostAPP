@@ -63,8 +63,7 @@ async def log_audit_event(
     )
 
     db.add(audit_entry)
-    await db.commit()
-    await db.refresh(audit_entry)
+    await db.flush()
 
     return audit_entry
 
