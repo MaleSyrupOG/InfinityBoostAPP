@@ -12,6 +12,23 @@ export interface AdvertiserPayment {
   is_expired: boolean
 }
 
+export interface PayoutQueueItem {
+  booster_id: string
+  booster_name: string
+  booster_discord_id: string
+  total_unpaid_gold: number
+  order_count: number
+  unpaid_orders: { order_id: string; order_number: string; payout_amount: number; completed_at: string | null }[]
+}
+
+export interface BulkInitiateResult {
+  booster_id: string
+  success: boolean
+  payment_id: string | null
+  payment_code: string | null
+  error: string | null
+}
+
 export const boosterPaymentsApi = {
   // Admin endpoints
   initiate: (data: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }) =>
@@ -24,6 +41,10 @@ export const boosterPaymentsApi = {
     api.post(`/booster-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; booster_id?: string; page?: number; page_size?: number }) =>
     api.get('/booster-payments', { params }),
+  getPayoutQueue: () =>
+    api.get<{ queue: PayoutQueueItem[] }>('/booster-payments/queue'),
+  initiateBulk: (items: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
+    api.post<{ results: BulkInitiateResult[] }>('/booster-payments/initiate-bulk', { items }),
 
   // Booster endpoints
   getMyPayments: () => api.get('/booster-payments/my-payments'),

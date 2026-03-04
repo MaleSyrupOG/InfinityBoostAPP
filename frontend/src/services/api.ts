@@ -44,7 +44,7 @@ export type { Notification } from './api/notifications'
 
 // Payments
 export { boosterPaymentsApi, advertiserPaymentsApi } from './api/payments'
-export type { AdvertiserPayment } from './api/payments'
+export type { AdvertiserPayment, PayoutQueueItem, BulkInitiateResult } from './api/payments'
 
 // Applications
 export { boosterApplicationsApi, advertiserApplicationsApi } from './api/applications'

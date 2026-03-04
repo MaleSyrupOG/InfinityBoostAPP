@@ -95,7 +95,7 @@ development_status:
   # Epic 5: Payment & Payout Management
   epic-5: in-progress
   5-1-calculate-booster-payouts-at-earnings-rate: done
-  5-2-admin-initiate-payouts-with-verification-codes: backlog
+  5-2-admin-initiate-payouts-with-verification-codes: done
   5-3-booster-confirm-payout-receipt: backlog
   5-4-payment-status-lifecycle-tracking: backlog
   5-5-payment-edge-case-handling: backlog

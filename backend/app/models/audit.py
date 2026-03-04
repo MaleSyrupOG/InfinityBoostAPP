@@ -79,6 +79,11 @@ class AuditAction(str, enum.Enum):
     PARTIAL_APPROVE = "partial_approve"
     EXTEND_TIMEOUT = "extend_timeout"
 
+    # Payout actions
+    PAYOUT_INITIATED = "payout_initiated"
+    PAYOUT_SENT = "payout_sent"
+    PAYOUT_CANCELLED = "payout_cancelled"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

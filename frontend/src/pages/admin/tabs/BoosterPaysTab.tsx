@@ -4,7 +4,8 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, boosterPaymentsApi, api } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { formatDate, formatGold } from '../../../utils/admin'
-import { Copy, Check } from 'lucide-react'
+import { Copy, Check, Send } from 'lucide-react'
+import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -111,6 +112,10 @@ export default function BoosterPaysTab() {
   const [paymentCodeCopied, setPaymentCodeCopied] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState<PaymentRow | null>(null)
 
+  // Payout queue state
+  const [selectedQueueIds, setSelectedQueueIds] = useState<Set<string>>(new Set())
+  const [bulkResults, setBulkResults] = useState<BulkInitiateResult[] | null>(null)
+
   // Date range filters
   const [earningsDateRange, setEarningsDateRange] = useState<DateRange>({ from: null, to: null, preset: 'All time' })
   const [paymentsDateRange, setPaymentsDateRange] = useState<DateRange>({ from: null, to: null, preset: 'All time' })
@@ -130,6 +135,14 @@ export default function BoosterPaysTab() {
     queryFn: () => boosterPaymentsApi.list({ page_size: 50 }),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+
+  const { data: payoutQueueData, isLoading: queueLoading } = useQuery({
+    queryKey: ['admin-payout-queue'],
+    queryFn: () => boosterPaymentsApi.getPayoutQueue(),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
+  const payoutQueue: PayoutQueueItem[] = payoutQueueData?.data?.queue ?? []
 
   const earningsData: EarningsResponse | undefined = boosterEarningsData?.data
 
@@ -197,6 +210,24 @@ export default function BoosterPaysTab() {
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Cancel failed', message: error.message })
+    },
+  })
+
+  const bulkInitiateMutation = useMutation({
+    mutationFn: (items: { booster_id: string; amount: number; order_ids: string[] }[]) =>
+      boosterPaymentsApi.initiateBulk(items),
+    onSuccess: (response) => {
+      const results = response.data.results
+      setBulkResults(results)
+      const successCount = results.filter((r) => r.success).length
+      addToast({ type: 'success', title: `${successCount} payout(s) initiated` })
+      setSelectedQueueIds(new Set())
+      queryClient.invalidateQueries({ queryKey: ['admin-payout-queue'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-payments'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Bulk initiation failed', message: error.message })
     },
   })
 
@@ -520,6 +551,142 @@ export default function BoosterPaysTab() {
             <div className="text-xs text-gray-400 uppercase tracking-wider">Pending Payouts</div>
             <div className="text-xl font-bold text-yellow-400 mt-1">{pendingPayments}</div>
           </div>
+        </div>
+
+        {/* Payout Queue */}
+        <div className="card p-4 sm:p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg sm:text-xl font-bold">Payout Queue</h2>
+            {selectedQueueIds.size > 0 && (
+              <button
+                onClick={() => {
+                  const items = payoutQueue
+                    .filter((q) => selectedQueueIds.has(q.booster_id))
+                    .map((q) => ({
+                      booster_id: q.booster_id,
+                      amount: q.total_unpaid_gold,
+                      order_ids: q.unpaid_orders.map((o) => o.order_id),
+                    }))
+                  bulkInitiateMutation.mutate(items)
+                }}
+                disabled={bulkInitiateMutation.isPending}
+                className="flex items-center gap-2 bg-green-600 hover:bg-green-700 px-4 py-2 rounded text-sm font-medium disabled:opacity-50 transition-colors"
+              >
+                <Send size={14} />
+                {bulkInitiateMutation.isPending ? 'Initiating...' : `Initiate Selected (${selectedQueueIds.size})`}
+              </button>
+            )}
+          </div>
+
+          {queueLoading ? (
+            <div className="animate-pulse space-y-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-12 bg-wow-accent/50 rounded" />
+              ))}
+            </div>
+          ) : payoutQueue.length === 0 ? (
+            <p className="text-gray-400 text-center py-6">No unpaid completed orders in the queue</p>
+          ) : (
+            <>
+              <div className="mb-2">
+                <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedQueueIds.size === payoutQueue.length && payoutQueue.length > 0}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedQueueIds(new Set(payoutQueue.map((q) => q.booster_id)))
+                      } else {
+                        setSelectedQueueIds(new Set())
+                      }
+                    }}
+                    className="rounded border-gray-600 bg-wow-accent"
+                  />
+                  Select All
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                {payoutQueue.map((item) => (
+                  <div
+                    key={item.booster_id}
+                    className={`flex items-center gap-3 p-3 rounded-lg border transition-colors ${
+                      selectedQueueIds.has(item.booster_id)
+                        ? 'border-green-500/50 bg-green-900/10'
+                        : 'border-gray-700/50 bg-wow-accent/40'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedQueueIds.has(item.booster_id)}
+                      onChange={(e) => {
+                        const next = new Set(selectedQueueIds)
+                        if (e.target.checked) {
+                          next.add(item.booster_id)
+                        } else {
+                          next.delete(item.booster_id)
+                        }
+                        setSelectedQueueIds(next)
+                      }}
+                      className="rounded border-gray-600 bg-wow-accent"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium truncate">{item.booster_name}</div>
+                      <div className="text-xs text-gray-400">{item.order_count} order{item.order_count !== 1 ? 's' : ''}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}g</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setPayBooster({
+                          booster_id: item.booster_id,
+                          booster_name: item.booster_name,
+                          booster_avatar: null,
+                          total_earnings: 0,
+                          total_paid: 0,
+                          total_unpaid: item.total_unpaid_gold,
+                          order_count: item.order_count,
+                          unpaid_order_ids: item.unpaid_orders.map((o) => o.order_id),
+                        })
+                      }}
+                      className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
+                    >
+                      Pay Now
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* Bulk initiation results modal */}
+          {bulkResults && (
+            <div className="mt-4 p-4 bg-wow-accent rounded-lg border border-gray-700/50">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-bold">Initiation Results</h3>
+                <button
+                  onClick={() => setBulkResults(null)}
+                  className="text-xs text-gray-400 hover:text-white"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="space-y-2">
+                {bulkResults.map((r, i) => (
+                  <div key={i} className="flex items-center justify-between text-sm">
+                    <span className={r.success ? 'text-green-400' : 'text-red-400'}>
+                      {r.success ? 'OK' : 'Failed'}
+                    </span>
+                    {r.payment_code && (
+                      <span className="font-mono text-wow-gold">{r.payment_code}</span>
+                    )}
+                    {r.error && <span className="text-red-400">{r.error}</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Booster Totals Summary (card grid layout preserved) */}
