@@ -50,12 +50,12 @@ development_status:
   # Epic 1: Macro System (IBMacros)
   epic-1: in-progress
   1-1-data-model-and-macro-persistence: done
-  1-2-variable-interpolation-engine: review
-  1-3-predefined-infinityboost-variables: backlog
-  1-4-secureactionbutton-and-keybind: backlog
-  1-5-visual-cooldown-system: backlog
-  1-6-macro-rotation: backlog
-  1-7-multi-channel-simultaneous-sending: backlog
+  1-2-variable-interpolation-engine: done
+  1-3-predefined-infinityboost-variables: done
+  1-4-secureactionbutton-and-keybind: done
+  1-5-visual-cooldown-system: done
+  1-6-macro-rotation: done
+  1-7-multi-channel-simultaneous-sending: done
   1-8-real-time-preview: backlog
   1-9-ui-main-macro-window: backlog
   1-10-ui-macro-editor: backlog

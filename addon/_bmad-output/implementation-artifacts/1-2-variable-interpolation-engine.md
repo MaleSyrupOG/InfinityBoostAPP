@@ -1,6 +1,6 @@
 # Story 1.2: Variable Interpolation Engine
 
-Status: review
+Status: done
 
 <!-- Note: Validation is optional. Run validate-create-story for quality check before dev-story. -->
 
@@ -253,3 +253,4 @@ Claude Opus 4.6
 ## Change Log
 
 - **2026-03-04**: Implemented Story 1.2 — Variable Interpolation Engine. Added 6 new methods to IBMacros module: GetSendCommand (channel→SendChatMessage mapping), CompileMacro (variable/function interpolation with escaping), ValidateCompilation (loadstring syntax check), GeneratePreviewText (angle-bracket placeholder preview), RecompileMacro (orchestrates compilation pipeline), RecompileAllMacros (batch recompile on login). Integrated auto-recompilation into AddMacro, UpdateMacro, and OnEnable lifecycle.
+- **2026-03-04**: Code review fixes (Claude Opus 4.6). [H1] Added nil/empty guard to CompileMacro — returns safe empty-message script instead of crashing on nil macrotext. [M2] Added quote sanitization in GetSendCommand to prevent broken Lua from corrupted channel names. [M3] Wrapped RecompileAllMacros loop body in pcall with error reporting — one corrupted entry no longer blocks the entire batch. [L2] Added loadstring deprecation risk note to ValidateCompilation doc comment. File grew from 374 to 392 lines (+18 lines of defensive hardening).

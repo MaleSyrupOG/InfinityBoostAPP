@@ -8,6 +8,9 @@ _G["InfinityBoostTools"] = IBTools
 IBTools.colorString = "|cff00d4ffIB|r"
 IBTools.FRAME_LEVEL = 0
 
+-- WoW API compatibility (renamed in modern WoW)
+local GetAddonMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+
 -- Keybinding localization (must be globals for WoW Key Bindings UI display)
 BINDING_HEADER_INFINITYBOOSTTOOLS = "InfinityBoost Tools"
 _G["BINDING_NAME_CLICK IBMacrosKeybindButton:LeftButton"] = "Execute Main Macro"
@@ -31,6 +34,8 @@ local defaults = {
             defaultChannel = "Trade",
             rotationEnabled = false,
             rotationMode = "sequential",
+            rotationIndex = 1,
+            lastRotationMacroId = "",
         },
         syncPassword = "IBSYNC",
         syncInterval = 2.0,
@@ -158,7 +163,7 @@ function IBTools:DrawMinimapButton()
             tooltip:AddLine("|cff00d4ffInfinityBoost Tools|r")
             tooltip:AddLine("Left-click: Open Macros")
             tooltip:AddLine("Right-click: Module Menu")
-            tooltip:AddLine("|cff888888Version " .. (GetAddOnMetadata("InfinityBoostTools", "Version") or "?") .. "|r")
+            tooltip:AddLine("|cff888888Version " .. (GetAddonMetadata and GetAddonMetadata("InfinityBoostTools", "Version") or "?") .. "|r")
         end,
     })
 
@@ -194,6 +199,6 @@ function IBTools:OnInitialize()
 end
 
 function IBTools:OnEnable()
-    local version = GetAddOnMetadata("InfinityBoostTools", "Version") or "?"
+    local version = GetAddonMetadata and GetAddonMetadata("InfinityBoostTools", "Version") or "?"
     print(self.colorString .. " v" .. version .. " loaded. Type /ib for help.")
 end
