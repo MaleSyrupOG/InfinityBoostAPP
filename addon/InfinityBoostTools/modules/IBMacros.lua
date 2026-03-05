@@ -288,6 +288,9 @@ function Module:AddMacro(data)
     if entry.macrotext and entry.macrotext ~= "" then
         self:RecompileMacro(entry.id)
     end
+    if self.macroWindow and self.macroWindow:IsShown() then
+        self:RefreshMacroTable()
+    end
     return entry
 end
 
@@ -326,6 +329,9 @@ function Module:UpdateMacro(id, fields)
                     self:SyncKeybindButton()
                 end
             end
+            if self.macroWindow and self.macroWindow:IsShown() then
+                self:RefreshMacroTable()
+            end
             return macros[i]
         end
     end
@@ -344,6 +350,9 @@ function Module:DeleteMacro(id)
             table.remove(macros, i)
             if wasMain or settings.rotationEnabled then
                 self:SyncKeybindButton()
+            end
+            if self.macroWindow and self.macroWindow:IsShown() then
+                self:RefreshMacroTable()
             end
             return true
         end
@@ -374,6 +383,9 @@ function Module:SetMainMacro(id)
         macros[i].isMainMacro = (macros[i].id == id)
     end
     self:SyncKeybindButton()
+    if self.macroWindow and self.macroWindow:IsShown() then
+        self:RefreshMacroTable()
+    end
 end
 
 --- Returns the macro entry where isMainMacro is true, or nil.
@@ -434,16 +446,16 @@ end
 --- Building block for single and multi-channel send scripts (Story 1.7).
 function Module:BuildSendLine(channel)
     if channel == "Say" then
-        return 'SendChatMessage(__msg, "SAY")'
+        return 'SendChatMessage(m,"SAY")'
     elseif channel == "Print" then
-        return "print(__msg)"
+        return "print(m)"
     else
         -- Named public channel: "Trade", "Service", "General", etc.
         local lookupName = channel
         if channel == "Service" then lookupName = "Services" end
         -- Sanitize to prevent broken Lua if channel name contains quotes
         lookupName = lookupName:gsub('"', '')
-        return 'SendChatMessage(__msg, "CHANNEL", nil, GetChannelName("' .. lookupName .. '"))'
+        return 'SendChatMessage(m,"CHANNEL",nil,GetChannelName("' .. lookupName .. '"))'
     end
 end
 
@@ -465,12 +477,30 @@ function Module:GetMultiChannelScript(channels)
         local sendLine = self:BuildSendLine(channels[i])
         lines[#lines + 1] = "C_Timer.After(" .. delay .. ",function() " .. sendLine .. " end)"
     end
-    return table.concat(lines, "\n")
+    return table.concat(lines, " ; ")
 end
 
 --- Backward-compatible wrapper: maps a single channel name to a send statement.
 function Module:GetSendCommand(channel)
     return self:BuildSendLine(channel)
+end
+
+--- Interpolates macrotext: cleans concat artifacts, escapes for string embedding,
+--- and converts ..name.. / ..func().. patterns into Lua concatenation.
+--- Returns the escaped string ready for embedding in a quoted Lua expression.
+--- Shared by CompileMacro and DryRunPreview to avoid duplication.
+function Module:InterpolateMacroText(macrotext)
+    local escaped = macrotext:gsub("\r\n", "\n")
+    -- Clean user-typed concat artifacts ("..var.." → ..var..)
+    escaped = escaped:gsub('"%s*%.%.', '..'):gsub('%.%.%s*"', '..')
+    escaped = escaped:gsub("'%s*%.%.", '..'):gsub("%.%.%s*'", '..')
+    -- Escape for string embedding
+    escaped = escaped:gsub("\\", "\\\\"):gsub('"', '\\"')
+    -- Interpolate: ..func().. → '" .. func() .. "'
+    escaped = escaped:gsub("%.%.(%b())%.%.", '" .. %1 .. "')
+    -- Interpolate: ..name.. → '" .. name .. "'
+    escaped = escaped:gsub("%.%.([_%a][_%w]*)%.%.", '" .. %1 .. "')
+    return escaped
 end
 
 --- Compiles macrotext with localvars into an executable /run script.
@@ -485,34 +515,22 @@ function Module:CompileMacro(localvars, macrotext, channels)
     if not channels or #channels == 0 then
         channels = { "Trade" }
     end
-    if not macrotext or macrotext == "" then
-        macrotext = ""
-        local sendScript = self:GetMultiChannelScript(channels)
-        return table.concat({
-            localvars or "",
-            'local __msg = ""',
-            "if type(__msg) ~= 'string' then __msg = tostring(__msg or '') end",
-            sendScript,
-        }, "\n")
+    -- Use " ; " as separator so compiled length matches actual /run macro length.
+    -- WoW macros treat newlines as separate commands; only the first line gets /run.
+    local sep = " ; "
+    local parts = {}
+    -- Only include localvars if non-empty
+    if localvars and localvars ~= "" then
+        parts[#parts + 1] = localvars
     end
-    macrotext = macrotext:gsub("\r\n", "\n")
-    -- Clean user-typed concat artifacts ("..var.." → ..var..)
-    macrotext = macrotext:gsub('"%s*%.%.', '..'):gsub('%.%.%s*"', '..')
-    macrotext = macrotext:gsub("'%s*%.%.", '..'):gsub("%.%.%s*'", '..')
-    -- Escape for string embedding
-    local escaped = macrotext:gsub("\\", "\\\\"):gsub('"', '\\"')
-    -- Interpolate: ..func().. → '" .. func() .. "'
-    escaped = escaped:gsub("%.%.(%b())%.%.", '" .. %1 .. "')
-    -- Interpolate: ..name.. → '" .. name .. "'
-    escaped = escaped:gsub("%.%.([_%a][_%w]*)%.%.", '" .. %1 .. "')
-    local sendScript = self:GetMultiChannelScript(channels)
-    local script = table.concat({
-        localvars or "",
-        'local __msg = "' .. escaped .. '"',
-        "if type(__msg) ~= 'string' then __msg = tostring(__msg or '') end",
-        sendScript,
-    }, "\n")
-    return script
+    if not macrotext or macrotext == "" then
+        parts[#parts + 1] = 'local m=""'
+    else
+        local escaped = self:InterpolateMacroText(macrotext)
+        parts[#parts + 1] = 'local m="' .. escaped .. '"'
+    end
+    parts[#parts + 1] = self:GetMultiChannelScript(channels)
+    return table.concat(parts, sep)
 end
 
 --- Validates localvars syntax using loadstring (parse-only, no execution).
@@ -542,6 +560,118 @@ function Module:GeneratePreviewText(macrotext)
     -- Normalize whitespace for single-line display
     preview = preview:gsub("%s+", " "):match("^%s*(.-)%s*$")
     return preview
+end
+
+------------------------------------------------------------------------
+-- Real-Time Preview Engine (Story 1.8)
+------------------------------------------------------------------------
+
+--- Returns a color classification for a compiled macro character count.
+--- "green" for count < 200, "yellow" for 200-250, "red" for > 250.
+--- Threshold aligns with SyncKeybindButton's > 250 disable check.
+--- The count refers to the compiled macro length (#macro.macro), not raw macrotext.
+function Module:ClassifyCharCount(count)
+    if not count or count <= 0 then
+        return "green"
+    end
+    if count < 200 then
+        return "green"
+    elseif count <= 250 then
+        return "yellow"
+    else
+        return "red"
+    end
+end
+
+--- Safely evaluates localvars + macrotext interpolation and returns the resolved message.
+--- Returns previewText (string), errorMsg (nil) on success.
+--- Returns nil, errorMsg (string) on syntax or runtime error.
+--- DOES NOT call SendChatMessage — captures the resolved message via a temporary global.
+function Module:DryRunPreview(localvars, macrotext)
+    if (not macrotext or macrotext == "") and (not localvars or localvars == "") then
+        return "", nil
+    end
+
+    -- Build evaluation script WITHOUT SendChatMessage
+    -- Reuse CompileMacro's interpolation logic but replace send with capture
+    local msgExpr
+    if not macrotext or macrotext == "" then
+        msgExpr = '""'
+    else
+        local escaped = self:InterpolateMacroText(macrotext)
+        msgExpr = '"' .. escaped .. '"'
+    end
+
+    local script = table.concat({
+        localvars or "",
+        "local __msg = " .. msgExpr,
+        "if type(__msg) ~= 'string' then __msg = tostring(__msg or '') end",
+        "__IBPREVIEW_RESULT = __msg",
+    }, "\n")
+
+    -- Syntax check via loadstring
+    local fn, syntaxErr = loadstring(script)
+    if not fn then
+        return nil, syntaxErr
+    end
+
+    -- Runtime execution with pcall
+    _G.__IBPREVIEW_RESULT = nil
+    local ok, runtimeErr = pcall(fn)
+    if not ok then
+        _G.__IBPREVIEW_RESULT = nil
+        return nil, runtimeErr
+    end
+
+    local result = _G.__IBPREVIEW_RESULT or ""
+    _G.__IBPREVIEW_RESULT = nil
+    return result, nil
+end
+
+--- Builds a complete preview result table for UI consumption.
+--- Returns { previewText, errorMsg, charCount, charClass }.
+--- charCount is the compiled macro length (including send commands), not preview text length.
+function Module:BuildPreviewResult(localvars, macrotext, channels)
+    local previewText, errorMsg = self:DryRunPreview(localvars, macrotext)
+
+    -- Compile macro to get accurate character count (includes send commands)
+    local compiled = self:CompileMacro(localvars, macrotext, channels)
+    local charCount = #compiled
+    local charClass = self:ClassifyCharCount(charCount)
+
+    return {
+        previewText = previewText,
+        errorMsg = errorMsg,
+        charCount = charCount,
+        charClass = charClass,
+    }
+end
+
+--- Schedules a debounced preview update. Cancels any pending preview timer
+--- before scheduling a new one with a 0.3s delay. Uses AceTimer for lifecycle.
+--- callback receives a single result table from BuildPreviewResult.
+function Module:ScheduleDebouncedPreview(localvars, macrotext, channels, callback)
+    -- Cancel pending timer if exists
+    if self.previewDebounceTimer then
+        self:CancelTimer(self.previewDebounceTimer)
+        self.previewDebounceTimer = nil
+    end
+
+    self.previewDebounceTimer = self:ScheduleTimer(function()
+        self.previewDebounceTimer = nil
+        local result = self:BuildPreviewResult(localvars, macrotext, channels)
+        if callback then
+            callback(result)
+        end
+    end, 0.3)
+end
+
+--- Cancels any pending debounced preview timer. Call on editor window close.
+function Module:CancelDebouncedPreview()
+    if self.previewDebounceTimer then
+        self:CancelTimer(self.previewDebounceTimer)
+        self.previewDebounceTimer = nil
+    end
 end
 
 --- Recompiles a single macro by ID: updates macro, text, charactercount, syntaxError.
@@ -591,6 +721,9 @@ function Module:CreateKeybindButton()
     button:SetSize(1, 1)
     button:SetPoint("CENTER", UIParent, "CENTER", -10000, -10000)
     button:SetAlpha(0)
+
+    button:RegisterForClicks("AnyDown")
+    button:Show()
 
     -- PostClick hook for cooldown placeholder and stats tracking
     button:HookScript("PostClick", function()
@@ -657,11 +790,24 @@ end
 
 --- Called after the keybind button is clicked. Prints confirmation, updates stats,
 --- and starts the visual cooldown timer.
+--- Checks if the daily counter needs to be reset (midnight crossover).
+function Module:CheckDailyReset()
+    local stats = self:GetDB().char.stats
+    local today = date("%Y-%m-%d")
+    if stats.lastResetDate ~= today then
+        stats.macrosSentToday = 0
+        stats.lastResetDate = today
+    end
+end
+
 function Module:OnKeybindPostClick()
     if self.keybindDisabledReason then return end
 
     local macro = self:GetCurrentMacro()
     if not macro then return end
+
+    -- Daily reset check before incrementing (Story 1.13)
+    self:CheckDailyReset()
 
     local cs = IBTools.colorString
     print(cs .. " [Macros] Macro sent: " .. macro.text)
@@ -672,9 +818,28 @@ function Module:OnKeybindPostClick()
 
     -- Per-character stats
     local stats = self:GetDB().char.stats
+    local now = time()
     stats.macrosSentToday = stats.macrosSentToday + 1
     stats.macrosSentTotal = stats.macrosSentTotal + 1
-    stats.lastSendTimestamp = time()
+    stats.lastSendTimestamp = now
+
+    -- Send history (Story 1.13) — store last 100 entries
+    local history = stats.sendHistory
+    if not history then
+        stats.sendHistory = {}
+        history = stats.sendHistory
+    end
+    -- Store all channels for multi-channel macros
+    local chStr = macro.channels and table.concat(macro.channels, "+") or "Trade"
+    history[#history + 1] = {
+        timestamp = now,
+        macroText = (macro.text or ""):sub(1, 80),
+        channel = chStr,
+        charCount = macro.charactercount or 0,
+    }
+    if #history > 100 then
+        table.remove(history, 1)
+    end
 
     -- Start visual cooldown timer (Story 1.5)
     self:StartCooldown(macro.id)
@@ -684,6 +849,11 @@ function Module:OnKeybindPostClick()
     if settings.rotationEnabled then
         self:AdvanceRotation()
         self:SyncKeybindButton()
+    end
+
+    -- Refresh window for stats update (Story 1.9)
+    if self.macroWindow and self.macroWindow:IsShown() then
+        self:RefreshMacroTable()
     end
 end
 
@@ -760,6 +930,10 @@ function Module:OnCooldownTick(id)
         self.cooldownTimers[id] = nil
         local cs = IBTools.colorString
         print(cs .. " [Macros] Cooldown complete: " .. macro.text)
+    end
+
+    if self.macroWindow and self.macroWindow:IsShown() then
+        self:RefreshMacroTable()
     end
 end
 
@@ -910,6 +1084,1619 @@ function Module:ResetRotation()
 end
 
 ------------------------------------------------------------------------
+-- Main Macro Window (Story 1.9)
+------------------------------------------------------------------------
+
+local COLORS = {
+    green  = { r = 0.0, g = 1.0, b = 0.0, a = 1.0 },
+    yellow = { r = 1.0, g = 0.8, b = 0.0, a = 1.0 },
+    red    = { r = 1.0, g = 0.2, b = 0.2, a = 1.0 },
+    gray   = { r = 0.5, g = 0.5, b = 0.5, a = 1.0 },
+    white  = { r = 1.0, g = 1.0, b = 1.0, a = 1.0 },
+    brand  = { r = 0.0, g = 0.83, b = 1.0, a = 1.0 },
+}
+
+--- Returns a status icon string based on macro state.
+--- green circle = ready, orange timer = cooldown, red X = error, gray circle = disabled.
+local function GetStatusIcon(macro, module)
+    if not macro.enabled then
+        return "|cff808080\226\151\143|r" -- gray circle (disabled)
+    end
+    if macro.syntaxError or macro.charactercount > 250 then
+        return "|cffff3333\226\156\151|r" -- red X (error)
+    end
+    if module:IsOnCooldown(macro.id) then
+        return "|cffffaa00\226\143\179|r" -- orange timer (cooldown)
+    end
+    return "|cff00ff00\226\151\143|r" -- green circle (ready)
+end
+
+--- Builds ScrollTable-compatible row data from the macro array.
+function Module:BuildTableData()
+    local macros = self:GetAllMacros()
+    local data = {}
+
+    for i = 1, #macros do
+        local macro = macros[i]
+        local charClass = self:ClassifyCharCount(macro.charactercount)
+        local charColor = COLORS[charClass] or COLORS.white
+
+        local channelStr = table.concat(macro.channels or { macro.channel or "Trade" }, ", ")
+
+        local cdText
+        if self:IsOnCooldown(macro.id) then
+            cdText = tostring(self:GetCooldownRemaining(macro.id)) .. "s"
+        else
+            cdText = tostring(macro.defaultCD) .. "s"
+        end
+
+        local mainIndicator = ""
+        if macro.isMainMacro then
+            mainIndicator = "|cffffcc00\226\152\133|r" -- gold star
+        end
+
+        data[#data + 1] = {
+            statusIcon = GetStatusIcon(macro, self),
+            previewText = self:GeneratePreviewText(macro.macrotext),
+            charCount = tostring(macro.charactercount),
+            channelStr = channelStr,
+            cdText = cdText,
+            mainIndicator = mainIndicator,
+            macroId = macro.id,
+            -- Color for charCount column is handled via column color function
+            _charColor = charColor,
+        }
+    end
+
+    return data
+end
+
+--- Creates the main macro window using StdUi.
+function Module:DrawMacroWindow()
+    local StdUi = LibStub("StdUi")
+    local window = StdUi:Window(UIParent, 910, 550, "|cff00d4ffInfinityBoost Macros|r")
+    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    window:SetClampedToScreen(true)
+
+    -- Register global reference for ESC-close (UISpecialFrames uses _G lookup)
+    _G["IBMacrosMainWindow"] = window
+    tinsert(UISpecialFrames, "IBMacrosMainWindow")
+
+    -- Position persistence: restore saved position or center
+    local pos = IBTools.db.char.macroWindowPosition
+    if pos then
+        window:ClearAllPoints()
+        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
+    else
+        window:ClearAllPoints()
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+
+    -- Save position on drag stop (HookScript chains after StdUi's StopMovingOrSizing)
+    window:HookScript("OnDragStop", function(self)
+        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
+        IBTools.db.char.macroWindowPosition = { point, "UIParent", relativePoint, xOfs, yOfs }
+    end)
+
+    -- ScrollTable columns
+    local columns = {
+        {
+            name = "",
+            index = "statusIcon",
+            width = 20,
+            align = "CENTER",
+            sortable = false,
+        },
+        {
+            name = "Text",
+            index = "previewText",
+            width = 400,
+            align = "LEFT",
+        },
+        {
+            name = "Chars",
+            index = "charCount",
+            width = 50,
+            align = "CENTER",
+            color = function(st, value, rowData, columnData)
+                return rowData._charColor or COLORS.white
+            end,
+        },
+        {
+            name = "Channel",
+            index = "channelStr",
+            width = 80,
+            align = "LEFT",
+        },
+        {
+            name = "CD",
+            index = "cdText",
+            width = 50,
+            align = "CENTER",
+        },
+        {
+            name = "Main",
+            index = "mainIndicator",
+            width = 60,
+            align = "CENTER",
+            sortable = false,
+        },
+    }
+
+    -- Create ScrollTable (offset below title bar to prevent overlap)
+    local scrollTable = StdUi:ScrollTable(window, columns, 20, 20)
+    scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -50)
+    scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -50)
+    scrollTable:EnableSelection(true)
+
+    -- Row click handler: update selected macro, highlight row, and button states
+    scrollTable:RegisterEvents({
+        OnClick = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex, button)
+            if rowData then
+                self.selectedMacroId = rowData.macroId
+                st:SetSelection(rowIndex)
+            else
+                self.selectedMacroId = nil
+                st:ClearSelection()
+            end
+            self:UpdateButtonStates()
+            return true
+        end,
+    })
+
+    self.macroTable = scrollTable
+
+    -- Action Buttons (below the table)
+    local btnHeight = 25
+    local btnSpacing = 8
+
+    local addBtn = StdUi:Button(window, 100, btnHeight, "Add Macro")
+    addBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 10, 45)
+    addBtn:SetScript("OnClick", function()
+        self:OpenMacroEditor(nil)
+    end)
+
+    local editBtn = StdUi:Button(window, 100, btnHeight, "Edit Macro")
+    editBtn:SetPoint("LEFT", addBtn, "RIGHT", btnSpacing, 0)
+    editBtn:SetScript("OnClick", function()
+        if self.selectedMacroId then
+            self:OpenMacroEditor(self.selectedMacroId)
+        end
+    end)
+
+    local deleteBtn = StdUi:Button(window, 110, btnHeight, "Delete Macro")
+    deleteBtn:SetPoint("LEFT", editBtn, "RIGHT", btnSpacing, 0)
+    deleteBtn:SetScript("OnClick", function()
+        if not self.selectedMacroId then return end
+        local macro = self:GetMacro(self.selectedMacroId)
+        if not macro then return end
+        local confirmText = "Delete macro?\n\n" .. (macro.text ~= "" and macro.text or "(empty macro)")
+        StdUi:Confirm("Delete Macro", confirmText, {
+            ok = {
+                text = "Delete",
+                onClick = function(btn)
+                    self:DeleteMacro(self.selectedMacroId)
+                    self.selectedMacroId = nil
+                    btn.window:Hide()
+                end,
+            },
+            cancel = {
+                text = "Cancel",
+                onClick = function(btn)
+                    btn.window:Hide()
+                end,
+            },
+        })
+    end)
+
+    -- Import button
+    local importBtn = StdUi:Button(window, 80, btnHeight, "Import")
+    importBtn:SetPoint("LEFT", deleteBtn, "RIGHT", btnSpacing + 15, 0)
+    importBtn:SetScript("OnClick", function()
+        self:ShowImportDialog()
+    end)
+
+    -- Export button (left-click: selected, right-click: all)
+    local exportBtn = StdUi:Button(window, 80, btnHeight, "Export")
+    exportBtn:SetPoint("LEFT", importBtn, "RIGHT", btnSpacing, 0)
+    exportBtn:SetScript("OnClick", function()
+        if self.selectedMacroId then
+            self:ExportMacro(self.selectedMacroId)
+        end
+    end)
+    exportBtn:HookScript("OnMouseDown", function(btn, mouseBtn)
+        if mouseBtn == "RightButton" then
+            self:ExportAllMacros()
+        end
+    end)
+    StdUi:FrameTooltip(exportBtn, "Left-click: Export selected macro\nRight-click: Export all (always available)", nil, "BOTTOMLEFT", true)
+
+    local setMainBtn = StdUi:Button(window, 100, btnHeight, "Set Main")
+    setMainBtn:SetPoint("LEFT", exportBtn, "RIGHT", btnSpacing + 15, 0)
+    setMainBtn:SetScript("OnClick", function()
+        if self.selectedMacroId then
+            self:SetMainMacro(self.selectedMacroId)
+        end
+    end)
+
+    -- Sync button (right side of button row)
+    local syncBtn = StdUi:Button(window, 100, btnHeight, "Sync")
+    syncBtn:SetPoint("LEFT", setMainBtn, "RIGHT", btnSpacing + 15, 0)
+    syncBtn:SetScript("OnClick", function()
+        if self.syncInProgress then
+            self:CancelSync()
+        else
+            self:SyncMainMacro()
+        end
+    end)
+    syncBtn:HookScript("OnMouseDown", function(btn, mouseBtn)
+        if mouseBtn == "RightButton" then
+            self:ShowSyncSettings()
+        end
+    end)
+    StdUi:FrameTooltip(syncBtn, "Left-click: Sync main macro\nRight-click: Sync settings", nil, "BOTTOMLEFT", true)
+
+    self.addBtn = addBtn
+    self.editBtn = editBtn
+    self.deleteBtn = deleteBtn
+    self.importBtn = importBtn
+    self.exportBtn = exportBtn
+    self.setMainBtn = setMainBtn
+    self.syncBtn = syncBtn
+
+    -- Clean up popups when main window closes
+    window:HookScript("OnHide", function()
+        if Module.syncSettingsWindow then Module.syncSettingsWindow:Hide() end
+        if Module.exportDialog then Module.exportDialog:Hide() end
+        if Module.importDialog then Module.importDialog:Hide() end
+        if Module.importConfirmDialog then Module.importConfirmDialog:Hide() end
+    end)
+
+    -- Status Bar (bottom of window)
+    local statusBar = StdUi:Frame(window, 0, 20)
+    statusBar:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 10, 10)
+    statusBar:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -10, 10)
+
+    local statusLeft = StdUi:Label(statusBar, "Ready", nil, nil, 200, 20)
+    statusLeft:SetPoint("LEFT", statusBar, "LEFT", 0, 0)
+    statusLeft:SetJustifyH("LEFT")
+
+    local statusCenter = StdUi:Label(statusBar, "Today: 0", nil, nil, 200, 20)
+    statusCenter:SetPoint("CENTER", statusBar, "CENTER", 0, 0)
+    statusCenter:SetJustifyH("CENTER")
+
+    local statusRight = StdUi:Label(statusBar, "Total: 0", nil, nil, 300, 20)
+    statusRight:SetPoint("RIGHT", statusBar, "RIGHT", 0, 0)
+    statusRight:SetJustifyH("RIGHT")
+
+    self.statusLeft = statusLeft
+    self.statusCenter = statusCenter
+    self.statusRight = statusRight
+
+    -- History tooltip overlay on "Today: N sent" label (Story 1.13)
+    local centerTooltipFrame = CreateFrame("Frame", nil, statusBar)
+    centerTooltipFrame:SetAllPoints(statusCenter)
+    centerTooltipFrame:EnableMouse(true)
+    centerTooltipFrame:SetScript("OnEnter", function(frame)
+        GameTooltip:SetOwner(frame, "ANCHOR_TOP")
+        GameTooltip:AddLine("Send History", 1, 1, 1)
+        local stats = Module:GetDB().char.stats
+        local history = stats.sendHistory
+        if not history or #history == 0 then
+            GameTooltip:AddLine("No sends yet", 0.5, 0.5, 0.5)
+        else
+            local count = math.min(#history, 10)
+            for i = #history, #history - count + 1, -1 do
+                local entry = history[i]
+                local timeStr = date("%H:%M", entry.timestamp)
+                local ch = entry.channel or "T"
+                local chShort = ch:find("+") and ch:gsub("(%a)%a*%+?", "%1+"):gsub("%+$", "") or ch:sub(1, 1)
+                local preview = (entry.macroText or ""):sub(1, 50)
+                GameTooltip:AddLine(timeStr .. " [" .. chShort .. "] " .. preview, 0.8, 0.8, 0.8)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    centerTooltipFrame:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
+    self.macroWindow = window
+end
+
+------------------------------------------------------------------------
+-- Macro Editor (Story 1.10)
+------------------------------------------------------------------------
+
+--- Opens the macro editor for creating or editing a macro.
+--- If macroId is nil, opens in "Add" mode; otherwise "Edit" mode.
+function Module:OpenMacroEditor(macroId)
+    -- Hide existing editor if shown (prevents stale state)
+    if self.editorWindow and self.editorWindow:IsShown() then
+        self.editorWindow:Hide()
+    end
+
+    -- Lazy-create the editor window
+    if not self.editorWindow then
+        self:DrawMacroEditor()
+    end
+
+    -- Populate fields and show
+    self:PopulateEditorFields(macroId)
+    self.editorWindow:Show()
+end
+
+--- Builds the editor window UI. Called once, reused by OpenMacroEditor.
+function Module:DrawMacroEditor()
+    local StdUi = LibStub("StdUi")
+
+    local window = StdUi:Window(UIParent, 450, 520, "Add Macro")
+    window:SetFrameStrata("DIALOG")
+    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    window:SetClampedToScreen(true)
+
+    -- Register for ESC-close
+    _G["IBMacrosEditorWindow"] = window
+    tinsert(UISpecialFrames, "IBMacrosEditorWindow")
+
+    -- Position persistence
+    local pos = IBTools.db.char.editMacroPosition
+    if pos then
+        window:ClearAllPoints()
+        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
+    else
+        window:ClearAllPoints()
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+
+    window:HookScript("OnDragStop", function(self)
+        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
+        IBTools.db.char.editMacroPosition = { point, "UIParent", relativePoint, xOfs, yOfs }
+    end)
+
+    -- Cleanup on any hide (ESC, close button, Cancel, Save)
+    window:HookScript("OnHide", function()
+        Module:CancelDebouncedPreview()
+        if Module.varDropdown then Module.varDropdown:Hide() end
+        if Module.paramDialog then Module.paramDialog:Hide() end
+    end)
+
+    local contentWidth = 420
+    local yOffset = -35
+
+    -- Local Variables label + field
+    local lvLabel = StdUi:Label(window, "Local Variables:", nil, nil, contentWidth, 14)
+    lvLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 18
+
+    local lvBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    lvBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 85
+
+    -- Macro Text label + field
+    local mtLabel = StdUi:Label(window, "Macro Text:", nil, nil, contentWidth, 14)
+    mtLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 18
+
+    local mtBox = StdUi:MultiLineBox(window, contentWidth, 80)
+    mtBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 85
+
+    -- Channels label + checkboxes
+    local chLabel = StdUi:Label(window, "Channels:", nil, nil, 70, 14)
+    chLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local channelNames = { "Trade", "Service", "Say", "Print" }
+    local channelChecks = {}
+    local prevAnchor = chLabel
+    for idx, name in ipairs(channelNames) do
+        local cb = StdUi:Checkbox(window, name, 80, 20)
+        if idx == 1 then
+            cb:SetPoint("LEFT", chLabel, "RIGHT", 8, 0)
+        else
+            cb:SetPoint("LEFT", prevAnchor, "RIGHT", 8, 0)
+        end
+        cb:SetChecked(false)
+        -- Trigger preview on channel change
+        cb:HookScript("OnClick", function()
+            self:EditorTriggerPreview()
+        end)
+        channelChecks[name] = cb
+        prevAnchor = cb
+    end
+    yOffset = yOffset - 28
+
+    -- Cooldown slider with label
+    local cdLabel = StdUi:Label(window, "Cooldown (seconds):", nil, nil, 150, 14)
+    cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 18
+
+    local cdSlider = StdUi:Slider(window, contentWidth, 20, 60, false, 10, 300)
+    cdSlider:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    cdSlider:SetValueStep(1)
+    cdSlider:SetObeyStepOnDrag(true)
+    yOffset = yOffset - 30
+
+    -- Insert Variable button
+    local insertVarBtn = StdUi:Button(window, 130, 22, "Insert Variable")
+    insertVarBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    insertVarBtn:SetScript("OnClick", function()
+        self:ShowVariableDropdown(insertVarBtn)
+    end)
+    yOffset = yOffset - 30
+
+    -- Preview section
+    local prevLabel = StdUi:Label(window, "Preview:", nil, nil, contentWidth, 14)
+    prevLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 18
+
+    local previewText = StdUi:Label(window, "", nil, nil, contentWidth, 40)
+    previewText:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    previewText:SetJustifyH("LEFT")
+    previewText:SetJustifyV("TOP")
+    previewText:SetWordWrap(true)
+    yOffset = yOffset - 45
+
+    -- Character count label
+    local charCountLabel = StdUi:Label(window, "Chars: 0", nil, nil, 100, 14)
+    charCountLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    -- Error label (inline, right of char count)
+    local errorLabel = StdUi:Label(window, "", nil, nil, 300, 14)
+    errorLabel:SetPoint("LEFT", charCountLabel, "RIGHT", 15, 0)
+    errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
+
+    -- Save button (bottom-right)
+    local saveBtn = StdUi:Button(window, 80, 25, "Save")
+    saveBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 12)
+    saveBtn:SetScript("OnClick", function()
+        self:EditorSave()
+    end)
+
+    -- Cancel button (bottom-left)
+    local cancelBtn = StdUi:Button(window, 80, 25, "Cancel")
+    cancelBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
+    cancelBtn:SetScript("OnClick", function()
+        self.editorWindow:Hide()
+    end)
+
+    -- Hook text changes for live preview (hooked once, persists for window lifetime)
+    lvBox.editBox:HookScript("OnTextChanged", function(_, userInput)
+        if not userInput then return end
+        self:EditorTriggerPreview()
+    end)
+    mtBox.editBox:HookScript("OnTextChanged", function(_, userInput)
+        if not userInput then return end
+        self:EditorTriggerPreview()
+    end)
+
+    -- Store references
+    self.editorWindow = window
+    self.editorLocalvars = lvBox
+    self.editorMacrotext = mtBox
+    self.editorChannelChecks = channelChecks
+    self.editorCooldownSlider = cdSlider
+    self.editorPreviewLabel = previewText
+    self.editorCharCountLabel = charCountLabel
+    self.editorErrorLabel = errorLabel
+end
+
+--- Populates editor fields from an existing macro (edit mode) or clears them (add mode).
+function Module:PopulateEditorFields(macroId)
+    self.editingMacroId = macroId
+    local macro = nil
+
+    if macroId then
+        macro = self:GetMacro(macroId)
+        if not macro then
+            -- Macro was deleted while editor was being opened; treat as new
+            self.editingMacroId = nil
+            macroId = nil
+        end
+    end
+
+    -- Update window title
+    if macroId then
+        self.editorWindow.titlePanel.label:SetText("Edit Macro")
+    else
+        self.editorWindow.titlePanel.label:SetText("Add Macro")
+    end
+
+    if macroId then
+
+        -- Localvars
+        self.editorLocalvars:SetText(macro.localvars or "")
+
+        -- Macrotext
+        self.editorMacrotext:SetText(macro.macrotext or "")
+
+        -- Channels
+        local activeChannels = {}
+        if macro.channels and type(macro.channels) == "table" then
+            for _, ch in ipairs(macro.channels) do
+                activeChannels[ch] = true
+            end
+        end
+        for name, cb in pairs(self.editorChannelChecks) do
+            cb:SetChecked(activeChannels[name] or false)
+        end
+
+        -- Cooldown
+        self.editorCooldownSlider:SetValue(macro.defaultCD or 60)
+    else
+        -- Add mode: clear all fields
+        self.editorLocalvars:SetText("")
+        self.editorMacrotext:SetText("")
+        for _, cb in pairs(self.editorChannelChecks) do
+            cb:SetChecked(false)
+        end
+        -- Default: Trade checked
+        if self.editorChannelChecks["Trade"] then
+            self.editorChannelChecks["Trade"]:SetChecked(true)
+        end
+        self.editorCooldownSlider:SetValue(60)
+    end
+
+    -- Clear preview/error state
+    self.editorPreviewLabel:SetText("")
+    self.editorCharCountLabel:SetText("Chars: 0")
+    self.editorCharCountLabel:SetTextColor(0.0, 1.0, 0.0, 1.0)
+    self.editorErrorLabel:SetText("")
+
+    -- Trigger immediate preview for edit mode
+    if macroId then
+        self:EditorUpdatePreviewImmediate()
+    end
+end
+
+--- Returns the currently selected channels from editor checkboxes.
+function Module:EditorGetSelectedChannels()
+    local channels = {}
+    local channelOrder = { "Trade", "Service", "Say", "Print" }
+    for _, name in ipairs(channelOrder) do
+        local cb = self.editorChannelChecks[name]
+        if cb and cb:GetChecked() then
+            channels[#channels + 1] = name
+        end
+    end
+    return channels
+end
+
+--- Triggers a debounced preview update from editor field changes.
+function Module:EditorTriggerPreview()
+    local lv = self.editorLocalvars:GetText() or ""
+    local mt = self.editorMacrotext:GetText() or ""
+    local channels = self:EditorGetSelectedChannels()
+
+    self:ScheduleDebouncedPreview(lv, mt, channels, function(result)
+        self:EditorApplyPreviewResult(result)
+    end)
+end
+
+--- Runs an immediate (non-debounced) preview update. Used on editor open in edit mode.
+function Module:EditorUpdatePreviewImmediate()
+    local lv = self.editorLocalvars:GetText() or ""
+    local mt = self.editorMacrotext:GetText() or ""
+    local channels = self:EditorGetSelectedChannels()
+    local result = self:BuildPreviewResult(lv, mt, channels)
+    self:EditorApplyPreviewResult(result)
+end
+
+--- Applies a preview result to the editor UI labels.
+function Module:EditorApplyPreviewResult(result)
+    if not self.editorPreviewLabel then return end
+
+    if result.errorMsg then
+        self.editorPreviewLabel:SetText(result.errorMsg)
+        self.editorPreviewLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
+    else
+        self.editorPreviewLabel:SetText(result.previewText or "")
+        self.editorPreviewLabel:SetTextColor(1.0, 1.0, 1.0, 1.0)
+    end
+
+    -- Character count with color coding
+    local charClass = result.charClass or "green"
+    local color = COLORS[charClass] or COLORS.green
+    self.editorCharCountLabel:SetText("Chars: " .. (result.charCount or 0))
+    self.editorCharCountLabel:SetTextColor(color.r, color.g, color.b, color.a)
+end
+
+--- Validates and saves the macro from editor fields.
+function Module:EditorSave()
+    local mt = self.editorMacrotext:GetText() or ""
+    local lv = self.editorLocalvars:GetText() or ""
+    local channels = self:EditorGetSelectedChannels()
+    local cd = self.editorCooldownSlider:GetValue()
+
+    -- Validation
+    if mt == "" then
+        self.editorErrorLabel:SetText("Macro text is required")
+        return
+    end
+    if #channels == 0 then
+        self.editorErrorLabel:SetText("Select at least one channel")
+        return
+    end
+
+    -- Clear error on successful validation
+    self.editorErrorLabel:SetText("")
+
+    local macroData = {
+        macrotext = mt,
+        localvars = lv,
+        channels = channels,
+        defaultCD = cd,
+    }
+
+    if self.editingMacroId then
+        -- Edit mode: check if macro still exists
+        local existing = self:GetMacro(self.editingMacroId)
+        if existing then
+            self:UpdateMacro(self.editingMacroId, macroData)
+        else
+            -- Macro was deleted while editing; create new
+            self:AddMacro(macroData)
+        end
+    else
+        self:AddMacro(macroData)
+    end
+
+    self.editorWindow:Hide()
+end
+
+--- Shows the Insert Variable dropdown as a StdUi popup frame anchored to the given button.
+function Module:ShowVariableDropdown(anchorButton)
+    -- Toggle: hide if already shown
+    if self.varDropdown and self.varDropdown:IsShown() then
+        self.varDropdown:Hide()
+        return
+    end
+
+    -- Lazy-create the dropdown frame
+    if not self.varDropdown then
+        local StdUi = LibStub("StdUi")
+        local dropdown = CreateFrame("Frame", "IBMacrosVarDropdown", UIParent, "BackdropTemplate")
+        dropdown:SetFrameStrata("TOOLTIP")
+        dropdown:SetSize(200, 10) -- height computed dynamically
+        dropdown:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 16,
+            insets = { left = 4, right = 4, top = 4, bottom = 4 },
+        })
+        dropdown:SetBackdropColor(0.1, 0.1, 0.1, 0.95)
+        dropdown:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+        dropdown:EnableMouse(true)
+        dropdown:Hide()
+
+        -- Overlay for close-on-click-outside
+        local overlay = CreateFrame("Button", nil, UIParent)
+        overlay:SetAllPoints(UIParent)
+        overlay:SetFrameStrata("TOOLTIP")
+        overlay:RegisterForClicks("AnyUp")
+        overlay:Hide()
+        overlay:SetScript("OnClick", function()
+            dropdown:Hide()
+        end)
+
+        dropdown:SetScript("OnShow", function()
+            overlay:SetFrameLevel(dropdown:GetFrameLevel() - 1)
+            overlay:Show()
+        end)
+        dropdown:SetScript("OnHide", function()
+            overlay:Hide()
+        end)
+
+        -- Build content buttons
+        local yPos = -8
+        local lastCategory = nil
+        local buttons = {}
+
+        for _, var in ipairs(PREDEFINED_VARIABLES) do
+            if var.category ~= lastCategory then
+                -- Category header
+                local header = dropdown:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                header:SetPoint("TOPLEFT", dropdown, "TOPLEFT", 10, yPos)
+                header:SetText("|cff00d4ff" .. var.category .. "|r")
+                yPos = yPos - 16
+                lastCategory = var.category
+            end
+
+            local entry = var
+            local label = entry.label
+            if entry.parameterized then
+                label = label .. " (" .. entry.paramLabel .. ")"
+            end
+
+            local btn = CreateFrame("Button", nil, dropdown)
+            btn:SetSize(184, 18)
+            btn:SetPoint("TOPLEFT", dropdown, "TOPLEFT", 8, yPos)
+
+            local btnText = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            btnText:SetPoint("LEFT", btn, "LEFT", 4, 0)
+            btnText:SetText(label)
+            btn:SetFontString(btnText)
+
+            -- Highlight on hover
+            local highlight = btn:CreateTexture(nil, "HIGHLIGHT")
+            highlight:SetAllPoints(btn)
+            highlight:SetColorTexture(1, 1, 1, 0.15)
+
+            btn:SetScript("OnClick", function()
+                dropdown:Hide()
+                if entry.parameterized then
+                    self:ShowParamInputDialog(entry)
+                else
+                    -- Insert localvars (with duplicate detection)
+                    local newLv = self:InsertVariable(entry,
+                        self.editorLocalvars:GetText() or "", "")
+                    if newLv then
+                        self.editorLocalvars:SetText(newLv)
+                    end
+                    -- Insert placeholder at cursor position in macrotext
+                    local editBox = self.editorMacrotext.editBox
+                    local cursorPos = editBox:GetCursorPosition()
+                    local currentText = self.editorMacrotext:GetText() or ""
+                    if cursorPos == 0 and #currentText > 0 then
+                        cursorPos = #currentText
+                    end
+                    local before = currentText:sub(1, cursorPos)
+                    local after = currentText:sub(cursorPos + 1)
+                    self.editorMacrotext:SetText(before .. entry.placeholder .. after)
+                    editBox:SetCursorPosition(cursorPos + #entry.placeholder)
+                    self:EditorTriggerPreview()
+                end
+            end)
+
+            buttons[#buttons + 1] = btn
+            yPos = yPos - 18
+        end
+
+        dropdown:SetHeight(math.abs(yPos) + 8)
+        self.varDropdown = dropdown
+    end
+
+    -- Position and show
+    self.varDropdown:ClearAllPoints()
+    self.varDropdown:SetPoint("TOPLEFT", anchorButton, "BOTTOMLEFT", 0, -2)
+    self.varDropdown:Show()
+end
+
+--- Shows an input dialog to collect an ID for parameterized variables (Achievement, Item, Spell).
+function Module:ShowParamInputDialog(entry)
+    local StdUi = LibStub("StdUi")
+
+    -- Reuse or create dialog
+    if not self.paramDialog then
+        local dialog = StdUi:Window(UIParent, 280, 120, "Enter ID")
+        dialog:SetFrameStrata("TOOLTIP")
+        dialog:SetClampedToScreen(true)
+        dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
+
+        local inputLabel = StdUi:Label(dialog, "", nil, nil, 250, 14)
+        inputLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
+
+        local inputBox = StdUi:EditBox(dialog, 250, 25)
+        inputBox:SetPoint("TOPLEFT", inputLabel, "BOTTOMLEFT", 0, -5)
+        inputBox:SetNumeric(true)
+
+        local okBtn = StdUi:Button(dialog, 80, 25, "Insert")
+        okBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
+
+        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
+        cancelBtn:SetScript("OnClick", function()
+            dialog:Hide()
+        end)
+
+        inputBox:SetScript("OnEnterPressed", function()
+            okBtn:Click()
+        end)
+
+        -- Register for ESC-close
+        _G["IBMacrosParamDialog"] = dialog
+        tinsert(UISpecialFrames, "IBMacrosParamDialog")
+
+        self.paramDialog = dialog
+        self.paramDialogLabel = inputLabel
+        self.paramDialogInput = inputBox
+        self.paramDialogOkBtn = okBtn
+    end
+
+    self.paramDialogLabel:SetText("Enter " .. entry.paramLabel .. ":")
+    self.paramDialogInput:SetText("")
+    self.paramDialog.titlePanel.label:SetText(entry.label)
+
+    self.paramDialogOkBtn:SetScript("OnClick", function()
+        local idValue = self.paramDialogInput:GetText()
+        if not idValue or idValue == "" then return end
+
+        -- Insert localvars (with duplicate detection)
+        local newLv = self:InsertVariable(entry,
+            self.editorLocalvars:GetText() or "", "", idValue)
+        if newLv then
+            self.editorLocalvars:SetText(newLv)
+        end
+        -- Insert placeholder at cursor position in macrotext
+        local editBox = self.editorMacrotext.editBox
+        local cursorPos = editBox:GetCursorPosition()
+        local currentText = self.editorMacrotext:GetText() or ""
+        if cursorPos == 0 and #currentText > 0 then
+            cursorPos = #currentText
+        end
+        local before = currentText:sub(1, cursorPos)
+        local after = currentText:sub(cursorPos + 1)
+        self.editorMacrotext:SetText(before .. entry.placeholder .. after)
+        editBox:SetCursorPosition(cursorPos + #entry.placeholder)
+        self:EditorTriggerPreview()
+        self.paramDialog:Hide()
+    end)
+
+    self.paramDialog:Show()
+    self.paramDialogInput:SetFocus()
+end
+
+--- Updates action button enabled/disabled states based on selection.
+function Module:UpdateButtonStates()
+    local hasSelection = self.selectedMacroId ~= nil and self:GetMacro(self.selectedMacroId) ~= nil
+    if not hasSelection then
+        self.selectedMacroId = nil
+    end
+
+    if self.editBtn then
+        if hasSelection then
+            self.editBtn:Enable()
+        else
+            self.editBtn:Disable()
+        end
+    end
+    if self.deleteBtn then
+        if hasSelection then
+            self.deleteBtn:Enable()
+        else
+            self.deleteBtn:Disable()
+        end
+    end
+    if self.setMainBtn then
+        if hasSelection then
+            self.setMainBtn:Enable()
+        else
+            self.setMainBtn:Disable()
+        end
+    end
+    if self.exportBtn then
+        if hasSelection then
+            self.exportBtn:Enable()
+        else
+            self.exportBtn:Disable()
+        end
+    end
+end
+
+--- Updates the status bar text with current cooldown, daily stats, and total stats.
+function Module:UpdateStatusBar()
+    if not self.statusLeft then return end
+
+    local stats = self:GetDB().char.stats
+
+    -- Left: cooldown state or last send time
+    local currentMacro = self:GetCurrentMacro()
+    if currentMacro and self:IsOnCooldown(currentMacro.id) then
+        local remaining = self:GetCooldownRemaining(currentMacro.id)
+        self.statusLeft:SetText("|cffffaa00Cooldown: " .. remaining .. "s|r")
+    elseif stats.lastSendTimestamp and stats.lastSendTimestamp > 0 then
+        self.statusLeft:SetText("|cff00ff00Last: " .. date("%H:%M", stats.lastSendTimestamp) .. "|r")
+    else
+        self.statusLeft:SetText("|cff00ff00Ready|r")
+    end
+
+    -- Center: daily stats
+    self.statusCenter:SetText("Today: " .. stats.macrosSentToday .. " sent")
+
+    -- Right: total stats + rotation mode
+    local rotEnabled, rotMode = self:GetRotationSettings()
+    local totalText = "Total: " .. stats.macrosSentTotal
+    if rotEnabled then
+        local modeLabel = rotMode == "sequential" and "Sequential" or "Random"
+        totalText = totalText .. " | Rotation: " .. modeLabel
+    end
+    self.statusRight:SetText(totalText)
+end
+
+--- Refreshes the macro table data, status bar, and button states.
+--- Only rebuilds data arrays — does not recreate UI elements.
+function Module:RefreshMacroTable()
+    if not self.macroTable then return end
+
+    local data = self:BuildTableData()
+    self.macroTable:SetData(data)
+
+    -- Validate selection still exists
+    if self.selectedMacroId then
+        local found = false
+        for i = 1, #data do
+            if data[i].macroId == self.selectedMacroId then
+                found = true
+                break
+            end
+        end
+        if not found then
+            self.selectedMacroId = nil
+            self.macroTable:ClearSelection()
+        end
+    end
+
+    self:UpdateStatusBar()
+    self:UpdateButtonStates()
+end
+
+--- Toggles the main macro window: show/hide.
+--- Lazy-creates the window on first call.
+function Module:Toggle()
+    if self.macroWindow and self.macroWindow:IsShown() then
+        self.macroWindow:Hide()
+    else
+        if not self.macroWindow then
+            self:DrawMacroWindow()
+        end
+        self:RefreshMacroTable()
+        self.macroWindow:Show()
+    end
+end
+
+------------------------------------------------------------------------
+-- BNet Macro Sync (Story 1.11)
+------------------------------------------------------------------------
+
+local LibSerialize = LibStub("LibSerialize")
+local LibDeflate = LibStub("LibDeflate")
+
+--- Fields to strip from macro entry before sync (runtime-computed or receiver-local).
+local SYNC_STRIP_FIELDS = {
+    countdown = true,
+    icon = true,
+    macro = true,
+    text = true,
+    charactercount = true,
+    isMainMacro = true,
+    id = true,
+    lastUsedAt = true,
+    useCount = true,
+}
+
+--- Shallow-copies a macro entry excluding runtime and receiver-local fields.
+function Module:StripRuntimeFields(entry)
+    local stripped = {}
+    for k, v in pairs(entry) do
+        if not SYNC_STRIP_FIELDS[k] then
+            if type(v) == "table" then
+                local copy = {}
+                for i2, v2 in ipairs(v) do
+                    copy[i2] = v2
+                end
+                stripped[k] = copy
+            else
+                stripped[k] = v
+            end
+        end
+    end
+    return stripped
+end
+
+--- Encodes a macro entry for BNet sync transmission.
+--- Pipeline: strip runtime → LibSerialize → LibDeflate:CompressDeflate → EncodeForPrint.
+--- Returns encoded string or nil, errorMsg on failure.
+function Module:EncodeMacroForSync(macroEntry)
+    local stripped = self:StripRuntimeFields(macroEntry)
+
+    local ok, serialized = pcall(function()
+        return LibSerialize:Serialize(stripped)
+    end)
+    if not ok or not serialized then
+        return nil, "Serialization failed: " .. tostring(serialized)
+    end
+
+    local compressed = LibDeflate:CompressDeflate(serialized)
+    if not compressed then
+        return nil, "Compression failed"
+    end
+
+    local encoded = LibDeflate:EncodeForPrint(compressed)
+    if not encoded then
+        return nil, "Encoding failed"
+    end
+
+    return encoded, nil
+end
+
+--- Decodes a sync payload back to a macro entry table.
+--- Pipeline: DecodeForPrint → DecompressDeflate → Deserialize.
+--- Returns success (bool), macroEntry or errorMsg.
+function Module:DecodeSyncPayload(encoded)
+    local decoded = LibDeflate:DecodeForPrint(encoded)
+    if not decoded then
+        return false, "DecodeForPrint failed"
+    end
+
+    local decompressed = LibDeflate:DecompressDeflate(decoded)
+    if not decompressed then
+        return false, "DecompressDeflate failed"
+    end
+
+    local ok, data = LibSerialize:Deserialize(decompressed)
+    if not ok then
+        return false, "Deserialize failed: " .. tostring(data)
+    end
+
+    -- Validate required fields
+    if type(data) ~= "table" or not data.macrotext or not data.channels then
+        return false, "Invalid macro data: missing required fields"
+    end
+
+    return true, data
+end
+
+--- Scans BNet friends list for online friends with the sync tag in their note.
+--- Returns array of {bnetAccountID, accountName, characterName}.
+function Module:FindSyncTargets()
+    local syncTag = IBTools.db.global.syncTag or "ibsync"
+    local targets = {}
+
+    local numTotal = BNGetNumFriends()
+    if not numTotal or numTotal == 0 then
+        return targets
+    end
+
+    for i = 1, numTotal do
+        local info = C_BattleNet.GetFriendAccountInfo(i)
+        if info and info.note and info.note:lower():find(syncTag:lower(), 1, true) then
+            local isOnline = info.gameAccountInfo and info.gameAccountInfo.isOnline
+            if isOnline then
+                targets[#targets + 1] = {
+                    bnetAccountID = info.bnetAccountID,
+                    accountName = info.accountName or "Unknown",
+                    characterName = info.gameAccountInfo.characterName or "",
+                }
+            end
+        end
+    end
+
+    return targets
+end
+
+--- Sends the main macro to all sync targets with staggered timing.
+function Module:SyncMainMacro()
+    local cs = IBTools.colorString
+    local mainMacro = self:GetCurrentMacro()
+    if not mainMacro then
+        print(cs .. " [Sync] No main macro selected. Set a main macro first.")
+        return
+    end
+
+    local targets = self:FindSyncTargets()
+    if #targets == 0 then
+        local syncTag = IBTools.db.global.syncTag or "ibsync"
+        print(cs .. " [Sync] No online friends with tag '" .. syncTag .. "' found.")
+        return
+    end
+
+    local encoded, encodeErr = self:EncodeMacroForSync(mainMacro)
+    if not encoded then
+        print(cs .. " [Sync] Encode failed: " .. tostring(encodeErr))
+        return
+    end
+
+    local password = self:GetSyncPassword()
+    local macroName = mainMacro.macrotext:sub(1, 30):gsub("|", "")
+    if macroName == "" then macroName = "Unnamed" end
+    local message = "[IBSync] " .. password .. "|" .. macroName .. "|" .. encoded
+
+    -- Validate BNet message length
+    if #message > 4000 then
+        print(cs .. " [Sync] Encoded message too long (" .. #message .. " chars). Cannot sync this macro.")
+        return
+    end
+
+    local interval = self:GetSyncInterval()
+    self.syncTimers = {}
+    self.syncInProgress = true
+    self.syncTargetCount = #targets
+    self.syncSentCount = 0
+
+    -- Update button text
+    if self.syncBtn then
+        self.syncBtn:SetText("Cancel Sync")
+    end
+
+    print(cs .. " [Sync] Sending to " .. #targets .. " target(s)...")
+
+    for i, target in ipairs(targets) do
+        local delay = (i - 1) * interval
+        local timer = self:ScheduleTimer(function()
+            -- Remove timer from tracking
+            for j = #self.syncTimers, 1, -1 do
+                if self.syncTimers[j] == timer then
+                    table.remove(self.syncTimers, j)
+                    break
+                end
+            end
+
+            local sendOk, sendErr = pcall(function()
+                BNSendWhisper(target.bnetAccountID, message)
+            end)
+
+            self.syncSentCount = self.syncSentCount + 1
+
+            if sendOk then
+                print(cs .. " [Sync] Sent to " .. target.accountName .. " (" .. self.syncSentCount .. "/" .. self.syncTargetCount .. ")")
+            else
+                print(cs .. " [Sync] Failed to send to " .. target.accountName .. ": " .. tostring(sendErr))
+            end
+
+            -- Check if all sends complete
+            if #self.syncTimers == 0 then
+                self.syncInProgress = false
+                if self.syncBtn then
+                    self.syncBtn:SetText("Sync")
+                end
+                print(cs .. " [Sync] Complete. Sent to " .. self.syncSentCount .. "/" .. self.syncTargetCount .. " target(s).")
+            end
+        end, delay)
+        self.syncTimers[#self.syncTimers + 1] = timer
+    end
+end
+
+--- Cancels all pending sync send timers. Silent if no sync is in progress.
+function Module:CancelSync()
+    local wasInProgress = self.syncInProgress
+    if self.syncTimers then
+        for _, timer in ipairs(self.syncTimers) do
+            self:CancelTimer(timer)
+        end
+    end
+    self.syncTimers = {}
+    self.syncInProgress = false
+    if self.syncBtn then
+        self.syncBtn:SetText("Sync")
+    end
+    if wasInProgress then
+        local cs = IBTools.colorString
+        print(cs .. " [Sync] Sync cancelled.")
+    end
+end
+
+--- CHAT_MSG_BN_WHISPER event handler. Parses incoming sync messages.
+function Module:OnBNetWhisper(event, message, senderName, ...)
+    if not message or not message:find("^%[IBSync%] ") then
+        return
+    end
+
+    local payload = message:sub(10) -- strip "[IBSync] " prefix
+    local password, macroName, encodedData = payload:match("^([^|]+)|([^|]+)|(.+)$")
+    if not password or not macroName or not encodedData then
+        return -- malformed message, silently ignore
+    end
+
+    -- Validate password
+    if password ~= self:GetSyncPassword() then
+        return -- wrong password, silently ignore
+    end
+
+    local cs = IBTools.colorString
+    local ok, macroData = self:DecodeSyncPayload(encodedData)
+    if not ok then
+        print(cs .. " [Sync] Failed to decode macro from " .. tostring(senderName) .. ": " .. tostring(macroData))
+        return
+    end
+
+    -- Add received macro with a fresh ID
+    self:AddMacro(macroData)
+    print(cs .. " [Sync] Received macro '" .. macroName .. "' from " .. tostring(senderName))
+end
+
+--- Shows the sync settings popup (password, interval, tag).
+function Module:ShowSyncSettings()
+    -- Toggle: hide if already shown
+    if self.syncSettingsWindow and self.syncSettingsWindow:IsShown() then
+        self.syncSettingsWindow:Hide()
+        return
+    end
+
+    -- Lazy-create
+    if not self.syncSettingsWindow then
+        local StdUi = LibStub("StdUi")
+        local popup = StdUi:Window(UIParent, 280, 200, "Sync Settings")
+        popup:SetFrameStrata("DIALOG")
+        popup:SetFrameLevel(IBTools:GetNextFrameLevel())
+        popup:SetClampedToScreen(true)
+        popup:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
+
+        -- Register for ESC-close
+        _G["IBMacrosSyncSettings"] = popup
+        tinsert(UISpecialFrames, "IBMacrosSyncSettings")
+
+        local yOfs = -35
+
+        -- Password field
+        local pwLabel = StdUi:Label(popup, "Sync Password:", nil, nil, 250, 14)
+        pwLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+        yOfs = yOfs - 18
+
+        local pwBox = StdUi:EditBox(popup, 250, 25)
+        pwBox:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+        yOfs = yOfs - 32
+
+        -- Interval slider
+        local intLabel = StdUi:Label(popup, "Interval (seconds):", nil, nil, 250, 14)
+        intLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+        yOfs = yOfs - 18
+
+        local intSlider = StdUi:Slider(popup, 250, 20, 2.0, false, 1.0, 10.0)
+        intSlider:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+        intSlider:SetValueStep(0.5)
+        intSlider:SetObeyStepOnDrag(true)
+        yOfs = yOfs - 32
+
+        -- Tag field
+        local tagLabel = StdUi:Label(popup, "Friend Note Tag:", nil, nil, 250, 14)
+        tagLabel:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+        yOfs = yOfs - 18
+
+        local tagBox = StdUi:EditBox(popup, 250, 25)
+        tagBox:SetPoint("TOPLEFT", popup, "TOPLEFT", 15, yOfs)
+
+        -- Save button
+        local saveBtn = StdUi:Button(popup, 80, 25, "Save")
+        saveBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -15, 10)
+        saveBtn:SetScript("OnClick", function()
+            local pw = pwBox:GetText() or ""
+            pw = pw:gsub("|", "") -- strip pipe characters
+            if pw == "" then pw = "IBSYNC" end
+            _G.IBMacrosDB.syncPassword = pw
+            IBTools.db.global.syncPassword = pw
+
+            local intVal = intSlider:GetValue()
+            if intVal < 1.0 then intVal = 1.0 end
+            _G.IBMacrosDB.syncInterval = intVal
+            IBTools.db.global.syncInterval = intVal
+
+            local tag = tagBox:GetText() or ""
+            if tag == "" then tag = "ibsync" end
+            IBTools.db.global.syncTag = tag
+
+            popup:Hide()
+            local cs = IBTools.colorString
+            print(cs .. " [Sync] Settings saved.")
+        end)
+
+        -- Close button
+        local closeBtn = StdUi:Button(popup, 80, 25, "Close")
+        closeBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 15, 10)
+        closeBtn:SetScript("OnClick", function()
+            popup:Hide()
+        end)
+
+        self.syncSettingsWindow = popup
+        self.syncPwBox = pwBox
+        self.syncIntSlider = intSlider
+        self.syncTagBox = tagBox
+    end
+
+    -- Populate current values
+    self.syncPwBox:SetText(self:GetSyncPassword() or "IBSYNC")
+    self.syncIntSlider:SetValue(self:GetSyncInterval() or 2.0)
+    self.syncTagBox:SetText(IBTools.db.global.syncTag or "ibsync")
+
+    self.syncSettingsWindow:Show()
+end
+
+------------------------------------------------------------------------
+-- Import/Export (Story 1.12)
+------------------------------------------------------------------------
+
+--- Encodes all macros as a profile export string.
+--- Returns "[IBProfile:1]<encoded>" or nil, errorMsg.
+function Module:EncodeProfileForExport()
+    local macros = self:GetDB().global.macro
+    if #macros == 0 then
+        return nil, "No macros to export"
+    end
+
+    local entries = {}
+    for _, macro in ipairs(macros) do
+        entries[#entries + 1] = self:StripRuntimeFields(macro)
+    end
+
+    local ok, serialized = pcall(function()
+        return LibSerialize:Serialize(entries)
+    end)
+    if not ok or not serialized then
+        return nil, "Serialization failed: " .. tostring(serialized)
+    end
+
+    local compressed = LibDeflate:CompressDeflate(serialized)
+    if not compressed then
+        return nil, "Compression failed"
+    end
+
+    local encoded = LibDeflate:EncodeForPrint(compressed)
+    if not encoded then
+        return nil, "Encoding failed"
+    end
+
+    return "[IBProfile:1]" .. encoded, nil
+end
+
+--- Detects import format and decodes the payload.
+--- Returns (type, data, errorMsg). type is "single" or "profile".
+--- For single: data is a macro entry table.
+--- For profile: data is an array of macro entry tables.
+function Module:DecodeImportPayload(text)
+    if not text or text == "" then
+        return nil, nil, "Paste an import string first"
+    end
+
+    -- Strip whitespace
+    text = text:match("^%s*(.-)%s*$")
+
+    -- Detect prefix (Lua patterns don't support | alternation)
+    local kind, version, payload = text:match("^%[IB(%a+):(%d+)%](.+)$")
+    if not kind or not version or not payload then
+        return nil, nil, "Unrecognized import format. Expected [IBExport:1] or [IBProfile:1] prefix."
+    end
+    if kind ~= "Export" and kind ~= "Profile" then
+        return nil, nil, "Unknown import type: [IB" .. kind .. "]. Expected [IBExport] or [IBProfile]."
+    end
+
+    if version ~= "1" then
+        return nil, nil, "Unsupported version: " .. version .. ". Update your addon."
+    end
+
+    if kind == "Export" then
+        -- Single macro — reuse sync decode
+        local ok, data = self:DecodeSyncPayload(payload)
+        if not ok then
+            return nil, nil, "Decode failed: " .. tostring(data)
+        end
+        return "single", data, nil
+
+    elseif kind == "Profile" then
+        -- Profile — decode array of macros
+        local decoded = LibDeflate:DecodeForPrint(payload)
+        if not decoded then
+            return nil, nil, "DecodeForPrint failed"
+        end
+
+        local decompressed = LibDeflate:DecompressDeflate(decoded)
+        if not decompressed then
+            return nil, nil, "DecompressDeflate failed"
+        end
+
+        local ok, data = LibSerialize:Deserialize(decompressed)
+        if not ok then
+            return nil, nil, "Deserialize failed: " .. tostring(data)
+        end
+
+        if type(data) ~= "table" or #data == 0 then
+            return nil, nil, "No macros in profile"
+        end
+
+        -- Validate each entry
+        for i, entry in ipairs(data) do
+            if type(entry) ~= "table" or not entry.macrotext or not entry.channels then
+                return nil, nil, "Invalid macro at position " .. i .. ": missing required fields"
+            end
+        end
+
+        return "profile", data, nil
+    end
+
+    return nil, nil, "Unknown import type: " .. kind
+end
+
+--- Exports a single macro by ID. Opens the export dialog.
+function Module:ExportMacro(macroId)
+    local macro = self:GetMacro(macroId)
+    if not macro then
+        local cs = IBTools.colorString
+        print(cs .. " [Export] Macro not found.")
+        return
+    end
+
+    local encoded, err = self:EncodeMacroForSync(macro)
+    if not encoded then
+        local cs = IBTools.colorString
+        print(cs .. " [Export] Encode failed: " .. tostring(err))
+        return
+    end
+
+    local exportString = "[IBExport:1]" .. encoded
+    self:ShowExportDialog(exportString)
+end
+
+--- Exports all macros as a profile string. Opens the export dialog.
+function Module:ExportAllMacros()
+    local exportString, err = self:EncodeProfileForExport()
+    if not exportString then
+        local cs = IBTools.colorString
+        print(cs .. " [Export] " .. tostring(err))
+        return
+    end
+
+    self:ShowExportDialog(exportString)
+end
+
+--- Shows the export dialog with a copyable encoded string.
+function Module:ShowExportDialog(exportString)
+    -- Lazy-create
+    if not self.exportDialog then
+        local StdUi = LibStub("StdUi")
+        local dialog = StdUi:Window(UIParent, 420, 220, "Export Macro")
+        dialog:SetFrameStrata("DIALOG")
+        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        dialog:SetClampedToScreen(true)
+        dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
+
+        _G["IBMacrosExportDialog"] = dialog
+        tinsert(UISpecialFrames, "IBMacrosExportDialog")
+
+        local instrLabel = StdUi:Label(dialog, "Copy the string below (Ctrl+C):", nil, nil, 390, 14)
+        instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
+
+        local mlBox = StdUi:MultiLineBox(dialog, 390, 120)
+        mlBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
+
+        local closeBtn = StdUi:Button(dialog, 80, 25, "Close")
+        closeBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
+        closeBtn:SetScript("OnClick", function()
+            dialog:Hide()
+        end)
+
+        self.exportDialog = dialog
+        self.exportMlBox = mlBox
+    end
+
+    -- Update title based on export type
+    local isProfile = exportString:find("^%[IBProfile:")
+    self.exportDialog.titlePanel.label:SetText(isProfile and "Export All Macros" or "Export Macro")
+
+    self.exportMlBox:SetText(exportString)
+    self.exportDialog:Show()
+
+    -- Auto-select for copy
+    C_Timer.After(0.05, function()
+        if self.exportMlBox and self.exportMlBox.editBox then
+            self.exportMlBox.editBox:SetFocus()
+            self.exportMlBox.editBox:HighlightText(0, -1)
+        end
+    end)
+end
+
+--- Shows the import dialog with a paste area.
+function Module:ShowImportDialog()
+    -- Lazy-create
+    if not self.importDialog then
+        local StdUi = LibStub("StdUi")
+        local dialog = StdUi:Window(UIParent, 420, 280, "Import Macro")
+        dialog:SetFrameStrata("DIALOG")
+        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        dialog:SetClampedToScreen(true)
+        dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
+
+        _G["IBMacrosImportDialog"] = dialog
+        tinsert(UISpecialFrames, "IBMacrosImportDialog")
+
+        local instrLabel = StdUi:Label(dialog, "Paste an import string below:", nil, nil, 390, 14)
+        instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
+
+        local mlBox = StdUi:MultiLineBox(dialog, 390, 140)
+        mlBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -53)
+
+        local errorLabel = StdUi:Label(dialog, "", nil, nil, 390, 14)
+        errorLabel:SetPoint("TOPLEFT", mlBox, "BOTTOMLEFT", 0, -5)
+        errorLabel:SetTextColor(1.0, 0.2, 0.2, 1.0)
+
+        local importBtn = StdUi:Button(dialog, 80, 25, "Import")
+        importBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
+        importBtn:SetScript("OnClick", function()
+            self:ProcessImport()
+        end)
+
+        local cancelBtn = StdUi:Button(dialog, 80, 25, "Cancel")
+        cancelBtn:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 15, 10)
+        cancelBtn:SetScript("OnClick", function()
+            dialog:Hide()
+        end)
+
+        self.importDialog = dialog
+        self.importMlBox = mlBox
+        self.importErrorLabel = errorLabel
+    end
+
+    -- Clear fields on open
+    self.importMlBox:SetText("")
+    self.importErrorLabel:SetText("")
+    self.importDialog:Show()
+    self.importMlBox.editBox:SetFocus()
+end
+
+--- Bulk-imports macros. If replace is true, deletes all existing macros first.
+--- Suppresses per-item table refresh and does a single refresh at the end.
+function Module:BulkImportMacros(entries, replace)
+    if replace then
+        -- Clear all existing macros: cancel cooldowns, wipe array, reset keybind
+        local macros = self:GetDB().global.macro
+        for i = #macros, 1, -1 do
+            self:CancelCooldown(macros[i].id)
+            table.remove(macros, i)
+        end
+        self:SyncKeybindButton()
+    end
+
+    -- Temporarily hide macro window to suppress per-AddMacro refresh
+    local wasShown = self.macroWindow and self.macroWindow:IsShown()
+    if wasShown then
+        self.macroWindow.suppressHide = true
+        self.macroWindow:SetAlpha(0.5)
+    end
+
+    for _, entry in ipairs(entries) do
+        self:AddMacro(entry)
+    end
+
+    -- Single refresh at end
+    if wasShown then
+        self.macroWindow.suppressHide = nil
+        self.macroWindow:SetAlpha(1.0)
+        self:RefreshMacroTable()
+    end
+end
+
+--- Processes the import from the import dialog's text field.
+function Module:ProcessImport()
+    local text = self.importMlBox:GetText() or ""
+    local importType, data, err = self:DecodeImportPayload(text)
+
+    if err then
+        self.importErrorLabel:SetText(err)
+        return
+    end
+
+    local cs = IBTools.colorString
+
+    if importType == "single" then
+        self:AddMacro(data)
+        print(cs .. " [Import] Imported 1 macro.")
+        self.importDialog:Hide()
+
+    elseif importType == "profile" then
+        -- Show replace/append confirmation
+        local StdUi = LibStub("StdUi")
+        local confirmDialog = StdUi:Confirm("Import Profile", #data .. " macros found.\n\nReplace all existing macros\nor append to current list?", {
+            ok = {
+                text = "Replace",
+                onClick = function(btn)
+                    self:BulkImportMacros(data, true)
+                    print(cs .. " [Import] Replaced with " .. #data .. " macro(s).")
+                    btn.window:Hide()
+                    self.importDialog:Hide()
+                end,
+            },
+            cancel = {
+                text = "Append",
+                onClick = function(btn)
+                    self:BulkImportMacros(data, false)
+                    print(cs .. " [Import] Appended " .. #data .. " macro(s).")
+                    btn.window:Hide()
+                    self.importDialog:Hide()
+                end,
+            },
+        })
+        self.importConfirmDialog = confirmDialog
+    end
+end
+
+------------------------------------------------------------------------
 -- OnEnable Lifecycle
 ------------------------------------------------------------------------
 
@@ -934,6 +2721,20 @@ function Module:OnEnable()
 
     -- Initialize cooldown timer tracking table (Story 1.5)
     self.cooldownTimers = {}
+    -- Initialize debounce timer handle (Story 1.8)
+    self.previewDebounceTimer = nil
+    -- Initialize UI runtime state (Story 1.9)
+    self.macroWindow = nil
+    self.macroTable = nil
+    self.selectedMacroId = nil
+    -- Initialize editor runtime state (Story 1.10)
+    self.editorWindow = nil
+    self.editingMacroId = nil
+    -- Initialize sync runtime state (Story 1.11)
+    self.syncTimers = {}
+    self.syncInProgress = false
+    self.syncTargetCount = 0
+    self.syncSentCount = 0
 
     -- Reset runtime-only fields (runtime state, reset on login)
     for i = 1, #macros do
@@ -948,6 +2749,12 @@ function Module:OnEnable()
     self:CreateKeybindButton()
     self:SyncKeybindButton()
 
+    -- Daily reset check on login (Story 1.13)
+    self:CheckDailyReset()
+
+    -- Register BNet whisper listener for sync (Story 1.11)
+    self:RegisterEvent("CHAT_MSG_BN_WHISPER", "OnBNetWhisper")
+
     -- Print load confirmation
     local cs = IBTools.colorString
     print(cs .. " [Macros] loaded — " .. #macros .. " macro(s) found.")
@@ -956,4 +2763,6 @@ end
 --- Cleans up all active cooldown timers on module disable (Story 1.5).
 function Module:OnDisable()
     self:CancelAllCooldowns()
+    self:CancelDebouncedPreview()
+    self:CancelSync()
 end

@@ -53,10 +53,13 @@ local defaults = {
             lastSentDate = nil,
             goldSentToday = 0,
             goldSentTotal = 0,
+            sendHistory = {},
         },
         goldHistory = {},
         mailLog = {},
+        mailLogMaxEntries = 1000,
         tradeLog = {},
+        whisperLog = {},
     },
 }
 
@@ -82,6 +85,63 @@ function IBTools:MigrateOldDatabaseSchema()
         end
         db.global.version = 2
     end
+end
+
+------------------------------------------------------------------------
+-- Currency Formatting (Story 2.4) — Shared utility for all modules
+------------------------------------------------------------------------
+
+--- Formats a copper amount as "Xg Ys Zc" (plain text).
+--- Omits zero sub-units when higher units are present.
+--- Returns "0c" for nil, negative, or non-number input.
+function IBTools:FormatRawCurrency(copperAmount)
+    if type(copperAmount) ~= "number" or copperAmount < 0 then
+        return "0c"
+    end
+
+    copperAmount = math.floor(copperAmount)
+    local gold = math.floor(copperAmount / 10000)
+    local silver = math.floor((copperAmount % 10000) / 100)
+    local copper = copperAmount % 100
+
+    local parts = {}
+    if gold > 0 then
+        parts[#parts + 1] = gold .. "g"
+    end
+    if silver > 0 then
+        parts[#parts + 1] = silver .. "s"
+    end
+    if copper > 0 or #parts == 0 then
+        parts[#parts + 1] = copper .. "c"
+    end
+
+    return table.concat(parts, " ")
+end
+
+--- Formats a copper amount with WoW color codes: gold=|cffffd700, silver=|cffc0c0c0, copper=|cffb87333.
+--- Same logic as FormatRawCurrency but each component is color-wrapped.
+function IBTools:FormatRawCurrencyColored(copperAmount)
+    if type(copperAmount) ~= "number" or copperAmount < 0 then
+        return "|cffb873330c|r"
+    end
+
+    copperAmount = math.floor(copperAmount)
+    local gold = math.floor(copperAmount / 10000)
+    local silver = math.floor((copperAmount % 10000) / 100)
+    local copper = copperAmount % 100
+
+    local parts = {}
+    if gold > 0 then
+        parts[#parts + 1] = "|cffffd700" .. gold .. "g|r"
+    end
+    if silver > 0 then
+        parts[#parts + 1] = "|cffc0c0c0" .. silver .. "s|r"
+    end
+    if copper > 0 or #parts == 0 then
+        parts[#parts + 1] = "|cffb87333" .. copper .. "c|r"
+    end
+
+    return table.concat(parts, " ")
 end
 
 ------------------------------------------------------------------------
