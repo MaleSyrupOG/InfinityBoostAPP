@@ -355,7 +355,7 @@ function Module:DrawMailLogWindow()
     end)
     self.allCharsCheck = allCharsCheck
 
-    yOffset = yOffset - 34
+    yOffset = yOffset - 56  -- 24px search bar + 20px ScrollTable header (above anchor) + 12px padding
 
     -- Task 4: ScrollTable with columns (AC 2, 5, 6, 7, 10)
     local columns = {
