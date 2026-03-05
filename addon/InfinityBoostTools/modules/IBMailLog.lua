@@ -454,6 +454,13 @@ function Module:BuildMailLogData()
     local COLOR_SENT = { r = 0, g = 1, b = 0, a = 1 }       -- green
     local COLOR_RECEIVED = { r = 0, g = 0.83, b = 1, a = 1 } -- cyan
 
+    local function Truncate(str, maxLen)
+        if #str > maxLen then
+            return str:sub(1, maxLen - 2) .. ".."
+        end
+        return str
+    end
+
     local function ProcessEntry(entry, charPrefix)
         local ts = entry.timestamp or 0
         local dateStr = ts > 0 and date("%Y-%m-%d %H:%M", ts) or "Unknown"
@@ -464,15 +471,7 @@ function Module:BuildMailLogData()
         local direction = entry.direction or "sent"
         local items = entry.itemsAttached or 0
 
-        -- Disambiguate in All Characters mode
-        local fromTo
-        if charPrefix then
-            fromTo = charPrefix .. " " .. from .. " → " .. to
-        else
-            fromTo = from .. " → " .. to
-        end
-
-        -- Search filter (AC 3)
+        -- Search filter (AC 3) — filter on original values before truncation
         if searchText ~= "" then
             local fromLower = from:lower()
             local toLower = to:lower()
@@ -483,6 +482,15 @@ function Module:BuildMailLogData()
                 return nil
             end
         end
+
+        -- Disambiguate in All Characters mode; truncate to fit column widths
+        local fromTo
+        if charPrefix then
+            fromTo = Truncate(charPrefix .. " " .. from .. " > " .. to, 20)
+        else
+            fromTo = Truncate(from .. " > " .. to, 20)
+        end
+        subj = Truncate(subj, 20)
 
         local copperAmount = NormalizeGoldToCopper(entry)
 
