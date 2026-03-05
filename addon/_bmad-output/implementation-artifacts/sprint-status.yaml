@@ -40,12 +40,13 @@ development_status:
   4-2-sequential-mail-sending-engine: done
   4-3-ui-mail-sender-window: done
   epic-4-retrospective: done
-  epic-5: in-progress
+  epic-5: done
   5-1-mail-event-capture: done
   5-2-ui-mail-log-viewer: done
-  epic-6: backlog
-  6-1-trade-event-capture: backlog
-  6-2-ui-trade-log-viewer: backlog
+  epic-5-retrospective: done
+  epic-6: in-progress
+  6-1-trade-event-capture: done
+  6-2-ui-trade-log-viewer: done
   epic-7: backlog
   7-1-current-gold-display: backlog
   epic-8: backlog
