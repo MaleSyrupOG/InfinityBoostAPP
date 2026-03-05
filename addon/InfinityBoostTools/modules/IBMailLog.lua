@@ -420,6 +420,41 @@ function Module:DrawMailLogWindow()
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, yOffset)
     self.logScrollTable = scrollTable
 
+    -- Row tooltip: show full mail details on hover
+    scrollTable:RegisterEvents({
+        OnEnter = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex)
+            st:SetHighLightColor(rowFrame, st.stdUi.config.highlight.color)
+            GameTooltip:SetOwner(rowFrame, "ANCHOR_CURSOR")
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine("|cff00d4ffMail Details|r")
+            GameTooltip:AddDoubleLine("From:", rowData._fullFrom or "Unknown", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("To:", rowData._fullTo or "Unknown", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Subject:", rowData._fullSubject or "", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Gold:", rowData._goldFormatted or "0c", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Date:", rowData.dateStr or "Unknown", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Direction:", rowData.directionText or "Sent", 1, 1, 1, 1, 0.82, 0)
+            GameTooltip:Show()
+            return true
+        end,
+        OnLeave = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex)
+            if rowIndex ~= st.selected or not st.selectionEnabled then
+                st:SetHighLightColor(rowFrame, nil)
+            end
+            GameTooltip:Hide()
+            return true
+        end,
+        OnClick = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex, button)
+            if button == "LeftButton" then
+                if st:GetSelection() == rowIndex then
+                    st:ClearSelection()
+                else
+                    st:SetSelection(rowIndex)
+                end
+                return true
+            end
+        end,
+    }, nil, true)
+
     -- Task 6: Summary status bar (AC 9)
     local summaryLabel = StdUi:Label(window, "Entries: 0 | Gold Sent: 0g | Gold Received: 0g", nil, nil, 450, 14)
     summaryLabel:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
@@ -516,6 +551,11 @@ function Module:BuildMailLogData()
             _copperAmount = copperAmount,
             _dirColor = dirColor,
             _direction = direction,
+            -- Full-text for tooltip
+            _fullFrom = from,
+            _fullTo = to,
+            _fullSubject = entry.subject or "",
+            _goldFormatted = IBTools:FormatRawCurrency(copperAmount),
         }
     end
 
