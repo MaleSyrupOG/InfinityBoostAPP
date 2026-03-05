@@ -1162,21 +1162,65 @@ function Module:DrawMacroWindow()
     _G["IBMacrosMainWindow"] = window
     tinsert(UISpecialFrames, "IBMacrosMainWindow")
 
-    -- Position persistence: restore saved position or center
-    local pos = IBTools.db.char.macroWindowPosition
-    if pos then
+    -- Position persistence: migrate legacy macroWindowPosition → windowPositions.macros
+    if IBTools.db.char.macroWindowPosition and not IBTools.db.char.windowPositions.macros then
+        local old = IBTools.db.char.macroWindowPosition
+        if #old == 5 then
+            IBTools.db.char.windowPositions.macros = { old[1], old[3], old[4], old[5], nil, nil }
+        else
+            IBTools.db.char.windowPositions.macros = old
+        end
+        IBTools.db.char.macroWindowPosition = nil
+    end
+
+    local pos = IBTools.db.char.windowPositions.macros
+    if pos and pos[1] then
         window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        if pos[5] and pos[6] then
+            window:SetSize(pos[5], pos[6])
+        end
     else
         window:ClearAllPoints()
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
 
-    -- Save position on drag stop (HookScript chains after StdUi's StopMovingOrSizing)
     window:HookScript("OnDragStop", function(self)
         local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        IBTools.db.char.macroWindowPosition = { point, "UIParent", relativePoint, xOfs, yOfs }
+        local p = IBTools.db.char.windowPositions.macros
+        local w = p and p[5] or nil
+        local h = p and p[6] or nil
+        IBTools.db.char.windowPositions.macros = { point, relativePoint, xOfs, yOfs, w, h }
     end)
+
+    -- Resizable with ScrollTable row recalculation
+    IBTools:MakeWindowResizable(window, {
+        positionKey = "macros",
+        minW = 910, minH = 400, maxW = 1200, maxH = 700,
+        onResize = function(frame, w, h)
+            if Module.macroTable then
+                local TOP_OFFSET = 50
+                local BOTTOM_MARGIN = 75
+                local newRows = math.max(5, math.floor((h - TOP_OFFSET - BOTTOM_MARGIN) / 20))
+                if newRows ~= Module.macroTable.numberOfRows then
+                    Module.macroTable:SetDisplayRows(newRows, 20)
+                end
+                IBTools:ScaleScrollTableColumns(Module.macroTable, w - 20)
+            end
+        end,
+    })
+
+    if pos and pos[5] and pos[6] then
+        C_Timer.After(0, function()
+            if Module.macroTable then
+                local TOP_OFFSET = 50
+                local BOTTOM_MARGIN = 75
+                local newRows = math.max(5, math.floor((pos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
+                Module.macroTable:SetDisplayRows(newRows, 20)
+                IBTools:ScaleScrollTableColumns(Module.macroTable, pos[5] - 20)
+            end
+        end)
+    end
 
     -- ScrollTable columns
     local columns = {
@@ -1439,11 +1483,24 @@ function Module:DrawMacroEditor()
     _G["IBMacrosEditorWindow"] = window
     tinsert(UISpecialFrames, "IBMacrosEditorWindow")
 
-    -- Position persistence
-    local pos = IBTools.db.char.editMacroPosition
-    if pos then
+    -- Position persistence: migrate legacy editMacroPosition → windowPositions.macroEditor
+    if IBTools.db.char.editMacroPosition and not IBTools.db.char.windowPositions.macroEditor then
+        local old = IBTools.db.char.editMacroPosition
+        if #old == 5 then
+            IBTools.db.char.windowPositions.macroEditor = { old[1], old[3], old[4], old[5], nil, nil }
+        else
+            IBTools.db.char.windowPositions.macroEditor = old
+        end
+        IBTools.db.char.editMacroPosition = nil
+    end
+
+    local pos = IBTools.db.char.windowPositions.macroEditor
+    if pos and pos[1] then
         window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        if pos[5] and pos[6] then
+            window:SetSize(pos[5], pos[6])
+        end
     else
         window:ClearAllPoints()
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -1451,8 +1508,17 @@ function Module:DrawMacroEditor()
 
     window:HookScript("OnDragStop", function(self)
         local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        IBTools.db.char.editMacroPosition = { point, "UIParent", relativePoint, xOfs, yOfs }
+        local p = IBTools.db.char.windowPositions.macroEditor
+        local w = p and p[5] or nil
+        local h = p and p[6] or nil
+        IBTools.db.char.windowPositions.macroEditor = { point, relativePoint, xOfs, yOfs, w, h }
     end)
+
+    -- Resizable (no ScrollTable — width helps see more horizontal text)
+    IBTools:MakeWindowResizable(window, {
+        positionKey = "macroEditor",
+        minW = 450, minH = 400, maxW = 600, maxH = 700,
+    })
 
     -- Cleanup on any hide (ESC, close button, Cancel, Save)
     window:HookScript("OnHide", function()

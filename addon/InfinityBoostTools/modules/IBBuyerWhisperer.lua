@@ -487,23 +487,45 @@ function Module:DrawWhisperWindow()
     StdUi:MakeDraggable(window)
     tinsert(UISpecialFrames, window:GetName() or "IBWhisperWindow" .. tostring(GetTime()))
 
-    -- Handle position persistence
-    if IBTools.db.char.windowPositions and IBTools.db.char.windowPositions.whisper then
-        local pos = IBTools.db.char.windowPositions.whisper
+    -- Position persistence (migrate legacy named-key dict to array format)
+    local pos = IBTools.db.char.windowPositions and IBTools.db.char.windowPositions.whisper
+    if pos and pos.point then
+        pos = { pos.point, pos.relativePoint, pos.xOfs, pos.yOfs, nil, nil }
+        IBTools.db.char.windowPositions.whisper = pos
+    end
+    if pos and pos[1] then
         window:ClearAllPoints()
-        window:SetPoint(pos.point, UIParent, pos.relativePoint, pos.xOfs, pos.yOfs)
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        if pos[5] and pos[6] then
+            window:SetSize(pos[5], pos[6])
+        end
     end
     window:HookScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
         IBTools.db.char.windowPositions = IBTools.db.char.windowPositions or {}
-        IBTools.db.char.windowPositions.whisper = {
-            point = point,
-            relativePoint = relativePoint,
-            xOfs = xOfs,
-            yOfs = yOfs
-        }
+        local p = IBTools.db.char.windowPositions.whisper
+        local w = p and p[5] or nil
+        local h = p and p[6] or nil
+        IBTools.db.char.windowPositions.whisper = { point, relativePoint, xOfs, yOfs, w, h }
     end)
+
+    -- Resizable with ScrollTable row recalculation
+    IBTools:MakeWindowResizable(window, {
+        positionKey = "whisper",
+        minW = 450, minH = 470, maxW = 600, maxH = 650,
+        onResize = function(frame, w, h)
+            if Module.whisperScrollTable then
+                local TOP_OFFSET = 296
+                local BOTTOM_MARGIN = 15
+                local newRows = math.max(3, math.floor((h - TOP_OFFSET - BOTTOM_MARGIN) / 20))
+                if newRows ~= Module.whisperScrollTable.numberOfRows then
+                    Module.whisperScrollTable:SetDisplayRows(newRows, 20)
+                end
+                IBTools:ScaleScrollTableColumns(Module.whisperScrollTable, w - 20)
+            end
+        end,
+    })
 
     local contentWidth = 430
     local yOffset = -40

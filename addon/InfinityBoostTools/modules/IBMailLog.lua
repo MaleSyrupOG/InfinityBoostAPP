@@ -63,7 +63,7 @@ function Module:Toggle()
         self:DrawMailLogWindow()
     end
 
-    self:RefreshMailLogTable()
+    self:RefreshLogTable()
     self.logWindow:Show()
 end
 
@@ -288,144 +288,52 @@ StaticPopupDialogs["IB_CONFIRM_CLEAR_ALL_MAILLOGS"] = {
 ------------------------------------------------------------------------
 
 function Module:DrawMailLogWindow()
-    local StdUi = LibStub("StdUi")
-
-    -- Task 1.2: Create window (AC 1)
-    local window = StdUi:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r Mail Log")
-    window:SetFrameLevel(IBTools:GetNextFrameLevel())
-    window:SetClampedToScreen(true)
-    _G["IBMailLogWindow"] = window
-    tinsert(UISpecialFrames, "IBMailLogWindow")
-
-    -- Task 1.3: Position persistence (AC 1)
-    local pos = IBTools.db.char.windowPositions.mailLog
-    if pos then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.mailLog = { point, "UIParent", relativePoint, xOfs, yOfs }
-    end)
-
-    self.logWindow = window
-    self.showAllCharacters = false
-
-    local yOffset = -35
-
-    -- Task 2: Search bar (AC 3)
-    local searchBox = StdUi:EditBox(window, 300, 24, "")
-    searchBox:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-
-    local searchPlaceholder = StdUi:Label(searchBox, "Search...", nil, nil, 280, 14)
-    searchPlaceholder:SetPoint("LEFT", searchBox, "LEFT", 6, 0)
-    searchPlaceholder:SetTextColor(0.5, 0.5, 0.5, 0.7)
-    self.searchPlaceholder = searchPlaceholder
-
-    searchBox:HookScript("OnTextChanged", function(_, userInput)
-        local text = searchBox:GetText() or ""
-        if text == "" then
-            searchPlaceholder:Show()
-        else
-            searchPlaceholder:Hide()
-        end
-        if not userInput then return end
-        -- 300ms debounce (AC 3)
-        if Module.searchTimer then
-            Module.searchTimer:Cancel()
-            Module.searchTimer = nil
-        end
-        Module.searchTimer = C_Timer.NewTimer(0.3, function()
-            Module.searchTimer = nil
-            Module:RefreshMailLogTable()
-        end)
-    end)
-    self.searchBox = searchBox
-
-    -- Task 3: Character toggle (AC 4)
-    local allCharsCheck = StdUi:Checkbox(window, "All Characters")
-    allCharsCheck:SetPoint("LEFT", searchBox, "RIGHT", 15, 0)
-    allCharsCheck:SetChecked(false)
-    allCharsCheck:HookScript("OnClick", function()
-        Module.showAllCharacters = allCharsCheck:GetChecked()
-        Module:RefreshMailLogTable()
-    end)
-    self.allCharsCheck = allCharsCheck
-
-    yOffset = yOffset - 56  -- 24px search bar + 20px ScrollTable header (above anchor) + 12px padding
-
-    -- Task 4: ScrollTable with columns (AC 2, 5, 6, 7, 10)
-    local columns = {
-        {
-            name = "Date",
-            index = "dateStr",
-            width = 120,
-            align = "LEFT",
-            defaultSort = "dsc",
-            compareSort = function(st, rowA, rowB, sortBy)
-                local a = st:GetRow(rowA)._timestamp or 0
-                local b = st:GetRow(rowB)._timestamp or 0
-                if a == b then return false end
-                local dir = st.columns[sortBy].sort or "asc"
-                if dir == "asc" then return a > b else return a < b end
-            end,
+    IBTools:CreateScrollTableViewer(self, {
+        title = "Mail Log",
+        globalName = "IBMailLogWindow",
+        positionKey = "mailLog",
+        columns = {
+            {
+                name = "Date",
+                index = "dateStr",
+                width = 120,
+                align = "LEFT",
+                defaultSort = "dsc",
+                compareSort = function(st, rowA, rowB, sortBy)
+                    local a = st:GetRow(rowA)._timestamp or 0
+                    local b = st:GetRow(rowB)._timestamp or 0
+                    if a == b then return false end
+                    local dir = st.columns[sortBy].sort or "asc"
+                    if dir == "asc" then return a > b else return a < b end
+                end,
+            },
+            { name = "From/To",   index = "fromTo",        width = 130, align = "LEFT" },
+            { name = "Subject",   index = "subject",       width = 130, align = "LEFT" },
+            {
+                name = "Gold",
+                index = "goldStr",
+                width = 100,
+                align = "RIGHT",
+                compareSort = function(st, rowA, rowB, sortBy)
+                    local a = st:GetRow(rowA)._copperAmount or 0
+                    local b = st:GetRow(rowB)._copperAmount or 0
+                    if a == b then return false end
+                    local dir = st.columns[sortBy].sort or "asc"
+                    if dir == "asc" then return a > b else return a < b end
+                end,
+            },
+            { name = "Items",     index = "itemsStr",      width = 50,  align = "CENTER" },
+            {
+                name = "Direction",
+                index = "directionText",
+                width = 70,
+                align = "CENTER",
+                color = function(st, value, rowData, columnData)
+                    return rowData._dirColor
+                end,
+            },
         },
-        {
-            name = "From/To",
-            index = "fromTo",
-            width = 130,
-            align = "LEFT",
-        },
-        {
-            name = "Subject",
-            index = "subject",
-            width = 130,
-            align = "LEFT",
-        },
-        {
-            name = "Gold",
-            index = "goldStr",
-            width = 100,
-            align = "RIGHT",
-            compareSort = function(st, rowA, rowB, sortBy)
-                local a = st:GetRow(rowA)._copperAmount or 0
-                local b = st:GetRow(rowB)._copperAmount or 0
-                if a == b then return false end
-                local dir = st.columns[sortBy].sort or "asc"
-                if dir == "asc" then return a > b else return a < b end
-            end,
-        },
-        {
-            name = "Items",
-            index = "itemsStr",
-            width = 50,
-            align = "CENTER",
-        },
-        {
-            name = "Direction",
-            index = "directionText",
-            width = 70,
-            align = "CENTER",
-            color = function(st, value, rowData, columnData)
-                return rowData._dirColor
-            end,
-        },
-    }
-
-    local scrollTable = StdUi:ScrollTable(window, columns, 14, 20)
-    scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, yOffset)
-    scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, yOffset)
-    self.logScrollTable = scrollTable
-
-    -- Row tooltip: show full mail details on hover
-    scrollTable:RegisterEvents({
-        OnEnter = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex)
-            st:SetHighLightColor(rowFrame, st.stdUi.config.highlight.color)
-            GameTooltip:SetOwner(rowFrame, "ANCHOR_CURSOR")
-            GameTooltip:ClearLines()
+        tooltipBuilder = function(rowData)
             GameTooltip:AddLine("|cff00d4ffMail Details|r")
             GameTooltip:AddDoubleLine("From:", rowData._fullFrom or "Unknown", 1, 1, 1, 1, 0.82, 0)
             GameTooltip:AddDoubleLine("To:", rowData._fullTo or "Unknown", 1, 1, 1, 1, 0.82, 0)
@@ -433,17 +341,8 @@ function Module:DrawMailLogWindow()
             GameTooltip:AddDoubleLine("Gold:", rowData._goldFormatted or "0c", 1, 1, 1, 1, 0.82, 0)
             GameTooltip:AddDoubleLine("Date:", rowData.dateStr or "Unknown", 1, 1, 1, 1, 0.82, 0)
             GameTooltip:AddDoubleLine("Direction:", rowData.directionText or "Sent", 1, 1, 1, 1, 0.82, 0)
-            GameTooltip:Show()
-            return true
         end,
-        OnLeave = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex)
-            if rowIndex ~= st.selected or not st.selectionEnabled then
-                st:SetHighLightColor(rowFrame, nil)
-            end
-            GameTooltip:Hide()
-            return true
-        end,
-        OnClick = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex, button)
+        onRowClick = function(st, cellFrame, rowFrame, rowData, columnData, rowIndex, button)
             if button == "LeftButton" then
                 if st:GetSelection() == rowIndex then
                     st:ClearSelection()
@@ -453,145 +352,84 @@ function Module:DrawMailLogWindow()
                 return true
             end
         end,
-    }, nil, true)
-
-    -- Task 6: Summary status bar (AC 9)
-    local summaryLabel = StdUi:Label(window, "Entries: 0 | Gold Sent: 0g | Gold Received: 0g", nil, nil, 450, 14)
-    summaryLabel:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 12)
-    self.summaryLabel = summaryLabel
-
-    -- Task 7: Clear buttons (AC 8)
-    local btnHeight = 25
-    local clearAllBtn = StdUi:Button(window, 80, btnHeight, "Clear All")
-    clearAllBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 8)
-    clearAllBtn:SetScript("OnClick", function()
-        StaticPopup_Show("IB_CONFIRM_CLEAR_ALL_MAILLOGS")
-    end)
-
-    local clearBtn = StdUi:Button(window, 100, btnHeight, "Clear Log")
-    clearBtn:SetPoint("RIGHT", clearAllBtn, "LEFT", -6, 0)
-    clearBtn:SetScript("OnClick", function()
-        StaticPopup_Show("IB_CONFIRM_CLEAR_MAILLOG")
-    end)
-
-    window:Hide()
+        clearDialogKey = "IB_CONFIRM_CLEAR_MAILLOG",
+        clearAllDialogKey = "IB_CONFIRM_CLEAR_ALL_MAILLOGS",
+    })
 end
 
 ------------------------------------------------------------------------
 -- Data Building and Filtering (Story 5.2, Task 5)
 ------------------------------------------------------------------------
 
-function Module:BuildMailLogData()
-    local searchText = (self.searchBox and self.searchBox:GetText() or ""):lower()
-    local data = {}
+-- Direction color constants
+local COLOR_SENT = { r = 0, g = 1, b = 0, a = 1 }       -- green
+local COLOR_RECEIVED = { r = 0, g = 0.83, b = 1, a = 1 } -- cyan
 
-    -- Direction color constants
-    local COLOR_SENT = { r = 0, g = 1, b = 0, a = 1 }       -- green
-    local COLOR_RECEIVED = { r = 0, g = 0.83, b = 1, a = 1 } -- cyan
+local function ProcessEntry(entry, charPrefix, searchText)
+    local ts = entry.timestamp or 0
+    local dateStr = ts > 0 and date("%Y-%m-%d %H:%M", ts) or "Unknown"
 
-    local function Truncate(str, maxLen)
-        if #str > maxLen then
-            return str:sub(1, maxLen - 2) .. ".."
+    local from = entry.from or entry.character or "Unknown"
+    local to = entry.to or "Unknown"
+    local subj = entry.subject or ""
+    local direction = entry.direction or "sent"
+    local items = entry.itemsAttached or 0
+
+    -- Search filter (AC 3) — filter on original values before truncation
+    if searchText ~= "" then
+        if not from:lower():find(searchText, 1, true)
+            and not to:lower():find(searchText, 1, true)
+            and not subj:lower():find(searchText, 1, true) then
+            return nil
         end
-        return str
     end
 
-    local function ProcessEntry(entry, charPrefix)
-        local ts = entry.timestamp or 0
-        local dateStr = ts > 0 and date("%Y-%m-%d %H:%M", ts) or "Unknown"
-
-        local from = entry.from or entry.character or "Unknown"
-        local to = entry.to or "Unknown"
-        local subj = entry.subject or ""
-        local direction = entry.direction or "sent"
-        local items = entry.itemsAttached or 0
-
-        -- Search filter (AC 3) — filter on original values before truncation
-        if searchText ~= "" then
-            local fromLower = from:lower()
-            local toLower = to:lower()
-            local subjLower = subj:lower()
-            if not fromLower:find(searchText, 1, true)
-                and not toLower:find(searchText, 1, true)
-                and not subjLower:find(searchText, 1, true) then
-                return nil
-            end
-        end
-
-        -- Disambiguate in All Characters mode; truncate to fit column widths
-        local fromTo
-        if charPrefix then
-            fromTo = Truncate(charPrefix .. " " .. from .. " > " .. to, 20)
-        else
-            fromTo = Truncate(from .. " > " .. to, 20)
-        end
-        subj = Truncate(subj, 20)
-
-        local copperAmount = NormalizeGoldToCopper(entry)
-
-        -- Direction display (AC 7) — color applied via ScrollTable color function
-        local dirText, dirColor
-        if direction == "received" then
-            dirText = "Received"
-            dirColor = COLOR_RECEIVED
-        else
-            dirText = "Sent"
-            dirColor = COLOR_SENT
-        end
-
-        return {
-            dateStr = dateStr,
-            fromTo = fromTo,
-            subject = subj,
-            goldStr = IBTools:FormatRawCurrencyColored(copperAmount),
-            itemsStr = tostring(items),
-            directionText = dirText,
-            -- Hidden sort/summary fields
-            _timestamp = ts,
-            _copperAmount = copperAmount,
-            _dirColor = dirColor,
-            _direction = direction,
-            -- Full-text for tooltip
-            _fullFrom = from,
-            _fullTo = to,
-            _fullSubject = entry.subject or "",
-            _goldFormatted = IBTools:FormatRawCurrency(copperAmount),
-        }
-    end
-
-    if self.showAllCharacters then
-        -- AC 4: Merge all character logs
-        for profileKey, charData in pairs(IBTools.db.sv.char or {}) do
-            local charMailLog = charData.mailLog
-            if charMailLog then
-                -- Extract char name from profileKey ("CharName - RealmName" → "CharName")
-                local charName = profileKey:match("^(.-)%s*%-") or profileKey
-                local prefix = "[" .. charName .. "]"
-                for i = 1, #charMailLog do
-                    local row = ProcessEntry(charMailLog[i], prefix)
-                    if row then
-                        data[#data + 1] = row
-                    end
-                end
-            end
-        end
+    -- Disambiguate in All Characters mode; truncate to fit column widths
+    local fromTo
+    if charPrefix then
+        fromTo = IBTools.Truncate(charPrefix .. " " .. from .. " > " .. to, 20)
     else
-        -- Current character only
-        local log = IBTools.db.char.mailLog or {}
-        for i = 1, #log do
-            local row = ProcessEntry(log[i], nil)
-            if row then
-                data[#data + 1] = row
-            end
-        end
+        fromTo = IBTools.Truncate(from .. " > " .. to, 20)
+    end
+    subj = IBTools.Truncate(subj, 20)
+
+    local copperAmount = NormalizeGoldToCopper(entry)
+
+    -- Direction display (AC 7) — color applied via ScrollTable color function
+    local dirText, dirColor
+    if direction == "received" then
+        dirText = "Received"
+        dirColor = COLOR_RECEIVED
+    else
+        dirText = "Sent"
+        dirColor = COLOR_SENT
     end
 
-    -- Default sort: timestamp descending (newest first) (AC 2)
-    table.sort(data, function(a, b)
-        return (a._timestamp or 0) > (b._timestamp or 0)
-    end)
+    return {
+        dateStr = dateStr,
+        fromTo = fromTo,
+        subject = subj,
+        goldStr = IBTools:FormatRawCurrencyColored(copperAmount),
+        itemsStr = tostring(items),
+        directionText = dirText,
+        -- Hidden sort/summary fields
+        _timestamp = ts,
+        _copperAmount = copperAmount,
+        _dirColor = dirColor,
+        _direction = direction,
+        -- Full-text for tooltip
+        _fullFrom = from,
+        _fullTo = to,
+        _fullSubject = entry.subject or "",
+        _goldFormatted = IBTools:FormatRawCurrency(copperAmount),
+    }
+end
 
-    return data
+function Module:BuildMailLogData()
+    return IBTools:BuildLogData(self, {
+        dbLogKey = "mailLog",
+        processEntry = ProcessEntry,
+    })
 end
 
 ------------------------------------------------------------------------
@@ -624,9 +462,12 @@ end
 -- Refresh Integration (Story 5.2, Task 8)
 ------------------------------------------------------------------------
 
-function Module:RefreshMailLogTable()
+function Module:RefreshLogTable()
     if not self.logScrollTable then return end
     local data = self:BuildMailLogData()
     self.logScrollTable:SetData(data)
     self:UpdateSummaryBar(data)
 end
+
+-- Backward-compatible alias for StaticPopupDialogs and external callers
+Module.RefreshMailLogTable = Module.RefreshLogTable

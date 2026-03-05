@@ -500,11 +500,18 @@ function Module:DrawInviteWindow()
     _G["IBGroupInviterWindow"] = window
     tinsert(UISpecialFrames, "IBGroupInviterWindow")
 
-    -- Position persistence
+    -- Position persistence (migrate legacy 5-element format)
     local pos = IBTools.db.char.windowPositions.inviter
-    if pos then
+    if pos and #pos == 5 then
+        pos = { pos[1], pos[3], pos[4], pos[5], nil, nil }
+        IBTools.db.char.windowPositions.inviter = pos
+    end
+    if pos and pos[1] then
         window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[3], pos[4], pos[5])
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        if pos[5] and pos[6] then
+            window:SetSize(pos[5], pos[6])
+        end
     else
         window:ClearAllPoints()
         window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -512,8 +519,28 @@ function Module:DrawInviteWindow()
 
     window:HookScript("OnDragStop", function(self)
         local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        IBTools.db.char.windowPositions.inviter = { point, "UIParent", relativePoint, xOfs, yOfs }
+        local p = IBTools.db.char.windowPositions.inviter
+        local w = p and p[5] or nil
+        local h = p and p[6] or nil
+        IBTools.db.char.windowPositions.inviter = { point, relativePoint, xOfs, yOfs, w, h }
     end)
+
+    -- Resizable with ScrollTable row recalculation
+    IBTools:MakeWindowResizable(window, {
+        positionKey = "inviter",
+        minW = 450, minH = 400, maxW = 600, maxH = 600,
+        onResize = function(frame, w, h)
+            if Module.inviteScrollTable then
+                local TOP_OFFSET = 213
+                local BOTTOM_MARGIN = 40
+                local newRows = math.max(3, math.floor((h - TOP_OFFSET - BOTTOM_MARGIN) / 18))
+                if newRows ~= Module.inviteScrollTable.numberOfRows then
+                    Module.inviteScrollTable:SetDisplayRows(newRows, 18)
+                end
+                IBTools:ScaleScrollTableColumns(Module.inviteScrollTable, w - 30)
+            end
+        end,
+    })
 
     local contentWidth = 420
     local yOffset = -35

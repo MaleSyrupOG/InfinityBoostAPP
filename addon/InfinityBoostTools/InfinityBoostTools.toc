@@ -17,6 +17,7 @@ libs\LibDeflate\LibDeflate.lua
 libs\LibSerialize\lib.xml
 
 InfinityBoostTools.lua
+modules\IBScrollTableViewer.lua
 modules\IBMacros.lua
 modules\IBGroupInviter.lua
 modules\IBBuyerWhisperer.lua
