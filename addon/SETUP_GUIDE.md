@@ -47,7 +47,7 @@ This guide walks you through setting up the addon and linking your WoW character
 
    Unlock Your Addon
    Type this in WoW:
-   /ib unlock IBOK-a3f9x2-1772805416
+   /ib unlock IBOK-xxxxxx-xxxxxxxxxx
    ```
 4. Copy the `/ib unlock ...` line.
 
@@ -58,7 +58,7 @@ This guide walks you through setting up the addon and linking your WoW character
 1. Go back to WoW.
 2. Type the unlock command you got from Discord:
    ```
-   /ib unlock IBOK-a3f9x2-1772805416
+   /ib unlock IBOK-xxxxxx-xxxxxxxxxx
    ```
 3. You'll see: **Addon unlocked for YourName-YourRealm. All features enabled!**
 
