@@ -680,7 +680,7 @@ end
 
 function IBTools:DrawStatsWindow()
     local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 700, 520, "|cff00d4ffInfinityBoost|r Statistics")
+    local window = StdUi:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
     window:SetFrameLevel(self:GetNextFrameLevel())
     window:SetClampedToScreen(true)
     _G["IBStatsWindow"] = window
@@ -1116,7 +1116,7 @@ end
 
 function IBTools:DrawSettingsPanel()
     local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 400, 580, "|cff00d4ffInfinityBoost|r Settings")
+    local window = StdUi:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     window:SetClampedToScreen(true)
     _G["IBSettingsWindow"] = window
