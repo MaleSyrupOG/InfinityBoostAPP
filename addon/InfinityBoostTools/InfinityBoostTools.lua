@@ -59,6 +59,7 @@ local defaults = {
         mailLog = {},
         mailLogMaxEntries = 1000,
         tradeLog = {},
+        tradeLogMaxEntries = 1000,
         whisperLog = {},
         -- Addon verification (character linking)
         verified = false,
@@ -520,7 +521,7 @@ end
 
 function IBTools:DrawSettingsPanel()
     local StdUi = LibStub("StdUi")
-    local window = StdUi:Window(UIParent, 400, 380, "|cff00d4ffInfinityBoost|r Settings")
+    local window = StdUi:Window(UIParent, 400, 580, "|cff00d4ffInfinityBoost|r Settings")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     window:SetClampedToScreen(true)
     _G["IBSettingsWindow"] = window
@@ -591,6 +592,7 @@ function IBTools:DrawSettingsPanel()
 
     local chanOptions = {
         { text = "Trade", value = "Trade" },
+        { text = "Services", value = "Services" },
         { text = "General", value = "General" },
         { text = "Say", value = "SAY" },
         { text = "Yell", value = "YELL" },
@@ -674,6 +676,109 @@ function IBTools:DrawSettingsPanel()
         end
     end)
     self._settingsIntBox = intBox
+    yOffset = yOffset - 30
+
+    -- Sync tag
+    local tagLabel = StdUi:Label(window, "BNet friend note tag:")
+    tagLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local tagBox = StdUi:EditBox(window, 100, 24, "")
+    tagBox:SetPoint("LEFT", tagLabel, "RIGHT", 10, 0)
+    tagBox:HookScript("OnEditFocusLost", function(box)
+        local val = box:GetText()
+        if val and val ~= "" then
+            self.db.global.syncTag = val
+        else
+            box:SetText(self.db.global.syncTag)
+        end
+    end)
+    self._settingsTagBox = tagBox
+    yOffset = yOffset - 35
+
+    -- Section: Log Settings
+    local logHeader = StdUi:Label(window, "|cff00d4ffLog Settings|r", 14)
+    logHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 22
+
+    -- Mail log retention
+    local mailRetLabel = StdUi:Label(window, "Mail log max entries:")
+    mailRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local mailRetBox = StdUi:EditBox(window, 60, 24, "")
+    mailRetBox:SetPoint("LEFT", mailRetLabel, "RIGHT", 10, 0)
+    mailRetBox:SetNumeric(true)
+    mailRetBox:HookScript("OnEditFocusLost", function(box)
+        local val = tonumber(box:GetText())
+        if val and val >= 100 and val <= 10000 then
+            self.db.char.mailLogMaxEntries = val
+        else
+            box:SetText(tostring(self.db.char.mailLogMaxEntries or 1000))
+        end
+    end)
+    self._settingsMailRetBox = mailRetBox
+    yOffset = yOffset - 30
+
+    -- Trade log retention
+    local tradeRetLabel = StdUi:Label(window, "Trade log max entries:")
+    tradeRetLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local tradeRetBox = StdUi:EditBox(window, 60, 24, "")
+    tradeRetBox:SetPoint("LEFT", tradeRetLabel, "RIGHT", 10, 0)
+    tradeRetBox:SetNumeric(true)
+    tradeRetBox:HookScript("OnEditFocusLost", function(box)
+        local val = tonumber(box:GetText())
+        if val and val >= 100 and val <= 10000 then
+            self.db.char.tradeLogMaxEntries = val
+        else
+            box:SetText(tostring(self.db.char.tradeLogMaxEntries or 1000))
+        end
+    end)
+    self._settingsTradeRetBox = tradeRetBox
+    yOffset = yOffset - 35
+
+    -- Section: Discord Integration
+    local discordHeader = StdUi:Label(window, "|cff00d4ffDiscord Integration|r", 14)
+    discordHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 22
+
+    -- Verification status (read-only)
+    local verifyStatusLabel = StdUi:Label(window, "Status:")
+    verifyStatusLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local verifyStatusValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    verifyStatusValue:SetPoint("LEFT", verifyStatusLabel, "RIGHT", 10, 0)
+    self._settingsVerifyStatus = verifyStatusValue
+    yOffset = yOffset - 22
+
+    -- Linked character (read-only)
+    local charLabel = StdUi:Label(window, "Character:")
+    charLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local charValue = StdUi:Label(window, "", nil, nil, 250, 14)
+    charValue:SetPoint("LEFT", charLabel, "RIGHT", 10, 0)
+    self._settingsCharValue = charValue
+    yOffset = yOffset - 28
+
+    -- Verify / Re-verify button
+    local verifyBtn = StdUi:Button(window, 120, 25, "Verify Character")
+    verifyBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    verifyBtn:SetScript("OnClick", function()
+        self:HandleVerifyCommand()
+    end)
+    self._settingsVerifyBtn = verifyBtn
+
+    -- Reset verification button (for re-verify)
+    local resetBtn = StdUi:Button(window, 120, 25, "Reset & Re-verify")
+    resetBtn:SetPoint("LEFT", verifyBtn, "RIGHT", 10, 0)
+    resetBtn:SetScript("OnClick", function()
+        self.db.char.verified = false
+        self.db.char.verifyToken = nil
+        self.db.char._verifyCode = nil
+        self.db.char.verifiedCharacter = nil
+        self:RefreshSettingsPanel()
+        self:HandleVerifyCommand()
+    end)
+    self._settingsResetBtn = resetBtn
 
     self.settingsWindow = window
     window:Hide()
@@ -687,6 +792,20 @@ function IBTools:RefreshSettingsPanel()
     self._settingsRotDropdown:SetValue(settings.rotationMode)
     self._settingsPwBox:SetText(self.db.global.syncPassword)
     self._settingsIntBox:SetText(tostring(self.db.global.syncInterval))
+    self._settingsTagBox:SetText(self.db.global.syncTag or "ibsync")
+    self._settingsMailRetBox:SetText(tostring(self.db.char.mailLogMaxEntries or 1000))
+    self._settingsTradeRetBox:SetText(tostring(self.db.char.tradeLogMaxEntries or 1000))
+
+    -- Discord integration status
+    if self.db.char.verified then
+        self._settingsVerifyStatus:SetText("|cff00ff00Verified|r")
+        self._settingsCharValue:SetText("|cff00d4ff" .. (self.db.char.verifiedCharacter or "Unknown") .. "|r")
+        self._settingsVerifyBtn:Disable()
+    else
+        self._settingsVerifyStatus:SetText("|cffff4444Not verified|r")
+        self._settingsCharValue:SetText("|cff888888None|r")
+        self._settingsVerifyBtn:Enable()
+    end
 end
 
 ------------------------------------------------------------------------
