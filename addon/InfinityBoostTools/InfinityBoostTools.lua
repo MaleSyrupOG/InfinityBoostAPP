@@ -180,9 +180,9 @@ function SlashCmdList.IB(input)
         print("  /ib maillog       - Mail Log")
         print("  /ib tradelog      - Trade Log")
         print("  /ib gold          - Gold Panel")
-        print("  /ib config        - Open Settings")
-    elseif cmd == "config" then
-        print(cs .. " [Settings] coming in a future update.")
+        print("  /ib settings      - Open Settings")
+    elseif cmd == "config" or cmd == "settings" then
+        addon:ToggleSettings()
     elseif moduleDispatch[cmd] then
         local entry = moduleDispatch[cmd]
         local mod = addon:GetModule(entry[1], true)
@@ -200,7 +200,92 @@ end
 -- Minimap Button
 ------------------------------------------------------------------------
 
-local menuFrame, menuList
+local popupMenu
+
+local MENU_ITEMS = {
+    { label = "Macros",           cmd = "macro" },
+    { label = "Group Inviter",    cmd = "invite" },
+    { label = "Buyer Whisperer",  cmd = "whisper" },
+    { label = "Mail Sender",      cmd = "mail" },
+    { label = "Mail Log",         cmd = "maillog" },
+    { label = "Trade Log",        cmd = "tradelog" },
+    { label = "Gold Panel",       cmd = "gold" },
+    { separator = true },
+    { label = "Settings",         cmd = "config" },
+}
+
+function IBTools:CreatePopupMenu()
+    if popupMenu then return popupMenu end
+
+    local StdUi = LibStub("StdUi")
+    local ITEM_HEIGHT = 22
+    local ITEM_WIDTH = 150
+    local PADDING = 6
+    local contentHeight = 0
+
+    local frame = CreateFrame("Frame", "IBToolsPopupMenu", UIParent, "BackdropTemplate")
+    frame:SetFrameStrata("TOOLTIP")
+    frame:SetClampedToScreen(true)
+    frame:SetSize(ITEM_WIDTH + PADDING * 2, 10)
+    StdUi:ApplyBackdrop(frame)
+    frame:Hide()
+
+    -- Close when clicking elsewhere
+    frame:SetScript("OnShow", function()
+        frame:SetScript("OnUpdate", function(self)
+            if not MouseIsOver(self) and IsMouseButtonDown("LeftButton") then
+                self:Hide()
+            end
+        end)
+    end)
+    frame:SetScript("OnHide", function(self)
+        self:SetScript("OnUpdate", nil)
+    end)
+
+    -- Title
+    local title = StdUi:Label(frame, "|cff00d4ffInfinityBoost Tools|r", nil, nil, ITEM_WIDTH, 16)
+    title:SetPoint("TOP", frame, "TOP", 0, -PADDING)
+    title:SetJustifyH("CENTER")
+    contentHeight = contentHeight + 16 + PADDING
+
+    -- Menu items
+    for _, item in ipairs(MENU_ITEMS) do
+        if item.separator then
+            local sep = frame:CreateTexture(nil, "ARTWORK")
+            sep:SetColorTexture(0.3, 0.3, 0.3, 0.8)
+            sep:SetHeight(1)
+            sep:SetPoint("TOPLEFT", frame, "TOPLEFT", PADDING, -(contentHeight + 4))
+            sep:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -PADDING, -(contentHeight + 4))
+            contentHeight = contentHeight + 9
+        else
+            local btn = StdUi:Button(frame, ITEM_WIDTH, ITEM_HEIGHT, item.label)
+            btn:SetPoint("TOP", frame, "TOP", 0, -contentHeight)
+            btn:SetScript("OnClick", function()
+                frame:Hide()
+                SlashCmdList.IB(item.cmd)
+            end)
+            contentHeight = contentHeight + ITEM_HEIGHT + 2
+        end
+    end
+
+    frame:SetSize(ITEM_WIDTH + PADDING * 2, contentHeight + PADDING)
+    popupMenu = frame
+    return frame
+end
+
+function IBTools:ShowPopupMenu()
+    local menu = self:CreatePopupMenu()
+    if menu:IsShown() then
+        menu:Hide()
+        return
+    end
+    -- Position at cursor
+    local x, y = GetCursorPosition()
+    local scale = UIParent:GetEffectiveScale()
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale, y / scale)
+    menu:Show()
+end
 
 function IBTools:DrawMinimapButton()
     local ldb = LibStub("LibDataBroker-1.1")
@@ -212,11 +297,7 @@ function IBTools:DrawMinimapButton()
             if button == "LeftButton" then
                 SlashCmdList.IB("macro")
             elseif button == "RightButton" then
-                if menuFrame and EasyMenu then
-                    EasyMenu(menuList, menuFrame, "cursor", 0, 0, "MENU")
-                else
-                    print(self.colorString .. " Right-click menu unavailable. Use /ib help for commands.")
-                end
+                IBTools:ShowPopupMenu()
             end
         end,
         OnTooltipShow = function(tooltip)
@@ -227,25 +308,197 @@ function IBTools:DrawMinimapButton()
         end,
     })
 
-    -- Lazy-init dropdown menu frame (UIDropDownMenuTemplate may not exist in future WoW versions)
-    if UIDropDownMenuTemplate then
-        menuFrame = CreateFrame("Frame", "IBToolsMinimapMenu", UIParent, "UIDropDownMenuTemplate")
-        menuList = {
-            { text = "|cff00d4ffInfinityBoost Tools|r", isTitle = true, notCheckable = true },
-            { text = "Macros", func = function() SlashCmdList.IB("macro") end, notCheckable = true },
-            { text = "Group Inviter", func = function() SlashCmdList.IB("invite") end, notCheckable = true },
-            { text = "Buyer Whisperer", func = function() SlashCmdList.IB("whisper") end, notCheckable = true },
-            { text = "Mail Sender", func = function() SlashCmdList.IB("mail") end, notCheckable = true },
-            { text = "Mail Log", func = function() SlashCmdList.IB("maillog") end, notCheckable = true },
-            { text = "Trade Log", func = function() SlashCmdList.IB("tradelog") end, notCheckable = true },
-            { text = "Gold Panel", func = function() SlashCmdList.IB("gold") end, notCheckable = true },
-            { text = "Settings", func = function() SlashCmdList.IB("config") end, notCheckable = true },
-            { text = "Close", func = function() CloseDropDownMenus() end, notCheckable = true },
-        }
-    end
-
     local dbicon = LibStub("LibDBIcon-1.0")
     dbicon:Register("InfinityBoostTools", dataObj, self.db.global.minimapIcon)
+end
+
+------------------------------------------------------------------------
+-- Settings Panel
+------------------------------------------------------------------------
+
+function IBTools:ToggleSettings()
+    if self.settingsWindow and self.settingsWindow:IsShown() then
+        self.settingsWindow:Hide()
+        return
+    end
+
+    if not self.settingsWindow then
+        self:DrawSettingsPanel()
+    end
+
+    self:RefreshSettingsPanel()
+    self.settingsWindow:Show()
+end
+
+function IBTools:DrawSettingsPanel()
+    local StdUi = LibStub("StdUi")
+    local window = StdUi:Window(UIParent, 400, 380, "|cff00d4ffInfinityBoost|r Settings")
+    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    window:SetClampedToScreen(true)
+    _G["IBSettingsWindow"] = window
+    tinsert(UISpecialFrames, "IBSettingsWindow")
+
+    local pos = self.db.char.windowPositions.settings
+    if pos and pos[1] then
+        window:ClearAllPoints()
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+
+    window:HookScript("OnDragStop", function(frame)
+        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
+        self.db.char.windowPositions.settings = { point, relativePoint, xOfs, yOfs }
+    end)
+
+    local contentWidth = 370
+    local yOffset = -35
+
+    -- Section: General
+    local generalHeader = StdUi:Label(window, "|cff00d4ffGeneral|r", 14)
+    generalHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 22
+
+    -- Minimap icon toggle
+    local minimapCheck = StdUi:Checkbox(window, "Show minimap icon")
+    minimapCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    minimapCheck:SetChecked(not self.db.global.minimapIcon.hide)
+    minimapCheck:HookScript("OnClick", function()
+        self.db.global.minimapIcon.hide = not minimapCheck:GetChecked()
+        local dbicon = LibStub("LibDBIcon-1.0")
+        if self.db.global.minimapIcon.hide then
+            dbicon:Hide("InfinityBoostTools")
+        else
+            dbicon:Show("InfinityBoostTools")
+        end
+    end)
+    yOffset = yOffset - 28
+
+    -- Section: Macro Settings
+    local macroHeader = StdUi:Label(window, "|cff00d4ffMacro Settings|r", 14)
+    macroHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 22
+
+    -- Default cooldown
+    local cdLabel = StdUi:Label(window, "Default cooldown (seconds):")
+    cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local cdBox = StdUi:EditBox(window, 60, 24, "")
+    cdBox:SetPoint("LEFT", cdLabel, "RIGHT", 10, 0)
+    cdBox:SetNumeric(true)
+    cdBox:HookScript("OnEditFocusLost", function(box)
+        local val = tonumber(box:GetText())
+        if val and val >= 0 then
+            self.db.global.macroSettings.defaultCooldown = val
+        else
+            box:SetText(tostring(self.db.global.macroSettings.defaultCooldown))
+        end
+    end)
+    self._settingsCdBox = cdBox
+    yOffset = yOffset - 30
+
+    -- Default channel
+    local chanLabel = StdUi:Label(window, "Default channel:")
+    chanLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local chanOptions = {
+        { text = "Trade", value = "Trade" },
+        { text = "General", value = "General" },
+        { text = "Say", value = "SAY" },
+        { text = "Yell", value = "YELL" },
+        { text = "Party", value = "PARTY" },
+        { text = "Guild", value = "GUILD" },
+    }
+    local chanDropdown = StdUi:Dropdown(window, 120, 24, chanOptions)
+    chanDropdown:SetPoint("LEFT", chanLabel, "RIGHT", 10, 0)
+    chanDropdown.OnValueChanged = function(_, val)
+        self.db.global.macroSettings.defaultChannel = val
+    end
+    self._settingsChanDropdown = chanDropdown
+    yOffset = yOffset - 30
+
+    -- Rotation enabled
+    local rotCheck = StdUi:Checkbox(window, "Enable macro rotation")
+    rotCheck:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    rotCheck:HookScript("OnClick", function()
+        self.db.global.macroSettings.rotationEnabled = rotCheck:GetChecked()
+    end)
+    self._settingsRotCheck = rotCheck
+    yOffset = yOffset - 28
+
+    -- Rotation mode
+    local rotLabel = StdUi:Label(window, "Rotation mode:")
+    rotLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local rotOptions = {
+        { text = "Sequential", value = "sequential" },
+        { text = "Random", value = "random" },
+    }
+    local rotDropdown = StdUi:Dropdown(window, 120, 24, rotOptions)
+    rotDropdown:SetPoint("LEFT", rotLabel, "RIGHT", 10, 0)
+    rotDropdown.OnValueChanged = function(_, val)
+        self.db.global.macroSettings.rotationMode = val
+    end
+    self._settingsRotDropdown = rotDropdown
+    yOffset = yOffset - 35
+
+    -- Section: Sync Settings
+    local syncHeader = StdUi:Label(window, "|cff00d4ffBNet Sync|r", 14)
+    syncHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 22
+
+    -- Sync password
+    local pwLabel = StdUi:Label(window, "Sync password:")
+    pwLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local pwBox = StdUi:EditBox(window, 120, 24, "")
+    pwBox:SetPoint("LEFT", pwLabel, "RIGHT", 10, 0)
+    pwBox:HookScript("OnEditFocusLost", function(box)
+        local pw = box:GetText()
+        if pw and pw ~= "" then
+            self.db.global.syncPassword = pw
+            if _G.IBMacrosDB then
+                _G.IBMacrosDB.syncPassword = pw
+            end
+        else
+            box:SetText(self.db.global.syncPassword)
+        end
+    end)
+    self._settingsPwBox = pwBox
+    yOffset = yOffset - 30
+
+    -- Sync interval
+    local intLabel = StdUi:Label(window, "Sync interval (seconds):")
+    intLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local intBox = StdUi:EditBox(window, 60, 24, "")
+    intBox:SetPoint("LEFT", intLabel, "RIGHT", 10, 0)
+    intBox:SetNumeric(true)
+    intBox:HookScript("OnEditFocusLost", function(box)
+        local val = tonumber(box:GetText())
+        if val and val >= 0.5 then
+            self.db.global.syncInterval = val
+            if _G.IBMacrosDB then
+                _G.IBMacrosDB.syncInterval = val
+            end
+        else
+            box:SetText(tostring(self.db.global.syncInterval))
+        end
+    end)
+    self._settingsIntBox = intBox
+
+    self.settingsWindow = window
+    window:Hide()
+end
+
+function IBTools:RefreshSettingsPanel()
+    local settings = self.db.global.macroSettings
+    self._settingsCdBox:SetText(tostring(settings.defaultCooldown))
+    self._settingsChanDropdown:SetValue(settings.defaultChannel)
+    self._settingsRotCheck:SetChecked(settings.rotationEnabled)
+    self._settingsRotDropdown:SetValue(settings.rotationMode)
+    self._settingsPwBox:SetText(self.db.global.syncPassword)
+    self._settingsIntBox:SetText(tostring(self.db.global.syncInterval))
 end
 
 ------------------------------------------------------------------------

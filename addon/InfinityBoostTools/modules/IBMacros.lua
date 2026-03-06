@@ -87,6 +87,83 @@ local PREDEFINED_VARIABLES = {
     },
 }
 
+------------------------------------------------------------------------
+-- Macro Templates Catalog (Story 8.1)
+------------------------------------------------------------------------
+
+local MACRO_TEMPLATES = {
+    ------------------------------------------------------------------------
+    -- M+ Dungeons
+    ------------------------------------------------------------------------
+    {
+        category = "M+ Dungeons",
+        name = "Mythic +0 Packages",
+        localvars = "",
+        macrotext = "WTS Mythic +0 Runs! 1x: 250k | 4x Saved: 600k | 8x Saved: 1.2m. Unsaved teams also available (4x: 900k | 8x: 1.7m). Whisper for details & fast start!",
+    },
+    {
+        category = "M+ Dungeons",
+        name = "Normal Dungeons Spam",
+        localvars = "",
+        macrotext = "WTS Normal Dungeon runs! 1x: 150k | 4x: 450k | 8x: 750k. Fast clears for quick gear. Whisper me to join the group!",
+    },
+    {
+        category = "M+ Dungeons",
+        name = "Heroic Dungeons Spam",
+        localvars = "",
+        macrotext = "WTS Heroic Dungeon spam! 1x: 300k | 4x: 800k | 8x: 1.4m. Get your pre-raid gear easily. Whisper for availability!",
+    },
+    {
+        category = "M+ Dungeons",
+        name = "Normals & Heroics Combined",
+        localvars = "",
+        macrotext = "WTS Dungeon Boosts! Normal (1x: 150k | 4x: 450k) // Heroic (1x: 300k | 4x: 800k). Fast and smooth clears. Whisper me!",
+    },
+
+    ------------------------------------------------------------------------
+    -- Leveling
+    ------------------------------------------------------------------------
+    {
+        category = "Leveling",
+        name = "AFK Mob Farming (10-80 & 70-80)",
+        localvars = "",
+        macrotext = "WTS AFK Leveling (Mob Farming)! 10-80 for 450k | 70-80 for 250k. Very fast, safe, and completely AFK. Whisper me to reserve your spot!",
+    },
+    {
+        category = "Leveling",
+        name = "80-90 Dungeon Leveling",
+        localvars = "",
+        macrotext = "WTS 80-90 Dungeon Leveling! Only 1.3m for the full boost. Extremely fast XP with our geared group. Whisper for info.",
+    },
+    {
+        category = "Leveling",
+        name = "All Leveling Services",
+        localvars = "",
+        macrotext = "WTS Leveling! 10-80 AFK Mob Farm: 450k | 70-80 AFK Mob Farm: 250k | 80-90 Dungeon Leveling: 1.3m. Fast & reliable. Whisper me!",
+    },
+
+    ------------------------------------------------------------------------
+    -- Delves
+    ------------------------------------------------------------------------
+    {
+        category = "Delves",
+        name = "Delves Tiers 1-7",
+        localvars = "",
+        macrotext = "WTS Delves Runs! Tier 1-3: 175k | Tier 4-5: 200k | Tier 6-7: 325k. Quick clears, max rewards! Whisper me to start.",
+    },
+    {
+        category = "Delves",
+        name = "Delves (EU Prices)",
+        localvars = "",
+        macrotext = "WTS Delves Runs! Tier 1-3: 150k | Tier 4-5: 175k | Tier 6-7: 300k. Get your vault slots filled fast. Whisper to book!",
+    },
+}
+
+--- Returns the categorized template catalog.
+function Module:GetMacroTemplates()
+    return MACRO_TEMPLATES
+end
+
 --- Returns a shallow copy of the predefined variable catalog for UI consumption.
 --- Each entry table is shared (read-only by convention); the outer array is a fresh copy.
 function Module:GetPredefinedVariables()
@@ -630,13 +707,12 @@ end
 
 --- Builds a complete preview result table for UI consumption.
 --- Returns { previewText, errorMsg, charCount, charClass }.
---- charCount is the compiled macro length (including send commands), not preview text length.
+--- charCount is now the length of the actual evaluated message text, removing the 76+ char code overhead.
 function Module:BuildPreviewResult(localvars, macrotext, channels)
     local previewText, errorMsg = self:DryRunPreview(localvars, macrotext)
 
-    -- Compile macro to get accurate character count (includes send commands)
-    local compiled = self:CompileMacro(localvars, macrotext, channels)
-    local charCount = #compiled
+    -- Character count is now the actual length of the message
+    local charCount = previewText and #previewText or 0
     local charClass = self:ClassifyCharCount(charCount)
 
     return {
@@ -674,18 +750,21 @@ function Module:CancelDebouncedPreview()
     end
 end
 
---- Recompiles a single macro by ID: updates macro, text, charactercount, syntaxError.
+--- Recompiles a single macro by ID: updates text, charactercount, syntaxError.
 --- Returns the updated macro entry, or nil if not found.
 function Module:RecompileMacro(id)
     local macro = self:GetMacro(id)
     if not macro then return nil end
 
-    macro.macro = self:CompileMacro(macro.localvars, macro.macrotext, macro.channels)
+    -- Evaluate the message to get the actual send length
+    local previewText, evalErr = self:DryRunPreview(macro.localvars, macro.macrotext)
+
     macro.text = self:GeneratePreviewText(macro.macrotext)
-    macro.charactercount = #macro.macro
+    -- Character count is now the actual message length
+    macro.charactercount = previewText and #previewText or 0
 
     local isValid, errorMsg = self:ValidateCompilation(macro.localvars)
-    macro.syntaxError = errorMsg
+    macro.syntaxError = errorMsg or evalErr
 
     -- Sync keybind if this macro is the active one (main or rotation target)
     local settings = self:GetDB().global.macroSettings
@@ -774,17 +853,17 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- "/run " prefix is 5 chars; compiled script must fit in remaining 250
-    if macro.charactercount > 250 then
+    -- Message must fit in WoW chat limit
+    if macro.charactercount > 255 then
         -- Macro too long → disable
         self.keybindButton:SetAttribute("type", nil)
-        self.keybindDisabledReason = "Macro exceeds 255 characters (" .. (macro.charactercount + 5) .. " with /run prefix)"
+        self.keybindDisabledReason = "Message exceeds 255 characters (" .. macro.charactercount .. ")"
         return
     end
 
-    -- Valid macro → enable
-    self.keybindButton:SetAttribute("type", "macro")
-    self.keybindButton:SetAttribute("macrotext", "/run " .. macro.macro)
+    -- Valid macro → remove macrotext and let OnKeybindPostClick handle it dynamically
+    self.keybindButton:SetAttribute("type", nil)
+    self.keybindButton:SetAttribute("macrotext", nil)
     self.keybindDisabledReason = nil
 end
 
@@ -805,6 +884,53 @@ function Module:OnKeybindPostClick()
 
     local macro = self:GetCurrentMacro()
     if not macro then return end
+
+    if self:IsOnCooldown(macro.id) then
+        local remaining = self:GetCooldownRemaining(macro.id)
+        print(IBTools.colorString .. " [Macros] Macro is on cooldown (" .. remaining .. "s remaining).")
+        return
+    end
+
+    -- Evaluate the message dynamically
+    local msg, err = self:DryRunPreview(macro.localvars, macro.macrotext)
+    if err or not msg or msg == "" then
+        print(IBTools.colorString .. " [Macros] Error generating message: " .. tostring(err))
+        return
+    end
+
+    -- Ensure it fits within WoW limits
+    if #msg > 255 then
+        msg = msg:sub(1, 255)
+    end
+
+    -- Send to configured channels
+    local channels = macro.channels or { macro.channel or "Trade" }
+    for i = 1, #channels do
+        local channel = channels[i]
+        local delay = 0.5 * (i - 1)
+        
+        local function SendIt()
+            if channel == "Say" then
+                SendChatMessage(msg, "SAY")
+            elseif channel == "Print" then
+                print(msg)
+            else
+                local lookupName = channel
+                if channel == "Service" then lookupName = "Services" end
+                lookupName = lookupName:gsub('"', '')
+                local chanId = GetChannelName(lookupName)
+                if chanId and chanId > 0 then
+                    SendChatMessage(msg, "CHANNEL", nil, chanId)
+                end
+            end
+        end
+        
+        if delay > 0 then
+            C_Timer.After(delay, SendIt)
+        else
+            SendIt()
+        end
+    end
 
     -- Daily reset check before incrementing (Story 1.13)
     self:CheckDailyReset()
@@ -1084,6 +1210,241 @@ function Module:ResetRotation()
 end
 
 ------------------------------------------------------------------------
+-- Macro Templates UI (Story 8.1)
+------------------------------------------------------------------------
+
+--- Opens the Template Selection Window.
+function Module:OpenTemplatesWindow()
+    if self.templateWindow and self.templateWindow:IsShown() then
+        self.templateWindow:Hide()
+        return
+    end
+
+    if not self.templateWindow then
+        self:DrawTemplateWindow()
+    end
+
+    self:RefreshTemplateCategories()
+    self.templateWindow:Show()
+end
+
+--- Builds the Template Selection Window UI.
+function Module:DrawTemplateWindow()
+    local StdUi = LibStub("StdUi")
+    
+    local window = StdUi:Window(UIParent, 600, 400, "Macro Templates")
+    window:SetFrameStrata("DIALOG")
+    window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    window:SetClampedToScreen(true)
+    window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    
+    -- Register for ESC-close
+    _G["IBMacroTemplatesWindow"] = window
+    tinsert(UISpecialFrames, "IBMacroTemplatesWindow")
+    
+    -- Category list (Left side)
+    local catLabel = StdUi:Label(window, "Categories", nil, nil, 150, 14)
+    catLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, -35)
+    
+    local catScrollFrame = StdUi:ScrollFrame(window, 150, 300)
+    catScrollFrame:SetPoint("TOPLEFT", catLabel, "BOTTOMLEFT", 0, -5)
+
+    local catContainer = CreateFrame("Frame", nil, catScrollFrame.scrollChild)
+    catContainer:SetPoint("TOPLEFT", catScrollFrame.scrollChild, "TOPLEFT", 0, 0)
+    catContainer:SetPoint("TOPRIGHT", catScrollFrame.scrollChild, "TOPRIGHT", 0, 0)
+    catContainer:SetSize(150, 10)
+    self.templateCatContainer = catContainer
+
+    -- Templates list (Right side)
+    local tplLabel = StdUi:Label(window, "Templates", nil, nil, 200, 14)
+    tplLabel:SetPoint("TOPLEFT", catScrollFrame, "TOPRIGHT", 15, 19)
+
+    local tplScrollFrame = StdUi:ScrollFrame(window, 400, 150)
+    tplScrollFrame:SetPoint("TOPLEFT", tplLabel, "BOTTOMLEFT", 0, -5)
+
+    local tplContainer = CreateFrame("Frame", nil, tplScrollFrame.scrollChild)
+    tplContainer:SetPoint("TOPLEFT", tplScrollFrame.scrollChild, "TOPLEFT", 0, 0)
+    tplContainer:SetPoint("TOPRIGHT", tplScrollFrame.scrollChild, "TOPRIGHT", 0, 0)
+    tplContainer:SetSize(400, 10)
+    self.templateListContainer = tplContainer    
+    -- Preview area
+    local prevLabel = StdUi:Label(window, "Preview:", nil, nil, 400, 14)
+    prevLabel:SetPoint("TOPLEFT", tplScrollFrame, "BOTTOMLEFT", 0, -10)
+    
+    local prevBox = StdUi:MultiLineBox(window, 400, 90)
+    prevBox:SetPoint("TOPLEFT", prevLabel, "BOTTOMLEFT", 0, -5)
+    prevBox:SetText("")
+    prevBox.editBox:SetScript("OnTextChanged", nil) -- Disable editing
+    -- Allow mouse for scrolling but prevent editing focus
+    prevBox.editBox:HookScript("OnEditFocusGained", function(self)
+        self:ClearFocus()
+    end)
+    self.templatePreviewBox = prevBox
+    
+    -- Use button
+    local useBtn = StdUi:Button(window, 120, 25, "Use Template")
+    useBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 15)
+    useBtn:Disable()
+    useBtn:SetScript("OnClick", function()
+        if self.selectedTemplate then
+            self:UseTemplate(self.selectedTemplate)
+        end
+    end)
+    self.templateUseBtn = useBtn
+    
+    -- Cancel button
+    local cancelBtn = StdUi:Button(window, 80, 25, "Cancel")
+    cancelBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 15)
+    cancelBtn:SetScript("OnClick", function()
+        window:Hide()
+    end)
+    
+    self.templateWindow = window
+end
+
+--- Refreshes the category list in the template window.
+function Module:RefreshTemplateCategories()
+    local StdUi = LibStub("StdUi")
+    local container = self.templateCatContainer
+    if not container then return end
+    
+    -- Initialize button pool if missing
+    self.categoryButtons = self.categoryButtons or {}
+    
+    -- Hide all existing buttons
+    for _, btn in ipairs(self.categoryButtons) do
+        btn:Hide()
+    end
+    
+    local templates = self:GetMacroTemplates()
+    local categories = {}
+    local seen = {}
+    
+    for _, tpl in ipairs(templates) do
+        if not seen[tpl.category] then
+            seen[tpl.category] = true
+            categories[#categories + 1] = tpl.category
+        end
+    end
+    
+    table.sort(categories)
+    
+    local yPos = 0
+    for i, cat in ipairs(categories) do
+        local btn = self.categoryButtons[i]
+        if not btn then
+            btn = StdUi:Button(container, 140, 22, "")
+            self.categoryButtons[i] = btn
+        end
+        
+        btn:SetText(cat)
+        btn:SetPoint("TOPLEFT", container, "TOPLEFT", 5, -yPos)
+        btn:SetScript("OnClick", function()
+            self:SelectTemplateCategory(cat)
+        end)
+        btn:Show()
+        yPos = yPos + 25
+    end
+    
+    container:SetHeight(yPos)
+    
+    -- Select first category by default
+    if #categories > 0 then
+        self:SelectTemplateCategory(categories[1])
+    else
+        self:SelectTemplateCategory(nil)
+    end
+end
+
+--- Selects a category and refreshes the template list.
+function Module:SelectTemplateCategory(category)
+    self.selectedTemplateCategory = category
+    self.selectedTemplate = nil
+    self.templateUseBtn:Disable()
+    self.templatePreviewBox:SetText("")
+    
+    local StdUi = LibStub("StdUi")
+    local container = self.templateListContainer
+    if not container then return end
+    
+    -- Initialize button pool if missing
+    self.templateButtons = self.templateButtons or {}
+    
+    -- Hide all existing buttons
+    for _, btn in ipairs(self.templateButtons) do
+        btn:Hide()
+    end
+    
+    if not category then return end
+    
+    local templates = self:GetMacroTemplates()
+    local yPos = 0
+    local btnIndex = 1
+    
+    for _, tpl in ipairs(templates) do
+        if tpl.category == category then
+            local btn = self.templateButtons[btnIndex]
+            if not btn then
+                btn = StdUi:Button(container, 380, 22, "")
+                self.templateButtons[btnIndex] = btn
+            end
+            
+            btn:SetText(tpl.name)
+            btn:SetPoint("TOPLEFT", container, "TOPLEFT", 5, -yPos)
+            btn:SetScript("OnClick", function()
+                self:SelectTemplate(tpl)
+            end)
+            btn:Show()
+            
+            yPos = yPos + 25
+            btnIndex = btnIndex + 1
+        end
+    end
+    
+    container:SetHeight(yPos)
+end
+
+--- Selects a template and updates the preview.
+function Module:SelectTemplate(template)
+    self.selectedTemplate = template
+    
+    if template then
+        self.templateUseBtn:Enable()
+        
+        -- Generate a preview combining localvars and macrotext for display
+        local previewText = ""
+        if template.localvars and template.localvars ~= "" then
+            previewText = previewText .. "-- Variables --\n" .. template.localvars .. "\n\n"
+        end
+        previewText = previewText .. "-- Macro Text --\n" .. template.macrotext
+        
+        self.templatePreviewBox:SetText(previewText)
+    else
+        self.templateUseBtn:Disable()
+        self.templatePreviewBox:SetText("")
+    end
+end
+
+--- Uses a template to create a new macro and opens it in the editor.
+function Module:UseTemplate(template)
+    if not template then return end
+    
+    local settings = self:GetDB().global.macroSettings or {}
+    
+    local macroData = {
+        macrotext = template.macrotext,
+        localvars = template.localvars,
+        channels = settings.defaultChannels or { "Trade" }, -- Default to Trade if not set
+        defaultCD = settings.defaultCD or 60,
+    }
+    
+    local newMacro = self:AddMacro(macroData)
+    
+    self.templateWindow:Hide()
+    self:OpenMacroEditor(newMacro.id)
+end
+
+------------------------------------------------------------------------
 -- Main Macro Window (Story 1.9)
 ------------------------------------------------------------------------
 
@@ -1102,7 +1463,7 @@ local function GetStatusIcon(macro, module)
     if not macro.enabled then
         return "|cff808080\226\151\143|r" -- gray circle (disabled)
     end
-    if macro.syntaxError or macro.charactercount > 250 then
+    if macro.syntaxError or macro.charactercount > 255 then
         return "|cffff3333\226\156\151|r" -- red X (error)
     end
     if module:IsOnCooldown(macro.id) then
@@ -1380,6 +1741,12 @@ function Module:DrawMacroWindow()
     end)
     StdUi:FrameTooltip(syncBtn, "Left-click: Sync main macro\nRight-click: Sync settings", nil, "BOTTOMLEFT", true)
 
+    local templatesBtn = StdUi:Button(window, 100, btnHeight, "Templates")
+    templatesBtn:SetPoint("LEFT", syncBtn, "RIGHT", btnSpacing + 15, 0)
+    templatesBtn:SetScript("OnClick", function()
+        self:OpenTemplatesWindow()
+    end)
+
     self.addBtn = addBtn
     self.editBtn = editBtn
     self.deleteBtn = deleteBtn
@@ -1387,6 +1754,7 @@ function Module:DrawMacroWindow()
     self.exportBtn = exportBtn
     self.setMainBtn = setMainBtn
     self.syncBtn = syncBtn
+    self.templatesBtn = templatesBtn
 
     -- Clean up popups when main window closes
     window:HookScript("OnHide", function()
@@ -1572,15 +1940,14 @@ function Module:DrawMacroEditor()
     end
     yOffset = yOffset - 28
 
-    -- Cooldown slider with label
+    -- Cooldown input with label
     local cdLabel = StdUi:Label(window, "Cooldown (seconds):", nil, nil, 150, 14)
     cdLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     yOffset = yOffset - 18
 
-    local cdSlider = StdUi:Slider(window, contentWidth, 20, 60, false, 10, 300)
-    cdSlider:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
-    cdSlider:SetValueStep(1)
-    cdSlider:SetObeyStepOnDrag(true)
+    local cdInput = StdUi:EditBox(window, 100, 24)
+    cdInput:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    cdInput:SetNumeric(true)
     yOffset = yOffset - 30
 
     -- Insert Variable button
@@ -1641,7 +2008,7 @@ function Module:DrawMacroEditor()
     self.editorLocalvars = lvBox
     self.editorMacrotext = mtBox
     self.editorChannelChecks = channelChecks
-    self.editorCooldownSlider = cdSlider
+    self.editorCooldownInput = cdInput
     self.editorPreviewLabel = previewText
     self.editorCharCountLabel = charCountLabel
     self.editorErrorLabel = errorLabel
@@ -1688,7 +2055,7 @@ function Module:PopulateEditorFields(macroId)
         end
 
         -- Cooldown
-        self.editorCooldownSlider:SetValue(macro.defaultCD or 60)
+        self.editorCooldownInput:SetText(tostring(macro.defaultCD or 60))
     else
         -- Add mode: clear all fields
         self.editorLocalvars:SetText("")
@@ -1700,7 +2067,7 @@ function Module:PopulateEditorFields(macroId)
         if self.editorChannelChecks["Trade"] then
             self.editorChannelChecks["Trade"]:SetChecked(true)
         end
-        self.editorCooldownSlider:SetValue(60)
+        self.editorCooldownInput:SetText("60")
     end
 
     -- Clear preview/error state
@@ -1772,7 +2139,8 @@ function Module:EditorSave()
     local mt = self.editorMacrotext:GetText() or ""
     local lv = self.editorLocalvars:GetText() or ""
     local channels = self:EditorGetSelectedChannels()
-    local cd = self.editorCooldownSlider:GetValue()
+    local cd = tonumber(self.editorCooldownInput:GetText()) or 60
+    if cd < 1 then cd = 1 end
 
     -- Validation
     if mt == "" then

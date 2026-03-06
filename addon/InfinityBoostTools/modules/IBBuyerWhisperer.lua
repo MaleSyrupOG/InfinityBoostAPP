@@ -485,7 +485,8 @@ function Module:DrawWhisperWindow()
     window:SetPoint("CENTER")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
     StdUi:MakeDraggable(window)
-    tinsert(UISpecialFrames, window:GetName() or "IBWhisperWindow" .. tostring(GetTime()))
+    _G["IBBuyerWhispererWindow"] = window
+    tinsert(UISpecialFrames, "IBBuyerWhispererWindow")
 
     -- Position persistence (migrate legacy named-key dict to array format)
     local pos = IBTools.db.char.windowPositions and IBTools.db.char.windowPositions.whisper
