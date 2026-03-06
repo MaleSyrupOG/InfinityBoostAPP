@@ -21,10 +21,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Drop leftover enum from failed prior attempt
-    conn = op.get_bind()
-    conn.execute(sa.text("DROP TYPE IF EXISTS linkedby"))
-
     op.create_table(
         "booster_characters",
         sa.Column("id", UUID(as_uuid=True), primary_key=True),
