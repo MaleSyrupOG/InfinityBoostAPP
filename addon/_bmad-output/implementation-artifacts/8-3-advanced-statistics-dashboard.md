@@ -1,6 +1,6 @@
 # Story 8.3: Advanced Statistics Dashboard
 
-Status: review
+Status: done
 
 ## Story
 
