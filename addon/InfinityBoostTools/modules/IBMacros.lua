@@ -3247,11 +3247,11 @@ function Module:ShowExportDialog(title, exportString)
 end
 
 --- Shows the import dialog with a paste area.
-function Module:ShowImportDialog()
+function Module:ShowImportDialog(title)
     -- Lazy-create
     if not self.importDialog then
         local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 280, "Import Macro")
+        local dialog = StdUi:Window(UIParent, 420, 280, title or "Import")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         dialog:SetClampedToScreen(true)
@@ -3285,6 +3285,11 @@ function Module:ShowImportDialog()
         self.importDialog = dialog
         self.importMlBox = mlBox
         self.importErrorLabel = errorLabel
+    end
+
+    -- Update title if provided
+    if title then
+        self.importDialog.titlePanel.label:SetText(title)
     end
 
     -- Clear fields on open
@@ -3371,9 +3376,10 @@ function Module:ProcessImport()
 
     elseif importType == "order" then
         -- Route to Group Inviter + Buyer Whisperer
+        self.importDialog:Hide()
         local inviter = IBTools:GetModule("IBGroupInviter", true)
         local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
-        if inviter and inviter.PreFillNames and data.buyer then
+        if inviter and data.buyer then
             local names = {}
             names[#names + 1] = data.buyer.name .. "-" .. data.buyer.realm
             if data.boosters then
@@ -3382,52 +3388,51 @@ function Module:ProcessImport()
                 end
             end
             inviter:PreFillNames(names)
-            inviter:Toggle()
+            if inviter.inviteWindow then inviter.inviteWindow:Show() end
         end
-        if whisperer and whisperer.PreFillTargets and data.buyer and data.whisper_template then
+        if whisperer and data.buyer and data.whisper_template then
             whisperer:PreFillTargets({{ name = data.buyer.name .. "-" .. data.buyer.realm, message = data.whisper_template }})
-            whisperer:Toggle()
+            if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
         end
         print(cs .. " [Order] Loaded order " .. (data.order_number or "?") .. " data.")
-        self.importDialog:Hide()
 
     elseif importType == "payout" then
         -- Route to Mail Sender
+        self.importDialog:Hide()
         local mailSender = IBTools:GetModule("IBMailSender", true)
-        if mailSender and mailSender.PreFillRecipients and data.payouts then
+        if mailSender and data.payouts then
             local lines = {}
             for _, p in ipairs(data.payouts) do
                 lines[#lines + 1] = p.name .. "-" .. p.realm .. ":" .. p.amount
             end
             mailSender:PreFillRecipients(lines)
-            mailSender:Toggle()
+            if mailSender.mailWindow then mailSender.mailWindow:Show() end
         end
         print(cs .. " [Payout] Loaded " .. (data.payouts and #data.payouts or 0) .. " payout(s).")
-        self.importDialog:Hide()
 
     elseif importType == "roster" then
         -- Route to Group Inviter
+        self.importDialog:Hide()
         local inviter = IBTools:GetModule("IBGroupInviter", true)
-        if inviter and inviter.PreFillNames and data.players then
+        if inviter and data.players then
             local names = {}
             for _, p in ipairs(data.players) do
                 names[#names + 1] = p.name .. "-" .. p.realm
             end
             inviter:PreFillNames(names)
-            inviter:Toggle()
+            if inviter.inviteWindow then inviter.inviteWindow:Show() end
         end
         print(cs .. " [Roster] Loaded " .. (data.players and #data.players or 0) .. " player(s).")
-        self.importDialog:Hide()
 
     elseif importType == "whisper" then
         -- Route to Buyer Whisperer
+        self.importDialog:Hide()
         local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
-        if whisperer and whisperer.PreFillTargets and data.targets then
+        if whisperer and data.targets then
             whisperer:PreFillTargets(data.targets)
-            whisperer:Toggle()
+            if whisperer.whisperWindow then whisperer.whisperWindow:Show() end
         end
         print(cs .. " [Whisper] Loaded " .. (data.targets and #data.targets or 0) .. " target(s).")
-        self.importDialog:Hide()
     end
 end
 

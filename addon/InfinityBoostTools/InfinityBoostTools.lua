@@ -305,13 +305,6 @@ local moduleDispatch = {
     maillog = { "IBMailLog",        "Mail Log" },
     tradelog = { "IBTradeLog",      "Trade Log" },
     gold    = { "IBGoldPanel",      "Gold Panel" },
-    -- Discord integration import shortcuts
-    import    = { "IBMacros",         "Import" },
-    pricelist = { "IBMacros",         "Price List Import" },
-    pl        = { "IBMacros",         "Price List Import" },
-    order     = { "IBMacros",         "Order Import" },
-    payout    = { "IBMacros",         "Payout Import" },
-    roster    = { "IBMacros",         "Roster Import" },
 }
 
 SLASH_IB1 = "/ib"
@@ -354,6 +347,23 @@ function SlashCmdList.IB(input)
 
     -- All other commands require verification
     if not addon:RequireVerified() then return end
+
+    -- Import commands — open import dialog directly with contextual title
+    local IMPORT_TITLES = {
+        import    = "Import (Auto-detect)",
+        pricelist = "Import Price List from Discord",
+        pl        = "Import Price List from Discord",
+        order     = "Import Order Data",
+        payout    = "Import Payout List",
+        roster    = "Import Boost Roster",
+    }
+    if IMPORT_TITLES[cmd] then
+        local mod = addon:GetModule("IBMacros", true)
+        if mod and mod.ShowImportDialog then
+            mod:ShowImportDialog(IMPORT_TITLES[cmd])
+        end
+        return
+    end
 
     -- Export commands (addon -> bot)
     if cmd == "stats" and args == "export" then
