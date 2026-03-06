@@ -262,8 +262,8 @@ function IBTools:HandleUnlockCommand(args)
         return
     end
 
-    -- Parse unlock code: IBOK-{code}-{timestamp}
-    local prefix, code, timestamp = args:match("^(IBOK)-([0-9a-fA-F]+)-(%d+)$")
+    -- Parse unlock code: IBOK-{code}-{timestamp} (case-insensitive, input is lowercased by dispatcher)
+    local prefix, code, timestamp = args:match("^([Ii][Bb][Oo][Kk])-([0-9a-fA-F]+)-(%d+)$")
     if not prefix or not code then
         print(self.colorString .. " Invalid unlock code format.")
         return
