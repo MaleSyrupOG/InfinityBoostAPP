@@ -21,8 +21,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    linkedby_enum = sa.Enum("self", "admin", name="linkedby")
-    linkedby_enum.create(op.get_bind(), checkfirst=True)
+    # Use create_type=False since we create it manually with checkfirst
+    conn = op.get_bind()
+    conn.execute(sa.text(
+        "DO $$ BEGIN "
+        "CREATE TYPE linkedby AS ENUM ('self', 'admin'); "
+        "EXCEPTION WHEN duplicate_object THEN NULL; "
+        "END $$"
+    ))
+
+    linkedby_enum = sa.Enum("self", "admin", name="linkedby", create_type=False)
 
     op.create_table(
         "booster_characters",
