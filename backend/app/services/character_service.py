@@ -57,7 +57,7 @@ async def link_character(
         region=region,
         faction=faction,
         verified=False,
-        linked_by=LinkedBy.SELF,
+        linked_by=LinkedBy.SELF.value,
         created_at=_utc_now_naive(),
         updated_at=_utc_now_naive(),
     )
@@ -99,7 +99,7 @@ async def verify_character(
         existing.faction = faction
         existing.verified = True
         existing.verified_at = now
-        existing.linked_by = LinkedBy.SELF
+        existing.linked_by = LinkedBy.SELF.value
         existing.updated_at = now
         await db.flush()
         return existing
@@ -113,7 +113,7 @@ async def verify_character(
         faction=faction,
         verified=True,
         verified_at=now,
-        linked_by=LinkedBy.SELF,
+        linked_by=LinkedBy.SELF.value,
         created_at=now,
         updated_at=now,
     )
@@ -144,7 +144,7 @@ async def admin_link_character(
         existing.faction = faction
         existing.verified = True
         existing.verified_at = now
-        existing.linked_by = LinkedBy.ADMIN
+        existing.linked_by = LinkedBy.ADMIN.value
         existing.updated_at = now
         await db.flush()
         return existing
@@ -157,7 +157,7 @@ async def admin_link_character(
         faction=faction,
         verified=True,
         verified_at=now,
-        linked_by=LinkedBy.ADMIN,
+        linked_by=LinkedBy.ADMIN.value,
         created_at=now,
         updated_at=now,
     )

@@ -9,7 +9,7 @@ import uuid
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import String, Enum, DateTime, Boolean
+from sqlalchemy import String, DateTime, Boolean
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,8 +47,8 @@ class BoosterCharacter(Base):
     verified_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
-    linked_by: Mapped[LinkedBy] = mapped_column(
-        Enum(LinkedBy), default=LinkedBy.SELF
+    linked_by: Mapped[str] = mapped_column(
+        String(10), default=LinkedBy.SELF.value
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive

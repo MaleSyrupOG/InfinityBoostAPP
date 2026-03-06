@@ -21,16 +21,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Use create_type=False since we create it manually with checkfirst
+    # Drop leftover enum from failed prior attempt
     conn = op.get_bind()
-    conn.execute(sa.text(
-        "DO $$ BEGIN "
-        "CREATE TYPE linkedby AS ENUM ('self', 'admin'); "
-        "EXCEPTION WHEN duplicate_object THEN NULL; "
-        "END $$"
-    ))
-
-    linkedby_enum = sa.Enum("self", "admin", name="linkedby", create_type=False)
+    conn.execute(sa.text("DROP TYPE IF EXISTS linkedby"))
 
     op.create_table(
         "booster_characters",
@@ -42,7 +35,7 @@ def upgrade() -> None:
         sa.Column("faction", sa.String(10), nullable=False),
         sa.Column("verified", sa.Boolean(), nullable=False, server_default="false"),
         sa.Column("verified_at", sa.DateTime(), nullable=True),
-        sa.Column("linked_by", linkedby_enum, nullable=False, server_default="self"),
+        sa.Column("linked_by", sa.String(10), nullable=False, server_default="self"),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
     )
@@ -50,4 +43,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("booster_characters")
-    sa.Enum(name="linkedby").drop(op.get_bind(), checkfirst=True)
