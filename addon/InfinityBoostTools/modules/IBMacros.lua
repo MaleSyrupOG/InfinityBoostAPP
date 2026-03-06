@@ -113,14 +113,14 @@ end
 
 local _jsonParseValue -- forward declaration
 
-local function _jsonParseArray(s, pos)
+local function _jsonParseArray(s, pos, depth)
     if s:sub(pos, pos) ~= "[" then return nil, pos end
     pos = _jsonSkipWhitespace(s, pos + 1)
     local arr = {}
     if s:sub(pos, pos) == "]" then return arr, pos + 1 end
     while true do
         local val
-        val, pos = _jsonParseValue(s, pos)
+        val, pos = _jsonParseValue(s, pos, depth)
         arr[#arr + 1] = val
         pos = _jsonSkipWhitespace(s, pos)
         if s:sub(pos, pos) == "]" then return arr, pos + 1 end
@@ -129,7 +129,7 @@ local function _jsonParseArray(s, pos)
     end
 end
 
-local function _jsonParseObject(s, pos)
+local function _jsonParseObject(s, pos, depth)
     if s:sub(pos, pos) ~= "{" then return nil, pos end
     pos = _jsonSkipWhitespace(s, pos + 1)
     local obj = {}
@@ -142,7 +142,7 @@ local function _jsonParseObject(s, pos)
         if s:sub(pos, pos) ~= ":" then return obj, pos end
         pos = _jsonSkipWhitespace(s, pos + 1)
         local val
-        val, pos = _jsonParseValue(s, pos)
+        val, pos = _jsonParseValue(s, pos, depth)
         obj[key] = val
         pos = _jsonSkipWhitespace(s, pos)
         if s:sub(pos, pos) == "}" then return obj, pos + 1 end
@@ -151,12 +151,16 @@ local function _jsonParseObject(s, pos)
     end
 end
 
-function _jsonParseValue(s, pos)
+local _JSON_MAX_DEPTH = 20
+
+function _jsonParseValue(s, pos, depth)
+    depth = (depth or 0) + 1
+    if depth > _JSON_MAX_DEPTH then return nil, pos end
     pos = _jsonSkipWhitespace(s, pos)
     local ch = s:sub(pos, pos)
     if ch == '"' then return _jsonParseString(s, pos)
-    elseif ch == '{' then return _jsonParseObject(s, pos)
-    elseif ch == '[' then return _jsonParseArray(s, pos)
+    elseif ch == '{' then return _jsonParseObject(s, pos, depth)
+    elseif ch == '[' then return _jsonParseArray(s, pos, depth)
     elseif s:sub(pos, pos + 3) == "true" then return true, pos + 4
     elseif s:sub(pos, pos + 4) == "false" then return false, pos + 5
     elseif s:sub(pos, pos + 3) == "null" then return nil, pos + 4
@@ -2599,7 +2603,7 @@ function Module:UpdateStatusBar()
     end
 
     -- Center: daily stats
-    self.statusCenter:SetText("Today: " .. stats.macrosSentToday .. " sent")
+    self.statusCenter:SetText("Today: " .. (stats.macrosSentToday or 0) .. " sent")
 
     -- Right: total stats + rotation mode
     local rotEnabled, rotMode = self:GetRotationSettings()
@@ -2885,9 +2889,11 @@ function Module:OnBNetWhisper(event, message, senderName, ...)
         return -- malformed message, silently ignore
     end
 
-    -- Validate password
+    -- Validate password (log failed attempts for awareness)
     if password ~= self:GetSyncPassword() then
-        return -- wrong password, silently ignore
+        local cs = IBTools.colorString
+        print(cs .. " [Sync] Rejected sync from " .. tostring(senderName) .. " (wrong password)")
+        return
     end
 
     local cs = IBTools.colorString
@@ -2959,7 +2965,7 @@ function Module:ShowSyncSettings()
         saveBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -15, 10)
         saveBtn:SetScript("OnClick", function()
             local pw = pwBox:GetText() or ""
-            pw = pw:gsub("|", "") -- strip pipe characters
+            pw = pw:gsub("[|%c]", ""):sub(1, 32) -- strip pipes, control chars, max 32 chars
             if pw == "" then pw = "IBSYNC" end
             _G.IBMacrosDB.syncPassword = pw
             IBTools.db.global.syncPassword = pw
@@ -3067,6 +3073,11 @@ function Module:DecodeImportPayload(text)
     }
 
     if DISCORD_TYPES[kind] then
+        -- Security: limit payload size (max 50KB base64 = ~37KB decoded)
+        if #payload > 50000 then
+            return nil, nil, "Payload too large (" .. #payload .. " chars). Max 50,000."
+        end
+
         local raw = self:Base64Decode(payload)
         if not raw or raw == "" then
             return nil, nil, "Base64 decode failed for [IB" .. kind .. ":1]"
@@ -3080,17 +3091,37 @@ function Module:DecodeImportPayload(text)
 
         -- For discord macro imports: convert to macro entry array
         if importType == "discord" and tbl.macros then
+            local VALID_CHANNELS = { Trade = true, Services = true, General = true, SAY = true, YELL = true, PARTY = true, GUILD = true, RAID = true }
             local macros = {}
             for i, m in ipairs(tbl.macros) do
-                if type(m) == "table" and m.macrotext then
+                if type(m) == "table" and m.macrotext and type(m.macrotext) == "string" then
                     local entry = {}
                     for k, v in pairs(MACRO_DEFAULTS) do entry[k] = v end
-                    entry.macrotext = m.macrotext
-                    entry.localvars = m.localvars or ""
-                    entry.channel = m.channel or "Trade"
-                    entry.channels = m.channels or { "Trade" }
-                    entry.defaultCD = m.defaultCD or 60
-                    entry.tags = m.tags or {}
+                    -- Sanitize: limit lengths, strip control chars
+                    entry.macrotext = m.macrotext:sub(1, 2000):gsub("%c", "")
+                    entry.localvars = type(m.localvars) == "string" and m.localvars:sub(1, 1000) or ""
+                    entry.channel = (type(m.channel) == "string" and VALID_CHANNELS[m.channel]) and m.channel or "Trade"
+                    -- Validate channels array
+                    local channels = {}
+                    if type(m.channels) == "table" then
+                        for _, ch in ipairs(m.channels) do
+                            if type(ch) == "string" and VALID_CHANNELS[ch] then
+                                channels[#channels + 1] = ch
+                            end
+                        end
+                    end
+                    entry.channels = #channels > 0 and channels or { "Trade" }
+                    entry.defaultCD = type(m.defaultCD) == "number" and math.max(10, math.min(m.defaultCD, 300)) or 60
+                    -- Validate tags array
+                    local tags = {}
+                    if type(m.tags) == "table" then
+                        for _, t in ipairs(m.tags) do
+                            if type(t) == "string" and #t <= 30 then
+                                tags[#tags + 1] = t:sub(1, 30)
+                            end
+                        end
+                    end
+                    entry.tags = tags
                     entry.source = "discord"
                     entry.createdAt = time()
                     entry.id = self:GenerateID()
@@ -3099,6 +3130,9 @@ function Module:DecodeImportPayload(text)
             end
             if #macros == 0 then
                 return nil, nil, "No valid macros in Discord import"
+            end
+            if #macros > 200 then
+                return nil, nil, "Too many macros (" .. #macros .. "). Max 200 per import."
             end
             return importType, macros, nil
         end

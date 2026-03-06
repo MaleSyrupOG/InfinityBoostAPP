@@ -231,7 +231,8 @@ function IBTools:GenerateVerifyToken()
     local regionId = GetCurrentRegion and GetCurrentRegion() or 3
     local region = REGION_MAP[regionId] or "EU"
     local faction = UnitFactionGroup("player") or "Horde"
-    local code = string.format("%06x", math.random(0, 0xFFFFFF))
+    -- 10 hex chars = 40 bits of entropy (vs previous 24 bits)
+    local code = string.format("%05x%05x", math.random(0, 0xFFFFF), math.random(0, 0xFFFFF))
     return "IBV-" .. name .. "-" .. realm .. "-" .. region .. "-" .. faction .. "-" .. code, code
 end
 
@@ -320,6 +321,16 @@ function IBTools:HandleUnlockCommand(args)
         return
     end
 
+    -- Rate limiting: max 5 attempts, then 60s lockout
+    if not self._unlockAttempts then self._unlockAttempts = 0 end
+    if not self._unlockLockoutUntil then self._unlockLockoutUntil = 0 end
+
+    if time() < self._unlockLockoutUntil then
+        local remaining = self._unlockLockoutUntil - time()
+        print(self.colorString .. " Too many failed attempts. Try again in " .. remaining .. "s.")
+        return
+    end
+
     if not args or args == "" then
         print(self.colorString .. " Usage: /ib unlock IBOK-xxxxxx-timestamp")
         return
@@ -340,9 +351,18 @@ function IBTools:HandleUnlockCommand(args)
     end
 
     if code:lower() ~= storedCode:lower() then
-        print(self.colorString .. " Unlock code does not match your verification token.")
+        self._unlockAttempts = self._unlockAttempts + 1
+        if self._unlockAttempts >= 5 then
+            self._unlockLockoutUntil = time() + 60
+            self._unlockAttempts = 0
+            print(self.colorString .. " Too many failed attempts. Locked for 60 seconds.")
+        else
+            print(self.colorString .. " Unlock code does not match. (" .. (5 - self._unlockAttempts) .. " attempts remaining)")
+        end
         return
     end
+
+    self._unlockAttempts = 0
 
     -- Unlock!
     self.db.char.verified = true
