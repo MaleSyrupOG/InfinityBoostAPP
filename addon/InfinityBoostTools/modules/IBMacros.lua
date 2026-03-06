@@ -25,7 +25,184 @@ local MACRO_DEFAULTS = {
     createdAt = 0,
     lastUsedAt = nil,
     useCount = 0,
+    source = "manual",
 }
+
+------------------------------------------------------------------------
+-- Base64 Codec (RFC 4648)
+------------------------------------------------------------------------
+
+local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local B64_DECODE = {}
+for i = 1, 64 do B64_DECODE[B64_CHARS:sub(i, i)] = i - 1 end
+
+function Module:Base64Decode(data)
+    data = data:gsub("[^%w%+%/%=]", "")
+    local out = {}
+    for i = 1, #data, 4 do
+        local a = B64_DECODE[data:sub(i, i)] or 0
+        local b = B64_DECODE[data:sub(i + 1, i + 1)] or 0
+        local c = B64_DECODE[data:sub(i + 2, i + 2)] or 0
+        local d = B64_DECODE[data:sub(i + 3, i + 3)] or 0
+        local n = a * 262144 + b * 4096 + c * 64 + d
+        out[#out + 1] = string.char(math.floor(n / 65536) % 256)
+        if data:sub(i + 2, i + 2) ~= "=" then
+            out[#out + 1] = string.char(math.floor(n / 256) % 256)
+        end
+        if data:sub(i + 3, i + 3) ~= "=" then
+            out[#out + 1] = string.char(n % 256)
+        end
+    end
+    return table.concat(out)
+end
+
+function Module:Base64Encode(data)
+    local out = {}
+    for i = 1, #data, 3 do
+        local a = data:byte(i)
+        local b = data:byte(i + 1) or 0
+        local c = data:byte(i + 2) or 0
+        local n = a * 65536 + b * 256 + c
+        out[#out + 1] = B64_CHARS:sub(math.floor(n / 262144) % 64 + 1, math.floor(n / 262144) % 64 + 1)
+        out[#out + 1] = B64_CHARS:sub(math.floor(n / 4096) % 64 + 1, math.floor(n / 4096) % 64 + 1)
+        if i + 1 <= #data then
+            out[#out + 1] = B64_CHARS:sub(math.floor(n / 64) % 64 + 1, math.floor(n / 64) % 64 + 1)
+        else
+            out[#out + 1] = "="
+        end
+        if i + 2 <= #data then
+            out[#out + 1] = B64_CHARS:sub(n % 64 + 1, n % 64 + 1)
+        else
+            out[#out + 1] = "="
+        end
+    end
+    return table.concat(out)
+end
+
+------------------------------------------------------------------------
+-- JSON Codec (minimal recursive-descent parser)
+------------------------------------------------------------------------
+
+local function _jsonSkipWhitespace(s, pos)
+    return s:match("^%s*()", pos)
+end
+
+local function _jsonParseString(s, pos)
+    if s:sub(pos, pos) ~= '"' then return nil, pos end
+    local out = {}
+    local i = pos + 1
+    while i <= #s do
+        local ch = s:sub(i, i)
+        if ch == '"' then
+            return table.concat(out), i + 1
+        elseif ch == "\\" then
+            i = i + 1
+            local esc = s:sub(i, i)
+            if esc == '"' or esc == "\\" or esc == "/" then out[#out + 1] = esc
+            elseif esc == "n" then out[#out + 1] = "\n"
+            elseif esc == "r" then out[#out + 1] = "\r"
+            elseif esc == "t" then out[#out + 1] = "\t"
+            else out[#out + 1] = esc end
+        else
+            out[#out + 1] = ch
+        end
+        i = i + 1
+    end
+    return nil, pos
+end
+
+local _jsonParseValue -- forward declaration
+
+local function _jsonParseArray(s, pos)
+    if s:sub(pos, pos) ~= "[" then return nil, pos end
+    pos = _jsonSkipWhitespace(s, pos + 1)
+    local arr = {}
+    if s:sub(pos, pos) == "]" then return arr, pos + 1 end
+    while true do
+        local val
+        val, pos = _jsonParseValue(s, pos)
+        arr[#arr + 1] = val
+        pos = _jsonSkipWhitespace(s, pos)
+        if s:sub(pos, pos) == "]" then return arr, pos + 1 end
+        if s:sub(pos, pos) ~= "," then return arr, pos end
+        pos = _jsonSkipWhitespace(s, pos + 1)
+    end
+end
+
+local function _jsonParseObject(s, pos)
+    if s:sub(pos, pos) ~= "{" then return nil, pos end
+    pos = _jsonSkipWhitespace(s, pos + 1)
+    local obj = {}
+    if s:sub(pos, pos) == "}" then return obj, pos + 1 end
+    while true do
+        local key
+        key, pos = _jsonParseString(s, pos)
+        if not key then return obj, pos end
+        pos = _jsonSkipWhitespace(s, pos)
+        if s:sub(pos, pos) ~= ":" then return obj, pos end
+        pos = _jsonSkipWhitespace(s, pos + 1)
+        local val
+        val, pos = _jsonParseValue(s, pos)
+        obj[key] = val
+        pos = _jsonSkipWhitespace(s, pos)
+        if s:sub(pos, pos) == "}" then return obj, pos + 1 end
+        if s:sub(pos, pos) ~= "," then return obj, pos end
+        pos = _jsonSkipWhitespace(s, pos + 1)
+    end
+end
+
+function _jsonParseValue(s, pos)
+    pos = _jsonSkipWhitespace(s, pos)
+    local ch = s:sub(pos, pos)
+    if ch == '"' then return _jsonParseString(s, pos)
+    elseif ch == '{' then return _jsonParseObject(s, pos)
+    elseif ch == '[' then return _jsonParseArray(s, pos)
+    elseif s:sub(pos, pos + 3) == "true" then return true, pos + 4
+    elseif s:sub(pos, pos + 4) == "false" then return false, pos + 5
+    elseif s:sub(pos, pos + 3) == "null" then return nil, pos + 4
+    else
+        local numStr = s:match("^-?%d+%.?%d*[eE]?[%+%-]?%d*", pos)
+        if numStr then return tonumber(numStr), pos + #numStr end
+        return nil, pos
+    end
+end
+
+function Module:JsonDecode(s)
+    if not s or s == "" then return nil end
+    local val, _ = _jsonParseValue(s, 1)
+    return val
+end
+
+local function _jsonEncodeValue(val)
+    local t = type(val)
+    if val == nil then return "null"
+    elseif t == "boolean" then return val and "true" or "false"
+    elseif t == "number" then return tostring(val)
+    elseif t == "string" then
+        local escaped = val:gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub("\t", "\\t")
+        return '"' .. escaped .. '"'
+    elseif t == "table" then
+        -- Detect array vs object: if table has sequential integer keys starting at 1
+        if #val > 0 or next(val) == nil then
+            local parts = {}
+            for i = 1, #val do
+                parts[i] = _jsonEncodeValue(val[i])
+            end
+            return "[" .. table.concat(parts, ",") .. "]"
+        else
+            local parts = {}
+            for k, v in pairs(val) do
+                parts[#parts + 1] = '"' .. tostring(k) .. '":' .. _jsonEncodeValue(v)
+            end
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
+    end
+    return "null"
+end
+
+function Module:JsonEncode(tbl)
+    return _jsonEncodeValue(tbl)
+end
 
 ------------------------------------------------------------------------
 -- Predefined Variable Catalog (Story 1.3)
@@ -2724,6 +2901,7 @@ function Module:OnBNetWhisper(event, message, senderName, ...)
     end
 
     -- Add received macro with a fresh ID
+    macroData.source = "bnet"
     self:AddMacro(macroData)
     print(cs .. " [Sync] Received macro '" .. macroName .. "' from " .. tostring(senderName))
 end
@@ -2878,12 +3056,62 @@ function Module:DecodeImportPayload(text)
     if not kind or not version or not payload then
         return nil, nil, "Unrecognized import format. Expected [IBExport:1] or [IBProfile:1] prefix."
     end
-    if kind ~= "Export" and kind ~= "Profile" then
-        return nil, nil, "Unknown import type: [IB" .. kind .. "]. Expected [IBExport] or [IBProfile]."
-    end
-
     if version ~= "1" then
         return nil, nil, "Unsupported version: " .. version .. ". Update your addon."
+    end
+
+    -- Discord integration formats (Base64 JSON)
+    local DISCORD_TYPES = {
+        Discord = "discord",
+        Order = "order",
+        Payout = "payout",
+        Roster = "roster",
+        Whisper = "whisper",
+    }
+
+    if DISCORD_TYPES[kind] then
+        local raw = self:Base64Decode(payload)
+        if not raw or raw == "" then
+            return nil, nil, "Base64 decode failed for [IB" .. kind .. ":1]"
+        end
+        local tbl = self:JsonDecode(raw)
+        if type(tbl) ~= "table" then
+            return nil, nil, "JSON decode failed for [IB" .. kind .. ":1]"
+        end
+
+        local importType = DISCORD_TYPES[kind]
+
+        -- For discord macro imports: convert to macro entry array
+        if importType == "discord" and tbl.macros then
+            local macros = {}
+            for i, m in ipairs(tbl.macros) do
+                if type(m) == "table" and m.macrotext then
+                    local entry = {}
+                    for k, v in pairs(MACRO_DEFAULTS) do entry[k] = v end
+                    entry.macrotext = m.macrotext
+                    entry.localvars = m.localvars or ""
+                    entry.channel = m.channel or "Trade"
+                    entry.channels = m.channels or { "Trade" }
+                    entry.defaultCD = m.defaultCD or 60
+                    entry.tags = m.tags or {}
+                    entry.source = "discord"
+                    entry.createdAt = time()
+                    entry.id = self:GenerateID()
+                    macros[#macros + 1] = entry
+                end
+            end
+            if #macros == 0 then
+                return nil, nil, "No valid macros in Discord import"
+            end
+            return importType, macros, nil
+        end
+
+        return importType, tbl, nil
+    end
+
+    -- Legacy formats (LibSerialize + LibDeflate)
+    if kind ~= "Export" and kind ~= "Profile" then
+        return nil, nil, "Unknown import type: [IB" .. kind .. "]. Type /ib help for supported formats."
     end
 
     if kind == "Export" then
@@ -2892,6 +3120,7 @@ function Module:DecodeImportPayload(text)
         if not ok then
             return nil, nil, "Decode failed: " .. tostring(data)
         end
+        data.source = "import"
         return "single", data, nil
 
     elseif kind == "Profile" then
@@ -2920,6 +3149,7 @@ function Module:DecodeImportPayload(text)
             if type(entry) ~= "table" or not entry.macrotext or not entry.channels then
                 return nil, nil, "Invalid macro at position " .. i .. ": missing required fields"
             end
+            entry.source = "import"
         end
 
         return "profile", data, nil
@@ -3103,15 +3333,16 @@ function Module:ProcessImport()
         print(cs .. " [Import] Imported 1 macro.")
         self.importDialog:Hide()
 
-    elseif importType == "profile" then
+    elseif importType == "profile" or importType == "discord" then
+        local label = importType == "discord" and "Discord Import" or "Import Profile"
         -- Show replace/append confirmation
         local StdUi = LibStub("StdUi")
-        local confirmDialog = StdUi:Confirm("Import Profile", #data .. " macros found.\n\nReplace all existing macros\nor append to current list?", {
+        local confirmDialog = StdUi:Confirm(label, #data .. " macros found.\n\nReplace all existing macros\nor append to current list?", {
             ok = {
                 text = "Replace",
                 onClick = function(btn)
                     self:BulkImportMacros(data, true)
-                    print(cs .. " [Import] Replaced with " .. #data .. " macro(s).")
+                    print(cs .. " [" .. label .. "] Replaced with " .. #data .. " macro(s).")
                     btn.window:Hide()
                     self.importDialog:Hide()
                 end,
@@ -3120,14 +3351,133 @@ function Module:ProcessImport()
                 text = "Append",
                 onClick = function(btn)
                     self:BulkImportMacros(data, false)
-                    print(cs .. " [Import] Appended " .. #data .. " macro(s).")
+                    print(cs .. " [" .. label .. "] Appended " .. #data .. " macro(s).")
                     btn.window:Hide()
                     self.importDialog:Hide()
                 end,
             },
         })
         self.importConfirmDialog = confirmDialog
+
+    elseif importType == "order" then
+        -- Route to Group Inviter + Buyer Whisperer
+        local inviter = IBTools:GetModule("IBGroupInviter", true)
+        local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
+        if inviter and inviter.PreFillNames and data.buyer then
+            local names = {}
+            names[#names + 1] = data.buyer.name .. "-" .. data.buyer.realm
+            if data.boosters then
+                for _, b in ipairs(data.boosters) do
+                    names[#names + 1] = b.name .. "-" .. b.realm
+                end
+            end
+            inviter:PreFillNames(names)
+            inviter:Toggle()
+        end
+        if whisperer and whisperer.PreFillTargets and data.buyer and data.whisper_template then
+            whisperer:PreFillTargets({{ name = data.buyer.name .. "-" .. data.buyer.realm, message = data.whisper_template }})
+            whisperer:Toggle()
+        end
+        print(cs .. " [Order] Loaded order " .. (data.order_number or "?") .. " data.")
+        self.importDialog:Hide()
+
+    elseif importType == "payout" then
+        -- Route to Mail Sender
+        local mailSender = IBTools:GetModule("IBMailSender", true)
+        if mailSender and mailSender.PreFillRecipients and data.payouts then
+            local lines = {}
+            for _, p in ipairs(data.payouts) do
+                lines[#lines + 1] = p.name .. "-" .. p.realm .. ":" .. p.amount
+            end
+            mailSender:PreFillRecipients(lines)
+            mailSender:Toggle()
+        end
+        print(cs .. " [Payout] Loaded " .. (data.payouts and #data.payouts or 0) .. " payout(s).")
+        self.importDialog:Hide()
+
+    elseif importType == "roster" then
+        -- Route to Group Inviter
+        local inviter = IBTools:GetModule("IBGroupInviter", true)
+        if inviter and inviter.PreFillNames and data.players then
+            local names = {}
+            for _, p in ipairs(data.players) do
+                names[#names + 1] = p.name .. "-" .. p.realm
+            end
+            inviter:PreFillNames(names)
+            inviter:Toggle()
+        end
+        print(cs .. " [Roster] Loaded " .. (data.players and #data.players or 0) .. " player(s).")
+        self.importDialog:Hide()
+
+    elseif importType == "whisper" then
+        -- Route to Buyer Whisperer
+        local whisperer = IBTools:GetModule("IBBuyerWhisperer", true)
+        if whisperer and whisperer.PreFillTargets and data.targets then
+            whisperer:PreFillTargets(data.targets)
+            whisperer:Toggle()
+        end
+        print(cs .. " [Whisper] Loaded " .. (data.targets and #data.targets or 0) .. " target(s).")
+        self.importDialog:Hide()
     end
+end
+
+------------------------------------------------------------------------
+-- Addon-to-Bot Export Generators (Story 8.2, AC: 4, 6, 10)
+------------------------------------------------------------------------
+
+function Module:ExportStats()
+    local stats = IBTools.db.char.stats
+    local payload = {
+        version = 1,
+        character = UnitName("player"),
+        realm = GetRealmName(),
+        macros_today = stats.macrosSentToday or 0,
+        macros_total = stats.macrosSentTotal or 0,
+        gold_sent_today = stats.goldSentToday or 0,
+        gold_sent_total = stats.goldSentTotal or 0,
+        timestamp = time(),
+    }
+    local json = self:JsonEncode(payload)
+    local encoded = "[IBStats:1]" .. self:Base64Encode(json)
+    self:ShowExportDialog("Stats Export", encoded)
+end
+
+function Module:ExportTradeLog()
+    local trades = IBTools.db.char.tradeLog or {}
+    local exportTrades = {}
+    local limit = math.min(#trades, 100) -- last 100 entries
+    for i = math.max(1, #trades - limit + 1), #trades do
+        local t = trades[i]
+        exportTrades[#exportTrades + 1] = {
+            partner = t.playerName or t.partner or "Unknown",
+            gold_in = t.theirGold or t.goldIn or 0,
+            gold_out = t.myGold or t.goldOut or 0,
+            items = t.items or {},
+            timestamp = t.timestamp or 0,
+        }
+    end
+    local payload = {
+        version = 1,
+        character = UnitName("player"),
+        realm = GetRealmName(),
+        trades = exportTrades,
+    }
+    local json = self:JsonEncode(payload)
+    local encoded = "[IBTrades:1]" .. self:Base64Encode(json)
+    self:ShowExportDialog("Trade Log Export", encoded)
+end
+
+function Module:ExportGold()
+    local payload = {
+        version = 1,
+        character = UnitName("player"),
+        realm = GetRealmName(),
+        gold_copper = GetMoney(),
+        timestamp = time(),
+    }
+    local json = self:JsonEncode(payload)
+    local encoded = "[IBGold:1]" .. self:Base64Encode(json)
+    self:ShowExportDialog("Gold Export", encoded)
 end
 
 ------------------------------------------------------------------------

@@ -44,13 +44,15 @@ development_status:
   5-1-mail-event-capture: done
   5-2-ui-mail-log-viewer: done
   epic-5-retrospective: done
-  epic-6: in-progress
+  epic-6: done
   6-1-trade-event-capture: done
   6-2-ui-trade-log-viewer: done
-  epic-7: backlog
-  7-1-current-gold-display: backlog
-  epic-8: backlog
-  8-1-macro-templates-library: backlog
-  8-2-discord-bot-integration: backlog
+  epic-6-retrospective: done
+  epic-7: done
+  7-1-current-gold-display: done
+  epic-7-retrospective: done
+  epic-8: in-progress
+  8-1-macro-templates-library: done
+  8-2-discord-bot-integration: review
   8-3-advanced-statistics-dashboard: backlog
   

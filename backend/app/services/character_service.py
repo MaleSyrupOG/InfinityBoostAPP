@@ -1,0 +1,179 @@
+"""CRUD operations for booster character linking and verification."""
+
+from datetime import datetime, timezone
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.booster_character import BoosterCharacter, LinkedBy
+
+
+def _utc_now_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+async def get_character_by_discord_id(
+    db: AsyncSession,
+    discord_id: str,
+) -> BoosterCharacter | None:
+    """Return the linked character for a Discord user, or None."""
+    result = await db.execute(
+        select(BoosterCharacter).where(BoosterCharacter.discord_id == discord_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def link_character(
+    db: AsyncSession,
+    discord_id: str,
+    character_name: str,
+    character_realm: str,
+    region: str,
+    faction: str,
+) -> BoosterCharacter:
+    """Quick-link a character (unverified). Rejects if already linked."""
+    existing = await get_character_by_discord_id(db, discord_id)
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"You already have {existing.character_name}-{existing.character_realm} linked. "
+                "Contact an admin to change it."
+            ),
+        )
+
+    region = region.lower()
+    faction = faction.lower()
+    if region not in ("us", "eu", "kr", "tw", "cn"):
+        raise HTTPException(status_code=400, detail=f"Invalid region: {region}")
+    if faction not in ("alliance", "horde"):
+        raise HTTPException(status_code=400, detail=f"Invalid faction: {faction}")
+
+    char = BoosterCharacter(
+        discord_id=discord_id,
+        character_name=character_name,
+        character_realm=character_realm,
+        region=region,
+        faction=faction,
+        verified=False,
+        linked_by=LinkedBy.SELF,
+        created_at=_utc_now_naive(),
+        updated_at=_utc_now_naive(),
+    )
+    db.add(char)
+    await db.flush()
+    return char
+
+
+async def verify_character(
+    db: AsyncSession,
+    discord_id: str,
+    character_name: str,
+    character_realm: str,
+    region: str,
+    faction: str,
+) -> BoosterCharacter:
+    """Verify a character from an addon token. Creates or upgrades the record."""
+    existing = await get_character_by_discord_id(db, discord_id)
+
+    region = region.lower()
+    faction = faction.lower()
+
+    if existing and existing.verified:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"You already have {existing.character_name}-{existing.character_realm} verified. "
+                "Contact an admin to change it."
+            ),
+        )
+
+    now = _utc_now_naive()
+
+    if existing:
+        # Upgrade unverified link
+        existing.character_name = character_name
+        existing.character_realm = character_realm
+        existing.region = region
+        existing.faction = faction
+        existing.verified = True
+        existing.verified_at = now
+        existing.linked_by = LinkedBy.SELF
+        existing.updated_at = now
+        await db.flush()
+        return existing
+
+    # Create new verified record
+    char = BoosterCharacter(
+        discord_id=discord_id,
+        character_name=character_name,
+        character_realm=character_realm,
+        region=region,
+        faction=faction,
+        verified=True,
+        verified_at=now,
+        linked_by=LinkedBy.SELF,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(char)
+    await db.flush()
+    return char
+
+
+async def admin_link_character(
+    db: AsyncSession,
+    discord_id: str,
+    character_name: str,
+    character_realm: str,
+    region: str = "eu",
+    faction: str = "horde",
+) -> BoosterCharacter:
+    """Admin override: link or replace a character, always verified."""
+    existing = await get_character_by_discord_id(db, discord_id)
+    now = _utc_now_naive()
+
+    region = region.lower()
+    faction = faction.lower()
+
+    if existing:
+        existing.character_name = character_name
+        existing.character_realm = character_realm
+        existing.region = region
+        existing.faction = faction
+        existing.verified = True
+        existing.verified_at = now
+        existing.linked_by = LinkedBy.ADMIN
+        existing.updated_at = now
+        await db.flush()
+        return existing
+
+    char = BoosterCharacter(
+        discord_id=discord_id,
+        character_name=character_name,
+        character_realm=character_realm,
+        region=region,
+        faction=faction,
+        verified=True,
+        verified_at=now,
+        linked_by=LinkedBy.ADMIN,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(char)
+    await db.flush()
+    return char
+
+
+async def unlink_character(
+    db: AsyncSession,
+    discord_id: str,
+) -> bool:
+    """Remove a character link. Returns True if deleted, False if not found."""
+    existing = await get_character_by_discord_id(db, discord_id)
+    if not existing:
+        return False
+    await db.delete(existing)
+    await db.flush()
+    return True

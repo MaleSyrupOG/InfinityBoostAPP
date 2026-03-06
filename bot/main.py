@@ -46,7 +46,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(InvitationButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment"]
+        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
@@ -1405,6 +1405,58 @@ async def handle_dispute_resolved(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_payment_initiated(request):
+    """Handle payment initiation webhook from backend - sends DM to booster with payout details and verification code."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        booster_discord_id = data.get("booster_discord_id")
+        amount = data.get("amount", 0)
+        payment_code = data.get("payment_code")
+        order_numbers = data.get("order_numbers", [])
+        admin_name = data.get("admin_name", "Admin")
+
+        logger.info("[Webhook] Payment initiated: %s - %sg for booster %s", payment_code, amount, booster_discord_id)
+
+        if not booster_discord_id:
+            return web.json_response({"error": "No booster_discord_id provided"}, status=400)
+
+        try:
+            booster = await bot.fetch_user(int(booster_discord_id))
+            if booster:
+                embed = discord.Embed(
+                    title="Payout Initiated",
+                    description="An admin has initiated a gold payout for you.",
+                    color=0xFFD700,
+                )
+                embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                embed.add_field(name="Verification Code", value=f"`{payment_code}`", inline=True)
+                if order_numbers:
+                    orders_display = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
+                    embed.add_field(name="Orders", value=orders_display, inline=False)
+                embed.add_field(name="Admin", value=admin_name, inline=True)
+                embed.add_field(
+                    name="Confirm Receipt",
+                    value="Confirm receipt via `/confirm-payout` in Discord or on your Earnings page at infinityboost.me",
+                    inline=False,
+                )
+                await booster.send(embed=embed)
+                logger.info("[Webhook] Sent payment initiated DM to booster %s", booster_discord_id)
+        except discord.Forbidden:
+            logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to DM booster: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Payment initiated error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def handle_payment_confirmed(request):
     """Handle payment confirmation webhook from backend - notifies booster of confirmed payment."""
     try:
@@ -1453,6 +1505,51 @@ async def handle_payment_confirmed(request):
 
     except Exception as e:
         logger.error("[Webhook] Payment confirmed error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_payout_confirmed_admin(request):
+    """Handle payout confirmation admin notification - notifies admin that booster confirmed receipt."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        admin_discord_id = data.get("admin_discord_id")
+        booster_name = data.get("booster_name", "Unknown")
+        amount = data.get("amount", 0)
+        payment_code = data.get("payment_code")
+        orders_updated = data.get("orders_updated", 0)
+
+        logger.info("[Webhook] Payout confirmed by booster, notifying admin %s: %s", admin_discord_id, payment_code)
+
+        if not admin_discord_id:
+            return web.json_response({"error": "No admin_discord_id provided"}, status=400)
+
+        try:
+            admin_user = await bot.fetch_user(int(admin_discord_id))
+            if admin_user:
+                embed = discord.Embed(
+                    title="Payout Confirmed by Booster",
+                    description="A booster has confirmed receipt of their payout.",
+                    color=discord.Color.green(),
+                )
+                embed.add_field(name="Booster", value=booster_name, inline=True)
+                embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
+                embed.add_field(name="Orders Updated", value=str(orders_updated), inline=True)
+                await admin_user.send(embed=embed)
+                logger.info("[Webhook] Sent payout confirmed admin DM to %s", admin_discord_id)
+        except discord.Forbidden:
+            logger.warning("[Webhook] Cannot DM admin %s - DMs disabled", admin_discord_id)
+        except discord.HTTPException as e:
+            logger.error("[Webhook] Failed to DM admin: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Payout confirmed admin error: %s", e, exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -1898,7 +1995,9 @@ async def start_webhook_server():
     app.router.add_post("/webhook/user-ban", handle_user_ban)
     app.router.add_post("/webhook/user-kick", handle_user_kick)
     app.router.add_post("/webhook/roll-winner", handle_roll_winner)
+    app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
+    app.router.add_post("/webhook/payout-confirmed-admin", handle_payout_confirmed_admin)
     app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
     app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
     app.router.add_post("/webhook/sla-alert", handle_sla_alert)
@@ -1946,7 +2045,7 @@ async def help_command(interaction: discord.Interaction):
             "`/booster myorders` - View your assigned orders\n"
             "`/booster complete <order>` - Mark order complete\n"
             "`/my-earnings` - View your pending payments\n"
-            "`/confirm-payment <code>` - Confirm payment receipt\n"
+            "`/confirm-payout <code>` - Confirm payout receipt\n"
             "*Click the Roll button on orders to claim them*"
         ),
         inline=False

@@ -60,6 +60,10 @@ local defaults = {
         mailLogMaxEntries = 1000,
         tradeLog = {},
         whisperLog = {},
+        -- Addon verification (character linking)
+        verified = false,
+        verifyToken = nil,
+        verifiedCharacter = nil,
     },
 }
 
@@ -145,6 +149,91 @@ function IBTools:FormatRawCurrencyColored(copperAmount)
 end
 
 ------------------------------------------------------------------------
+-- Character Verification & Addon Lockout
+------------------------------------------------------------------------
+
+local REGION_MAP = { [1] = "US", [2] = "KR", [3] = "EU", [4] = "TW", [5] = "CN" }
+
+function IBTools:RequireVerified()
+    if self.db and self.db.char.verified then
+        return true
+    end
+    print(self.colorString .. " You must verify your character first. Type |cff00d4ff/ib verify|r")
+    return false
+end
+
+function IBTools:GenerateVerifyToken()
+    local name = UnitName("player")
+    local realm = GetRealmName()
+    local regionId = GetCurrentRegion and GetCurrentRegion() or 3
+    local region = REGION_MAP[regionId] or "EU"
+    local faction = UnitFactionGroup("player") or "Horde"
+    local code = string.format("%06x", math.random(0, 0xFFFFFF))
+    return "IBV-" .. name .. "-" .. realm .. "-" .. region .. "-" .. faction .. "-" .. code, code
+end
+
+function IBTools:HandleVerifyCommand()
+    if self.db.char.verified then
+        local char = self.db.char.verifiedCharacter or "Unknown"
+        print(self.colorString .. " Already verified as |cff00d4ff" .. char .. "|r.")
+        return
+    end
+
+    -- Reuse existing token if available
+    if self.db.char.verifyToken then
+        print(self.colorString .. " Your verification token:")
+        print("|cff00d4ff" .. self.db.char.verifyToken .. "|r")
+        print("Go to Discord and type: /verify-character " .. self.db.char.verifyToken)
+        return
+    end
+
+    local token, code = self:GenerateVerifyToken()
+    self.db.char.verifyToken = token
+    self.db.char._verifyCode = code
+
+    print(self.colorString .. " Your verification token:")
+    print("|cff00d4ff" .. token .. "|r")
+    print("Go to Discord and type: /verify-character " .. token)
+end
+
+function IBTools:HandleUnlockCommand(args)
+    if self.db.char.verified then
+        print(self.colorString .. " Addon is already unlocked.")
+        return
+    end
+
+    if not args or args == "" then
+        print(self.colorString .. " Usage: /ib unlock IBOK-xxxxxx-timestamp")
+        return
+    end
+
+    -- Parse unlock code: IBOK-{code}-{timestamp}
+    local prefix, code, timestamp = args:match("^(IBOK)-([0-9a-fA-F]+)-(%d+)$")
+    if not prefix or not code then
+        print(self.colorString .. " Invalid unlock code format.")
+        return
+    end
+
+    -- Validate code matches the stored verify token's random portion
+    local storedCode = self.db.char._verifyCode
+    if not storedCode then
+        print(self.colorString .. " No pending verification. Run /ib verify first.")
+        return
+    end
+
+    if code:lower() ~= storedCode:lower() then
+        print(self.colorString .. " Unlock code does not match your verification token.")
+        return
+    end
+
+    -- Unlock!
+    self.db.char.verified = true
+    self.db.char.verifiedCharacter = UnitName("player") .. "-" .. GetRealmName()
+
+    print(self.colorString .. " Addon unlocked for |cff00d4ff" .. self.db.char.verifiedCharacter .. "|r. All features enabled!")
+end
+
+------------------------------------------------------------------------
 -- Slash Command Dispatcher (global registration, NOT AceConsole)
 ------------------------------------------------------------------------
 
@@ -160,6 +249,13 @@ local moduleDispatch = {
     maillog = { "IBMailLog",        "Mail Log" },
     tradelog = { "IBTradeLog",      "Trade Log" },
     gold    = { "IBGoldPanel",      "Gold Panel" },
+    -- Discord integration import shortcuts
+    import    = { "IBMacros",         "Import" },
+    pricelist = { "IBMacros",         "Price List Import" },
+    pl        = { "IBMacros",         "Price List Import" },
+    order     = { "IBMacros",         "Order Import" },
+    payout    = { "IBMacros",         "Payout Import" },
+    roster    = { "IBMacros",         "Roster Import" },
 }
 
 SLASH_IB1 = "/ib"
@@ -171,8 +267,11 @@ function SlashCmdList.IB(input)
     local addon = _G["InfinityBoostTools"]
     local cs = addon.colorString
 
+    -- Commands that bypass verification gate
     if cmd == "" or cmd == "help" then
         print(cs .. " Commands:")
+        print("  /ib verify        - Generate character verification token")
+        print("  /ib unlock <code> - Unlock addon with Discord verification code")
         print("  /ib macro (m)     - Macro Manager")
         print("  /ib invite (inv)  - Group Inviter")
         print("  /ib whisper (w)   - Buyer Whisperer")
@@ -180,8 +279,42 @@ function SlashCmdList.IB(input)
         print("  /ib maillog       - Mail Log")
         print("  /ib tradelog      - Trade Log")
         print("  /ib gold          - Gold Panel")
+        print("  /ib import        - Import Discord/addon strings")
+        print("  /ib pricelist     - Import price list from Discord")
         print("  /ib settings      - Open Settings")
-    elseif cmd == "config" or cmd == "settings" then
+        print("  /ib version       - Show addon version")
+        return
+    elseif cmd == "verify" then
+        addon:HandleVerifyCommand()
+        return
+    elseif cmd == "unlock" then
+        addon:HandleUnlockCommand(args)
+        return
+    elseif cmd == "version" then
+        local ver = GetAddonMetadata and GetAddonMetadata("InfinityBoostTools", "Version") or "?"
+        print(cs .. " v" .. ver)
+        return
+    end
+
+    -- All other commands require verification
+    if not addon:RequireVerified() then return end
+
+    -- Export commands (addon -> bot)
+    if cmd == "stats" and args == "export" then
+        local mod = addon:GetModule("IBMacros", true)
+        if mod and mod.ExportStats then mod:ExportStats() end
+        return
+    elseif cmd == "tradelog" and args == "export" then
+        local mod = addon:GetModule("IBMacros", true)
+        if mod and mod.ExportTradeLog then mod:ExportTradeLog() end
+        return
+    elseif cmd == "gold" and args == "export" then
+        local mod = addon:GetModule("IBMacros", true)
+        if mod and mod.ExportGold then mod:ExportGold() end
+        return
+    end
+
+    if cmd == "config" or cmd == "settings" then
         addon:ToggleSettings()
     elseif moduleDispatch[cmd] then
         local entry = moduleDispatch[cmd]
