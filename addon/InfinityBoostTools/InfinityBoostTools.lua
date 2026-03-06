@@ -172,6 +172,55 @@ function IBTools:GenerateVerifyToken()
     return "IBV-" .. name .. "-" .. realm .. "-" .. region .. "-" .. faction .. "-" .. code, code
 end
 
+function IBTools:ShowCopyDialog(title, text, instruction)
+    if not self._copyDialog then
+        local StdUi = LibStub("StdUi")
+        local dialog = StdUi:Window(UIParent, 500, 180, title or "Copy")
+        dialog:SetFrameStrata("DIALOG")
+        dialog:SetFrameLevel(self:GetNextFrameLevel())
+        dialog:SetClampedToScreen(true)
+        dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
+
+        _G["IBCopyDialog"] = dialog
+        tinsert(UISpecialFrames, "IBCopyDialog")
+
+        local instrLabel = StdUi:Label(dialog, instruction or "Copy the text below (Ctrl+A then Ctrl+C):", nil, nil, 470, 14)
+        instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
+
+        local editBox = StdUi:EditBox(dialog, 470, 28)
+        editBox:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -55)
+
+        local discordLabel = StdUi:Label(dialog, "", nil, nil, 470, 30)
+        discordLabel:SetPoint("TOPLEFT", editBox, "BOTTOMLEFT", 0, -10)
+
+        local closeBtn = StdUi:Button(dialog, 80, 25, "Close")
+        closeBtn:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -15, 10)
+        closeBtn:SetScript("OnClick", function() dialog:Hide() end)
+
+        self._copyDialog = dialog
+        self._copyEditBox = editBox
+        self._copyInstrLabel = instrLabel
+        self._copyDiscordLabel = discordLabel
+    end
+
+    self._copyDialog.titlePanel.label:SetText(title or "Copy")
+    if instruction then
+        self._copyInstrLabel:SetText(instruction)
+    end
+    self._copyEditBox:SetText(text or "")
+    self._copyDialog:Show()
+
+    -- Auto-select for easy copy
+    C_Timer.After(0.05, function()
+        if self._copyEditBox then
+            self._copyEditBox:SetFocus()
+            self._copyEditBox:HighlightText(0, -1)
+        end
+    end)
+
+    return self._copyDiscordLabel
+end
+
 function IBTools:HandleVerifyCommand()
     if self.db.char.verified then
         local char = self.db.char.verifiedCharacter or "Unknown"
@@ -180,20 +229,26 @@ function IBTools:HandleVerifyCommand()
     end
 
     -- Reuse existing token if available
+    local token, code
     if self.db.char.verifyToken then
-        print(self.colorString .. " Your verification token:")
-        print("|cff00d4ff" .. self.db.char.verifyToken .. "|r")
-        print("Go to Discord and type: /verify-character " .. self.db.char.verifyToken)
-        return
+        token = self.db.char.verifyToken
+    else
+        token, code = self:GenerateVerifyToken()
+        self.db.char.verifyToken = token
+        self.db.char._verifyCode = code
     end
 
-    local token, code = self:GenerateVerifyToken()
-    self.db.char.verifyToken = token
-    self.db.char._verifyCode = code
+    local discordCmd = "/verify-character " .. token
+    local label = self:ShowCopyDialog(
+        "Character Verification",
+        discordCmd,
+        "Copy this and paste it in Discord:"
+    )
+    if label then
+        label:SetText("|cff888888After verifying in Discord, you'll get an unlock code.\nType /ib unlock <code> to activate the addon.|r")
+    end
 
-    print(self.colorString .. " Your verification token:")
-    print("|cff00d4ff" .. token .. "|r")
-    print("Go to Discord and type: /verify-character " .. token)
+    print(self.colorString .. " Verification token generated. Copy it from the dialog window.")
 end
 
 function IBTools:HandleUnlockCommand(args)

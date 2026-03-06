@@ -3191,11 +3191,17 @@ function Module:ExportAllMacros()
 end
 
 --- Shows the export dialog with a copyable encoded string.
-function Module:ShowExportDialog(exportString)
+function Module:ShowExportDialog(title, exportString)
+    -- Support legacy single-arg call: ShowExportDialog(exportString)
+    if exportString == nil then
+        exportString = title
+        title = nil
+    end
+
     -- Lazy-create
     if not self.exportDialog then
         local StdUi = LibStub("StdUi")
-        local dialog = StdUi:Window(UIParent, 420, 220, "Export Macro")
+        local dialog = StdUi:Window(UIParent, 420, 220, "Export")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
         dialog:SetClampedToScreen(true)
@@ -3204,7 +3210,7 @@ function Module:ShowExportDialog(exportString)
         _G["IBMacrosExportDialog"] = dialog
         tinsert(UISpecialFrames, "IBMacrosExportDialog")
 
-        local instrLabel = StdUi:Label(dialog, "Copy the string below (Ctrl+C):", nil, nil, 390, 14)
+        local instrLabel = StdUi:Label(dialog, "Copy the string below (Ctrl+A then Ctrl+C):", nil, nil, 390, 14)
         instrLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", 15, -35)
 
         local mlBox = StdUi:MultiLineBox(dialog, 390, 120)
@@ -3220,9 +3226,13 @@ function Module:ShowExportDialog(exportString)
         self.exportMlBox = mlBox
     end
 
-    -- Update title based on export type
-    local isProfile = exportString:find("^%[IBProfile:")
-    self.exportDialog.titlePanel.label:SetText(isProfile and "Export All Macros" or "Export Macro")
+    -- Update title
+    if title then
+        self.exportDialog.titlePanel.label:SetText(title)
+    else
+        local isProfile = exportString:find("^%[IBProfile:")
+        self.exportDialog.titlePanel.label:SetText(isProfile and "Export All Macros" or "Export Macro")
+    end
 
     self.exportMlBox:SetText(exportString)
     self.exportDialog:Show()
