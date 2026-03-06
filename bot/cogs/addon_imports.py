@@ -64,7 +64,7 @@ class AddonImportsCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 
@@ -119,7 +119,7 @@ class AddonImportsCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 
@@ -173,7 +173,7 @@ class AddonImportsCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 

@@ -51,7 +51,7 @@ class PayoutExportCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 
@@ -91,36 +91,35 @@ class PayoutExportCog(commands.Cog):
         booster_rate = 0.65  # BOOSTER_EARNINGS_RATE from backend config
         per_booster = int((total_gold * booster_rate) / len(boosters))
 
-        # Look up linked characters
+        # Look up linked characters — use payout_name/payout_realm (payment alt if set)
         payouts = []
-        unverified = []
+        unlinked = []
         for b in boosters:
             did = b.get("discord_id") or b.get("booster_discord_id")
             if not did:
-                unverified.append(b.get("discord_username", "Unknown"))
+                unlinked.append(b.get("discord_username", "Unknown"))
                 continue
 
             try:
                 async with self._session.get(f"/bot/characters/{did}") as resp:
                     if resp.status == 200:
                         ch = await resp.json()
-                        if not ch.get("verified"):
-                            unverified.append(ch.get("character_name", did))
-                            continue
+                        # Use payout_name/payout_realm (payment alt if set, else main)
                         payouts.append({
-                            "name": ch["character_name"],
-                            "realm": ch["character_realm"],
+                            "name": ch.get("payout_name") or ch["character_name"],
+                            "realm": ch.get("payout_realm") or ch["character_realm"],
                             "amount": per_booster,
                         })
                     else:
-                        unverified.append(b.get("discord_username", did))
+                        unlinked.append(b.get("discord_username", did))
             except Exception as e:
                 logger.error("Character lookup error: %s", e)
-                unverified.append(b.get("discord_username", did))
+                unlinked.append(b.get("discord_username", did))
 
-        if unverified:
+        if unlinked:
             await interaction.followup.send(
-                "Cannot export payouts. Unverified boosters: " + ", ".join(unverified),
+                "Cannot export payouts. These boosters have no linked character: " + ", ".join(unlinked) +
+                "\nThey need to run `/link-character` first.",
                 ephemeral=True,
             )
             return

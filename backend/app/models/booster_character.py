@@ -50,12 +50,33 @@ class BoosterCharacter(Base):
     linked_by: Mapped[str] = mapped_column(
         String(10), default=LinkedBy.SELF.value
     )
+    # Optional payment alt — if set, payouts go here instead of main character
+    payment_character_name: Mapped[str | None] = mapped_column(
+        String(50), nullable=True
+    )
+    payment_character_realm: Mapped[str | None] = mapped_column(
+        String(100), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utc_now_naive, onupdate=_utc_now_naive
     )
+
+    @property
+    def payout_name(self) -> str:
+        """Character name for payouts: payment alt if set, otherwise main."""
+        return self.payment_character_name or self.character_name
+
+    @property
+    def payout_realm(self) -> str:
+        """Character realm for payouts: payment alt if set, otherwise main."""
+        return self.payment_character_realm or self.character_realm
+
+    @property
+    def has_payment_alt(self) -> bool:
+        return self.payment_character_name is not None
 
     def __repr__(self) -> str:
         status = "verified" if self.verified else "unverified"

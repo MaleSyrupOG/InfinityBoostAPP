@@ -85,7 +85,7 @@ class OrderExportCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 
@@ -160,7 +160,7 @@ class OrderExportCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 
@@ -173,11 +173,11 @@ class OrderExportCog(commands.Cog):
         discord_ids = [b.get("discord_id") or b.get("booster_discord_id") for b in boosters if b.get("discord_id") or b.get("booster_discord_id")]
         chars = await self._get_booster_characters(discord_ids)
 
-        unverified = []
+        unlinked = []
         players = []
         for b in boosters:
             did = b.get("discord_id") or b.get("booster_discord_id")
-            if did and did in chars and chars[did].get("verified"):
+            if did and did in chars:
                 ch = chars[did]
                 players.append({
                     "name": ch["character_name"],
@@ -185,11 +185,12 @@ class OrderExportCog(commands.Cog):
                     "role": b.get("role", "dps"),
                 })
             else:
-                unverified.append(b.get("discord_username") or did or "Unknown")
+                unlinked.append(b.get("discord_username") or did or "Unknown")
 
-        if unverified:
+        if unlinked:
             await interaction.followup.send(
-                f"Cannot export roster: these boosters have no verified character: {', '.join(unverified)}",
+                f"Cannot export roster: these boosters have no linked character: {', '.join(unlinked)}"
+                "\nThey need to run `/link-character` first.",
                 ephemeral=True,
             )
             return
@@ -220,7 +221,7 @@ class OrderExportCog(commands.Cog):
 
         characters_cog = self.bot.get_cog("CharactersCog")
         if characters_cog:
-            char = await characters_cog.require_verified_character(interaction)
+            char = await characters_cog._require_linked_character(interaction)
             if not char:
                 return
 

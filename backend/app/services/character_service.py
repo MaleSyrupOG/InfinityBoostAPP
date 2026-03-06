@@ -166,6 +166,29 @@ async def admin_link_character(
     return char
 
 
+async def set_payment_alt(
+    db: AsyncSession,
+    discord_id: str,
+    character_name: str | None,
+    character_realm: str | None,
+) -> BoosterCharacter:
+    """Set or clear the payment alt character. Pass None to clear."""
+    existing = await get_character_by_discord_id(db, discord_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="No character linked. Use /link-character first.")
+
+    if character_name and character_realm:
+        existing.payment_character_name = character_name.strip()
+        existing.payment_character_realm = character_realm.strip()
+    else:
+        existing.payment_character_name = None
+        existing.payment_character_realm = None
+
+    existing.updated_at = _utc_now_naive()
+    await db.flush()
+    return existing
+
+
 async def unlink_character(
     db: AsyncSession,
     discord_id: str,

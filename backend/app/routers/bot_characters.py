@@ -16,6 +16,7 @@ from app.services.character_service import (
     verify_character,
     admin_link_character,
     unlink_character,
+    set_payment_alt,
 )
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,14 @@ class AdminLinkRequest(BaseModel):
     faction: str = Field("horde", max_length=10)
 
 
+class PaymentAltRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    discord_id: str = Field(..., max_length=50)
+    character_name: str | None = Field(None, max_length=50)
+    character_realm: str | None = Field(None, max_length=100)
+
+
 class CharacterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -81,6 +90,11 @@ class CharacterResponse(BaseModel):
     verified: bool
     verified_at: datetime | None = None
     linked_by: str
+    payment_character_name: str | None = None
+    payment_character_realm: str | None = None
+    payout_name: str = ""
+    payout_realm: str = ""
+    has_payment_alt: bool = False
 
 
 # --- Endpoints ---
@@ -160,6 +174,29 @@ async def admin_link_character_endpoint(
     logger.info(
         "Admin-linked character: %s-%s for discord_id=%s",
         char.character_name, char.character_realm, char.discord_id,
+    )
+    return char
+
+
+@router.post("/payment-alt", response_model=CharacterResponse)
+async def set_payment_alt_endpoint(
+    data: PaymentAltRequest,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(_verify_bot_key),
+):
+    """Set or clear payment alt character. Pass null names to clear."""
+    char = await set_payment_alt(
+        db,
+        discord_id=data.discord_id,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+    )
+    action = "set" if data.character_name else "cleared"
+    logger.info(
+        "Payment alt %s for discord_id=%s: %s-%s",
+        action, char.discord_id,
+        char.payment_character_name or "none",
+        char.payment_character_realm or "none",
     )
     return char
 

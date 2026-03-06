@@ -288,6 +288,18 @@ class CharactersCog(commands.Cog):
                             value=body["verified_at"][:19].replace("T", " "),
                             inline=True,
                         )
+                    if body.get("payment_character_name"):
+                        embed.add_field(
+                            name="Payment Alt",
+                            value=f"**{body['payment_character_name']}-{body['payment_character_realm']}**",
+                            inline=True,
+                        )
+                    else:
+                        embed.add_field(
+                            name="Payment Alt",
+                            value="Same as main",
+                            inline=True,
+                        )
                     await interaction.followup.send(embed=embed, ephemeral=True)
                 else:
                     await interaction.followup.send(
@@ -417,6 +429,114 @@ class CharactersCog(commands.Cog):
             await interaction.followup.send(
                 "Failed to link character.", ephemeral=True
             )
+
+
+    # ------------------------------------------------------------------
+    # /set-payment-alt — set payment alt character
+    # ------------------------------------------------------------------
+
+    @app_commands.command(
+        name="set-payment-alt",
+        description="Set a different character to receive gold payouts (or clear it)",
+    )
+    @app_commands.describe(
+        name="Alt character name for payouts (leave empty to clear)",
+        realm="Alt character realm (leave empty to clear)",
+    )
+    async def set_payment_alt(
+        self,
+        interaction: discord.Interaction,
+        name: str = "",
+        realm: str = "",
+    ):
+        await interaction.response.defer(ephemeral=True)
+
+        discord_id = str(interaction.user.id)
+        char_name = name.strip() or None
+        char_realm = realm.strip() or None
+
+        # Both must be set or both null
+        if bool(char_name) != bool(char_realm):
+            await interaction.followup.send(
+                "Provide both name and realm, or leave both empty to clear.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            async with self._session.post(
+                "/bot/characters/payment-alt",
+                json={
+                    "discord_id": discord_id,
+                    "character_name": char_name,
+                    "character_realm": char_realm,
+                },
+            ) as resp:
+                if resp.status == 200:
+                    body = await resp.json()
+                    if char_name:
+                        embed = discord.Embed(
+                            title="Payment Alt Set",
+                            color=discord.Color.green(),
+                        )
+                        embed.add_field(
+                            name="Main Character",
+                            value=f"**{body['character_name']}-{body['character_realm']}**",
+                            inline=True,
+                        )
+                        embed.add_field(
+                            name="Payouts Go To",
+                            value=f"**{body['payment_character_name']}-{body['payment_character_realm']}**",
+                            inline=True,
+                        )
+                    else:
+                        embed = discord.Embed(
+                            title="Payment Alt Cleared",
+                            description=f"Payouts will go to your main character: **{body['character_name']}-{body['character_realm']}**",
+                            color=discord.Color.yellow(),
+                        )
+                    await interaction.followup.send(embed=embed, ephemeral=True)
+                else:
+                    detail = (await resp.json()).get("detail", "Failed.")
+                    await interaction.followup.send(detail, ephemeral=True)
+        except Exception as e:
+            logger.error("Set payment alt error: %s", e)
+            await interaction.followup.send(
+                "Failed to set payment alt.", ephemeral=True
+            )
+
+    # ------------------------------------------------------------------
+    # /my-character update — show payment alt info too
+    # ------------------------------------------------------------------
+
+    async def _require_linked_character(
+        self, interaction: discord.Interaction
+    ) -> dict | None:
+        """Like require_verified_character but only requires linked (not verified).
+        For boosters who don't use the addon."""
+        discord_id = str(interaction.user.id)
+        try:
+            async with self._session.get(
+                f"/bot/characters/{discord_id}"
+            ) as resp:
+                if resp.status == 404:
+                    await interaction.followup.send(
+                        "You don't have a linked character. Use `/link-character` first.",
+                        ephemeral=True,
+                    )
+                    return None
+                if resp.status == 200:
+                    return await resp.json()
+                await interaction.followup.send(
+                    "Failed to check character status.", ephemeral=True
+                )
+                return None
+        except Exception as e:
+            logger.error("Character lookup error: %s", e)
+            await interaction.followup.send(
+                "Failed to check character status.", ephemeral=True
+            )
+            return None
 
 
 async def setup(bot):
