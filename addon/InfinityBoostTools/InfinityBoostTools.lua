@@ -88,12 +88,17 @@ end
 
 function IBTools:FormatGoldShort(amount)
     if not amount or amount == 0 then return "0g" end
-    if amount >= 1000000 then
-        return string.format("%.1fM", amount / 1000000)
-    elseif amount >= 1000 then
-        return string.format("%.0fk", amount / 1000)
+    local sign = ""
+    if amount < 0 then
+        sign = "-"
+        amount = math.abs(amount)
     end
-    return tostring(amount) .. "g"
+    if amount >= 1000000 then
+        return sign .. string.format("%.1fM", amount / 1000000)
+    elseif amount >= 1000 then
+        return sign .. string.format("%.0fk", amount / 1000)
+    end
+    return sign .. tostring(amount) .. "g"
 end
 
 function IBTools:RecordDailyStats()
@@ -732,6 +737,16 @@ function IBTools:DrawStatsWindow()
     chartFrame:SetSize(W, chartHeight + 20)
     chartFrame:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     StdUi:ApplyBackdrop(chartFrame)
+    -- X-axis day labels
+    local xLabelPositions = { 1, 5, 10, 15, 20, 25, 30 }
+    local barWidth = math.floor(W / 30) - 2
+    for _, day in ipairs(xLabelPositions) do
+        local lbl = chartFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        lbl:SetText(tostring(day))
+        lbl:SetPoint("BOTTOMLEFT", chartFrame, "BOTTOMLEFT", (day - 1) * (barWidth + 2) + 4, 1)
+        lbl:SetTextColor(0.6, 0.6, 0.6)
+    end
+
     self._statsChartFrame = chartFrame
     self._statsChartHeight = chartHeight
     self._statsChartBars = {}
@@ -764,6 +779,18 @@ function IBTools:DrawStatsWindow()
     self._statsTableContent = tableContent
     self._statsTableRows = {}
     yOffset = yOffset - 140
+
+    -- Day detail panel (AC-5: date selector)
+    local detailBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
+    detailBg:SetSize(W, 30)
+    detailBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    StdUi:ApplyBackdrop(detailBg)
+
+    local detailLabel = StdUi:Label(detailBg, "|cff888888Click a day in the table above to see details|r", 11)
+    detailLabel:SetPoint("LEFT", detailBg, "LEFT", 10, 0)
+    self._statsDetailLabel = detailLabel
+    self._statsDetailBg = detailBg
+    yOffset = yOffset - 35
 
     -- Bottom buttons
     local exportBtn = StdUi:Button(window, 90, 25, "Export CSV")
@@ -828,7 +855,8 @@ function IBTools:RefreshChart()
     local history = self:GetDailyHistory()
     local metric = self._statsMetricDropdown:GetValue() or "macrosSent"
     local chartHeight = self._statsChartHeight
-    local barWidth = math.floor(670 / 30) - 2
+    local chartWidth = self._statsChartFrame:GetWidth() or 670
+    local barWidth = math.floor(chartWidth / 30) - 2
     local maxVal = 1
 
     -- Find max value for scaling
@@ -837,36 +865,59 @@ function IBTools:RefreshChart()
         if val > maxVal then maxVal = val end
     end
 
-    -- Create/update bars
+    -- Create/update bars (Frames for mouse events + tooltip)
     for i = 1, 30 do
         if not self._statsChartBars[i] then
-            local bar = self._statsChartFrame:CreateTexture(nil, "ARTWORK")
-            bar:SetWidth(barWidth)
-            self._statsChartBars[i] = bar
+            local barFrame = CreateFrame("Frame", nil, self._statsChartFrame)
+            barFrame:SetWidth(barWidth)
+            barFrame:EnableMouse(true)
+            barFrame.tex = barFrame:CreateTexture(nil, "ARTWORK")
+            barFrame.tex:SetAllPoints()
+
+            barFrame:SetScript("OnEnter", function(bf)
+                if bf._tipDate then
+                    GameTooltip:SetOwner(bf, "ANCHOR_TOP")
+                    GameTooltip:AddLine(bf._tipDate, 1, 1, 1)
+                    GameTooltip:AddLine(bf._tipValue, 0, 0.83, 1)
+                    GameTooltip:Show()
+                end
+            end)
+            barFrame:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+
+            self._statsChartBars[i] = barFrame
         end
 
-        local bar = self._statsChartBars[i]
+        local barFrame = self._statsChartBars[i]
         local entryIdx = #history - 30 + i
         local entry = history[entryIdx]
 
         if entry then
             local val = entry[metric] or 0
-            local h = math.max(2, (val / maxVal) * chartHeight)
-            bar:SetHeight(h)
-            bar:SetPoint("BOTTOMLEFT", self._statsChartFrame, "BOTTOMLEFT", (i - 1) * (barWidth + 2) + 4, 15)
+            local h = math.max(2, (math.abs(val) / maxVal) * chartHeight)
+            barFrame:SetHeight(h)
+            barFrame:ClearAllPoints()
+            barFrame:SetPoint("BOTTOMLEFT", self._statsChartFrame, "BOTTOMLEFT", (i - 1) * (barWidth + 2) + 4, 15)
+
+            -- Tooltip data
+            barFrame._tipDate = entry.date or "?"
+            if metric == "goldSent" or metric == "goldReceived" or metric == "netGold" then
+                barFrame._tipValue = self:FormatGoldShort(val)
+            else
+                barFrame._tipValue = tostring(val)
+            end
 
             if val > 0 then
-                if metric == "netGold" and val < 0 then
-                    bar:SetColorTexture(0.8, 0.2, 0.2, 0.9) -- red for negative
-                else
-                    bar:SetColorTexture(0, 0.83, 1, 0.9) -- IB brand blue
-                end
+                barFrame.tex:SetColorTexture(0, 0.83, 1, 0.9) -- IB brand blue
+            elseif val < 0 then
+                barFrame.tex:SetColorTexture(0.8, 0.2, 0.2, 0.9) -- red for negative
             else
-                bar:SetColorTexture(0.3, 0.3, 0.3, 0.5) -- gray
+                barFrame.tex:SetColorTexture(0.3, 0.3, 0.3, 0.5) -- gray
             end
-            bar:Show()
+            barFrame:Show()
         else
-            bar:Hide()
+            barFrame:Hide()
         end
     end
 
@@ -885,7 +936,6 @@ end
 function IBTools:RefreshStatsTable()
     if not self._statsTableContent then return end
     local history = self:GetDailyHistory()
-    local StdUi = LibStub("StdUi")
     local today = date("%Y-%m-%d")
 
     -- Clear old rows
@@ -902,14 +952,22 @@ function IBTools:RefreshStatsTable()
         local rowIdx = #history - i + 1
 
         if not self._statsTableRows[rowIdx] then
-            local row = CreateFrame("Frame", nil, self._statsTableContent)
+            local row = CreateFrame("Button", nil, self._statsTableContent)
             row:SetSize(670, rowHeight)
             row.labels = {}
+            row:RegisterForClicks("LeftButtonUp")
+            row:SetScript("OnClick", function(btn)
+                if btn._entry then
+                    self:ShowDayDetail(btn._entry)
+                end
+            end)
+            row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
             self._statsTableRows[rowIdx] = row
         end
 
         local row = self._statsTableRows[rowIdx]
         row:SetPoint("TOPLEFT", self._statsTableContent, "TOPLEFT", 0, -totalHeight)
+        row._entry = entry
         row:Show()
 
         local colData = {
@@ -946,13 +1004,29 @@ function IBTools:RefreshStatsTable()
     self._statsTableContent:SetHeight(math.max(totalHeight, 1))
 end
 
+function IBTools:ShowDayDetail(entry)
+    if not self._statsDetailLabel then return end
+    local d = entry.date or "?"
+    local detail = string.format(
+        "|cff00d4ff%s|r  Macros: %d | Gold Out: %s | Gold In: %s | Trades: %d | Whispers: %d | Invites: %d | Net: %s",
+        d,
+        entry.macrosSent or 0,
+        self:FormatGoldShort(entry.goldSent or 0),
+        self:FormatGoldShort(entry.goldReceived or 0),
+        entry.trades or 0,
+        entry.whispersSent or 0,
+        entry.invitesSent or 0,
+        self:FormatGoldShort(entry.netGold or 0)
+    )
+    self._statsDetailLabel:SetText(detail)
+end
+
 function IBTools:RefreshStatsWindow()
     if not self.statsWindow then return end
     local history = self:GetDailyHistory()
     local summary = self:CalcSummary(history)
 
     -- Update summary labels
-    local fmt = self.FormatGoldShort
     local sections = {
         { summary.today, false },
         { summary.avg7, false },

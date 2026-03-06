@@ -1048,12 +1048,9 @@ end
 --- and starts the visual cooldown timer.
 --- Checks if the daily counter needs to be reset (midnight crossover).
 function Module:CheckDailyReset()
-    local stats = self:GetDB().char.stats
-    local today = date("%Y-%m-%d")
-    if stats.lastResetDate ~= today then
-        stats.macrosSentToday = 0
-        stats.lastResetDate = today
-    end
+    -- Daily reset is now handled by IBTools:RecordDailyStats() in core (Story 8.3).
+    -- This function is kept for backward compatibility but delegates to core.
+    IBTools:RecordDailyStats()
 end
 
 function Module:OnKeybindPostClick()
