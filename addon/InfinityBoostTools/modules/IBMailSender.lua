@@ -556,7 +556,7 @@ function Module:DrawMailWindow()
     -- Wiring
     mailInput.editBox:HookScript("OnTextChanged", function()
         if not self.mailInProgress then
-            local text = mailInput:GetValue()
+            local text = mailInput.editBox:GetText()
             local parsed = self:ParseMailInput(text)
             self:BuildMailList(parsed)
             self:UpdateMailWindow()
@@ -565,7 +565,7 @@ function Module:DrawMailWindow()
     
     parseBtn:SetScript("OnClick", function()
         if self.mailInProgress then return end
-        local text = mailInput:GetValue()
+        local text = mailInput.editBox:GetText()
         local parsed = self:ParseMailInput(text)
         self:BuildMailList(parsed)
         self:UpdateMailWindow()

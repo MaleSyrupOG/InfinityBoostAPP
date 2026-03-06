@@ -572,7 +572,7 @@ function Module:DrawInviteWindow()
     local parseBtn = StdUi:Button(window, 110, btnHeight, "Parse & Invite")
     parseBtn:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
     parseBtn:SetScript("OnClick", function()
-        local text = nameInput:GetText() or ""
+        local text = nameInput.editBox:GetText() or ""
         local parsed = self:ParseInviteInput(text)
         if #parsed == 0 then
             local cs = IBTools.colorString
@@ -692,7 +692,7 @@ end
 
 --- Updates button enabled/disabled states based on current process state.
 function Module:UpdateInviteButtonStates()
-    local hasInput = self.nameInput and (self.nameInput:GetText() or "") ~= ""
+    local hasInput = self.nameInput and (self.nameInput.editBox:GetText() or "") ~= ""
     local inProgress = self.inviteInProgress
     local isPaused = self.invitePaused
     local hasFailed = #self:GetFailedEntries() > 0
@@ -800,7 +800,7 @@ function Module:Toggle()
         self:RefreshInviteTable()
     else
         if self.nameInput then
-            self.nameInput:SetText("")
+            self.nameInput.editBox:SetText("")
         end
         if self.inviteScrollTable then
             self.inviteScrollTable:SetData({})

@@ -666,7 +666,7 @@ end
 function Module:UpdateWhisperButtonStates()
     if not self.whisperWindow then return end
 
-    local text = self.whisperInputBox:GetValue()
+    local text = self.whisperInputBox.editBox:GetText()
     local hasInput = text and text ~= ""
 
     if self.whisperInProgress then
@@ -716,7 +716,7 @@ function Module:Toggle()
         -- On open: populate template field, clear/refresh as appropriate
         self.whisperTemplateBox:SetText(self.defaultTemplate)
         if not self.whisperInProgress then
-            self.whisperInputBox:SetValue("")
+            self.whisperInputBox.editBox:SetText("")
             self:ClearBuyerList()
         end
         self:RefreshWhisperTable()

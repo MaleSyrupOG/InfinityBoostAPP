@@ -1539,7 +1539,7 @@ function Module:SelectTemplateCategory(category)
     self.selectedTemplateCategory = category
     self.selectedTemplate = nil
     self.templateUseBtn:Disable()
-    self.templatePreviewBox:SetText("")
+    self.templatePreviewBox.editBox:SetText("")
     
     local StdUi = LibStub("StdUi")
     local container = self.templateListContainer
@@ -1596,10 +1596,10 @@ function Module:SelectTemplate(template)
         end
         previewText = previewText .. "-- Macro Text --\n" .. template.macrotext
         
-        self.templatePreviewBox:SetText(previewText)
+        self.templatePreviewBox.editBox:SetText(previewText)
     else
         self.templateUseBtn:Disable()
-        self.templatePreviewBox:SetText("")
+        self.templatePreviewBox.editBox:SetText("")
     end
 end
 
@@ -2216,10 +2216,10 @@ function Module:PopulateEditorFields(macroId)
     if macroId then
 
         -- Localvars
-        self.editorLocalvars:SetText(macro.localvars or "")
+        self.editorLocalvars.editBox:SetText(macro.localvars or "")
 
         -- Macrotext
-        self.editorMacrotext:SetText(macro.macrotext or "")
+        self.editorMacrotext.editBox:SetText(macro.macrotext or "")
 
         -- Channels
         local activeChannels = {}
@@ -2236,8 +2236,8 @@ function Module:PopulateEditorFields(macroId)
         self.editorCooldownInput:SetText(tostring(macro.defaultCD or 60))
     else
         -- Add mode: clear all fields
-        self.editorLocalvars:SetText("")
-        self.editorMacrotext:SetText("")
+        self.editorLocalvars.editBox:SetText("")
+        self.editorMacrotext.editBox:SetText("")
         for _, cb in pairs(self.editorChannelChecks) do
             cb:SetChecked(false)
         end
@@ -2275,8 +2275,8 @@ end
 
 --- Triggers a debounced preview update from editor field changes.
 function Module:EditorTriggerPreview()
-    local lv = self.editorLocalvars:GetText() or ""
-    local mt = self.editorMacrotext:GetText() or ""
+    local lv = self.editorLocalvars.editBox:GetText() or ""
+    local mt = self.editorMacrotext.editBox:GetText() or ""
     local channels = self:EditorGetSelectedChannels()
 
     self:ScheduleDebouncedPreview(lv, mt, channels, function(result)
@@ -2286,8 +2286,8 @@ end
 
 --- Runs an immediate (non-debounced) preview update. Used on editor open in edit mode.
 function Module:EditorUpdatePreviewImmediate()
-    local lv = self.editorLocalvars:GetText() or ""
-    local mt = self.editorMacrotext:GetText() or ""
+    local lv = self.editorLocalvars.editBox:GetText() or ""
+    local mt = self.editorMacrotext.editBox:GetText() or ""
     local channels = self:EditorGetSelectedChannels()
     local result = self:BuildPreviewResult(lv, mt, channels)
     self:EditorApplyPreviewResult(result)
@@ -2314,8 +2314,8 @@ end
 
 --- Validates and saves the macro from editor fields.
 function Module:EditorSave()
-    local mt = self.editorMacrotext:GetText() or ""
-    local lv = self.editorLocalvars:GetText() or ""
+    local mt = self.editorMacrotext.editBox:GetText() or ""
+    local lv = self.editorLocalvars.editBox:GetText() or ""
     local channels = self:EditorGetSelectedChannels()
     local cd = tonumber(self.editorCooldownInput:GetText()) or 60
     if cd < 1 then cd = 1 end
@@ -2441,14 +2441,14 @@ function Module:ShowVariableDropdown(anchorButton)
                 else
                     -- Insert localvars (with duplicate detection)
                     local newLv = self:InsertVariable(entry,
-                        self.editorLocalvars:GetText() or "", "")
+                        self.editorLocalvars.editBox:GetText() or "", "")
                     if newLv then
                         self.editorLocalvars:SetText(newLv)
                     end
                     -- Insert placeholder at cursor position in macrotext
                     local editBox = self.editorMacrotext.editBox
                     local cursorPos = editBox:GetCursorPosition()
-                    local currentText = self.editorMacrotext:GetText() or ""
+                    local currentText = self.editorMacrotext.editBox:GetText() or ""
                     if cursorPos == 0 and #currentText > 0 then
                         cursorPos = #currentText
                     end
@@ -2525,14 +2525,14 @@ function Module:ShowParamInputDialog(entry)
 
         -- Insert localvars (with duplicate detection)
         local newLv = self:InsertVariable(entry,
-            self.editorLocalvars:GetText() or "", "", idValue)
+            self.editorLocalvars.editBox:GetText() or "", "", idValue)
         if newLv then
             self.editorLocalvars:SetText(newLv)
         end
         -- Insert placeholder at cursor position in macrotext
         local editBox = self.editorMacrotext.editBox
         local cursorPos = editBox:GetCursorPosition()
-        local currentText = self.editorMacrotext:GetText() or ""
+        local currentText = self.editorMacrotext.editBox:GetText() or ""
         if cursorPos == 0 and #currentText > 0 then
             cursorPos = #currentText
         end
@@ -3265,7 +3265,7 @@ function Module:ShowExportDialog(title, exportString)
         self.exportDialog.titlePanel.label:SetText(isProfile and "Export All Macros" or "Export Macro")
     end
 
-    self.exportMlBox:SetText(exportString)
+    self.exportMlBox.editBox:SetText(exportString)
     self.exportDialog:Show()
 
     -- Auto-select for copy
@@ -3324,7 +3324,7 @@ function Module:ShowImportDialog(title)
     end
 
     -- Clear fields on open
-    self.importMlBox:SetText("")
+    self.importMlBox.editBox:SetText("")
     self.importErrorLabel:SetText("")
     self.importDialog:Show()
     self.importMlBox.editBox:SetFocus()
@@ -3364,7 +3364,7 @@ end
 
 --- Processes the import from the import dialog's text field.
 function Module:ProcessImport()
-    local text = self.importMlBox:GetText() or ""
+    local text = self.importMlBox.editBox:GetText() or ""
     local importType, data, err = self:DecodeImportPayload(text)
 
     if err then
