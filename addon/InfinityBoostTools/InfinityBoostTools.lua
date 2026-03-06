@@ -477,7 +477,9 @@ local MENU_ITEMS = {
     { label = "Mail Log",         cmd = "maillog" },
     { label = "Trade Log",        cmd = "tradelog" },
     { label = "Gold Panel",       cmd = "gold" },
+    { label = "Statistics",       cmd = "stats" },
     { separator = true },
+    { label = "Import",           cmd = "import" },
     { label = "Settings",         cmd = "config" },
 }
 
