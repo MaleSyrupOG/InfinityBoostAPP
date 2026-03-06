@@ -73,12 +73,9 @@ class PayoutExportCog(commands.Cog):
     )
     @app_commands.guild_only()
     async def payout_export(self, interaction: discord.Interaction, orders: str):
-        if not any(
-            role.id in (Config.ADVERTISER_ROLE_ID, Config.ADMIN_ROLE_ID)
-            for role in interaction.user.roles
-        ):
+        if not any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles):
             await interaction.response.send_message(
-                "Advertiser or Admin role required.", ephemeral=True
+                "Admin role required.", ephemeral=True
             )
             return
 

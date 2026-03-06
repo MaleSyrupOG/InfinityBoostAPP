@@ -1,4 +1,4 @@
-# MESSAGE 1 — Installation & Setup
+# 1 — Installation & Setup
 
 📘 **InfinityBoost Tools — Addon Guide**
 
@@ -33,7 +33,7 @@ You don't need the addon. Just link in Discord:
 This is enough for roster invites and payout exports.
 
 ---
-# MESSAGE 2 — Advertiser Features
+# 2 — Advertiser Features
 
 🎯 **For Advertisers**
 
@@ -57,7 +57,7 @@ Click **Templates** in macro window → browse by category (M+, Raids, Leveling,
 30-day dashboard: macros sent, gold moved, trades, whispers, invites. Bar chart + daily table + CSV export.
 
 ---
-# MESSAGE 3 — Order & Payout Tools
+# 3 — Order & Payout Tools
 
 📋 **Order Tools**
 
@@ -85,7 +85,7 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 💡 **Bulk support:** comma-separate orders: `/payout-export WOW-0001,WOW-0002,WOW-0003`
 
 ---
-# MESSAGE 4 — All Commands & Tools
+# 4 — All Commands & Tools
 
 🛠️ **Addon Commands**
 ```
@@ -115,7 +115,7 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 ```
 
 ---
-# MESSAGE 5 — Discord Bot Commands & Troubleshooting
+# 5 — Discord Bot Commands & Troubleshooting
 
 🤖 **Discord Bot Commands**
 
