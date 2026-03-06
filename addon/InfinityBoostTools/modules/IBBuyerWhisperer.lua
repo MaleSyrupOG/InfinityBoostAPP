@@ -693,8 +693,8 @@ function Module:PreFillTargets(targets)
             lines[#lines + 1] = t.name
         end
     end
-    if self.whisperInputBox then
-        self.whisperInputBox:SetValue(table.concat(lines, "\n"))
+    if self.whisperInputBox and self.whisperInputBox.editBox then
+        self.whisperInputBox.editBox:SetText(table.concat(lines, "\n"))
     end
 end
 

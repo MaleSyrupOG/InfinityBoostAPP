@@ -93,8 +93,8 @@ function Module:PreFillRecipients(lines)
     if not self.mailWindow then
         self:DrawMailWindow()
     end
-    if self.mailInput then
-        self.mailInput:SetText(table.concat(lines, "\n"))
+    if self.mailInput and self.mailInput.editBox then
+        self.mailInput.editBox:SetText(table.concat(lines, "\n"))
     end
 end
 

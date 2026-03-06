@@ -775,8 +775,8 @@ function Module:PreFillNames(names)
     if not self.inviteWindow then
         self:DrawInviteWindow()
     end
-    if self.nameInput then
-        self.nameInput:SetText(table.concat(names, "\n"))
+    if self.nameInput and self.nameInput.editBox then
+        self.nameInput.editBox:SetText(table.concat(names, "\n"))
     end
 end
 
