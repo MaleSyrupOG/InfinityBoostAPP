@@ -178,6 +178,9 @@ class PayoutExportCog(commands.Cog):
         }
         encoded = _encode("IBPayout", payload)
 
+        # Calculate totals
+        total_payout = sum(p["amount"] for p in payouts)
+
         # Build embed
         embed = discord.Embed(title="Payout Export", color=discord.Color.green())
         embed.add_field(
@@ -185,15 +188,19 @@ class PayoutExportCog(commands.Cog):
             value=f"{len(order_numbers)} order(s): {', '.join(order_numbers[:5])}{'...' if len(order_numbers) > 5 else ''}",
             inline=False,
         )
-        embed.add_field(name="Total Gold", value=f"{total_gold_all:,}g", inline=True)
+        embed.add_field(name="Order Total", value=f"{total_gold_all:,}g", inline=True)
+        embed.add_field(name="Booster Cut (65%)", value=f"{total_payout:,}g", inline=True)
         embed.add_field(name="Recipients", value=str(len(payouts)), inline=True)
 
-        # Show breakdown
+        # Show breakdown per recipient
         breakdown = []
         for p in payouts:
-            breakdown.append(f"`{p['name']}-{p['realm']}`: **{p['amount']:,}g**")
+            orders_str = ", ".join(aggregated[f"{p['name']}-{p['realm']}"]["orders"][:3])
+            if len(aggregated[f"{p['name']}-{p['realm']}"]["orders"]) > 3:
+                orders_str += "..."
+            breakdown.append(f"`{p['name']}-{p['realm']}`: **{p['amount']:,}g** ({orders_str})")
         embed.add_field(
-            name="Breakdown",
+            name="Breakdown (per booster)",
             value="\n".join(breakdown[:15]) + (f"\n... +{len(breakdown) - 15} more" if len(breakdown) > 15 else ""),
             inline=False,
         )
