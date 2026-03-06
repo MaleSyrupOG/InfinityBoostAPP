@@ -61,7 +61,7 @@ Click **Templates** in macro window → browse by category (M+, Raids, Leveling,
 
 📋 **Order Tools**
 
-All these work by: lead runs a Discord command → you get a string → paste in WoW.
+All these work by: a lead/admin runs a Discord command → you get a string → paste in WoW.
 
 **Order Import** — `/ib order`
 From: `/order-export WOW-0001`
@@ -71,10 +71,6 @@ Opens Group Inviter with buyer + boosters, and Buyer Whisperer with a ready mess
 From: `/roster-export WOW-0001,WOW-0002`
 Opens Group Inviter with all booster names ready to invite.
 
-**Payout Import** — `/ib payout`
-From: `/payout-export WOW-0001,WOW-0002,WOW-0003`
-Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Send.
-
 **Whisper Import** — `/ib import`
 From: `/whisper-export WOW-0001`
 Opens Buyer Whisperer with buyer name + message pre-filled.
@@ -82,7 +78,11 @@ Opens Buyer Whisperer with buyer name + message pre-filled.
 **Universal Import** — `/ib import`
 Paste any encoded string → addon auto-detects format and opens the right tool.
 
-💡 **Bulk support:** comma-separate orders: `/payout-export WOW-0001,WOW-0002,WOW-0003`
+💡 **Bulk support:** comma-separate orders: `/roster-export WOW-0001,WOW-0002`
+
+💰 **Payout Import (Admin Only)** — `/ib payout`
+From: `/payout-export WOW-0001,WOW-0002,WOW-0003` *(admin only)*
+Opens Mail Sender with each booster's name and gold amount. Go to mailbox → Send.
 
 ---
 # 4 — All Commands & Tools
@@ -121,9 +121,9 @@ Paste any encoded string → addon auto-detects format and opens the right tool.
 
 **Everyone:** `/link-character` `/verify-character` `/my-character` `/set-payment-alt` `/report-session` `/log-trades` `/verify-gold` `/leaderboard`
 
-**Advertiser/Admin:** `/macro-export` `/announce-prices` `/order-export` `/roster-export` `/payout-export` `/whisper-export`
+**Advertiser/Admin:** `/macro-export` `/announce-prices` `/order-export` `/roster-export` `/whisper-export`
 
-**Admin Only:** `/admin-link @user name realm`
+**Admin Only:** `/admin-link @user name realm` `/payout-export`
 
 ❓ **Troubleshooting**
 
