@@ -85,6 +85,19 @@ function Module:OnDisable()
     self.pendingMailTarget = nil
 end
 
+--- Pre-fill the mail input with recipient:amount lines.
+--- Called by IBMacros ProcessImport routing for [IBPayout:1].
+--- @param lines table Array of "Name-Realm:Amount" strings
+function Module:PreFillRecipients(lines)
+    if not lines or #lines == 0 then return end
+    if not self.mailWindow then
+        self:DrawMailWindow()
+    end
+    if self.mailInput then
+        self.mailInput:SetText(table.concat(lines, "\n"))
+    end
+end
+
 function Module:Toggle()
     if not self.mailWindow then
         self:DrawMailWindow()

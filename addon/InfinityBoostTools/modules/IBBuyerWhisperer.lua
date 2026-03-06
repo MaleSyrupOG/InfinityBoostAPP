@@ -677,6 +677,27 @@ function Module:UpdateWhisperButtonStates()
     end
 end
 
+--- Pre-fill the whisper input with target names and optionally custom messages.
+--- Called by IBMacros ProcessImport routing for [IBWhisper:1] and [IBOrder:1].
+--- @param targets table Array of {name="Name-Realm", message="text"} or {name="Name-Realm"}
+function Module:PreFillTargets(targets)
+    if not targets or #targets == 0 then return end
+    if not self.whisperWindow then
+        self:DrawWhisperWindow()
+    end
+    local lines = {}
+    for _, t in ipairs(targets) do
+        if t.message and t.message ~= "" then
+            lines[#lines + 1] = t.name .. ":" .. t.message
+        else
+            lines[#lines + 1] = t.name
+        end
+    end
+    if self.whisperInputBox then
+        self.whisperInputBox:SetValue(table.concat(lines, "\n"))
+    end
+end
+
 --- Toggles the whisper window. Called by /ib whisper dispatch.
 function Module:Toggle()
     if not self.whisperWindow then

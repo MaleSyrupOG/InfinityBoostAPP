@@ -766,6 +766,20 @@ function Module:OnDisable()
 end
 
 --- Toggles the inviter window. Called by /ib invite dispatch.
+--- Pre-fill the name input box with a list of names.
+--- Called by IBMacros ProcessImport routing for [IBOrder:1] and [IBRoster:1].
+--- @param names table Array of "Name-Realm" strings
+function Module:PreFillNames(names)
+    if not names or #names == 0 then return end
+    -- Ensure window exists
+    if not self.inviteWindow then
+        self:DrawInviteWindow()
+    end
+    if self.nameInput then
+        self.nameInput:SetText(table.concat(names, "\n"))
+    end
+end
+
 function Module:Toggle()
     if self.inviteWindow and self.inviteWindow:IsShown() then
         self.inviteWindow:Hide()
