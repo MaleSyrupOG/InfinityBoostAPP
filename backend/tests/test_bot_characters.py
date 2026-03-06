@@ -2,14 +2,14 @@
 
 import pytest
 
-pytestmark = pytest.mark.anyio
+pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 class TestLinkCharacter:
     """POST /bot/characters/link"""
 
     async def test_link_character_success(self, bot_client):
-        discord_id = f"link_test_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"link_test_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
             "/bot/characters/link",
             json={
@@ -31,7 +31,7 @@ class TestLinkCharacter:
         assert body["linked_by"] == "self"
 
     async def test_link_character_duplicate_rejected(self, bot_client):
-        discord_id = f"dup_test_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"dup_test_{__import__('uuid').uuid4().hex[:8]}"
         payload = {
             "discord_id": discord_id,
             "character_name": "Duper",
@@ -47,7 +47,7 @@ class TestLinkCharacter:
         assert "already have" in resp2.json()["detail"]
 
     async def test_link_character_invalid_region(self, bot_client):
-        discord_id = f"bad_region_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"bad_region_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
             "/bot/characters/link",
             json={
@@ -62,7 +62,7 @@ class TestLinkCharacter:
         assert "Invalid region" in resp.json()["detail"]
 
     async def test_link_character_invalid_faction(self, bot_client):
-        discord_id = f"bad_faction_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"bad_faction_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
             "/bot/characters/link",
             json={
@@ -81,7 +81,7 @@ class TestVerifyCharacter:
     """POST /bot/characters/verify"""
 
     async def test_verify_new_character(self, bot_client):
-        discord_id = f"verify_new_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"verify_new_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
             "/bot/characters/verify",
             json={
@@ -99,7 +99,7 @@ class TestVerifyCharacter:
         assert body["linked_by"] == "self"
 
     async def test_verify_upgrades_unverified_link(self, bot_client):
-        discord_id = f"upgrade_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"upgrade_{__import__('uuid').uuid4().hex[:8]}"
         # First: quick-link (unverified)
         await bot_client.post(
             "/bot/characters/link",
@@ -129,7 +129,7 @@ class TestVerifyCharacter:
         assert body["verified"] is True
 
     async def test_verify_already_verified_rejected(self, bot_client):
-        discord_id = f"already_v_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"already_v_{__import__('uuid').uuid4().hex[:8]}"
         await bot_client.post(
             "/bot/characters/verify",
             json={
@@ -158,7 +158,7 @@ class TestGetCharacter:
     """GET /bot/characters/{discord_id}"""
 
     async def test_get_existing_character(self, bot_client):
-        discord_id = f"get_test_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"get_test_{__import__('uuid').uuid4().hex[:8]}"
         await bot_client.post(
             "/bot/characters/link",
             json={
@@ -182,7 +182,7 @@ class TestAdminLink:
     """POST /bot/characters/admin-link"""
 
     async def test_admin_link_new_character(self, bot_client):
-        discord_id = f"admin_new_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"admin_new_{__import__('uuid').uuid4().hex[:8]}"
         resp = await bot_client.post(
             "/bot/characters/admin-link",
             json={
@@ -199,7 +199,7 @@ class TestAdminLink:
         assert body["faction"] == "horde"
 
     async def test_admin_link_overwrites_existing(self, bot_client):
-        discord_id = f"admin_ow_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"admin_ow_{__import__('uuid').uuid4().hex[:8]}"
         # First: user self-verifies
         await bot_client.post(
             "/bot/characters/verify",
@@ -232,7 +232,7 @@ class TestUnlinkCharacter:
     """DELETE /bot/characters/{discord_id}"""
 
     async def test_unlink_existing(self, bot_client):
-        discord_id = f"unlink_{pytest.importorskip('uuid').uuid4().hex[:8]}"
+        discord_id = f"unlink_{__import__('uuid').uuid4().hex[:8]}"
         await bot_client.post(
             "/bot/characters/link",
             json={
