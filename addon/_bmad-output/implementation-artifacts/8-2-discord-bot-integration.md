@@ -1,6 +1,6 @@
 # Story 8.2: Discord Bot Integration
 
-Status: review
+Status: done
 
 ## Story
 
