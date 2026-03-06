@@ -305,6 +305,55 @@ async def get_bot_order(
     )
 
 
+@router.get("/orders/{order_number}/boosters")
+async def get_order_boosters(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Get assigned boosters for an order (multi-booster support)."""
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    # Query OrderBooster entries
+    ob_result = await db.execute(
+        select(OrderBooster)
+        .where(OrderBooster.order_id == order.id)
+        .options(joinedload(OrderBooster.booster))
+    )
+    order_boosters = ob_result.unique().scalars().all()
+
+    boosters = []
+    for ob in order_boosters:
+        booster_data = {
+            "discord_id": ob.booster.discord_id if ob.booster else None,
+            "discord_username": ob.booster.discord_username if ob.booster else None,
+            "role": ob.role.value if ob.role else "dps",
+            "status": ob.status.value if ob.status else "pending",
+        }
+        boosters.append(booster_data)
+
+    # Fallback: if no OrderBooster entries but order has a single booster_id
+    if not boosters and order.booster_id:
+        booster_result = await db.execute(
+            select(User).where(User.id == order.booster_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            boosters.append({
+                "discord_id": booster.discord_id,
+                "discord_username": booster.discord_username,
+                "role": "dps",
+                "status": "accepted",
+            })
+
+    return {"order_number": order_number, "boosters": boosters}
+
+
 @router.get("/orders")
 async def list_bot_orders(
     status: str | None = None,
