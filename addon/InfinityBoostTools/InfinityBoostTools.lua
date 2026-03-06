@@ -53,7 +53,16 @@ local defaults = {
             lastSentDate = nil,
             goldSentToday = 0,
             goldSentTotal = 0,
+            goldReceivedToday = 0,
+            goldReceivedTotal = 0,
+            tradesCompletedToday = 0,
+            tradesCompletedTotal = 0,
+            whispersSentToday = 0,
+            whispersSentTotal = 0,
+            invitesSentToday = 0,
+            invitesSentTotal = 0,
             sendHistory = {},
+            dailyHistory = {},
         },
         goldHistory = {},
         mailLog = {},
@@ -75,6 +84,54 @@ local defaults = {
 function IBTools:GetNextFrameLevel()
     self.FRAME_LEVEL = self.FRAME_LEVEL + 1
     return self.FRAME_LEVEL
+end
+
+function IBTools:FormatGoldShort(amount)
+    if not amount or amount == 0 then return "0g" end
+    if amount >= 1000000 then
+        return string.format("%.1fM", amount / 1000000)
+    elseif amount >= 1000 then
+        return string.format("%.0fk", amount / 1000)
+    end
+    return tostring(amount) .. "g"
+end
+
+function IBTools:RecordDailyStats()
+    local stats = self.db.char.stats
+    local today = date("%Y-%m-%d")
+
+    if stats.lastResetDate == today then return end
+
+    -- Snapshot yesterday's counters into dailyHistory (if we have data)
+    if stats.lastResetDate and stats.lastResetDate ~= "" then
+        local snapshot = {
+            date = stats.lastResetDate,
+            macrosSent = stats.macrosSentToday or 0,
+            goldSent = stats.goldSentToday or 0,
+            goldReceived = stats.goldReceivedToday or 0,
+            trades = stats.tradesCompletedToday or 0,
+            whispersSent = stats.whispersSentToday or 0,
+            invitesSent = stats.invitesSentToday or 0,
+        }
+        snapshot.netGold = snapshot.goldReceived - snapshot.goldSent
+
+        if not stats.dailyHistory then stats.dailyHistory = {} end
+        stats.dailyHistory[#stats.dailyHistory + 1] = snapshot
+
+        -- Roll off entries older than 30 days
+        while #stats.dailyHistory > 30 do
+            table.remove(stats.dailyHistory, 1)
+        end
+    end
+
+    -- Reset daily counters
+    stats.macrosSentToday = 0
+    stats.goldSentToday = 0
+    stats.goldReceivedToday = 0
+    stats.tradesCompletedToday = 0
+    stats.whispersSentToday = 0
+    stats.invitesSentToday = 0
+    stats.lastResetDate = today
 end
 
 function IBTools:MigrateOldDatabaseSchema()
@@ -365,6 +422,12 @@ function SlashCmdList.IB(input)
         return
     end
 
+    -- Stats dashboard (no args) vs stats export
+    if cmd == "stats" and args == "" then
+        addon:ToggleStatsWindow()
+        return
+    end
+
     -- Export commands (addon -> bot)
     if cmd == "stats" and args == "export" then
         local mod = addon:GetModule("IBMacros", true)
@@ -509,6 +572,432 @@ function IBTools:DrawMinimapButton()
 
     local dbicon = LibStub("LibDBIcon-1.0")
     dbicon:Register("InfinityBoostTools", dataObj, self.db.global.minimapIcon)
+end
+
+------------------------------------------------------------------------
+-- Statistics Dashboard (Story 8.3)
+------------------------------------------------------------------------
+
+function IBTools:ToggleStatsWindow()
+    if self.statsWindow and self.statsWindow:IsShown() then
+        self.statsWindow:Hide()
+        return
+    end
+    if not self.statsWindow then
+        self:DrawStatsWindow()
+    end
+    self:RefreshStatsWindow()
+    self.statsWindow:Show()
+end
+
+function IBTools:GetDailyHistory()
+    local stats = self.db.char.stats
+    if not stats.dailyHistory then stats.dailyHistory = {} end
+
+    -- Build today's entry on-the-fly (not yet snapshotted)
+    local today = {
+        date = date("%Y-%m-%d"),
+        macrosSent = stats.macrosSentToday or 0,
+        goldSent = stats.goldSentToday or 0,
+        goldReceived = stats.goldReceivedToday or 0,
+        trades = stats.tradesCompletedToday or 0,
+        whispersSent = stats.whispersSentToday or 0,
+        invitesSent = stats.invitesSentToday or 0,
+    }
+    today.netGold = today.goldReceived - today.goldSent
+
+    -- Combine: historical + today
+    local result = {}
+    for _, entry in ipairs(stats.dailyHistory) do
+        result[#result + 1] = entry
+    end
+    result[#result + 1] = today
+    return result
+end
+
+function IBTools:CalcSummary(history)
+    local today = history[#history] or {}
+    local sum7 = { macrosSent = 0, goldSent = 0, goldReceived = 0, trades = 0, days = 0 }
+    local sum30 = { macrosSent = 0, goldSent = 0, goldReceived = 0, trades = 0, days = 0 }
+
+    for i = #history, 1, -1 do
+        local e = history[i]
+        if sum30.days < 30 then
+            sum30.macrosSent = sum30.macrosSent + (e.macrosSent or 0)
+            sum30.goldSent = sum30.goldSent + (e.goldSent or 0)
+            sum30.goldReceived = sum30.goldReceived + (e.goldReceived or 0)
+            sum30.trades = sum30.trades + (e.trades or 0)
+            sum30.days = sum30.days + 1
+        end
+        if sum7.days < 7 then
+            sum7.macrosSent = sum7.macrosSent + (e.macrosSent or 0)
+            sum7.goldSent = sum7.goldSent + (e.goldSent or 0)
+            sum7.goldReceived = sum7.goldReceived + (e.goldReceived or 0)
+            sum7.trades = sum7.trades + (e.trades or 0)
+            sum7.days = sum7.days + 1
+        end
+    end
+
+    local avg7days = math.max(sum7.days, 1)
+    return {
+        today = today,
+        avg7 = {
+            macrosSent = math.floor(sum7.macrosSent / avg7days),
+            goldSent = math.floor(sum7.goldSent / avg7days),
+            goldReceived = math.floor(sum7.goldReceived / avg7days),
+            trades = math.floor(sum7.trades / avg7days),
+        },
+        total30 = sum30,
+    }
+end
+
+function IBTools:DrawStatsWindow()
+    local StdUi = LibStub("StdUi")
+    local window = StdUi:Window(UIParent, 700, 520, "|cff00d4ffInfinityBoost|r Statistics")
+    window:SetFrameLevel(self:GetNextFrameLevel())
+    window:SetClampedToScreen(true)
+    _G["IBStatsWindow"] = window
+    tinsert(UISpecialFrames, "IBStatsWindow")
+
+    local pos = self.db.char.windowPositions.stats
+    if pos and pos[1] then
+        window:ClearAllPoints()
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+    window:HookScript("OnDragStop", function(frame)
+        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
+        self.db.char.windowPositions.stats = { point, relativePoint, xOfs, yOfs }
+    end)
+
+    local W = 670
+    local yOffset = -35
+
+    -- Summary header
+    local headerBg = CreateFrame("Frame", nil, window, "BackdropTemplate")
+    headerBg:SetSize(W, 80)
+    headerBg:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    StdUi:ApplyBackdrop(headerBg)
+
+    local colWidth = math.floor(W / 3)
+    local headers = { "Today", "7-Day Avg", "30-Day Total" }
+    self._statsSummaryLabels = {}
+
+    for i, title in ipairs(headers) do
+        local x = (i - 1) * colWidth + 10
+        local hdr = StdUi:Label(headerBg, "|cff00d4ff" .. title .. "|r", 12)
+        hdr:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -5)
+
+        local macLabel = StdUi:Label(headerBg, "Macros: 0", 11)
+        macLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -22)
+
+        local goldOutLabel = StdUi:Label(headerBg, "Gold Out: 0g", 11)
+        goldOutLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -36)
+
+        local goldInLabel = StdUi:Label(headerBg, "Gold In: 0g", 11)
+        goldInLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -50)
+
+        local netLabel = StdUi:Label(headerBg, "Net: 0g", 11)
+        netLabel:SetPoint("TOPLEFT", headerBg, "TOPLEFT", x, -64)
+
+        self._statsSummaryLabels[i] = { mac = macLabel, goldOut = goldOutLabel, goldIn = goldInLabel, net = netLabel }
+    end
+    yOffset = yOffset - 90
+
+    -- Chart section
+    local chartLabel = StdUi:Label(window, "|cff00d4ffDaily Activity (30 days)|r", 12)
+    chartLabel:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    -- Metric dropdown
+    local metricOptions = {
+        { text = "Macros Sent", value = "macrosSent" },
+        { text = "Gold Out", value = "goldSent" },
+        { text = "Gold In", value = "goldReceived" },
+        { text = "Net Gold", value = "netGold" },
+        { text = "Trades", value = "trades" },
+    }
+    local metricDropdown = StdUi:Dropdown(window, 120, 22, metricOptions)
+    metricDropdown:SetPoint("TOPLEFT", window, "TOPLEFT", 200, yOffset + 2)
+    metricDropdown:SetValue("macrosSent")
+    metricDropdown.OnValueChanged = function()
+        self:RefreshChart()
+    end
+    self._statsMetricDropdown = metricDropdown
+    yOffset = yOffset - 18
+
+    -- Chart container
+    local chartHeight = 80
+    local chartFrame = CreateFrame("Frame", nil, window, "BackdropTemplate")
+    chartFrame:SetSize(W, chartHeight + 20)
+    chartFrame:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    StdUi:ApplyBackdrop(chartFrame)
+    self._statsChartFrame = chartFrame
+    self._statsChartHeight = chartHeight
+    self._statsChartBars = {}
+    yOffset = yOffset - chartHeight - 30
+
+    -- Day breakdown table header
+    local tableHeader = StdUi:Label(window, "|cff00d4ffDaily Breakdown|r", 12)
+    tableHeader:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+    yOffset = yOffset - 18
+
+    -- Table column headers
+    local cols = { { "Date", 90 }, { "Macros", 60 }, { "Gold Out", 80 }, { "Gold In", 80 }, { "Trades", 55 }, { "Whispers", 65 }, { "Net", 80 } }
+    local colX = 15
+    for _, col in ipairs(cols) do
+        local lbl = StdUi:Label(window, "|cffaaaaaa" .. col[1] .. "|r", 10)
+        lbl:SetPoint("TOPLEFT", window, "TOPLEFT", colX, yOffset)
+        colX = colX + col[2]
+    end
+    yOffset = yOffset - 15
+
+    -- Scrollable table area
+    local tableContainer = CreateFrame("ScrollFrame", "IBStatsTableScroll", window, "UIPanelScrollFrameTemplate")
+    tableContainer:SetSize(W, 130)
+    tableContainer:SetPoint("TOPLEFT", window, "TOPLEFT", 15, yOffset)
+
+    local tableContent = CreateFrame("Frame", nil, tableContainer)
+    tableContent:SetSize(W, 1) -- height set dynamically
+    tableContainer:SetScrollChild(tableContent)
+
+    self._statsTableContent = tableContent
+    self._statsTableRows = {}
+    yOffset = yOffset - 140
+
+    -- Bottom buttons
+    local exportBtn = StdUi:Button(window, 90, 25, "Export CSV")
+    exportBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 15, 10)
+    exportBtn:SetScript("OnClick", function() self:ExportStatsCSV() end)
+
+    local resetBtn = StdUi:Button(window, 90, 25, "Reset Today")
+    resetBtn:SetPoint("LEFT", exportBtn, "RIGHT", 10, 0)
+    resetBtn:SetScript("OnClick", function()
+        StaticPopup_Show("IB_STATS_RESET_TODAY")
+    end)
+
+    local clearBtn = StdUi:Button(window, 100, 25, "Clear History")
+    clearBtn:SetPoint("LEFT", resetBtn, "RIGHT", 10, 0)
+    clearBtn:SetScript("OnClick", function()
+        StaticPopup_Show("IB_STATS_CLEAR_HISTORY")
+    end)
+
+    local refreshBtn = StdUi:Button(window, 80, 25, "Refresh")
+    refreshBtn:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -15, 10)
+    refreshBtn:SetScript("OnClick", function() self:RefreshStatsWindow() end)
+
+    -- Static popups
+    StaticPopupDialogs["IB_STATS_RESET_TODAY"] = {
+        text = "Reset today's statistics to zero?",
+        button1 = "Reset",
+        button2 = "Cancel",
+        OnAccept = function()
+            local stats = IBTools.db.char.stats
+            stats.macrosSentToday = 0
+            stats.goldSentToday = 0
+            stats.goldReceivedToday = 0
+            stats.tradesCompletedToday = 0
+            stats.whispersSentToday = 0
+            stats.invitesSentToday = 0
+            IBTools:RefreshStatsWindow()
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+    }
+
+    StaticPopupDialogs["IB_STATS_CLEAR_HISTORY"] = {
+        text = "Clear all 30-day history? This cannot be undone.",
+        button1 = "Clear",
+        button2 = "Cancel",
+        OnAccept = function()
+            IBTools.db.char.stats.dailyHistory = {}
+            IBTools:RefreshStatsWindow()
+        end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+    }
+
+    self.statsWindow = window
+    window:Hide()
+end
+
+function IBTools:RefreshChart()
+    if not self._statsChartFrame then return end
+    local history = self:GetDailyHistory()
+    local metric = self._statsMetricDropdown:GetValue() or "macrosSent"
+    local chartHeight = self._statsChartHeight
+    local barWidth = math.floor(670 / 30) - 2
+    local maxVal = 1
+
+    -- Find max value for scaling
+    for _, entry in ipairs(history) do
+        local val = entry[metric] or 0
+        if val > maxVal then maxVal = val end
+    end
+
+    -- Create/update bars
+    for i = 1, 30 do
+        if not self._statsChartBars[i] then
+            local bar = self._statsChartFrame:CreateTexture(nil, "ARTWORK")
+            bar:SetWidth(barWidth)
+            self._statsChartBars[i] = bar
+        end
+
+        local bar = self._statsChartBars[i]
+        local entryIdx = #history - 30 + i
+        local entry = history[entryIdx]
+
+        if entry then
+            local val = entry[metric] or 0
+            local h = math.max(2, (val / maxVal) * chartHeight)
+            bar:SetHeight(h)
+            bar:SetPoint("BOTTOMLEFT", self._statsChartFrame, "BOTTOMLEFT", (i - 1) * (barWidth + 2) + 4, 15)
+
+            if val > 0 then
+                if metric == "netGold" and val < 0 then
+                    bar:SetColorTexture(0.8, 0.2, 0.2, 0.9) -- red for negative
+                else
+                    bar:SetColorTexture(0, 0.83, 1, 0.9) -- IB brand blue
+                end
+            else
+                bar:SetColorTexture(0.3, 0.3, 0.3, 0.5) -- gray
+            end
+            bar:Show()
+        else
+            bar:Hide()
+        end
+    end
+
+    -- Max value label
+    if not self._statsChartMaxLabel then
+        self._statsChartMaxLabel = self._statsChartFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        self._statsChartMaxLabel:SetPoint("TOPLEFT", self._statsChartFrame, "TOPLEFT", 4, -2)
+    end
+    if metric == "goldSent" or metric == "goldReceived" or metric == "netGold" then
+        self._statsChartMaxLabel:SetText(self:FormatGoldShort(maxVal))
+    else
+        self._statsChartMaxLabel:SetText(tostring(maxVal))
+    end
+end
+
+function IBTools:RefreshStatsTable()
+    if not self._statsTableContent then return end
+    local history = self:GetDailyHistory()
+    local StdUi = LibStub("StdUi")
+    local today = date("%Y-%m-%d")
+
+    -- Clear old rows
+    for _, row in ipairs(self._statsTableRows) do
+        row:Hide()
+    end
+
+    local rowHeight = 16
+    local totalHeight = 0
+
+    -- Show newest first
+    for i = #history, math.max(1, #history - 29), -1 do
+        local entry = history[i]
+        local rowIdx = #history - i + 1
+
+        if not self._statsTableRows[rowIdx] then
+            local row = CreateFrame("Frame", nil, self._statsTableContent)
+            row:SetSize(670, rowHeight)
+            row.labels = {}
+            self._statsTableRows[rowIdx] = row
+        end
+
+        local row = self._statsTableRows[rowIdx]
+        row:SetPoint("TOPLEFT", self._statsTableContent, "TOPLEFT", 0, -totalHeight)
+        row:Show()
+
+        local colData = {
+            { entry.date or "?", 90 },
+            { tostring(entry.macrosSent or 0), 60 },
+            { self:FormatGoldShort(entry.goldSent or 0), 80 },
+            { self:FormatGoldShort(entry.goldReceived or 0), 80 },
+            { tostring(entry.trades or 0), 55 },
+            { tostring(entry.whispersSent or 0), 65 },
+            { self:FormatGoldShort(entry.netGold or 0), 80 },
+        }
+
+        local colX = 0
+        for j, col in ipairs(colData) do
+            if not row.labels[j] then
+                row.labels[j] = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                row.labels[j]:SetJustifyH("LEFT")
+            end
+            row.labels[j]:SetPoint("TOPLEFT", row, "TOPLEFT", colX, 0)
+
+            -- Highlight today
+            if entry.date == today then
+                row.labels[j]:SetText("|cff00d4ff" .. col[1] .. "|r")
+            else
+                row.labels[j]:SetText(col[1])
+            end
+            row.labels[j]:Show()
+            colX = colX + col[2]
+        end
+
+        totalHeight = totalHeight + rowHeight
+    end
+
+    self._statsTableContent:SetHeight(math.max(totalHeight, 1))
+end
+
+function IBTools:RefreshStatsWindow()
+    if not self.statsWindow then return end
+    local history = self:GetDailyHistory()
+    local summary = self:CalcSummary(history)
+
+    -- Update summary labels
+    local fmt = self.FormatGoldShort
+    local sections = {
+        { summary.today, false },
+        { summary.avg7, false },
+        { summary.total30, true },
+    }
+
+    for i, sec in ipairs(sections) do
+        local data = sec[1]
+        local isTotal = sec[2]
+        local labels = self._statsSummaryLabels[i]
+        if labels and data then
+            labels.mac:SetText("Macros: " .. (data.macrosSent or 0))
+            labels.goldOut:SetText("Gold Out: " .. self:FormatGoldShort(data.goldSent or 0))
+            labels.goldIn:SetText("Gold In: " .. self:FormatGoldShort(data.goldReceived or 0))
+            local net = (data.goldReceived or 0) - (data.goldSent or 0)
+            if isTotal then net = data.goldReceived - data.goldSent end
+            local netColor = net >= 0 and "|cff00ff00+" or "|cffff4444"
+            labels.net:SetText("Net: " .. netColor .. self:FormatGoldShort(math.abs(net)) .. "|r")
+        end
+    end
+
+    self:RefreshChart()
+    self:RefreshStatsTable()
+end
+
+function IBTools:ExportStatsCSV()
+    local history = self:GetDailyHistory()
+    local lines = { "Date,Macros Sent,Gold Sent,Gold Received,Trades,Whispers,Invites,Net Gold" }
+    for _, entry in ipairs(history) do
+        lines[#lines + 1] = string.format("%s,%d,%d,%d,%d,%d,%d,%d",
+            entry.date or "",
+            entry.macrosSent or 0,
+            entry.goldSent or 0,
+            entry.goldReceived or 0,
+            entry.trades or 0,
+            entry.whispersSent or 0,
+            entry.invitesSent or 0,
+            entry.netGold or 0
+        )
+    end
+    local csv = table.concat(lines, "\n")
+    local macros = IBTools:GetModule("IBMacros", true)
+    if macros and macros.ShowExportDialog then
+        macros:ShowExportDialog("Statistics CSV", csv)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -826,6 +1315,7 @@ function IBTools:OnInitialize()
     self.db = LibStub("AceDB-3.0"):New("InfinityBoostToolsDB", defaults, true)
     self:DrawMinimapButton()
     self:MigrateOldDatabaseSchema()
+    self:RecordDailyStats()
 end
 
 function IBTools:OnEnable()

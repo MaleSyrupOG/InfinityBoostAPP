@@ -282,6 +282,11 @@ function Module:WhisperNextEntry()
     SendChatMessage(nextEntry.message, "WHISPER", nil, nextEntry.fullName)
     self.pendingWhisperTarget = nextEntry.fullName
 
+    -- Track whisper stats
+    local stats = IBTools.db.char.stats
+    stats.whispersSentToday = (stats.whispersSentToday or 0) + 1
+    stats.whispersSentTotal = (stats.whispersSentTotal or 0) + 1
+
     local cs = IBTools.colorString
     print(cs .. " [Buyer Whisperer] Whispered: " .. nextEntry.fullName)
 

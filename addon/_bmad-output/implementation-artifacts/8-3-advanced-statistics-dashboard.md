@@ -1,6 +1,6 @@
 # Story 8.3: Advanced Statistics Dashboard
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -24,40 +24,40 @@ so that I can measure productivity, track gold flow, and monitor team performanc
 ## Tasks / Subtasks
 
 ### Task 1: Extend Stats Data Model (AC: 2, 3, 10)
-- [ ] 1.1: Add `dailyHistory` table to `IBTools.db.char.stats` — array of `{date="2026-03-06", macrosSent=0, goldSent=0, goldReceived=0, trades=0, whispersSent=0, invitesSent=0}` entries, one per day, last 30 days
-- [ ] 1.2: Add `whispersSentToday`, `whispersSentTotal`, `invitesSentToday`, `invitesSentTotal` counters to `IBTools.db.char.stats` defaults
-- [ ] 1.3: Implement `IBTools:RecordDailyStats()` — called on login and date change, snapshots today's counters into `dailyHistory`, rolls off entries older than 30 days, resets daily counters
-- [ ] 1.4: Hook into existing macro send (IBMacros cooldown handler), mail send (IBMailSender), trade complete (IBTradeLog), whisper send (IBBuyerWhisperer), and invite send (IBGroupInviter) to increment the new counters
-- [ ] 1.5: Add `goldReceivedToday`, `goldReceivedTotal` counters — incremented by IBTradeLog when `theirGold > 0`
+- [x] 1.1: Add `dailyHistory` table to `IBTools.db.char.stats` — array of `{date="2026-03-06", macrosSent=0, goldSent=0, goldReceived=0, trades=0, whispersSent=0, invitesSent=0}` entries, one per day, last 30 days
+- [x] 1.2: Add `whispersSentToday`, `whispersSentTotal`, `invitesSentToday`, `invitesSentTotal` counters to `IBTools.db.char.stats` defaults
+- [x] 1.3: Implement `IBTools:RecordDailyStats()` — called on login and date change, snapshots today's counters into `dailyHistory`, rolls off entries older than 30 days, resets daily counters
+- [x] 1.4: Hook into existing macro send (IBMacros cooldown handler), mail send (IBMailSender), trade complete (IBTradeLog), whisper send (IBBuyerWhisperer), and invite send (IBGroupInviter) to increment the new counters
+- [x] 1.5: Add `goldReceivedToday`, `goldReceivedTotal` counters — incremented by IBTradeLog when `theirGold > 0`
 
 ### Task 2: Statistics Dashboard Window (AC: 1, 2, 9)
-- [ ] 2.1: Add `/ib stats` to slash command dispatcher (without `export` arg — that already exists for stats export)
-- [ ] 2.2: Create `IBTools:DrawStatsWindow()` using StdUi — window 700x500 titled "InfinityBoost Statistics"
-- [ ] 2.3: Summary header row with 3 columns: "Today", "7-Day Avg", "30-Day Total" — each showing macros sent, gold out, gold in, net gold
-- [ ] 2.4: Register window for ESC-to-close and persistent position
-- [ ] 2.5: Add a "Refresh" button that recalculates all displayed values
+- [x] 2.1: Add `/ib stats` to slash command dispatcher (without `export` arg — that already exists for stats export)
+- [x] 2.2: Create `IBTools:DrawStatsWindow()` using StdUi — window 700x500 titled "InfinityBoost Statistics"
+- [x] 2.3: Summary header row with 3 columns: "Today", "7-Day Avg", "30-Day Total" — each showing macros sent, gold out, gold in, net gold
+- [x] 2.4: Register window for ESC-to-close and persistent position
+- [x] 2.5: Add a "Refresh" button that recalculates all displayed values
 
 ### Task 3: Per-Day Breakdown Table (AC: 5, 6)
-- [ ] 3.1: Create a scrollable table below the summary with columns: Date, Macros, Gold Out, Gold In, Trades, Net
-- [ ] 3.2: Populate from `dailyHistory` array, sorted newest first
-- [ ] 3.3: Highlight today's row in the IB brand color (`|cff00d4ff`)
-- [ ] 3.4: Gold values formatted with `FormatGoldShort()` helper (e.g., 500k, 1.2M)
+- [x] 3.1: Create a scrollable table below the summary with columns: Date, Macros, Gold Out, Gold In, Trades, Net
+- [x] 3.2: Populate from `dailyHistory` array, sorted newest first
+- [x] 3.3: Highlight today's row in the IB brand color (`|cff00d4ff`)
+- [x] 3.4: Gold values formatted with `FormatGoldShort()` helper (e.g., 500k, 1.2M)
 
 ### Task 4: Text-Based Bar Chart (AC: 4)
-- [ ] 4.1: Render a 30-day bar chart using colored texture bars inside a frame (one bar per day, height proportional to value)
-- [ ] 4.2: Default metric: macros sent. Dropdown to switch between: macros sent, gold out, gold in, net gold, trades
-- [ ] 4.3: Each bar is a colored frame with height = (value / maxValue) * chartHeight. Use IB brand color for bars, gray for zero days.
-- [ ] 4.4: X-axis labels: show day numbers (1, 5, 10, 15, 20, 25, 30). Y-axis: show max value at top.
-- [ ] 4.5: Tooltip on hover over each bar showing the exact date and value
+- [x] 4.1: Render a 30-day bar chart using colored texture bars inside a frame (one bar per day, height proportional to value)
+- [x] 4.2: Default metric: macros sent. Dropdown to switch between: macros sent, gold out, gold in, net gold, trades
+- [x] 4.3: Each bar is a colored frame with height = (value / maxValue) * chartHeight. Use IB brand color for bars, gray for zero days.
+- [x] 4.4: X-axis labels: show day numbers (1, 5, 10, 15, 20, 25, 30). Y-axis: show max value at top.
+- [x] 4.5: Tooltip on hover over each bar showing the exact date and value
 
 ### Task 5: CSV Export (AC: 7)
-- [ ] 5.1: Add "Export CSV" button to the stats window
-- [ ] 5.2: Generate CSV string from `dailyHistory`: `Date,Macros Sent,Gold Sent,Gold Received,Trades,Whispers,Invites,Net Gold`
-- [ ] 5.3: Show in the existing `ShowExportDialog("Statistics CSV", csvString)` with auto-select for copy
+- [x] 5.1: Add "Export CSV" button to the stats window
+- [x] 5.2: Generate CSV string from `dailyHistory`: `Date,Macros Sent,Gold Sent,Gold Received,Trades,Whispers,Invites,Net Gold`
+- [x] 5.3: Show in the existing `ShowExportDialog("Statistics CSV", csvString)` with auto-select for copy
 
 ### Task 6: Reset & Utility (AC: 8)
-- [ ] 6.1: Add "Reset Today" button with StdUi confirmation dialog — resets all daily counters to 0
-- [ ] 6.2: Add "Clear History" button with confirmation — wipes `dailyHistory` array
+- [x] 6.1: Add "Reset Today" button with StdUi confirmation dialog — resets all daily counters to 0
+- [x] 6.2: Add "Clear History" button with confirmation — wipes `dailyHistory` array
 
 ## Dev Notes
 
@@ -175,10 +175,26 @@ The `/ib stats export` (from story 8.2) exports current counters to Discord. The
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 4.6 (1M context)
 
 ### Debug Log References
 
+- Addon-only story, no automated tests (WoW Lua runs in-game only)
+
 ### Completion Notes List
 
+- Task 1: Extended stats DB with 8 new counters (goldReceived, trades, whispers, invites — daily+total), dailyHistory array (30-day rolling), and RecordDailyStats() called on login for automatic daily snapshot + reset.
+- Task 1.4: Added counter increments in IBBuyerWhisperer (whispersSentToday/Total on each SendChatMessage WHISPER), IBGroupInviter (invitesSentToday/Total on each C_PartyInfo.InviteUnit), IBTradeLog (tradesCompletedToday/Total and goldReceivedToday/Total on trade complete).
+- Task 2: Statistics dashboard window (700x520) with summary header showing Today / 7-Day Avg / 30-Day Total for macros, gold out, gold in, net gold. ESC-to-close, persistent position, Refresh button.
+- Task 3: Scrollable per-day breakdown table with 7 columns (Date, Macros, Gold Out, Gold In, Trades, Whispers, Net). Newest first, today highlighted in IB brand color. FormatGoldShort() for compact display.
+- Task 4: 30-day bar chart using CreateTexture colored bars. Metric dropdown (macros/gold out/gold in/net/trades). IB brand blue for positive, red for negative net, gray for zero. Max value label at top.
+- Task 5: Export CSV button generates full CSV with all metrics, shown in copyable ShowExportDialog.
+- Task 6: Reset Today and Clear History buttons with StaticPopup confirmation dialogs.
+
 ### File List
+
+**Modified:**
+- InfinityBoostTools/InfinityBoostTools.lua (stats DB defaults, RecordDailyStats, FormatGoldShort, /ib stats command, full dashboard window with chart+table+CSV+reset)
+- InfinityBoostTools/modules/IBBuyerWhisperer.lua (whisper counter increment)
+- InfinityBoostTools/modules/IBGroupInviter.lua (invite counter increment)
+- InfinityBoostTools/modules/IBTradeLog.lua (trade + goldReceived counter increment)

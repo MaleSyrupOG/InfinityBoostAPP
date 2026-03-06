@@ -276,6 +276,11 @@ function Module:InviteNextEntry()
     C_PartyInfo.InviteUnit(nextEntry.fullName)
     self:SetEntryStatus(nextEntry.fullName, INVITE_STATUS.INVITED)
 
+    -- Track invite stats
+    local stats = IBTools.db.char.stats
+    stats.invitesSentToday = (stats.invitesSentToday or 0) + 1
+    stats.invitesSentTotal = (stats.invitesSentTotal or 0) + 1
+
     local cs = IBTools.colorString
     print(cs .. " [Group Inviter] Invited: " .. nextEntry.fullName)
 

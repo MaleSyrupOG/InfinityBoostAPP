@@ -152,6 +152,16 @@ function Module:OnUIInfoMessage(_event, _errorType, message)
         -- Task 4.2: Enforce retention after every log write
         EnforceRetention(log)
 
+        -- Track trade stats (Story 8.3)
+        local stats = IBTools.db.char.stats
+        stats.tradesCompletedToday = (stats.tradesCompletedToday or 0) + 1
+        stats.tradesCompletedTotal = (stats.tradesCompletedTotal or 0) + 1
+        if pending.theirGold and pending.theirGold > 0 then
+            local received = math.floor(pending.theirGold / 10000) -- copper to gold
+            stats.goldReceivedToday = (stats.goldReceivedToday or 0) + received
+            stats.goldReceivedTotal = (stats.goldReceivedTotal or 0) + received
+        end
+
         local cs = IBTools.colorString
         print(cs .. " Trade logged: " .. pending.targetName)
 
