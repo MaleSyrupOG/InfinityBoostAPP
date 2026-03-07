@@ -50,6 +50,8 @@ export const boosterPaymentsApi = {
   getMyPayments: () => api.get('/booster-payments/my-payments'),
   confirm: (paymentCode: string) =>
     api.post('/booster-payments/confirm', { payment_code: paymentCode }),
+  flagAmount: (paymentId: string, reason: string) =>
+    api.post(`/booster-payments/${paymentId}/flag-amount`, { reason }),
 }
 
 export const advertiserPaymentsApi = {

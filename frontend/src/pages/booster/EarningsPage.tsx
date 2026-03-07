@@ -15,6 +15,8 @@ export default function EarningsPage() {
   const queryClient = useQueryClient()
   const [paymentCode, setPaymentCode] = useState('')
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null)
+  const [flaggingPaymentId, setFlaggingPaymentId] = useState<string | null>(null)
+  const [flagReason, setFlagReason] = useState('')
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
 
@@ -42,6 +44,16 @@ export default function EarningsPage() {
       setConfirmedAmount(response?.data?.amount ?? null)
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
       queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
+    },
+  })
+
+  const flagAmountMutation = useMutation({
+    mutationFn: ({ paymentId, reason }: { paymentId: string; reason: string }) =>
+      boosterPaymentsApi.flagAmount(paymentId, reason),
+    onSuccess: () => {
+      setFlaggingPaymentId(null)
+      setFlagReason('')
+      queryClient.invalidateQueries({ queryKey: ['my-payments'] })
     },
   })
 
@@ -235,15 +247,64 @@ export default function EarningsPage() {
                   From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString()}
                 </div>
                 {/* Mini lifecycle indicator */}
-                <div className="flex items-center gap-1 text-xs">
-                  <span className="text-green-400">Initiated</span>
-                  <span className="text-gray-600">›</span>
-                  <span className={payment.sent_at ? 'text-green-400' : 'text-gray-600'}>
-                    Sent{payment.sent_at ? '' : ' (pending)'}
-                  </span>
-                  <span className="text-gray-600">›</span>
-                  <span className="text-gray-600">Confirmed</span>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1 text-xs">
+                    <span className="text-green-400">Initiated</span>
+                    <span className="text-gray-600">›</span>
+                    <span className={payment.sent_at ? 'text-green-400' : 'text-gray-600'}>
+                      Sent{payment.sent_at ? '' : ' (pending)'}
+                    </span>
+                    <span className="text-gray-600">›</span>
+                    <span className="text-gray-600">Confirmed</span>
+                  </div>
+                  {payment.status === 'awaiting_confirmation' && flaggingPaymentId !== payment.id && (
+                    <button
+                      onClick={() => setFlaggingPaymentId(payment.id)}
+                      className="text-xs text-red-400 hover:text-red-300"
+                    >
+                      Flag Amount
+                    </button>
+                  )}
                 </div>
+                {/* Inline flag form */}
+                {flaggingPaymentId === payment.id && (
+                  <div className="mt-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
+                    <textarea
+                      value={flagReason}
+                      onChange={(e) => setFlagReason(e.target.value)}
+                      placeholder="Describe the issue with the amount..."
+                      maxLength={500}
+                      rows={2}
+                      className="w-full bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm mb-2"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => {
+                          setFlaggingPaymentId(null)
+                          setFlagReason('')
+                        }}
+                        className="text-xs bg-gray-600 hover:bg-gray-700 px-3 py-1 rounded"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => flagAmountMutation.mutate({ paymentId: payment.id, reason: flagReason })}
+                        disabled={!flagReason.trim() || flagAmountMutation.isPending}
+                        className="text-xs bg-red-600 hover:bg-red-700 px-3 py-1 rounded disabled:opacity-50"
+                      >
+                        {flagAmountMutation.isPending ? 'Sending...' : 'Submit Flag'}
+                      </button>
+                    </div>
+                    {flagAmountMutation.isError && (
+                      <div className="text-xs text-red-400 mt-1">
+                        {(flagAmountMutation.error as any)?.response?.data?.detail || 'Failed to flag payment'}
+                      </div>
+                    )}
+                    {flagAmountMutation.isSuccess && (
+                      <div className="text-xs text-green-400 mt-1">Payment flagged for admin review</div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

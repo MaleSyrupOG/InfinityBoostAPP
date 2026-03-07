@@ -50,6 +50,7 @@ class Settings(BaseSettings):
 
     # Payout
     booster_earnings_rate_bp: int = Field(default=6500, ge=1, le=10000)  # Basis points: 6500 = 65.00%
+    payment_stale_alert_hours: int = 12  # Hours before AWAITING_CONFIRMATION triggers stale alert
 
     # ngrok domain (for public access)
     ngrok_domain: str = ""

@@ -98,7 +98,7 @@ development_status:
   5-2-admin-initiate-payouts-with-verification-codes: done
   5-3-booster-confirm-payout-receipt: done
   5-4-payment-status-lifecycle-tracking: done
-  5-5-payment-edge-case-handling: backlog
+  5-5-payment-edge-case-handling: review
   5-6-complete-payout-history-view: backlog
   epic-5-retrospective: optional
 

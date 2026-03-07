@@ -757,3 +757,136 @@ async def test_lifecycle_timestamps_populated(
     await db_session.refresh(payment)
     assert payment.confirmed_at is not None
     assert payment.created_at <= payment.sent_at <= payment.confirmed_at
+
+
+# ---------------------------------------------------------------------------
+# Story 5.5: Payment Edge Case Handling
+# ---------------------------------------------------------------------------
+
+
+async def test_flag_amount_success(
+    admin_client, booster_client, booster_user, db_session
+):
+    """Booster flags AWAITING_CONFIRMATION payment amount — 200, audit entry created."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 14000},
+    )
+    assert init_resp.status_code == 200
+    payment_id = init_resp.json()["id"]
+
+    # Mark sent (required for flag)
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+
+    # Flag amount
+    resp = await booster_client.post(
+        f"/booster-payments/{payment_id}/flag-amount",
+        json={"reason": "Expected 15000g not 14000g"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["message"] == "Payment flagged for review"
+
+    # Verify audit entry
+    result = await db_session.execute(
+        select(AuditLog).where(
+            AuditLog.action == AuditAction.PAYOUT_AMOUNT_FLAGGED,
+            AuditLog.resource_id == payment_id,
+        )
+    )
+    audit = result.scalar_one_or_none()
+    assert audit is not None
+
+
+async def test_flag_amount_ownership_guard(
+    admin_client, booster2_client, booster_user
+):
+    """Booster B cannot flag booster A's payment — returns 403."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 10000},
+    )
+    payment_id = init_resp.json()["id"]
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+
+    resp = await booster2_client.post(
+        f"/booster-payments/{payment_id}/flag-amount",
+        json={"reason": "Wrong amount"},
+    )
+    assert resp.status_code == 403
+
+
+async def test_flag_amount_pending_rejected(
+    admin_client, booster_client, booster_user
+):
+    """Cannot flag PENDING payment (not sent yet) — returns 400."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 9000},
+    )
+    payment_id = init_resp.json()["id"]
+
+    resp = await booster_client.post(
+        f"/booster-payments/{payment_id}/flag-amount",
+        json={"reason": "Wrong amount"},
+    )
+    assert resp.status_code == 400
+    assert "awaiting_confirmation" in resp.json()["detail"].lower()
+
+
+async def test_flag_amount_confirmed_rejected(
+    admin_client, booster_client, booster_user
+):
+    """Cannot flag CONFIRMED payment — returns 400."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 7000},
+    )
+    payment_id = init_resp.json()["id"]
+    code = init_resp.json()["payment_code"]
+
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+
+    resp = await booster_client.post(
+        f"/booster-payments/{payment_id}/flag-amount",
+        json={"reason": "Wrong amount"},
+    )
+    assert resp.status_code == 400
+
+
+async def test_stale_payment_query(
+    admin_client, booster_user, db_session
+):
+    """AWAITING_CONFIRMATION payment with old sent_at is detected by stale query."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 5500},
+    )
+    payment_id = init_resp.json()["id"]
+
+    # Mark sent
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+
+    # Backdate sent_at to 13 hours ago (beyond 12h threshold)
+    result = await db_session.execute(
+        select(BoosterPayment).where(BoosterPayment.id == uuid.UUID(payment_id))
+    )
+    payment = result.scalar_one()
+    from datetime import timedelta
+    payment.sent_at = _utc_now_naive() - timedelta(hours=13)
+    await db_session.commit()
+
+    # Verify the stale query finds it
+    cutoff = _utc_now_naive() - timedelta(hours=12)
+    stale_result = await db_session.execute(
+        select(BoosterPayment).where(
+            BoosterPayment.status == PaymentStatus.AWAITING_CONFIRMATION,
+            BoosterPayment.sent_at < cutoff,
+        )
+    )
+    stale_payments = stale_result.scalars().all()
+    stale_ids = [str(p.id) for p in stale_payments]
+    assert payment_id in stale_ids

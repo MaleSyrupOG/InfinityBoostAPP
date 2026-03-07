@@ -108,6 +108,12 @@ class ConfirmPaymentRequest(BaseModel):
     payment_code: str
 
 
+class FlagPaymentRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    reason: str = Field(max_length=500)
+
+
 class PaymentListResponse(BaseModel):
     payments: list[PaymentResponse]
     total: int
@@ -742,6 +748,92 @@ async def notify_bot_payment_confirmed_admin(
             logger.info("Notified admin of payment confirmation: %s", payment_code)
     except httpx.HTTPError as e:
         logger.warning("Failed to notify admin of payment confirmation %s: %s", payment_code, e)
+
+
+async def notify_bot_payment_flagged(
+    admin_discord_id: str,
+    booster_name: str,
+    amount: int,
+    payment_code: str,
+    reason: str,
+):
+    """Notify the admin via bot DM that a booster flagged a payment amount."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/payment-flagged",
+                json={
+                    "admin_discord_id": admin_discord_id,
+                    "booster_name": booster_name,
+                    "amount": amount,
+                    "payment_code": payment_code,
+                    "reason": reason,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0,
+            )
+            logger.info("Notified admin of flagged payment: %s", payment_code)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify admin of flagged payment %s: %s", payment_code, e)
+
+
+@router.post("/{payment_id}/flag-amount")
+async def flag_payment_amount(
+    payment_id: UUID,
+    data: FlagPaymentRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Flag a payment amount as incorrect. Only the booster can flag their own sent payment."""
+    result = await db.execute(
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.id == payment_id)
+    )
+    payment = result.scalar_one_or_none()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.booster_id != user.id:
+        raise HTTPException(status_code=403, detail="This payment is not yours")
+
+    if payment.status != PaymentStatus.AWAITING_CONFIRMATION:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Can only flag payments in awaiting_confirmation status, current: {payment.status.value}"
+        )
+
+    await log_audit_event(
+        db=db,
+        action=AuditAction.PAYOUT_AMOUNT_FLAGGED,
+        user=user,
+        resource_type="booster_payment",
+        resource_id=str(payment.id),
+        details={
+            "amount": payment.amount,
+            "reason": data.reason,
+            "booster_name": user.discord_username or "Unknown",
+        },
+    )
+
+    await db.commit()
+
+    if payment.admin and payment.admin.discord_id:
+        background_tasks.add_task(
+            notify_bot_payment_flagged,
+            payment.admin.discord_id,
+            user.discord_username or "Unknown Booster",
+            payment.amount,
+            payment.payment_code,
+            data.reason,
+        )
+
+    return {
+        "message": "Payment flagged for review",
+        "payment_id": str(payment.id),
+    }
 
 
 async def _process_payment_confirmation(

@@ -1553,6 +1553,121 @@ async def handle_payout_confirmed_admin(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_payment_stale(request):
+    """Handle stale payment alert — remind booster and alert admin."""
+    try:
+        api_key = request.headers.get("X-Bot-Key", "")
+        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        booster_discord_id = data.get("booster_discord_id")
+        admin_discord_id = data.get("admin_discord_id")
+        amount = data.get("amount", 0)
+        payment_code = data.get("payment_code")
+        hours_stale = data.get("hours_stale", 0)
+        booster_name = data.get("booster_name", "Unknown")
+
+        logger.info("[Webhook] Stale payment alert: %s - %sg (%sh)", payment_code, amount, hours_stale)
+
+        # DM booster reminder
+        if booster_discord_id:
+            try:
+                booster = await bot.fetch_user(int(booster_discord_id))
+                if booster:
+                    embed = discord.Embed(
+                        title="Payment Awaiting Confirmation",
+                        description="You have a payment waiting for confirmation.",
+                        color=0xFFA500,
+                    )
+                    embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                    embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
+                    embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
+                    embed.add_field(
+                        name="Action Required",
+                        value="Use `/confirm-payout` in Discord or visit your Earnings page at infinityboost.me",
+                        inline=False,
+                    )
+                    await booster.send(embed=embed)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM booster: %s", e)
+
+        # DM admin alert
+        if admin_discord_id:
+            try:
+                admin_user = await bot.fetch_user(int(admin_discord_id))
+                if admin_user:
+                    embed = discord.Embed(
+                        title="Stale Payment Alert",
+                        description="A payment has been awaiting booster confirmation.",
+                        color=0xFFA500,
+                    )
+                    embed.add_field(name="Booster", value=booster_name, inline=True)
+                    embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                    embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
+                    embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
+                    await admin_user.send(embed=embed)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM admin %s - DMs disabled", admin_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM admin: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Stale payment error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def handle_payment_flagged(request):
+    """Handle payment amount flagged by booster — notify admin."""
+    try:
+        api_key = request.headers.get("X-Bot-Key", "")
+        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        admin_discord_id = data.get("admin_discord_id")
+        booster_name = data.get("booster_name", "Unknown")
+        amount = data.get("amount", 0)
+        payment_code = data.get("payment_code")
+        reason = data.get("reason", "No reason given")
+
+        logger.info("[Webhook] Payment flagged: %s by %s - reason: %s", payment_code, booster_name, reason)
+
+        if admin_discord_id:
+            try:
+                admin_user = await bot.fetch_user(int(admin_discord_id))
+                if admin_user:
+                    embed = discord.Embed(
+                        title="Payment Amount Disputed",
+                        description="A booster has flagged a payment amount as incorrect.",
+                        color=discord.Color.red(),
+                    )
+                    embed.add_field(name="Booster", value=booster_name, inline=True)
+                    embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                    embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
+                    embed.add_field(name="Reason", value=reason, inline=False)
+                    embed.add_field(
+                        name="Action",
+                        value="Review in admin dashboard. Cancel and re-initiate if adjustment needed.",
+                        inline=False,
+                    )
+                    await admin_user.send(embed=embed)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM admin %s - DMs disabled", admin_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to DM admin: %s", e)
+
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Payment flagged error: %s", e, exc_info=True)
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def handle_advertiser_payout(request):
     """Handle advertiser payout webhook from backend - sends DM to advertiser."""
     try:
@@ -1998,6 +2113,8 @@ async def start_webhook_server():
     app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
     app.router.add_post("/webhook/payout-confirmed-admin", handle_payout_confirmed_admin)
+    app.router.add_post("/webhook/payment-stale", handle_payment_stale)
+    app.router.add_post("/webhook/payment-flagged", handle_payment_flagged)
     app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
     app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
     app.router.add_post("/webhook/sla-alert", handle_sla_alert)

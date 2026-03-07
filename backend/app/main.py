@@ -10,9 +10,11 @@ import mimetypes
 import time
 import logging
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
 from app.config import get_settings
@@ -495,6 +497,91 @@ async def stuck_order_monitoring_task():
         await asyncio.sleep(300)  # 5 minutes
 
 
+async def stale_payment_monitoring_task():
+    """Monitor for payments stuck in AWAITING_CONFIRMATION beyond the configured threshold."""
+    from app.database import async_session
+    from app.models.booster_payment import BoosterPayment, PaymentStatus
+    from app.models.audit import AuditLog, AuditAction
+    from app.services.audit_service import log_audit_event
+
+    await asyncio.sleep(180)  # Offset from other tasks to reduce DB contention
+
+    while True:
+        try:
+            stale_hours = settings.payment_stale_alert_hours
+            cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=stale_hours)
+
+            async with async_session() as db:
+                result = await db.execute(
+                    select(BoosterPayment)
+                    .options(
+                        selectinload(BoosterPayment.booster),
+                        selectinload(BoosterPayment.admin),
+                    )
+                    .where(
+                        BoosterPayment.status == PaymentStatus.AWAITING_CONFIRMATION,
+                        BoosterPayment.sent_at < cutoff,
+                    )
+                )
+                stale_payments = result.scalars().all()
+
+                for payment in stale_payments:
+                    # Dedup: skip if already alerted in last 24h
+                    dedup_cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
+                    existing = await db.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.PAYOUT_STALE_ALERT,
+                            AuditLog.resource_id == str(payment.id),
+                            AuditLog.created_at > dedup_cutoff,
+                        )
+                    )
+                    if existing.scalar_one_or_none():
+                        continue
+
+                    hours_stale = (datetime.now(timezone.utc).replace(tzinfo=None) - payment.sent_at).total_seconds() / 3600
+
+                    await log_audit_event(
+                        db=db,
+                        action=AuditAction.PAYOUT_STALE_ALERT,
+                        user=payment.admin,
+                        resource_type="booster_payment",
+                        resource_id=str(payment.id),
+                        details={
+                            "amount": payment.amount,
+                            "hours_stale": round(hours_stale, 1),
+                            "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
+                        },
+                    )
+                    await db.commit()
+
+                    # Send webhook to bot
+                    try:
+                        bot_url = settings.bot_webhook_url or "http://bot:8080"
+                        async with httpx.AsyncClient() as client:
+                            await client.post(
+                                f"{bot_url}/webhook/payment-stale",
+                                json={
+                                    "booster_discord_id": payment.booster.discord_id if payment.booster else "",
+                                    "admin_discord_id": payment.admin.discord_id if payment.admin else "",
+                                    "amount": payment.amount,
+                                    "payment_code": payment.payment_code,
+                                    "hours_stale": round(hours_stale, 1),
+                                    "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
+                                },
+                                headers={"X-Bot-Key": settings.bot_api_key},
+                                timeout=10.0,
+                            )
+                    except Exception as e:
+                        audit_logger.warning("[STALE] Failed to send payment stale webhook: %s", e)
+
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[STALE] Error in payment monitoring: %s", e, exc_info=True)
+
+        await asyncio.sleep(300)  # 5 minutes
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
@@ -560,6 +647,10 @@ async def lifespan(app: FastAPI):
     assignment_task = asyncio.create_task(expired_assignment_task())
     logger.info("Assignment expiry monitor started")
 
+    # Start stale payment monitoring background task
+    stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
+    logger.info("Stale payment monitor started")
+
     logger.info("Listening on port 8000")
 
     yield
@@ -576,23 +667,17 @@ async def lifespan(app: FastAPI):
         await rate_limiter.stop_cleanup()
     await login_tracker.stop_cleanup()
 
-    # 3. Cancel SLA monitor, stuck order monitor, and assignment expiry monitor
+    # 3. Cancel background monitoring tasks
     sla_task.cancel()
     stuck_task.cancel()
     assignment_task.cancel()
-    try:
-        await sla_task
-    except asyncio.CancelledError:
-        pass
-    try:
-        await stuck_task
-    except asyncio.CancelledError:
-        pass
-    try:
-        await assignment_task
-    except asyncio.CancelledError:
-        pass
-    logger.info("SLA, stuck order, and assignment monitors stopped")
+    stale_payment_task.cancel()
+    for task in [sla_task, stuck_task, assignment_task, stale_payment_task]:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    logger.info("Background monitors stopped")
 
     # 4. Dispose database engine
     from app.database import engine
