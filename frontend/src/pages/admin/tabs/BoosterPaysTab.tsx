@@ -54,9 +54,11 @@ interface EarningRow extends EarningEntry {
 interface PaymentRow {
   id: string
   booster_name: string
+  admin_name: string
   amount: number
   status: string
   created_at: string
+  sent_at: string | null
   confirmed_at: string | null
   payment_code?: string
 }
@@ -851,15 +853,51 @@ export default function BoosterPaysTab() {
       >
         {selectedPayment && (
           <div className="space-y-4">
-            <DetailRow label="Booster" value={selectedPayment.booster_name} />
-            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
-            <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
-            <DetailRow label="Initiated" value={formatDate(selectedPayment.created_at)} />
-            <DetailRow
-              label="Confirmed"
-              value={selectedPayment.confirmed_at ? formatDate(selectedPayment.confirmed_at) : '-'}
-              green={!!selectedPayment.confirmed_at}
-            />
+            {/* Lifecycle Timeline */}
+            <div className="bg-wow-accent rounded-lg p-4">
+              <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Payment Lifecycle</h4>
+              <div className="space-y-3">
+                <LifecycleStep
+                  label="Created"
+                  actor={selectedPayment.admin_name}
+                  timestamp={selectedPayment.created_at}
+                  reached
+                  active={selectedPayment.status === 'pending'}
+                />
+                <LifecycleStep
+                  label="Sent"
+                  actor={selectedPayment.admin_name}
+                  timestamp={selectedPayment.sent_at}
+                  reached={!!selectedPayment.sent_at}
+                  active={selectedPayment.status === 'awaiting_confirmation'}
+                />
+                <LifecycleStep
+                  label="Confirmed"
+                  actor={selectedPayment.booster_name}
+                  timestamp={selectedPayment.confirmed_at}
+                  reached={selectedPayment.status === 'confirmed'}
+                  active={selectedPayment.status === 'confirmed'}
+                />
+              </div>
+              {selectedPayment.status === 'pending' && (
+                <p className="text-xs text-yellow-400 mt-3">Mark as Sent to proceed</p>
+              )}
+              {selectedPayment.status === 'awaiting_confirmation' && (
+                <p className="text-xs text-yellow-400 mt-3">Waiting for booster to confirm with code</p>
+              )}
+              {selectedPayment.status === 'confirmed' && (
+                <p className="text-xs text-green-400 mt-3">Payment complete</p>
+              )}
+              {(selectedPayment.status === 'cancelled' || selectedPayment.status === 'expired') && (
+                <p className="text-xs text-red-400 mt-3">Payment {selectedPayment.status}</p>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <DetailRow label="Booster" value={selectedPayment.booster_name} />
+              <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
+              <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
+            </div>
           </div>
         )}
       </SlidePanel>
@@ -971,8 +1009,8 @@ export default function BoosterPaysTab() {
               <ol className="text-sm text-gray-300 space-y-1 list-decimal list-inside">
                 <li>Trade the gold to the booster in-game</li>
                 <li>Share this code with them (whisper or trade note)</li>
+                <li>Click &quot;Payment Sent&quot; below to enable booster confirmation</li>
                 <li>Booster enters the code on their dashboard or Discord</li>
-                <li>Payment is marked complete when they confirm</li>
               </ol>
             </div>
           </div>
@@ -985,6 +1023,37 @@ export default function BoosterPaysTab() {
 // ---------------------------------------------------------------------------
 // Detail row helper
 // ---------------------------------------------------------------------------
+
+function LifecycleStep({
+  label,
+  actor,
+  timestamp,
+  reached,
+  active,
+}: {
+  label: string
+  actor?: string
+  timestamp?: string | null
+  reached: boolean
+  active: boolean
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className={`mt-0.5 h-3 w-3 rounded-full border-2 flex-shrink-0 ${
+        active ? 'border-green-400 bg-green-400' : reached ? 'border-green-400 bg-green-400/30' : 'border-gray-600 bg-transparent'
+      }`} />
+      <div className="flex-1 min-w-0">
+        <div className={`text-sm font-medium ${reached ? 'text-white' : 'text-gray-500'}`}>{label}</div>
+        {reached && timestamp && (
+          <div className="text-xs text-gray-400">
+            {formatDate(timestamp)}{actor ? ` by ${actor}` : ''}
+          </div>
+        )}
+        {!reached && <div className="text-xs text-gray-600">Pending</div>}
+      </div>
+    </div>
+  )
+}
 
 function DetailRow({
   label,

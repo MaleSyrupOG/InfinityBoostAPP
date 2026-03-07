@@ -213,27 +213,37 @@ export default function EarningsPage() {
             {myPaymentsData?.data?.pending?.map((payment: any) => (
               <div
                 key={payment.id}
-                className={`bg-wow-accent rounded-lg p-4 flex items-center justify-between ${
+                className={`bg-wow-accent rounded-lg p-4 ${
                   payment.status === 'awaiting_confirmation' ? 'border border-yellow-500/40' : ''
                 }`}
               >
-                <div>
+                <div className="flex items-center justify-between mb-2">
                   <div className={`font-bold text-lg ${
                     payment.status === 'awaiting_confirmation' ? 'text-yellow-400' : 'text-wow-gold'
                   }`}>
                     {payment.amount?.toLocaleString()}g
                   </div>
-                  <div className="text-sm text-gray-400">
-                    From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString()}
-                  </div>
+                  <span className={`px-3 py-1 rounded text-sm font-medium ${
+                    payment.status === 'awaiting_confirmation'
+                      ? 'bg-yellow-500/20 text-yellow-400 animate-pulse'
+                      : 'bg-blue-500/20 text-blue-400'
+                  }`}>
+                    {payment.status === 'awaiting_confirmation' ? 'Enter Code' : payment.status}
+                  </span>
                 </div>
-                <span className={`px-3 py-1 rounded text-sm font-medium ${
-                  payment.status === 'awaiting_confirmation'
-                    ? 'bg-yellow-500/20 text-yellow-400 animate-pulse'
-                    : 'bg-blue-500/20 text-blue-400'
-                }`}>
-                  {payment.status === 'awaiting_confirmation' ? 'Enter Code' : payment.status}
-                </span>
+                <div className="text-sm text-gray-400 mb-2">
+                  From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString()}
+                </div>
+                {/* Mini lifecycle indicator */}
+                <div className="flex items-center gap-1 text-xs">
+                  <span className="text-green-400">Initiated</span>
+                  <span className="text-gray-600">›</span>
+                  <span className={payment.sent_at ? 'text-green-400' : 'text-gray-600'}>
+                    Sent{payment.sent_at ? '' : ' (pending)'}
+                  </span>
+                  <span className="text-gray-600">›</span>
+                  <span className="text-gray-600">Confirmed</span>
+                </div>
               </div>
             ))}
           </div>
@@ -248,20 +258,28 @@ export default function EarningsPage() {
         ) : (myPaymentsData?.data?.confirmed?.length ?? 0) > 0 ? (
           <div className="space-y-2">
             {myPaymentsData?.data?.confirmed?.slice(0, 10).map((payment: any) => (
-              <div key={payment.id} className="flex items-center justify-between py-2 border-b border-gray-700">
-                <div className="flex items-center gap-3">
-                  <span className="text-green-400">+{payment.amount?.toLocaleString()}g</span>
-                  <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
-                </div>
-                <div className="text-right">
+              <div key={payment.id} className="py-3 border-b border-gray-700">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="text-green-400">+{payment.amount?.toLocaleString()}g</span>
+                    <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
+                  </div>
                   <div className="text-sm text-gray-400">
                     {payment.confirmed_at ? new Date(payment.confirmed_at).toLocaleDateString() : '-'}
                   </div>
-                  {payment.confirmed_at && (
-                    <div className="text-xs text-gray-500">
-                      {new Date(payment.confirmed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                  )}
+                </div>
+                {/* Compact lifecycle timestamps */}
+                <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
+                  <span>{new Date(payment.created_at).toLocaleDateString()}</span>
+                  <span className="text-gray-600">›</span>
+                  <span>{payment.sent_at ? new Date(payment.sent_at).toLocaleDateString() : '-'}</span>
+                  <span className="text-gray-600">›</span>
+                  <span className="text-green-500">
+                    {payment.confirmed_at
+                      ? new Date(payment.confirmed_at).toLocaleDateString() + ' ' +
+                        new Date(payment.confirmed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                      : '-'}
+                  </span>
                 </div>
               </div>
             ))}

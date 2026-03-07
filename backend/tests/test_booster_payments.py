@@ -258,6 +258,11 @@ async def test_confirm_transitions_and_links(
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    # Mark sent (required before confirm — enforced by 5.4 lifecycle)
+    sent_resp = await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    assert sent_resp.status_code == 200
 
     # Confirm
     confirm_resp = await booster_client.post(
@@ -340,7 +345,8 @@ async def test_cancel_confirmed_rejected(
     code = init_resp.json()["payment_code"]
     payment_id = init_resp.json()["id"]
 
-    # Confirm first
+    # Mark sent then confirm (lifecycle enforced by 5.4)
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
     await booster_client.post(
         "/booster-payments/confirm",
         json={"payment_code": code},
@@ -480,6 +486,10 @@ async def test_confirm_double_rejected(
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    # Mark sent (required before confirm)
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
 
     # First confirm succeeds
     resp1 = await booster_client.post(
@@ -494,7 +504,7 @@ async def test_confirm_double_rejected(
         json={"payment_code": code},
     )
     assert resp2.status_code == 400
-    assert "already confirmed" in resp2.json()["detail"].lower()
+    assert "confirmed" in resp2.json()["detail"].lower()
 
 
 async def test_my_payments_reflects_confirmed(
@@ -506,13 +516,16 @@ async def test_my_payments_reflects_confirmed(
     assert baseline_resp.status_code == 200
     baseline_earned = baseline_resp.json()["total_earned"]
 
-    # Initiate and confirm a payment
+    # Initiate, mark sent, and confirm a payment
     init_resp = await admin_client.post(
         "/booster-payments/initiate",
         json={"booster_id": str(booster_user.id), "amount": 18000},
     )
     assert init_resp.status_code == 200
     code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
 
     confirm_resp = await booster_client.post(
         "/booster-payments/confirm",
@@ -573,3 +586,174 @@ async def test_confirm_cancelled_rejected(
     )
     assert resp.status_code == 400
     assert "cancelled" in resp.json()["detail"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Story 5.4: Payment Status Lifecycle Tracking
+# ---------------------------------------------------------------------------
+
+
+async def test_lifecycle_pending_to_confirmed_rejected(
+    admin_client, booster_client, booster_user
+):
+    """Direct PENDING -> CONFIRMED is rejected (must mark-sent first)."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 11000},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+
+    # Try to confirm directly from PENDING (no mark-sent)
+    resp = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp.status_code == 400
+    assert "cannot be confirmed" in resp.json()["detail"].lower()
+
+
+async def test_lifecycle_full_flow(
+    admin_client, booster_client, booster_user, customer_user, test_service, db_session
+):
+    """Full lifecycle: PENDING -> mark-sent -> AWAITING_CONFIRMATION -> confirm -> CONFIRMED."""
+    order, ob = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id,
+        payout_amount=16000,
+    )
+    await db_session.commit()
+
+    # Initiate
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={
+            "booster_id": str(booster_user.id),
+            "amount": 16000,
+            "order_ids": [str(order.id)],
+        },
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    # Mark sent
+    sent_resp = await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    assert sent_resp.status_code == 200
+    assert sent_resp.json()["status"] == "awaiting_confirmation"
+
+    # Confirm
+    confirm_resp = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert confirm_resp.status_code == 200
+    assert confirm_resp.json()["orders_updated"] == 1
+
+    # Verify OrderBooster updated
+    await db_session.refresh(ob)
+    assert ob.payment_status == OrderPaymentStatus.PAID
+
+
+async def test_lifecycle_confirmed_terminal(
+    admin_client, booster_client, booster_user
+):
+    """CONFIRMED is a terminal state — cancel returns 400."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 5000},
+    )
+    payment_id = init_resp.json()["id"]
+    code = init_resp.json()["payment_code"]
+
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+
+    # Try to cancel confirmed payment
+    resp = await admin_client.post(f"/booster-payments/{payment_id}/cancel")
+    assert resp.status_code == 400
+
+
+async def test_lifecycle_expired_terminal(
+    admin_client, booster_client, booster_user, db_session
+):
+    """EXPIRED is a terminal state — confirm returns 400."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 3500},
+    )
+    code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    # Manually expire
+    result = await db_session.execute(
+        select(BoosterPayment).where(BoosterPayment.id == uuid.UUID(payment_id))
+    )
+    payment = result.scalar_one()
+    from datetime import timedelta
+    payment.expires_at = _utc_now_naive() - timedelta(hours=1)
+    await db_session.commit()
+
+    resp = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp.status_code == 400
+
+
+async def test_bot_confirm_rejects_pending(
+    admin_client, bot_client, booster_user
+):
+    """Bot confirm on PENDING payment (not marked sent) returns success=false."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 8500},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+
+    resp = await bot_client.post(
+        "/booster-payments/bot/confirm",
+        params={"discord_id": booster_user.discord_id, "payment_code": code},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["success"] is False
+
+
+async def test_lifecycle_timestamps_populated(
+    admin_client, booster_client, booster_user, db_session
+):
+    """After full lifecycle, all timestamps are populated correctly."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 6000},
+    )
+    payment_id = init_resp.json()["id"]
+    code = init_resp.json()["payment_code"]
+
+    # created_at is set at initiation
+    result = await db_session.execute(
+        select(BoosterPayment).where(BoosterPayment.id == uuid.UUID(payment_id))
+    )
+    payment = result.scalar_one()
+    assert payment.created_at is not None
+    assert payment.sent_at is None
+    assert payment.confirmed_at is None
+
+    # Mark sent
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    await db_session.refresh(payment)
+    assert payment.sent_at is not None
+    assert payment.confirmed_at is None
+
+    # Confirm
+    await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    await db_session.refresh(payment)
+    assert payment.confirmed_at is not None
+    assert payment.created_at <= payment.sent_at <= payment.confirmed_at

@@ -64,25 +64,43 @@ class BoosterPayment(Base):
             kwargs['expires_at'] = _utc_now_naive() + timedelta(hours=24)
         super().__init__(**kwargs)
 
+    # Valid status transitions — terminal states (CONFIRMED, CANCELLED, EXPIRED) have no outbound edges
+    _TRANSITIONS: dict[PaymentStatus, list[PaymentStatus]] = {
+        PaymentStatus.PENDING: [PaymentStatus.AWAITING_CONFIRMATION, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED],
+        PaymentStatus.AWAITING_CONFIRMATION: [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED],
+    }
+
     @property
     def is_expired(self) -> bool:
         """Check if the payment code has expired."""
-        return _utc_now_naive() > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED]
+        return _utc_now_naive() > self.expires_at and self.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]
+
+    def _validate_transition(self, target: PaymentStatus) -> None:
+        """Raise ValueError if the transition from current status to target is not allowed."""
+        allowed = self._TRANSITIONS.get(self.status, [])
+        if target not in allowed:
+            raise ValueError(
+                f"Cannot transition from {self.status.value} to {target.value}"
+            )
 
     def mark_as_sent(self):
-        """Mark payment as sent by admin."""
+        """Mark payment as sent by admin. Only valid from PENDING."""
+        self._validate_transition(PaymentStatus.AWAITING_CONFIRMATION)
         self.status = PaymentStatus.AWAITING_CONFIRMATION
         self.sent_at = _utc_now_naive()
 
     def confirm(self):
-        """Confirm payment received by booster."""
+        """Confirm payment received by booster. Only valid from AWAITING_CONFIRMATION."""
+        self._validate_transition(PaymentStatus.CONFIRMED)
         self.status = PaymentStatus.CONFIRMED
         self.confirmed_at = _utc_now_naive()
 
     def cancel(self):
-        """Cancel the payment."""
+        """Cancel the payment. Only valid from PENDING or AWAITING_CONFIRMATION."""
+        self._validate_transition(PaymentStatus.CANCELLED)
         self.status = PaymentStatus.CANCELLED
 
     def expire(self):
-        """Mark payment as expired."""
+        """Mark payment as expired. Only valid from PENDING or AWAITING_CONFIRMATION."""
+        self._validate_transition(PaymentStatus.EXPIRED)
         self.status = PaymentStatus.EXPIRED
