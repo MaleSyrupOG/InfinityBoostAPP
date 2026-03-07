@@ -105,7 +105,7 @@ development_status:
   # Epic 6: Advertiser Commission & Tier System
   epic-6: in-progress
   6-1-advertisers-create-orders-on-behalf-of-customers: done
-  6-2-auto-calculate-commissions-based-on-tier-rate: backlog
+  6-2-auto-calculate-commissions-based-on-tier-rate: review
   6-3-view-commission-pipeline-in-real-time: backlog
   6-4-tier-assignment-by-order-volume-with-dynamic-rates: backlog
   6-5-view-tier-progress-and-benefits: backlog

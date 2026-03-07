@@ -1550,25 +1550,35 @@ async def bot_get_advertiser_earnings(
     )
     completed_orders = completed_result.scalar() or 0
 
-    # Calculate earnings (30% of gold_paid on completed orders)
-    earnings_result = await db.execute(
-        select(func.sum(Order.gold_paid)).where(
+    # Calculate earnings using actual tier rate (basis points)
+    from app.services.commission_service import calculate_commission, get_rate_bp
+    current_rate_bp = get_rate_bp(user.advertiser_tier)
+
+    # Completed orders — use per-order snapshot if available, else current rate
+    completed_orders_result = await db.execute(
+        select(Order).where(
             Order.advertiser_id == user.id,
-            Order.status == OrderStatus.COMPLETED
+            Order.status == OrderStatus.COMPLETED,
         )
     )
-    total_gold = earnings_result.scalar() or 0
-    total_earnings = int(total_gold * 0.30)
+    total_earnings = 0
+    for o in completed_orders_result.scalars().all():
+        if o.advertiser_commission_rate_bp is not None:
+            total_earnings += calculate_commission(o.gold_paid, o.advertiser_commission_rate_bp)
+        elif o.commission_rate_at_completion is not None:
+            total_earnings += calculate_commission(o.gold_paid, int(o.commission_rate_at_completion * 10000))
+        else:
+            total_earnings += calculate_commission(o.gold_paid, current_rate_bp)
 
-    # Calculate pending earnings (orders in progress)
+    # Pending earnings — use current rate
     pending_result = await db.execute(
-        select(func.sum(Order.gold_paid)).where(
+        select(func.sum(Order.total_gold)).where(
             Order.advertiser_id == user.id,
             Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.ROLLING])
         )
     )
     pending_gold = pending_result.scalar() or 0
-    pending_earnings = int(pending_gold * 0.30)
+    pending_earnings = calculate_commission(pending_gold, current_rate_bp)
 
     # Get unpaid amount from AdvertiserPayment
     from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus

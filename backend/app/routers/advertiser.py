@@ -71,6 +71,7 @@ class AdvertiserEarningsResponse(BaseModel):
     unpaid: int
     current_tier: str
     current_rate: float
+    current_rate_display: str
     next_tier_threshold: int | None
     gold_to_next_tier: int | None
     progress_percentage: float
@@ -133,8 +134,10 @@ async def list_my_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
+    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
+
     current_rate = get_advertiser_rate(user.advertiser_tier)
-    current_rate_bp = int(current_rate * 10000)
+    current_rate_bp = get_rate_bp(user.advertiser_tier)
 
     order_responses = []
     for o in orders:
@@ -142,19 +145,19 @@ async def list_my_orders(
         if o.advertiser_commission_rate_bp is not None:
             rate_bp = o.advertiser_commission_rate_bp
             gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
-            cut = gold_base * rate_bp // 10000
+            cut = calculate_commission(gold_base, rate_bp)
             rate_float = rate_bp / 10000
         elif o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
             rate_float = o.commission_rate_at_completion
-            cut = int(o.gold_paid * rate_float)
             rate_bp = int(rate_float * 10000)
+            cut = calculate_commission(o.gold_paid, rate_bp)
         else:
             rate_float = current_rate
             rate_bp = current_rate_bp
             gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
-            cut = gold_base * rate_bp // 10000
+            cut = calculate_commission(gold_base, rate_bp)
 
-        rate_display = f"{rate_bp / 100:.2f}%"
+        rate_display = format_rate_display(rate_bp)
 
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
@@ -196,7 +199,10 @@ async def get_my_earnings(
     )
     orders = result.scalars().all()
 
+    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
+
     current_rate = get_advertiser_rate(user.advertiser_tier)
+    current_rate_bp = get_rate_bp(user.advertiser_tier)
 
     total_orders = len(orders)
     completed_orders = len([o for o in orders if o.status == OrderStatus.COMPLETED])
@@ -204,17 +210,21 @@ async def get_my_earnings(
     # Total gold generated (all orders)
     total_gold_generated = sum(o.total_gold for o in orders)
 
-    # Earnings from completed orders — use snapshot rate if available
+    # Earnings from completed orders — use bp snapshot, fall back to legacy float then current rate
     total_earnings = 0
     for o in orders:
         if o.status != OrderStatus.COMPLETED:
             continue
-        rate = o.commission_rate_at_completion if o.commission_rate_at_completion is not None else current_rate
-        total_earnings += int(o.gold_paid * rate)
+        if o.advertiser_commission_rate_bp is not None:
+            total_earnings += calculate_commission(o.gold_paid, o.advertiser_commission_rate_bp)
+        elif o.commission_rate_at_completion is not None:
+            total_earnings += calculate_commission(o.gold_paid, int(o.commission_rate_at_completion * 10000))
+        else:
+            total_earnings += calculate_commission(o.gold_paid, current_rate_bp)
 
-    # Pending earnings from in-progress orders — use current rate
+    # Pending earnings from in-progress orders — use current rate bp
     in_progress_orders = [o for o in orders if o.status in [OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED]]
-    pending_earnings = sum(int(o.total_gold * current_rate) for o in in_progress_orders)
+    pending_earnings = sum(calculate_commission(o.total_gold, current_rate_bp) for o in in_progress_orders)
 
     # Get confirmed payments
     payment_result = await db.execute(
@@ -252,6 +262,7 @@ async def get_my_earnings(
         unpaid=max(0, unpaid),
         current_tier=ADVERTISER_TIERS[user.advertiser_tier]["label"],
         current_rate=current_rate,
+        current_rate_display=format_rate_display(current_rate_bp),
         next_tier_threshold=next_threshold,
         gold_to_next_tier=gold_to_next,
         progress_percentage=round(progress_percentage, 1),

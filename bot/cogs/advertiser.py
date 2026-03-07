@@ -172,8 +172,10 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
         result = await self.cog.api.create_order(order_data)
 
         if result and "order_number" in result:
-            # Calculate advertiser cut
-            advertiser_cut = int(total_gold * 0.30)
+            # Get advertiser cut from earnings API (actual tier rate, not hardcoded)
+            earnings = await self.cog.api.get_advertiser_earnings(str(interaction.user.id))
+            ad_rate = earnings.get("current_rate", 0.25) if earnings else 0.25
+            advertiser_cut = int(total_gold * ad_rate)
 
             # Create payment ticket for the customer
             payment_channel = None
@@ -293,7 +295,7 @@ class Advertiser(commands.Cog):
                 "cancelled": "❌"
             }.get(order.get("status", ""), "⚪")
 
-            cut = int(order.get("gold_paid", 0) * 0.30)
+            cut = order.get("advertiser_cut", int(order.get("gold_paid", 0) * 0.25))
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
                 value=f"**{order.get('service_name', '[Custom]')[:50]}**\n"

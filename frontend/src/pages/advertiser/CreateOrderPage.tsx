@@ -40,8 +40,15 @@ function CreateOrderPage() {
     enabled: hasAccess,
   })
 
+  const { data: earningsData } = useQuery({
+    queryKey: ['advertiser-earnings'],
+    queryFn: () => advertiserApi.getEarnings(),
+    enabled: hasAccess,
+  })
+
   const services: Service[] = servicesData?.data || []
   const bundles: Bundle[] = bundlesData?.data?.bundles || []
+  const currentRate = earningsData?.data?.current_rate ?? 0.25
 
   const createOrderMutation = useMutation({
     mutationFn: advertiserApi.createOrder,
@@ -242,7 +249,7 @@ function CreateOrderPage() {
           </button>
           {createForm.total_gold > 0 && (
             <span className="ml-4 text-gray-400">
-              Your earnings: <span className="text-green-400 font-bold">{formatGold(Math.floor(createForm.total_gold * 0.30))}</span>
+              Your earnings: <span className="text-green-400 font-bold">{formatGold(Math.floor(createForm.total_gold * currentRate))}</span>
             </span>
           )}
         </div>

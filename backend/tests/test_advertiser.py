@@ -132,3 +132,34 @@ async def test_commission_rate_display(
     assert "%" in our_order["commission_rate_display"]
     # Bronze = 25.00%
     assert our_order["commission_rate_display"] == "25.00%"
+
+
+# ---------------------------------------------------------------------------
+# Story 6.2: Auto-Calculate Commissions Based on Tier Rate
+# ---------------------------------------------------------------------------
+
+
+async def test_earnings_uses_bp_math(
+    advertiser_client, test_service
+):
+    """Earnings endpoint uses basis-point math with current_rate_display."""
+    # Create an order (Bronze tier = 25%)
+    resp = await advertiser_client.post(
+        "/advertiser/orders",
+        json={
+            "customer_discord_id": "test_customer_earn_300001",
+            "service_id": str(test_service.id),
+            "character_name": "EarnChar",
+            "character_realm": "Silvermoon",
+            "faction": "alliance",
+            "region": "eu",
+            "total_gold": 40000,
+        },
+    )
+    assert resp.status_code == 200
+
+    earn_resp = await advertiser_client.get("/advertiser/earnings")
+    assert earn_resp.status_code == 200
+    body = earn_resp.json()
+    assert body["current_rate_display"] == "25.00%"
+    assert body["current_rate"] == 0.25
