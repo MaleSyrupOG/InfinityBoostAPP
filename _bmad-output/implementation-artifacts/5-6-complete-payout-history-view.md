@@ -1,6 +1,6 @@
 # Story 5.6: Complete Payout History View
 
-Status: review
+Status: done
 Created: 2026-03-07
 Epic: 5 — Payment & Payout Management (final story)
 Priority: Medium (completes Epic 5)
@@ -214,6 +214,7 @@ No debug issues encountered.
 ### Change Log
 
 - 2026-03-07: Story 5.6 implementation complete — paginated payout history endpoint, search/filter, summary stats, enhanced EarningsPage UI, 5 new integration tests
+- 2026-03-07: Code review fixes — SQL-level aggregation for summary stats (func.sum/func.count), invalidate my-history on confirm, extracted HISTORY_PAGE_SIZE constant
 
 ### File List
 

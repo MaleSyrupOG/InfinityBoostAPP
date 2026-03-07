@@ -728,16 +728,36 @@ async def get_my_history(
             p.expire()
     await db.flush()
 
-    # Summary stats (always unfiltered — reflects all booster's payments)
-    all_payments_result = await db.execute(
-        select(BoosterPayment).where(BoosterPayment.booster_id == user.id)
+    # Summary stats via SQL aggregation (always unfiltered)
+    pending_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
+
+    confirmed_agg = await db.execute(
+        select(
+            func.coalesce(func.sum(BoosterPayment.amount), 0),
+            func.count(),
+        ).where(
+            BoosterPayment.booster_id == user.id,
+            BoosterPayment.status == PaymentStatus.CONFIRMED,
+        )
     )
-    all_payments = all_payments_result.scalars().all()
+    confirmed_gold, confirmed_count = confirmed_agg.one()
+
+    pending_agg = await db.execute(
+        select(
+            func.coalesce(func.sum(BoosterPayment.amount), 0),
+            func.count(),
+        ).where(
+            BoosterPayment.booster_id == user.id,
+            BoosterPayment.status.in_(pending_statuses),
+        )
+    )
+    pending_gold, pending_count = pending_agg.one()
+
     summary = PaymentSummary(
-        total_confirmed_gold=sum(p.amount for p in all_payments if p.status == PaymentStatus.CONFIRMED),
-        total_pending_gold=sum(p.amount for p in all_payments if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
-        confirmed_count=sum(1 for p in all_payments if p.status == PaymentStatus.CONFIRMED),
-        pending_count=sum(1 for p in all_payments if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
+        total_confirmed_gold=int(confirmed_gold),
+        total_pending_gold=int(pending_gold),
+        confirmed_count=confirmed_count,
+        pending_count=pending_count,
     )
 
     # Build filtered query

@@ -6,6 +6,8 @@ import type { EarningsEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 
+const HISTORY_PAGE_SIZE = 20
+
 function formatGold(amount: number): string {
   return amount.toLocaleString() + 'g'
 }
@@ -58,6 +60,7 @@ export default function EarningsPage() {
       setConfirmedAmount(response?.data?.amount ?? null)
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
       queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
+      queryClient.invalidateQueries({ queryKey: ['my-history'] })
     },
   })
 
@@ -76,7 +79,7 @@ export default function EarningsPage() {
     queryKey: ['my-history', historyPage, historySearch, historyFromDate, historyToDate],
     queryFn: () => boosterPaymentsApi.getMyHistory({
       page: historyPage,
-      page_size: 20,
+      page_size: HISTORY_PAGE_SIZE,
       search: historySearch || undefined,
       from_date: historyFromDate || undefined,
       to_date: historyToDate || undefined,
@@ -86,7 +89,7 @@ export default function EarningsPage() {
   })
 
   const history = historyData?.data
-  const totalPages = history ? Math.ceil(history.total / 20) : 0
+  const totalPages = history ? Math.ceil(history.total / HISTORY_PAGE_SIZE) : 0
 
   const earnings = earningsData?.data
 
