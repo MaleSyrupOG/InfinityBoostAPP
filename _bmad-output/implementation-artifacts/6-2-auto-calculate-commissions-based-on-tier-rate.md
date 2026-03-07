@@ -1,6 +1,6 @@
 # Story 6.2: Auto-Calculate Commissions Based on Tier Rate
 
-Status: review
+Status: done
 Created: 2026-03-07
 Epic: 6 — Advertiser Commission & Tier System
 Priority: High (blocks 6.3 commission pipeline view)

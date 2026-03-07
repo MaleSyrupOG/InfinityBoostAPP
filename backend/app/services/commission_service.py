@@ -1,7 +1,8 @@
-"""Pure commission calculation functions.
+"""Commission calculation functions.
 
-No database access, no side effects, no app-level imports.
-All commission math uses integer basis points with floor division.
+calculate_commission() and format_rate_display() are pure functions with no
+app imports. get_rate_bp() is a bridge helper that imports from app.models.marketing
+to convert tier float rates to integer basis points.
 """
 
 

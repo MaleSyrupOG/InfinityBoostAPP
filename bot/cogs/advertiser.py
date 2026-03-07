@@ -295,7 +295,7 @@ class Advertiser(commands.Cog):
                 "cancelled": "❌"
             }.get(order.get("status", ""), "⚪")
 
-            cut = order.get("advertiser_cut", int(order.get("gold_paid", 0) * 0.25))
+            cut = order.get("advertiser_cut", 0)
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
                 value=f"**{order.get('service_name', '[Custom]')[:50]}**\n"
