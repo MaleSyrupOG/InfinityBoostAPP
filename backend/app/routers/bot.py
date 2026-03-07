@@ -209,8 +209,10 @@ async def create_bot_order(
         commission_rate_bp = int(rate * 10000)
 
     # Create order
+    from app.utils.code_generation import generate_payment_code as _gen_code
     order = Order(
         order_number=order_number,
+        verification_code=_gen_code(),
         customer_id=user.id,
         service_id=service.id if service else None,
         advertiser_id=advertiser.id if advertiser else None,

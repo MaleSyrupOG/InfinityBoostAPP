@@ -1,6 +1,6 @@
 # Story 6.1: Advertisers Create Orders on Behalf of Customers
 
-Status: review
+Status: done
 Created: 2026-03-07
 Epic: 6 — Advertiser Commission & Tier System
 Priority: High (blocks 6.2 commission calculation and 6.3 pipeline view)
@@ -209,6 +209,7 @@ No debug issues encountered.
 ### Change Log
 
 - 2026-03-07: Story 6.1 implementation complete — basis-point commission snapshot at order creation, migration 023, updated listing calculation, 4 new tests
+- 2026-03-07: Code review fixes — fixed missing verification_code in bot.py create_bot_order (pre-existing bug), strengthened non-advertiser test assertion, removed debug message
 
 ### File List
 

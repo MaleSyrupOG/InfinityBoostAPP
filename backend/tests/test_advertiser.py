@@ -36,7 +36,7 @@ async def test_advertiser_order_snapshots_bp(
             "total_gold": 50000,
         },
     )
-    assert resp.status_code == 200, f"Failed: {resp.text}"
+    assert resp.status_code == 200
     body = resp.json()
     assert "order_number" in body
 
@@ -69,14 +69,13 @@ async def test_non_advertiser_order_no_bp(
             "total_gold": 30000,
         },
     )
-    # Customer order creation may or may not exist as endpoint — check DB directly
-    # If endpoint doesn't work, verify via DB query on any non-advertiser order
+    # Verify non-advertiser orders have no commission rate snapshot
     result = await db_session.execute(
         select(Order).where(Order.advertiser_id.is_(None)).limit(1)
     )
     order = result.scalar_one_or_none()
-    if order:
-        assert order.advertiser_commission_rate_bp is None
+    assert order is not None, "Expected at least one non-advertiser order in test DB"
+    assert order.advertiser_commission_rate_bp is None
 
 
 async def test_order_listing_commission_bp(
