@@ -45,7 +45,7 @@ export default function EarningsPage() {
   })
 
   // Fetch my payments (existing payment confirmation flow)
-  const { data: myPaymentsData, isLoading: paymentsLoading } = useQuery({
+  const { data: myPaymentsData } = useQuery({
     queryKey: ['my-payments'],
     queryFn: () => boosterPaymentsApi.getMyPayments(),
     enabled,
