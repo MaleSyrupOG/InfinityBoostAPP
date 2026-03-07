@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.services.auth import get_current_user, get_admin_user
 from app.services.audit_service import log_audit_event
-from app.models.audit import AuditAction
+from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
 from app.models.order import Order, OrderBooster, OrderBoosterStatus, PaymentStatus as OrderPaymentStatus
@@ -111,7 +111,7 @@ class ConfirmPaymentRequest(BaseModel):
 class FlagPaymentRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    reason: str = Field(max_length=500)
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class PaymentListResponse(BaseModel):
@@ -804,6 +804,18 @@ async def flag_payment_amount(
             status_code=400,
             detail=f"Can only flag payments in awaiting_confirmation status, current: {payment.status.value}"
         )
+
+    # Prevent double-flagging: check if already flagged
+    existing_flag = await db.execute(
+        select(func.count()).select_from(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.PAYOUT_AMOUNT_FLAGGED,
+                AuditLog.resource_id == str(payment.id),
+            ).subquery()
+        )
+    )
+    if (existing_flag.scalar() or 0) > 0:
+        raise HTTPException(status_code=400, detail="Payment has already been flagged")
 
     await log_audit_event(
         db=db,

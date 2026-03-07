@@ -526,53 +526,56 @@ async def stale_payment_monitoring_task():
                 stale_payments = result.scalars().all()
 
                 for payment in stale_payments:
-                    # Dedup: skip if already alerted in last 24h
-                    dedup_cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
-                    existing = await db.execute(
-                        select(AuditLog).where(
-                            AuditLog.action == AuditAction.PAYOUT_STALE_ALERT,
-                            AuditLog.resource_id == str(payment.id),
-                            AuditLog.created_at > dedup_cutoff,
-                        )
-                    )
-                    if existing.scalar_one_or_none():
-                        continue
-
-                    hours_stale = (datetime.now(timezone.utc).replace(tzinfo=None) - payment.sent_at).total_seconds() / 3600
-
-                    await log_audit_event(
-                        db=db,
-                        action=AuditAction.PAYOUT_STALE_ALERT,
-                        user=payment.admin,
-                        resource_type="booster_payment",
-                        resource_id=str(payment.id),
-                        details={
-                            "amount": payment.amount,
-                            "hours_stale": round(hours_stale, 1),
-                            "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
-                        },
-                    )
-                    await db.commit()
-
-                    # Send webhook to bot
                     try:
-                        bot_url = settings.bot_webhook_url or "http://bot:8080"
-                        async with httpx.AsyncClient() as client:
-                            await client.post(
-                                f"{bot_url}/webhook/payment-stale",
-                                json={
-                                    "booster_discord_id": payment.booster.discord_id if payment.booster else "",
-                                    "admin_discord_id": payment.admin.discord_id if payment.admin else "",
-                                    "amount": payment.amount,
-                                    "payment_code": payment.payment_code,
-                                    "hours_stale": round(hours_stale, 1),
-                                    "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
-                                },
-                                headers={"X-Bot-Key": settings.bot_api_key},
-                                timeout=10.0,
+                        # Dedup: skip if already alerted in last 24h
+                        dedup_cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=24)
+                        existing = await db.execute(
+                            select(AuditLog).where(
+                                AuditLog.action == AuditAction.PAYOUT_STALE_ALERT,
+                                AuditLog.resource_id == str(payment.id),
+                                AuditLog.created_at > dedup_cutoff,
                             )
+                        )
+                        if existing.scalar_one_or_none():
+                            continue
+
+                        hours_stale = (datetime.now(timezone.utc).replace(tzinfo=None) - payment.sent_at).total_seconds() / 3600
+
+                        await log_audit_event(
+                            db=db,
+                            action=AuditAction.PAYOUT_STALE_ALERT,
+                            user=payment.admin,
+                            resource_type="booster_payment",
+                            resource_id=str(payment.id),
+                            details={
+                                "amount": payment.amount,
+                                "hours_stale": round(hours_stale, 1),
+                                "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
+                            },
+                        )
+                        await db.commit()
+
+                        # Send webhook to bot
+                        try:
+                            bot_url = settings.bot_webhook_url or "http://bot:8080"
+                            async with httpx.AsyncClient() as client:
+                                await client.post(
+                                    f"{bot_url}/webhook/payment-stale",
+                                    json={
+                                        "booster_discord_id": payment.booster.discord_id if payment.booster else "",
+                                        "admin_discord_id": payment.admin.discord_id if payment.admin else "",
+                                        "amount": payment.amount,
+                                        "payment_code": payment.payment_code,
+                                        "hours_stale": round(hours_stale, 1),
+                                        "booster_name": payment.booster.discord_username if payment.booster else "Unknown",
+                                    },
+                                    headers={"X-Bot-Key": settings.bot_api_key},
+                                    timeout=10.0,
+                                )
+                        except Exception as e:
+                            audit_logger.warning("[STALE] Failed to send payment stale webhook: %s", e)
                     except Exception as e:
-                        audit_logger.warning("[STALE] Failed to send payment stale webhook: %s", e)
+                        audit_logger.warning("[STALE] Error processing payment %s: %s", payment.id, e)
 
         except asyncio.CancelledError:
             raise

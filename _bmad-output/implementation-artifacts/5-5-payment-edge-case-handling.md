@@ -1,6 +1,6 @@
 # Story 5.5: Payment Edge Case Handling
 
-Status: review
+Status: done
 Created: 2026-03-07
 Epic: 5 — Payment & Payout Management
 Priority: Medium (enhances 5.4 lifecycle with monitoring and dispute handling)
@@ -274,6 +274,7 @@ No debug issues encountered.
 ### Change Log
 
 - 2026-03-07: Story 5.5 implementation complete — stale payment monitoring background task, flag-amount endpoint with admin notifications, EarningsPage flag UI, 5 new integration tests
+- 2026-03-07: Code review fixes — per-payment error isolation in stale monitoring loop, min_length=1 on flag reason, double-flag prevention via audit log dedup, added AuditLog import
 
 ### File List
 
