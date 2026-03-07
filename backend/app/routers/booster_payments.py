@@ -717,6 +717,33 @@ async def notify_bot_payment_confirmed(
         logger.warning("Failed to notify bot of payment confirmation %s: %s", payment_code, e)
 
 
+async def notify_bot_payment_confirmed_admin(
+    admin_discord_id: str,
+    booster_name: str,
+    amount: int,
+    payment_code: str,
+    orders_updated: int,
+):
+    """Notify the initiating admin via bot DM that a booster confirmed payout receipt."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/payout-confirmed-admin",
+                json={
+                    "admin_discord_id": admin_discord_id,
+                    "booster_name": booster_name,
+                    "amount": amount,
+                    "payment_code": payment_code,
+                    "orders_updated": orders_updated,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0,
+            )
+            logger.info("Notified admin of payment confirmation: %s", payment_code)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to notify admin of payment confirmation %s: %s", payment_code, e)
+
+
 @router.post("/confirm", response_model=dict)
 async def confirm_payment(
     data: ConfirmPaymentRequest,
@@ -758,7 +785,8 @@ async def confirm_payment(
         await db.commit()
         raise HTTPException(status_code=400, detail="Payment code has expired")
 
-    # Confirm the payment
+    # Confirm the payment — accepts PENDING or AWAITING_CONFIRMATION
+    # (mark-sent is an optional admin tracking step, not a prerequisite for booster confirmation)
     payment.confirm()
 
     # Parse order_ids and create PAYOUT transactions + update OrderBooster.payment_status
@@ -767,9 +795,12 @@ async def confirm_payment(
         try:
             order_id_list = json.loads(payment.order_ids)
             if order_id_list:
-                amount_per_order = payment.amount // len(order_id_list)
+                base_amount = payment.amount // len(order_id_list)
+                remainder = payment.amount % len(order_id_list)
 
-                for order_id in order_id_list:
+                for i, order_id in enumerate(order_id_list):
+                    per_order_amount = base_amount + (1 if i < remainder else 0)
+
                     order_result = await db.execute(
                         select(Order).where(Order.id == UUID(order_id))
                     )
@@ -780,7 +811,7 @@ async def confirm_payment(
 
                         transaction = Transaction(
                             order_id=order.id,
-                            gold_amount=amount_per_order,
+                            gold_amount=per_order_amount,
                             type=TransactionType.PAYOUT,
                             payment_method=PaymentMethod.TRADE,
                             character_received="Booster Payout",
@@ -805,9 +836,23 @@ async def confirm_payment(
         except (json.JSONDecodeError, ValueError) as e:
             logger.warning("Error parsing order_ids for payment: %s", e)
 
+    # Audit log
+    await log_audit_event(
+        db=db,
+        action=AuditAction.PAYOUT_CONFIRMED,
+        user=user,
+        resource_type="booster_payment",
+        resource_id=str(payment.id),
+        details={
+            "amount": payment.amount,
+            "orders_updated": len(order_numbers),
+            "payment_code": payment.payment_code,
+        },
+    )
+
     await db.commit()
 
-    # Notify bot about payment confirmation
+    # Notify bot about payment confirmation (booster DM)
     if user.discord_id:
         background_tasks.add_task(
             notify_bot_payment_confirmed,
@@ -815,6 +860,17 @@ async def confirm_payment(
             payment.amount,
             order_numbers,
             payment.payment_code
+        )
+
+    # Notify the initiating admin that booster confirmed
+    if payment.admin and payment.admin.discord_id:
+        background_tasks.add_task(
+            notify_bot_payment_confirmed_admin,
+            payment.admin.discord_id,
+            user.discord_username or "Unknown Booster",
+            payment.amount,
+            payment.payment_code,
+            len(order_numbers),
         )
 
     return {
@@ -831,6 +887,7 @@ async def confirm_payment(
 async def bot_confirm_payment(
     discord_id: str,
     payment_code: str,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
@@ -850,9 +907,11 @@ async def bot_confirm_payment(
     # Normalize code
     code = payment_code.strip().upper()
 
-    # Find payment
+    # Find payment with admin relationship for notification
     result = await db.execute(
-        select(BoosterPayment).where(BoosterPayment.payment_code == code)
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.admin))
+        .where(BoosterPayment.payment_code == code)
     )
     payment = result.scalar_one_or_none()
 
@@ -882,9 +941,12 @@ async def bot_confirm_payment(
         try:
             order_id_list = json.loads(payment.order_ids)
             if order_id_list:
-                amount_per_order = payment.amount // len(order_id_list)
+                base_amount = payment.amount // len(order_id_list)
+                remainder = payment.amount % len(order_id_list)
 
-                for order_id in order_id_list:
+                for i, order_id in enumerate(order_id_list):
+                    per_order_amount = base_amount + (1 if i < remainder else 0)
+
                     order_result = await db.execute(
                         select(Order).where(Order.id == UUID(order_id))
                     )
@@ -894,7 +956,7 @@ async def bot_confirm_payment(
                         order_numbers.append(order.order_number)
                         transaction = Transaction(
                             order_id=order.id,
-                            gold_amount=amount_per_order,
+                            gold_amount=per_order_amount,
                             type=TransactionType.PAYOUT,
                             payment_method=PaymentMethod.TRADE,
                             character_received="Booster Payout",
@@ -919,7 +981,33 @@ async def bot_confirm_payment(
         except (json.JSONDecodeError, ValueError) as e:
             logger.warning("Error parsing order_ids for payment: %s", e)
 
+    # Audit log (use the resolved user for actor, since bot endpoint has no JWT user)
+    await log_audit_event(
+        db=db,
+        action=AuditAction.PAYOUT_CONFIRMED,
+        user=user,
+        resource_type="booster_payment",
+        resource_id=str(payment.id),
+        details={
+            "amount": payment.amount,
+            "orders_updated": len(order_numbers),
+            "payment_code": payment.payment_code,
+            "via": "discord_bot",
+        },
+    )
+
     await db.commit()
+
+    # Notify the initiating admin that booster confirmed (no booster DM — bot-originated)
+    if payment.admin and payment.admin.discord_id:
+        background_tasks.add_task(
+            notify_bot_payment_confirmed_admin,
+            payment.admin.discord_id,
+            user.discord_username or "Unknown Booster",
+            payment.amount,
+            payment.payment_code,
+            len(order_numbers),
+        )
 
     return {
         "success": True,

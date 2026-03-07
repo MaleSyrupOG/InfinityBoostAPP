@@ -14,6 +14,7 @@ export default function EarningsPage() {
   const { isAuthenticated, user } = useAuth()
   const queryClient = useQueryClient()
   const [paymentCode, setPaymentCode] = useState('')
+  const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null)
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
 
@@ -36,8 +37,9 @@ export default function EarningsPage() {
   // Confirm payment mutation
   const confirmPaymentMutation = useMutation({
     mutationFn: (code: string) => boosterPaymentsApi.confirm(code),
-    onSuccess: () => {
+    onSuccess: (response) => {
       setPaymentCode('')
+      setConfirmedAmount(response?.data?.amount ?? null)
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
       queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
     },
@@ -173,8 +175,10 @@ export default function EarningsPage() {
         )}
 
         {confirmPaymentMutation.isSuccess && (
-          <div className="mt-3 text-green-400 text-sm">
-            Payment confirmed successfully!
+          <div className="mt-3 bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-green-400 text-sm">
+            {confirmedAmount
+              ? `Payment of ${confirmedAmount.toLocaleString()}g confirmed! Your earnings have been updated.`
+              : 'Payment confirmed successfully!'}
           </div>
         )}
       </div>
@@ -207,16 +211,25 @@ export default function EarningsPage() {
           <h3 className="text-lg font-bold mb-4 text-yellow-400">Pending Payments</h3>
           <div className="space-y-3">
             {myPaymentsData?.data?.pending?.map((payment: any) => (
-              <div key={payment.id} className="bg-wow-accent rounded-lg p-4 flex items-center justify-between">
+              <div
+                key={payment.id}
+                className={`bg-wow-accent rounded-lg p-4 flex items-center justify-between ${
+                  payment.status === 'awaiting_confirmation' ? 'border border-yellow-500/40' : ''
+                }`}
+              >
                 <div>
-                  <div className="text-wow-gold font-bold text-lg">{payment.amount?.toLocaleString()}g</div>
+                  <div className={`font-bold text-lg ${
+                    payment.status === 'awaiting_confirmation' ? 'text-yellow-400' : 'text-wow-gold'
+                  }`}>
+                    {payment.amount?.toLocaleString()}g
+                  </div>
                   <div className="text-sm text-gray-400">
                     From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString()}
                   </div>
                 </div>
-                <span className={`px-3 py-1 rounded text-sm ${
+                <span className={`px-3 py-1 rounded text-sm font-medium ${
                   payment.status === 'awaiting_confirmation'
-                    ? 'bg-yellow-500/20 text-yellow-400'
+                    ? 'bg-yellow-500/20 text-yellow-400 animate-pulse'
                     : 'bg-blue-500/20 text-blue-400'
                 }`}>
                   {payment.status === 'awaiting_confirmation' ? 'Enter Code' : payment.status}
@@ -240,9 +253,16 @@ export default function EarningsPage() {
                   <span className="text-green-400">+{payment.amount?.toLocaleString()}g</span>
                   <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
                 </div>
-                <span className="text-sm text-gray-400">
-                  {payment.confirmed_at ? new Date(payment.confirmed_at).toLocaleDateString() : '-'}
-                </span>
+                <div className="text-right">
+                  <div className="text-sm text-gray-400">
+                    {payment.confirmed_at ? new Date(payment.confirmed_at).toLocaleDateString() : '-'}
+                  </div>
+                  {payment.confirmed_at && (
+                    <div className="text-xs text-gray-500">
+                      {new Date(payment.confirmed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  )}
+                </div>
               </div>
             ))}
           </div>

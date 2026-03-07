@@ -3,6 +3,7 @@ from discord.ext import commands
 import asyncio
 import logging
 import os
+import secrets
 from aiohttp import web
 from config import Config
 from api_client import BackendAPIClient
@@ -1408,8 +1409,8 @@ async def handle_dispute_resolved(request):
 async def handle_payment_initiated(request):
     """Handle payment initiation webhook from backend - sends DM to booster with payout details and verification code."""
     try:
-        api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        api_key = request.headers.get("X-Bot-Key", "")
+        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1460,9 +1461,8 @@ async def handle_payment_initiated(request):
 async def handle_payment_confirmed(request):
     """Handle payment confirmation webhook from backend - notifies booster of confirmed payment."""
     try:
-        # Verify API key
-        api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        api_key = request.headers.get("X-Bot-Key", "")
+        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1511,8 +1511,8 @@ async def handle_payment_confirmed(request):
 async def handle_payout_confirmed_admin(request):
     """Handle payout confirmation admin notification - notifies admin that booster confirmed receipt."""
     try:
-        api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        api_key = request.headers.get("X-Bot-Key", "")
+        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()

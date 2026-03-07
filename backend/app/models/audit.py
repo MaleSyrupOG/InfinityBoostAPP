@@ -83,6 +83,7 @@ class AuditAction(str, enum.Enum):
     PAYOUT_INITIATED = "payout_initiated"
     PAYOUT_SENT = "payout_sent"
     PAYOUT_CANCELLED = "payout_cancelled"
+    PAYOUT_CONFIRMED = "payout_confirmed"
 
 
 class AuditLog(Base):

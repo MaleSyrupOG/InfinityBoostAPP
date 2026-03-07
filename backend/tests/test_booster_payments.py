@@ -442,3 +442,134 @@ async def test_admin_only_access_bulk(customer_client, booster_client, booster_u
 
     resp2 = await booster_client.post("/booster-payments/initiate-bulk", json=payload)
     assert resp2.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Story 5.3: Booster Confirm Payout Receipt
+# ---------------------------------------------------------------------------
+
+
+async def test_confirm_ownership_guard(
+    admin_client, booster_client, booster2_client, booster_user
+):
+    """Booster A cannot confirm booster B's payment code — returns 403."""
+    # Create payment for booster A
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 15000},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+
+    # Booster B tries to confirm booster A's code
+    resp = await booster2_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp.status_code == 403
+    assert "not for you" in resp.json()["detail"].lower()
+
+
+async def test_confirm_double_rejected(
+    admin_client, booster_client, booster_user
+):
+    """Second confirmation of the same code returns 400 'already confirmed'."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 12000},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+
+    # First confirm succeeds
+    resp1 = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp1.status_code == 200
+
+    # Second confirm fails
+    resp2 = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp2.status_code == 400
+    assert "already confirmed" in resp2.json()["detail"].lower()
+
+
+async def test_my_payments_reflects_confirmed(
+    admin_client, booster_client, booster_user
+):
+    """After confirming, GET /my-payments shows payment in confirmed list with updated total_earned."""
+    # Get baseline total_earned
+    baseline_resp = await booster_client.get("/booster-payments/my-payments")
+    assert baseline_resp.status_code == 200
+    baseline_earned = baseline_resp.json()["total_earned"]
+
+    # Initiate and confirm a payment
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 18000},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+
+    confirm_resp = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert confirm_resp.status_code == 200
+
+    # Check my-payments reflects the confirmed payment
+    resp = await booster_client.get("/booster-payments/my-payments")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_earned"] >= baseline_earned + 18000
+
+    # Verify the payment appears in confirmed list
+    confirmed_amounts = [p["amount"] for p in body["confirmed"]]
+    assert 18000 in confirmed_amounts
+
+
+async def test_my_payments_pending_before_confirm(
+    admin_client, booster_client, booster_user
+):
+    """Before confirming, initiated payment appears in pending list."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 9500},
+    )
+    assert init_resp.status_code == 200
+
+    resp = await booster_client.get("/booster-payments/my-payments")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    # Find our payment in pending
+    pending_amounts = [p["amount"] for p in body["pending"]]
+    assert 9500 in pending_amounts
+
+
+async def test_confirm_cancelled_rejected(
+    admin_client, booster_client, booster_user
+):
+    """Confirming a cancelled payment returns 400."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 7500},
+    )
+    assert init_resp.status_code == 200
+    code = init_resp.json()["payment_code"]
+    payment_id = init_resp.json()["id"]
+
+    # Cancel the payment
+    cancel_resp = await admin_client.post(f"/booster-payments/{payment_id}/cancel")
+    assert cancel_resp.status_code == 200
+
+    # Try to confirm cancelled payment
+    resp = await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+    assert resp.status_code == 400
+    assert "cancelled" in resp.json()["detail"].lower()
