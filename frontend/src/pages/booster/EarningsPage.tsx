@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { boosterPaymentsApi, ordersApi } from '../../services/api'
@@ -17,8 +17,22 @@ export default function EarningsPage() {
   const [confirmedAmount, setConfirmedAmount] = useState<number | null>(null)
   const [flaggingPaymentId, setFlaggingPaymentId] = useState<string | null>(null)
   const [flagReason, setFlagReason] = useState('')
+  const [historyPage, setHistoryPage] = useState(1)
+  const [historySearch, setHistorySearch] = useState('')
+  const [historySearchInput, setHistorySearchInput] = useState('')
+  const [historyFromDate, setHistoryFromDate] = useState('')
+  const [historyToDate, setHistoryToDate] = useState('')
 
   const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+
+  // Debounce search input (300ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setHistorySearch(historySearchInput)
+      setHistoryPage(1)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [historySearchInput])
 
   // Fetch per-order earnings aggregation (Story 3.6)
   const { data: earningsData, isLoading: earningsLoading, isError: earningsError } = useQuery({
@@ -56,6 +70,23 @@ export default function EarningsPage() {
       queryClient.invalidateQueries({ queryKey: ['my-payments'] })
     },
   })
+
+  // Fetch paginated payment history
+  const { data: historyData, isLoading: historyLoading } = useQuery({
+    queryKey: ['my-history', historyPage, historySearch, historyFromDate, historyToDate],
+    queryFn: () => boosterPaymentsApi.getMyHistory({
+      page: historyPage,
+      page_size: 20,
+      search: historySearch || undefined,
+      from_date: historyFromDate || undefined,
+      to_date: historyToDate || undefined,
+    }),
+    enabled,
+    placeholderData: (prev: any) => prev,
+  })
+
+  const history = historyData?.data
+  const totalPages = history ? Math.ceil(history.total / 20) : 0
 
   const earnings = earningsData?.data
 
@@ -195,25 +226,31 @@ export default function EarningsPage() {
         )}
       </div>
 
-      {/* Payment Summary (existing) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="card p-6 text-center">
-          <div className="text-3xl font-bold text-green-400">
-            {myPaymentsData?.data?.total_earned?.toLocaleString() || 0}g
+      {/* Payment Summary (from history endpoint) */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="card p-4 text-center">
+          <div className="text-2xl font-bold text-green-400">
+            {formatGold(history?.summary?.total_confirmed_gold ?? 0)}
           </div>
-          <div className="text-gray-400 mt-1">Total Earned</div>
+          <div className="text-gray-400 text-sm mt-1">Confirmed Gold</div>
         </div>
-        <div className="card p-6 text-center">
-          <div className="text-3xl font-bold text-yellow-400">
-            {myPaymentsData?.data?.pending?.length || 0}
+        <div className="card p-4 text-center">
+          <div className="text-2xl font-bold text-yellow-400">
+            {formatGold(history?.summary?.total_pending_gold ?? 0)}
           </div>
-          <div className="text-gray-400 mt-1">Pending Payments</div>
+          <div className="text-gray-400 text-sm mt-1">Pending Gold</div>
         </div>
-        <div className="card p-6 text-center">
-          <div className="text-3xl font-bold text-blue-400">
-            {myPaymentsData?.data?.confirmed?.length || 0}
+        <div className="card p-4 text-center">
+          <div className="text-2xl font-bold text-blue-400">
+            {history?.summary?.confirmed_count ?? 0}
           </div>
-          <div className="text-gray-400 mt-1">Confirmed</div>
+          <div className="text-gray-400 text-sm mt-1">Completed Payouts</div>
+        </div>
+        <div className="card p-4 text-center">
+          <div className="text-2xl font-bold text-orange-400">
+            {history?.summary?.pending_count ?? 0}
+          </div>
+          <div className="text-gray-400 text-sm mt-1">Pending Payouts</div>
         </div>
       </div>
 
@@ -311,40 +348,105 @@ export default function EarningsPage() {
         </div>
       )}
 
-      {/* Confirmed Payments (existing) */}
+      {/* Full Payment History */}
       <div className="card p-6">
         <h3 className="text-lg font-bold mb-4 text-green-400">Payment History</h3>
-        {paymentsLoading ? (
+
+        {/* Search and date filters */}
+        <div className="flex flex-col sm:flex-row gap-3 mb-4">
+          <input
+            type="text"
+            value={historySearchInput}
+            onChange={(e) => setHistorySearchInput(e.target.value.toUpperCase())}
+            placeholder="Search by code (PAY-...)"
+            className="flex-1 bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm font-mono"
+          />
+          <input
+            type="date"
+            value={historyFromDate}
+            onChange={(e) => { setHistoryFromDate(e.target.value); setHistoryPage(1) }}
+            className="bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm"
+          />
+          <input
+            type="date"
+            value={historyToDate}
+            onChange={(e) => { setHistoryToDate(e.target.value); setHistoryPage(1) }}
+            className="bg-wow-accent border border-gray-600 rounded px-3 py-2 text-sm"
+          />
+          {(historySearchInput || historyFromDate || historyToDate) && (
+            <button
+              onClick={() => { setHistorySearchInput(''); setHistoryFromDate(''); setHistoryToDate(''); setHistoryPage(1) }}
+              className="text-sm text-gray-400 hover:text-white px-3 py-2"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {historyLoading && !history ? (
           <div className="text-center py-8 text-gray-400">Loading...</div>
-        ) : (myPaymentsData?.data?.confirmed?.length ?? 0) > 0 ? (
-          <div className="space-y-2">
-            {myPaymentsData?.data?.confirmed?.slice(0, 10).map((payment: any) => (
-              <div key={payment.id} className="py-3 border-b border-gray-700">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-green-400">+{payment.amount?.toLocaleString()}g</span>
-                    <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
+        ) : (history?.payments?.length ?? 0) > 0 ? (
+          <>
+            <div className="text-xs text-gray-500 mb-3">{history?.total ?? 0} total payments</div>
+            <div className="space-y-2">
+              {history?.payments?.map((payment: any) => (
+                <div key={payment.id} className="py-3 border-b border-gray-700">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className={payment.status === 'confirmed' ? 'text-green-400' : 'text-gray-400'}>
+                        {payment.status === 'confirmed' ? '+' : ''}{payment.amount?.toLocaleString()}g
+                      </span>
+                      <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
+                      {payment.payment_code && (
+                        <span className="text-xs font-mono text-gray-500">{payment.payment_code}</span>
+                      )}
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-xs ${
+                      payment.status === 'confirmed' ? 'bg-green-500/20 text-green-400'
+                        : payment.status === 'awaiting_confirmation' ? 'bg-yellow-500/20 text-yellow-400'
+                        : payment.status === 'expired' ? 'bg-red-500/20 text-red-400'
+                        : payment.status === 'cancelled' ? 'bg-red-500/20 text-red-400'
+                        : 'bg-blue-500/20 text-blue-400'
+                    }`}>
+                      {payment.status.replace('_', ' ')}
+                    </span>
                   </div>
-                  <div className="text-sm text-gray-400">
-                    {payment.confirmed_at ? new Date(payment.confirmed_at).toLocaleDateString() : '-'}
+                  <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
+                    <span>{new Date(payment.created_at).toLocaleDateString()}</span>
+                    {payment.sent_at && (
+                      <><span className="text-gray-600">›</span><span>{new Date(payment.sent_at).toLocaleDateString()}</span></>
+                    )}
+                    {payment.confirmed_at && (
+                      <><span className="text-gray-600">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString()}</span></>
+                    )}
                   </div>
                 </div>
-                {/* Compact lifecycle timestamps */}
-                <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
-                  <span>{new Date(payment.created_at).toLocaleDateString()}</span>
-                  <span className="text-gray-600">›</span>
-                  <span>{payment.sent_at ? new Date(payment.sent_at).toLocaleDateString() : '-'}</span>
-                  <span className="text-gray-600">›</span>
-                  <span className="text-green-500">
-                    {payment.confirmed_at
-                      ? new Date(payment.confirmed_at).toLocaleDateString() + ' ' +
-                        new Date(payment.confirmed_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                      : '-'}
-                  </span>
-                </div>
+              ))}
+            </div>
+
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-700">
+                <button
+                  onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  disabled={historyPage <= 1}
+                  className="text-sm bg-wow-accent hover:bg-gray-600 px-4 py-2 rounded disabled:opacity-30"
+                >
+                  Previous
+                </button>
+                <span className="text-sm text-gray-400">
+                  Page {historyPage} of {totalPages}
+                </span>
+                <button
+                  onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={historyPage >= totalPages}
+                  className="text-sm bg-wow-accent hover:bg-gray-600 px-4 py-2 rounded disabled:opacity-30"
+                >
+                  Next
+                </button>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         ) : (
           <EmptyState
             variant="earnings"

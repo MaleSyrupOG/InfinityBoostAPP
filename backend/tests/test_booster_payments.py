@@ -890,3 +890,122 @@ async def test_stale_payment_query(
     stale_payments = stale_result.scalars().all()
     stale_ids = [str(p.id) for p in stale_payments]
     assert payment_id in stale_ids
+
+
+# ---------------------------------------------------------------------------
+# Story 5.6: Complete Payout History View
+# ---------------------------------------------------------------------------
+
+
+async def test_my_history_paginated(
+    admin_client, booster_client, booster_user
+):
+    """GET /my-history returns paginated results with total count."""
+    # Create 3 payments
+    for amount in [5000, 6000, 7000]:
+        await admin_client.post(
+            "/booster-payments/initiate",
+            json={"booster_id": str(booster_user.id), "amount": amount},
+        )
+
+    resp = await booster_client.get(
+        "/booster-payments/my-history",
+        params={"page": 1, "page_size": 2},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["payments"]) == 2
+    assert body["total"] >= 3
+    assert "summary" in body
+
+
+async def test_my_history_search_by_code(
+    admin_client, booster_client, booster_user
+):
+    """Code search filters correctly via ILIKE prefix."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 4400},
+    )
+    code = init_resp.json()["payment_code"]
+
+    resp = await booster_client.get(
+        "/booster-payments/my-history",
+        params={"search": code},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] >= 1
+    assert any(p["amount"] == 4400 for p in body["payments"])
+
+
+async def test_my_history_date_range(
+    admin_client, booster_client, booster_user
+):
+    """Date range filter returns only matching payments."""
+    await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 3300},
+    )
+
+    today = _utc_now_naive().strftime("%Y-%m-%d")
+    resp = await booster_client.get(
+        "/booster-payments/my-history",
+        params={"from_date": today, "to_date": today},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] >= 1
+
+    # Future date range should return 0 for our payment
+    resp2 = await booster_client.get(
+        "/booster-payments/my-history",
+        params={"from_date": "2099-01-01"},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json()["total"] == 0
+
+
+async def test_my_history_summary_stats(
+    admin_client, booster_client, booster_user
+):
+    """Summary stats reflect correct totals."""
+    init_resp = await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 22000},
+    )
+    payment_id = init_resp.json()["id"]
+    code = init_resp.json()["payment_code"]
+
+    # Mark sent + confirm
+    await admin_client.post(f"/booster-payments/{payment_id}/mark-sent")
+    await booster_client.post(
+        "/booster-payments/confirm",
+        json={"payment_code": code},
+    )
+
+    resp = await booster_client.get("/booster-payments/my-history")
+    assert resp.status_code == 200
+    summary = resp.json()["summary"]
+    assert summary["total_confirmed_gold"] >= 22000
+    assert summary["confirmed_count"] >= 1
+
+
+async def test_my_history_hides_code_for_pending(
+    admin_client, booster_client, booster_user
+):
+    """payment_code is None for non-CONFIRMED payments."""
+    await admin_client.post(
+        "/booster-payments/initiate",
+        json={"booster_id": str(booster_user.id), "amount": 8800},
+    )
+
+    resp = await booster_client.get("/booster-payments/my-history")
+    assert resp.status_code == 200
+    # Find the 8800 payment (should be PENDING, code hidden)
+    pending_payment = next(
+        (p for p in resp.json()["payments"] if p["amount"] == 8800),
+        None,
+    )
+    assert pending_payment is not None
+    assert pending_payment["payment_code"] is None

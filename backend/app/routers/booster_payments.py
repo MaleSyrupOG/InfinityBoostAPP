@@ -125,6 +125,35 @@ class BoosterPaymentListResponse(BaseModel):
     total_earned: int
 
 
+class BoosterPaymentHistoryItem(BaseModel):
+    """Payment history item — includes payment_code for CONFIRMED payments only."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    amount: int
+    status: str
+    admin_name: str
+    payment_code: str | None  # Only populated for CONFIRMED payments
+    created_at: datetime
+    sent_at: datetime | None
+    confirmed_at: datetime | None
+    expires_at: datetime
+    is_expired: bool
+
+
+class PaymentSummary(BaseModel):
+    total_confirmed_gold: int
+    total_pending_gold: int
+    confirmed_count: int
+    pending_count: int
+
+
+class BoosterPaymentHistoryResponse(BaseModel):
+    payments: list[BoosterPaymentHistoryItem]
+    total: int
+    summary: PaymentSummary
+
+
 class UnpaidOrderInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -668,6 +697,105 @@ async def get_my_payments(
         pending=pending,
         confirmed=confirmed,
         total_earned=total_earned
+    )
+
+
+@router.get("/my-history", response_model=BoosterPaymentHistoryResponse)
+async def get_my_history(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    search: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get paginated payout history with search, date filtering, and summary stats."""
+    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+        raise HTTPException(status_code=403, detail="Only boosters can view their payments")
+
+    base_filter = [BoosterPayment.booster_id == user.id]
+
+    # Auto-expire stale codes
+    expire_result = await db.execute(
+        select(BoosterPayment).where(
+            BoosterPayment.booster_id == user.id,
+            BoosterPayment.status.in_([PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
+        )
+    )
+    for p in expire_result.scalars().all():
+        if p.is_expired:
+            p.expire()
+    await db.flush()
+
+    # Summary stats (always unfiltered — reflects all booster's payments)
+    all_payments_result = await db.execute(
+        select(BoosterPayment).where(BoosterPayment.booster_id == user.id)
+    )
+    all_payments = all_payments_result.scalars().all()
+    summary = PaymentSummary(
+        total_confirmed_gold=sum(p.amount for p in all_payments if p.status == PaymentStatus.CONFIRMED),
+        total_pending_gold=sum(p.amount for p in all_payments if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
+        confirmed_count=sum(1 for p in all_payments if p.status == PaymentStatus.CONFIRMED),
+        pending_count=sum(1 for p in all_payments if p.status in [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]),
+    )
+
+    # Build filtered query
+    filters = list(base_filter)
+    if search:
+        filters.append(BoosterPayment.payment_code.ilike(f"{search.strip().upper()}%"))
+    if from_date:
+        try:
+            from_dt = datetime.fromisoformat(from_date)
+            filters.append(BoosterPayment.created_at >= from_dt)
+        except ValueError:
+            pass
+    if to_date:
+        try:
+            to_dt = datetime.fromisoformat(to_date)
+            # Include the entire end date
+            to_dt = to_dt.replace(hour=23, minute=59, second=59)
+            filters.append(BoosterPayment.created_at <= to_dt)
+        except ValueError:
+            pass
+
+    # Count
+    count_result = await db.execute(
+        select(func.count()).select_from(BoosterPayment).where(*filters)
+    )
+    total = count_result.scalar() or 0
+
+    # Paginated query
+    result = await db.execute(
+        select(BoosterPayment)
+        .options(selectinload(BoosterPayment.admin))
+        .where(*filters)
+        .order_by(BoosterPayment.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    payments = result.scalars().all()
+
+    await db.commit()
+
+    return BoosterPaymentHistoryResponse(
+        payments=[
+            BoosterPaymentHistoryItem(
+                id=p.id,
+                amount=p.amount,
+                status=p.status.value,
+                admin_name=p.admin.discord_username if p.admin else "Unknown",
+                payment_code=p.payment_code if p.status == PaymentStatus.CONFIRMED else None,
+                created_at=p.created_at,
+                sent_at=p.sent_at,
+                confirmed_at=p.confirmed_at,
+                expires_at=p.expires_at,
+                is_expired=p.is_expired,
+            )
+            for p in payments
+        ],
+        total=total,
+        summary=summary,
     )
 
 

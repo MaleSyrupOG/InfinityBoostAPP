@@ -48,6 +48,8 @@ export const boosterPaymentsApi = {
 
   // Booster endpoints
   getMyPayments: () => api.get('/booster-payments/my-payments'),
+  getMyHistory: (params?: { page?: number; page_size?: number; search?: string; from_date?: string; to_date?: string }) =>
+    api.get('/booster-payments/my-history', { params }),
   confirm: (paymentCode: string) =>
     api.post('/booster-payments/confirm', { payment_code: paymentCode }),
   flagAmount: (paymentId: string, reason: string) =>
