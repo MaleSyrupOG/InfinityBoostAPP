@@ -93,14 +93,14 @@ development_status:
   epic-4-retrospective: done
 
   # Epic 5: Payment & Payout Management
-  epic-5: in-progress
+  epic-5: done
   5-1-calculate-booster-payouts-at-earnings-rate: done
   5-2-admin-initiate-payouts-with-verification-codes: done
   5-3-booster-confirm-payout-receipt: done
   5-4-payment-status-lifecycle-tracking: done
   5-5-payment-edge-case-handling: done
   5-6-complete-payout-history-view: done
-  epic-5-retrospective: optional
+  epic-5-retrospective: done
 
   # Epic 6: Advertiser Commission & Tier System
   epic-6: backlog
