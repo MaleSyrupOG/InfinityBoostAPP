@@ -176,8 +176,11 @@ class Order(Base):
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Advertiser commission rate snapshot at completion time
+    # Advertiser commission rate snapshot at completion time (legacy float field)
     commission_rate_at_completion: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    # Advertiser commission rate snapshot at creation time (integer basis points, e.g., 2500 = 25.00%)
+    advertiser_commission_rate_bp: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     # Optimistic concurrency control
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)

@@ -162,6 +162,15 @@ async def _seed_data(session_factory):
         created_at=now,
         updated_at=now,
     )
+    advertiser = User(
+        id=uuid.uuid4(),
+        discord_id="test_advertiser_100005",
+        discord_username="TestAdvertiser",
+        role=UserRole.ADVERTISER,
+        is_guild_member=True,
+        created_at=now,
+        updated_at=now,
+    )
     service = Service(
         id=uuid.uuid4(),
         name="Mythic+ 10 Carry",
@@ -176,7 +185,7 @@ async def _seed_data(session_factory):
     )
 
     async with session_factory() as session:
-        session.add_all([customer, booster, booster2, admin, service])
+        session.add_all([customer, booster, booster2, admin, advertiser, service])
         await session.commit()
 
     return {
@@ -184,6 +193,7 @@ async def _seed_data(session_factory):
         "booster": booster,
         "booster2": booster2,
         "admin": admin,
+        "advertiser": advertiser,
         "service": service,
     }
 
@@ -215,6 +225,12 @@ async def booster2_user(_seed_data):
 async def admin_user(_seed_data):
     """The admin user created during seed."""
     return _seed_data["admin"]
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def advertiser_user(_seed_data):
+    """The advertiser user created during seed."""
+    return _seed_data["advertiser"]
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -305,6 +321,12 @@ async def admin_token(admin_user) -> str:
     return make_token(admin_user.discord_id)
 
 
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def advertiser_token(advertiser_user) -> str:
+    """JWT token for the advertiser user."""
+    return make_token(advertiser_user.discord_id)
+
+
 # ---------------------------------------------------------------------------
 # Authenticated HTTP clients (one per role)
 # ---------------------------------------------------------------------------
@@ -348,6 +370,17 @@ async def admin_client(test_app, admin_token):
     """Async HTTP client authenticated as an admin."""
     transport = httpx.ASGITransport(app=test_app)
     headers = {"Authorization": f"Bearer {admin_token}"}
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers=headers
+    ) as c:
+        yield c
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def advertiser_client(test_app, advertiser_token):
+    """Async HTTP client authenticated as an advertiser."""
+    transport = httpx.ASGITransport(app=test_app)
+    headers = {"Authorization": f"Bearer {advertiser_token}"}
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", headers=headers
     ) as c:

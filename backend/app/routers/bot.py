@@ -201,12 +201,20 @@ async def create_bot_order(
         else:
             notes = f"Custom Request: {custom_desc}"
 
+    # Snapshot advertiser commission rate at creation time (basis points)
+    commission_rate_bp = None
+    if advertiser:
+        from app.models.marketing import get_advertiser_rate
+        rate = get_advertiser_rate(advertiser.advertiser_tier)
+        commission_rate_bp = int(rate * 10000)
+
     # Create order
     order = Order(
         order_number=order_number,
         customer_id=user.id,
         service_id=service.id if service else None,
         advertiser_id=advertiser.id if advertiser else None,
+        advertiser_commission_rate_bp=commission_rate_bp,
         total_gold=data.total_gold,
         character_name=data.character_name,
         character_realm=data.character_realm,

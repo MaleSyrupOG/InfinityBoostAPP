@@ -17,6 +17,7 @@ from app.services.auth import get_current_user, get_advertiser_or_admin
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.service import Service
+from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import (
     AdvertiserTier, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
@@ -44,6 +45,7 @@ class AdvertiserOrderResponse(BaseModel):
     gold_paid: int
     advertiser_cut: int
     commission_rate: float
+    commission_rate_display: str  # Pre-formatted: e.g., "25.00%"
     character_name: str
     character_realm: str
     region: str
@@ -75,7 +77,7 @@ class AdvertiserEarningsResponse(BaseModel):
 
 
 class CreateOrderRequest(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-UUID/enum coercion in strict mode
 
     customer_discord_id: str = Field(..., description="Customer's Discord ID")
     service_id: UUID | None = Field(None, description="Service ID (optional for custom orders)")
@@ -132,18 +134,27 @@ async def list_my_orders(
     orders = result.scalars().all()
 
     current_rate = get_advertiser_rate(user.advertiser_tier)
+    current_rate_bp = int(current_rate * 10000)
 
     order_responses = []
     for o in orders:
-        if o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
-            rate = o.commission_rate_at_completion
-            cut = int(o.gold_paid * rate)
-        elif o.status == OrderStatus.COMPLETED:
-            rate = current_rate
-            cut = int(o.gold_paid * rate)
+        # Use basis points field when available (new orders), fall back to legacy float
+        if o.advertiser_commission_rate_bp is not None:
+            rate_bp = o.advertiser_commission_rate_bp
+            gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
+            cut = gold_base * rate_bp // 10000
+            rate_float = rate_bp / 10000
+        elif o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
+            rate_float = o.commission_rate_at_completion
+            cut = int(o.gold_paid * rate_float)
+            rate_bp = int(rate_float * 10000)
         else:
-            rate = current_rate
-            cut = int(o.total_gold * rate)
+            rate_float = current_rate
+            rate_bp = current_rate_bp
+            gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
+            cut = gold_base * rate_bp // 10000
+
+        rate_display = f"{rate_bp / 100:.2f}%"
 
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
@@ -155,7 +166,8 @@ async def list_my_orders(
             total_gold=o.total_gold,
             gold_paid=o.gold_paid,
             advertiser_cut=cut,
-            commission_rate=rate,
+            commission_rate=rate_float,
+            commission_rate_display=rate_display,
             character_name=o.character_name,
             character_realm=o.character_realm,
             region=o.region.value,
@@ -288,11 +300,16 @@ async def create_order_for_customer(
     count = count_result.scalar() or 0
     order_number = f"WOW-{count + 1:04d}"
 
-    # Create order with advertiser_id set
+    # Snapshot advertiser's current commission rate as basis points at creation time
+    current_rate = get_advertiser_rate(user.advertiser_tier)
+    commission_rate_bp = int(current_rate * 10000)
+
+    # Create order with advertiser_id and commission rate snapshot
     order = Order(
         order_number=order_number,
+        verification_code=generate_payment_code(),
         customer_id=customer.id,
-        advertiser_id=user.id,  # Set the advertiser
+        advertiser_id=user.id,
         service_id=data.service_id,
         status=OrderStatus.PENDING,
         total_gold=data.total_gold,
@@ -302,7 +319,8 @@ async def create_order_for_customer(
         character_class=data.character_class,
         faction=data.faction,
         region=data.region,
-        notes=f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}"
+        notes=f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}",
+        advertiser_commission_rate_bp=commission_rate_bp,
     )
 
     db.add(order)
