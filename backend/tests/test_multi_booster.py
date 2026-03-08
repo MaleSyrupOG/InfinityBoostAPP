@@ -2494,8 +2494,8 @@ class TestAssemblyTimeout:
         assert body["order_number"] == order.order_number
 
         # Verify the column was set
-        await db_session.expire_all()
-        order_id = order.id
+        order_id = order.id  # save before expire_all
+        db_session.expire_all()
         result = await db_session.execute(select(Order).where(Order.id == order_id))
         refreshed = result.scalar_one()
         assert refreshed.timeout_notified_at is not None
@@ -2524,8 +2524,8 @@ class TestAssemblyTimeout:
         assert body["message"] == "Timeout extended"
 
         # Verify the DB state
-        await db_session.expire_all()
-        order_id = order.id
+        order_id = order.id  # save before expire_all
+        db_session.expire_all()
         result = await db_session.execute(select(Order).where(Order.id == order_id))
         refreshed = result.scalar_one()
         assert refreshed.timeout_notified_at is None
@@ -2607,8 +2607,8 @@ class TestPartialApprove:
         )
         assert resp.status_code == 200
 
-        await db_session.expire_all()
-        order_id = order.id
+        order_id = order.id  # save before expire_all
+        db_session.expire_all()
         result = await db_session.execute(select(Order).where(Order.id == order_id))
         refreshed = result.scalar_one()
         assert refreshed.required_boosters == 2
@@ -2648,9 +2648,9 @@ class TestPartialApprove:
         assert resp.status_code == 200
 
         # Verify invited OBs are now DECLINED
-        await db_session.expire_all()
-        ob2_id = invited_ob.id
+        ob2_id = invited_ob.id  # save before expire_all
         ob3_id = invited_ob2.id
+        db_session.expire_all()
         r1 = await db_session.execute(select(OrderBooster).where(OrderBooster.id == ob2_id))
         r2 = await db_session.execute(select(OrderBooster).where(OrderBooster.id == ob3_id))
         assert r1.scalar_one().status == OrderBoosterStatus.DECLINED
@@ -2740,7 +2740,7 @@ class TestConcurrentAcceptance:
         # Second accept for same role gets 409
         s2, b2_body = await _bot_post(test_app, f"/bot/assembly/accept/{ob2.id}")
         assert s2 == 409
-        assert "available_slots" in b2_body
+        assert "available_slots" in (b2_body.get("detail") or b2_body)
 
     async def test_different_roles_both_succeed(
         self, test_app, db_session, customer_user, test_service,
@@ -2822,8 +2822,9 @@ class TestBoosterDropReinvite:
         assert resp.status_code == 200
 
         # Order should revert to ASSEMBLING since it's now below required_boosters
-        await db_session.expire_all()
-        order_id = order.id
+        order_id = order.id  # save before expire_all
+        b2_discord_id = b2.discord_id  # save before expire_all
+        db_session.expire_all()
         result = await db_session.execute(select(Order).where(Order.id == order_id))
         refreshed = result.scalar_one()
         assert refreshed.assembly_status == AssemblyStatus.ASSEMBLING
@@ -2839,7 +2840,7 @@ class TestBoosterDropReinvite:
         ) as bot_client:
             resp = await bot_client.post(
                 f"/bot/orders/{refreshed.order_number}/invite",
-                json={"booster_discord_ids": [b2.discord_id]},
+                json={"booster_discord_ids": [b2_discord_id]},
             )
             assert resp.status_code == 200
             invite_body = resp.json()

@@ -3,6 +3,7 @@ import {
   Package,
   PlusCircle,
   Wallet,
+  TrendingUp,
   ChevronsLeft,
   ChevronsRight,
   X,
@@ -43,6 +44,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'EARNINGS',
     items: [
+      { label: 'Commissions', to: '/advertiser/commissions', icon: TrendingUp },
       { label: 'Payments', to: '/advertiser/earnings', icon: Wallet },
     ],
   },

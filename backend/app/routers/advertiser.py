@@ -1,4 +1,5 @@
 """Advertiser endpoints for order management and earnings."""
+import json
 import logging
 from uuid import UUID
 from datetime import datetime
@@ -75,6 +76,35 @@ class AdvertiserEarningsResponse(BaseModel):
     next_tier_threshold: int | None
     gold_to_next_tier: int | None
     progress_percentage: float
+
+
+class CommissionEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    order_id: str
+    order_number: str
+    service_name: str | None
+    order_gold: int
+    commission_rate_bp: int
+    commission_rate_display: str
+    commission_gold: int
+    status: str
+    created_at: datetime
+    completed_at: datetime | None
+
+
+class PipelineSection(BaseModel):
+    count: int
+    total_gold: int
+    entries: list[CommissionEntry]
+
+
+class CommissionPipelineResponse(BaseModel):
+    pending: PipelineSection
+    confirmed: PipelineSection
+    paid: PipelineSection
+    current_tier: str
+    current_rate_display: str
 
 
 class CreateOrderRequest(BaseModel):
@@ -184,6 +214,155 @@ async def list_my_orders(
         total=total,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get("/commission-pipeline", response_model=CommissionPipelineResponse)
+async def get_commission_pipeline(
+    user: User = Depends(get_advertiser_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get commission pipeline grouped by Pending, Confirmed, and Paid."""
+    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
+
+    current_rate_bp = get_rate_bp(user.advertiser_tier)
+
+    # Determine which orders have been paid out via confirmed AdvertiserPayments
+    # AdvertiserPayment.order_ids is a TEXT field containing JSON array of order IDs
+    paid_payment_result = await db.execute(
+        select(AdvertiserPayment.order_ids).where(
+            AdvertiserPayment.advertiser_id == user.id,
+            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
+        )
+    )
+    paid_order_ids: set[str] = set()
+    for row in paid_payment_result.scalars().all():
+        if row:
+            try:
+                ids = json.loads(row)
+                if isinstance(ids, list):
+                    paid_order_ids.update(str(oid) for oid in ids)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+    # --- SQL aggregation for summary counts ---
+    # Pending: orders with status in (PENDING, CONFIRMED, ROLLING)
+    pending_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING]
+    # Confirmed (completed but unpaid): IN_PROGRESS or COMPLETED, not in paid_order_ids
+    confirmed_statuses = [OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED]
+
+    pending_agg = await db.execute(
+        select(func.count(), func.coalesce(func.sum(Order.total_gold), 0))
+        .select_from(Order)
+        .where(Order.advertiser_id == user.id, Order.status.in_(pending_statuses))
+    )
+    pending_row = pending_agg.one()
+    pending_count = pending_row[0]
+    # pending_total_gold is the aggregate gold, but we need commission total
+
+    confirmed_agg = await db.execute(
+        select(func.count(), func.coalesce(func.sum(Order.total_gold), 0))
+        .select_from(Order)
+        .where(
+            Order.advertiser_id == user.id,
+            Order.status.in_(confirmed_statuses),
+        )
+    )
+    confirmed_row = confirmed_agg.one()
+
+    # --- Load individual entries (capped at 50 per section) ---
+    ENTRIES_CAP = 50
+
+    # Helper to build commission entry from an Order
+    def _build_entry(o: Order) -> CommissionEntry:
+        if o.advertiser_commission_rate_bp is not None:
+            rate_bp = o.advertiser_commission_rate_bp
+        elif o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
+            rate_bp = int(o.commission_rate_at_completion * 10000)
+        else:
+            rate_bp = current_rate_bp
+        gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
+        commission_gold = calculate_commission(gold_base, rate_bp)
+        return CommissionEntry(
+            order_id=str(o.id),
+            order_number=o.order_number,
+            service_name=o.service.name if o.service else None,
+            order_gold=gold_base,
+            commission_rate_bp=rate_bp,
+            commission_rate_display=format_rate_display(rate_bp),
+            commission_gold=commission_gold,
+            status=o.status.value,
+            created_at=o.created_at,
+            completed_at=o.completed_at,
+        )
+
+    # Pending entries
+    pending_result = await db.execute(
+        select(Order).options(selectinload(Order.service))
+        .where(Order.advertiser_id == user.id, Order.status.in_(pending_statuses))
+        .order_by(Order.created_at.desc())
+        .limit(ENTRIES_CAP)
+    )
+    pending_orders = pending_result.scalars().all()
+    pending_entries = [_build_entry(o) for o in pending_orders]
+    pending_commission_total = sum(e.commission_gold for e in pending_entries)
+    # For accuracy when count > cap, use SQL aggregate commission
+    if pending_count > ENTRIES_CAP:
+        # Fall back to summing from all entries (can't do SQL commission calc easily)
+        all_pending = await db.execute(
+            select(Order)
+            .where(Order.advertiser_id == user.id, Order.status.in_(pending_statuses))
+        )
+        pending_commission_total = 0
+        for o in all_pending.scalars().all():
+            if o.advertiser_commission_rate_bp is not None:
+                rate_bp = o.advertiser_commission_rate_bp
+            else:
+                rate_bp = current_rate_bp
+            pending_commission_total += calculate_commission(o.total_gold, rate_bp)
+
+    # Confirmed/Paid entries: load all confirmed-status orders, split by paid_order_ids
+    confirmed_paid_result = await db.execute(
+        select(Order).options(selectinload(Order.service))
+        .where(Order.advertiser_id == user.id, Order.status.in_(confirmed_statuses))
+        .order_by(Order.created_at.desc())
+    )
+    confirmed_paid_orders = confirmed_paid_result.scalars().all()
+
+    confirmed_entries: list[CommissionEntry] = []
+    paid_entries: list[CommissionEntry] = []
+    confirmed_commission_total = 0
+    paid_commission_total = 0
+
+    for o in confirmed_paid_orders:
+        entry = _build_entry(o)
+        if str(o.id) in paid_order_ids:
+            paid_entries.append(entry)
+            paid_commission_total += entry.commission_gold
+        else:
+            confirmed_entries.append(entry)
+            confirmed_commission_total += entry.commission_gold
+
+    tier_info = ADVERTISER_TIERS[user.advertiser_tier]
+
+    return CommissionPipelineResponse(
+        pending=PipelineSection(
+            count=pending_count,
+            total_gold=pending_commission_total,
+            entries=pending_entries[:ENTRIES_CAP],
+        ),
+        confirmed=PipelineSection(
+            count=len(confirmed_entries),
+            total_gold=confirmed_commission_total,
+            entries=confirmed_entries[:ENTRIES_CAP],
+        ),
+        paid=PipelineSection(
+            count=len(paid_entries),
+            total_gold=paid_commission_total,
+            entries=paid_entries[:ENTRIES_CAP],
+        ),
+        current_tier=tier_info["label"],
+        current_rate_display=format_rate_display(current_rate_bp),
     )
 
 

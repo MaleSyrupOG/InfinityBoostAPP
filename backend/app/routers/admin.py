@@ -1695,6 +1695,7 @@ async def review_partial_completion(
         select(Order)
         .options(
             selectinload(Order.customer),
+            selectinload(Order.booster),
             selectinload(Order.service).selectinload(Service.options),
             selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
         )
@@ -1772,6 +1773,7 @@ async def review_partial_completion(
         select(Order)
         .options(
             selectinload(Order.customer),
+            selectinload(Order.booster),
             selectinload(Order.service).selectinload(Service.options),
             selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
         )

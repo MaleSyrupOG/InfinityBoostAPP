@@ -135,6 +135,154 @@ async def test_commission_rate_display(
 
 
 # ---------------------------------------------------------------------------
+# Story 6.3: View Commission Pipeline in Real-Time
+# ---------------------------------------------------------------------------
+
+
+async def test_commission_pipeline_empty(advertiser_client):
+    """New advertiser with no orders gets empty pipeline (0 counts, 0 gold, empty entries)."""
+    # Note: Previous tests already created orders for this advertiser, but the
+    # pipeline should still return a valid response structure.
+    resp = await advertiser_client.get("/advertiser/commission-pipeline")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "pending" in body
+    assert "confirmed" in body
+    assert "paid" in body
+    assert body["current_tier"] == "Bronze"
+    assert body["current_rate_display"] == "25.00%"
+    # Verify structure of each section
+    for section_key in ("pending", "confirmed", "paid"):
+        section = body[section_key]
+        assert "count" in section
+        assert "total_gold" in section
+        assert "entries" in section
+        assert isinstance(section["entries"], list)
+        assert section["count"] >= 0
+        assert section["total_gold"] >= 0
+
+
+async def test_commission_pipeline_pending(advertiser_client, test_service):
+    """Create advertiser order -> appears in pending section with correct commission."""
+    # Create a new order
+    resp = await advertiser_client.post(
+        "/advertiser/orders",
+        json={
+            "customer_discord_id": "test_customer_pipe_400001",
+            "service_id": str(test_service.id),
+            "character_name": "PipeChar",
+            "character_realm": "Silvermoon",
+            "faction": "alliance",
+            "region": "eu",
+            "total_gold": 100000,
+        },
+    )
+    assert resp.status_code == 200
+    order_id = resp.json()["id"]
+
+    # Fetch pipeline
+    pipe_resp = await advertiser_client.get("/advertiser/commission-pipeline")
+    assert pipe_resp.status_code == 200
+    body = pipe_resp.json()
+
+    # Order should be in pending (status = PENDING)
+    pending_entries = body["pending"]["entries"]
+    our_entry = next((e for e in pending_entries if e["order_id"] == order_id), None)
+    assert our_entry is not None, "New order should appear in pending pipeline"
+    # Bronze = 25%, commission on 100000g = 100000 * 2500 // 10000 = 25000g
+    assert our_entry["commission_gold"] == 25000
+    assert our_entry["commission_rate_display"] == "25.00%"
+    assert our_entry["order_gold"] == 100000
+    assert our_entry["status"] == "pending"
+
+
+async def test_commission_pipeline_completed(
+    advertiser_client, test_service, db_session
+):
+    """Completed order appears in confirmed section."""
+    from app.models.order import Order, OrderStatus
+
+    # Create an order
+    resp = await advertiser_client.post(
+        "/advertiser/orders",
+        json={
+            "customer_discord_id": "test_customer_pipe_400002",
+            "service_id": str(test_service.id),
+            "character_name": "CompChar",
+            "character_realm": "Silvermoon",
+            "faction": "alliance",
+            "region": "eu",
+            "total_gold": 80000,
+        },
+    )
+    assert resp.status_code == 200
+    order_id = resp.json()["id"]
+
+    # Manually mark order as completed
+    from sqlalchemy import select
+    import uuid
+    result = await db_session.execute(
+        select(Order).where(Order.id == uuid.UUID(order_id))
+    )
+    order = result.scalar_one()
+    order.status = OrderStatus.COMPLETED
+    order.gold_paid = 80000
+    await db_session.commit()
+
+    # Fetch pipeline
+    pipe_resp = await advertiser_client.get("/advertiser/commission-pipeline")
+    assert pipe_resp.status_code == 200
+    body = pipe_resp.json()
+
+    # Order should be in confirmed (completed but not paid out)
+    confirmed_entries = body["confirmed"]["entries"]
+    our_entry = next((e for e in confirmed_entries if e["order_id"] == order_id), None)
+    assert our_entry is not None, "Completed order should appear in confirmed pipeline"
+    assert our_entry["status"] == "completed"
+    # 80000 * 2500 // 10000 = 20000g
+    assert our_entry["commission_gold"] == 20000
+
+
+async def test_commission_pipeline_display_fields(advertiser_client, test_service):
+    """Verify commission_rate_display uses pre-formatted string."""
+    # Create an order for pipeline
+    resp = await advertiser_client.post(
+        "/advertiser/orders",
+        json={
+            "customer_discord_id": "test_customer_pipe_400003",
+            "service_id": str(test_service.id),
+            "character_name": "DispChar",
+            "character_realm": "Silvermoon",
+            "faction": "alliance",
+            "region": "eu",
+            "total_gold": 50000,
+        },
+    )
+    assert resp.status_code == 200
+    order_id = resp.json()["id"]
+
+    pipe_resp = await advertiser_client.get("/advertiser/commission-pipeline")
+    assert pipe_resp.status_code == 200
+    body = pipe_resp.json()
+
+    # Check the display field on an entry
+    pending_entries = body["pending"]["entries"]
+    our_entry = next((e for e in pending_entries if e["order_id"] == order_id), None)
+    assert our_entry is not None
+    assert our_entry["commission_rate_display"] == "25.00%"
+    assert "%" in our_entry["commission_rate_display"]
+
+    # Also check top-level display field
+    assert body["current_rate_display"] == "25.00%"
+
+
+async def test_commission_pipeline_non_advertiser_rejected(customer_client):
+    """Non-advertiser user gets 403."""
+    resp = await customer_client.get("/advertiser/commission-pipeline")
+    assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
 # Story 6.2: Auto-Calculate Commissions Based on Tier Rate
 # ---------------------------------------------------------------------------
 

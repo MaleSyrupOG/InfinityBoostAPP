@@ -47,6 +47,33 @@ export interface CreateAdvertiserOrderData {
   notes?: string
 }
 
+export interface CommissionEntry {
+  order_id: string
+  order_number: string
+  service_name: string | null
+  order_gold: number
+  commission_rate_bp: number
+  commission_rate_display: string
+  commission_gold: number
+  status: string
+  created_at: string
+  completed_at: string | null
+}
+
+export interface PipelineSection {
+  count: number
+  total_gold: number
+  entries: CommissionEntry[]
+}
+
+export interface CommissionPipelineResponse {
+  pending: PipelineSection
+  confirmed: PipelineSection
+  paid: PipelineSection
+  current_tier: string
+  current_rate_display: string
+}
+
 export const advertiserApi = {
   // Orders
   getMyOrders: (params?: { status?: string; page?: number; page_size?: number }) =>
@@ -55,4 +82,6 @@ export const advertiserApi = {
     api.get<AdvertiserEarnings>('/advertiser/earnings'),
   createOrder: (data: CreateAdvertiserOrderData) =>
     api.post<{ id: string; order_number: string; status: string; total_gold: number; message: string }>('/advertiser/orders', data),
+  getCommissionPipeline: () =>
+    api.get<CommissionPipelineResponse>('/advertiser/commission-pipeline'),
 }
