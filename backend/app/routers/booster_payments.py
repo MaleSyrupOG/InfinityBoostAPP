@@ -265,6 +265,29 @@ async def initiate_payment(
     if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
         raise HTTPException(status_code=400, detail="User is not a booster")
 
+    # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the same
+    # booster that overlap any of the same order IDs, preventing duplicates.
+    if data.order_ids:
+        active_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
+        stale_result = await db.execute(
+            select(BoosterPayment).where(
+                BoosterPayment.booster_id == data.booster_id,
+                BoosterPayment.status.in_(active_statuses),
+            )
+        )
+        stale_payments = stale_result.scalars().all()
+        requested_ids = set(data.order_ids)
+        for sp in stale_payments:
+            if sp.order_ids:
+                existing_ids = set(json.loads(sp.order_ids))
+                if existing_ids & requested_ids:
+                    sp.status = PaymentStatus.CANCELLED
+                    logger.info(
+                        "Auto-cancelled stale payment %s (code=%s) for booster %s — "
+                        "superseded by new payment for overlapping orders",
+                        sp.id, sp.payment_code, data.booster_id,
+                    )
+
     # Generate unique payment code
     code = generate_payment_code()
 
