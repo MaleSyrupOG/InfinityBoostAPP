@@ -62,7 +62,7 @@ export interface CommissionEntry {
 
 export interface PipelineSection {
   count: number
-  total_gold: number
+  total_commission_gold: number
   entries: CommissionEntry[]
 }
 

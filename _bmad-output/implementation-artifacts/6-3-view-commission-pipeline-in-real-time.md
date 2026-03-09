@@ -1,6 +1,6 @@
 # Story 6.3: View Commission Pipeline in Real-Time
 
-Status: review
+Status: done
 Created: 2026-03-07
 Epic: 6 — Advertiser Commission & Tier System
 Priority: High (first advertiser-facing dashboard, validates 6.1 + 6.2 data)
@@ -256,13 +256,16 @@ None — clean implementation, no debugging needed.
 ### File List
 
 - `backend/app/routers/advertiser.py` — Modified: added schemas + commission-pipeline endpoint
+- `backend/app/routers/admin.py` — Modified: added missing `selectinload(Order.booster)` in partial completion endpoint (pre-existing bug fix)
 - `frontend/src/services/api/advertiser.ts` — Modified: added types + getCommissionPipeline()
 - `frontend/src/services/api.ts` — Modified: added barrel exports for new types
 - `frontend/src/pages/advertiser/CommissionPipelinePage.tsx` — Created: commission pipeline page
 - `frontend/src/App.tsx` — Modified: added /advertiser/commissions route
 - `frontend/src/components/advertiser/AdvertiserSidebar.tsx` — Modified: added Commissions nav link
-- `backend/tests/test_advertiser.py` — Modified: added 5 pipeline tests
+- `backend/tests/test_advertiser.py` — Modified: added 6 pipeline tests (structure, empty, pending, completed, display, 403)
+- `backend/tests/test_multi_booster.py` — Modified: fixed expire_all() pattern + concurrent acceptance assertion (pre-existing bug fixes)
 
 ### Change Log
 
 - 2026-03-08: Story 6.3 implemented — commission pipeline endpoint, frontend page, route, navigation, and 5 backend tests
+- 2026-03-09: Code review fixes — removed dead confirmed_agg SQL query (H1), renamed PipelineSection.total_gold to total_commission_gold for clarity (M4), added retry button to error state (M1), split test_commission_pipeline_empty into structure test + true empty test with fresh advertiser (M2), documented admin.py and test_multi_booster.py in File List (M3), removed unused from_attributes on CommissionEntry (L1)

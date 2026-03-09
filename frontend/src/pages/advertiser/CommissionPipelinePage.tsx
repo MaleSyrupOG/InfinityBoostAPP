@@ -10,16 +10,16 @@ import { formatGold } from './shared/advertiserHelpers'
 interface SectionCardProps {
   title: string
   count: number
-  totalGold: number
+  totalCommissionGold: number
   colorClass: string
   bgClass: string
 }
 
-function SectionCard({ title, count, totalGold, colorClass, bgClass }: SectionCardProps) {
+function SectionCard({ title, count, totalCommissionGold, colorClass, bgClass }: SectionCardProps) {
   return (
     <div className={`${bgClass} rounded-lg p-4 text-center`}>
       <div className={`text-3xl font-bold ${colorClass}`}>
-        {formatGold(totalGold)}
+        {formatGold(totalCommissionGold)}
       </div>
       <div className="text-gray-400 mt-1">{title}</div>
       <div className="text-gray-500 text-sm mt-0.5">{count} order{count !== 1 ? 's' : ''}</div>
@@ -115,7 +115,7 @@ export default function CommissionPipelinePage() {
     (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
   )
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['advertiser-commission-pipeline'],
     queryFn: () => advertiserApi.getCommissionPipeline(),
     enabled: hasAccess,
@@ -152,27 +152,34 @@ export default function CommissionPipelinePage() {
         ) : isError ? (
           <div className="text-center py-8">
             <div className="text-red-400 mb-2">Failed to load commission data.</div>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="text-sm text-wow-gold hover:underline"
+            >
+              Try again
+            </button>
           </div>
         ) : pipeline ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <SectionCard
               title="Pending Commissions"
               count={pipeline.pending.count}
-              totalGold={pipeline.pending.total_gold}
+              totalCommissionGold={pipeline.pending.total_commission_gold}
               colorClass="text-yellow-400"
               bgClass="bg-wow-accent"
             />
             <SectionCard
               title="Confirmed Commissions"
               count={pipeline.confirmed.count}
-              totalGold={pipeline.confirmed.total_gold}
+              totalCommissionGold={pipeline.confirmed.total_commission_gold}
               colorClass="text-blue-400"
               bgClass="bg-wow-accent"
             />
             <SectionCard
               title="Paid Commissions"
               count={pipeline.paid.count}
-              totalGold={pipeline.paid.total_gold}
+              totalCommissionGold={pipeline.paid.total_commission_gold}
               colorClass="text-green-400"
               bgClass="bg-wow-accent"
             />

@@ -79,8 +79,6 @@ class AdvertiserEarningsResponse(BaseModel):
 
 
 class CommissionEntry(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     order_id: str
     order_number: str
     service_name: str | None
@@ -95,7 +93,7 @@ class CommissionEntry(BaseModel):
 
 class PipelineSection(BaseModel):
     count: int
-    total_gold: int
+    total_commission_gold: int
     entries: list[CommissionEntry]
 
 
@@ -245,32 +243,17 @@ async def get_commission_pipeline(
             except (json.JSONDecodeError, TypeError):
                 pass
 
-    # --- SQL aggregation for summary counts ---
-    # Pending: orders with status in (PENDING, CONFIRMED, ROLLING)
     pending_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING]
-    # Confirmed (completed but unpaid): IN_PROGRESS or COMPLETED, not in paid_order_ids
     confirmed_statuses = [OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED]
 
-    pending_agg = await db.execute(
-        select(func.count(), func.coalesce(func.sum(Order.total_gold), 0))
+    # SQL count for pending (used when count > entries cap to decide full-load path)
+    pending_count_result = await db.execute(
+        select(func.count())
         .select_from(Order)
         .where(Order.advertiser_id == user.id, Order.status.in_(pending_statuses))
     )
-    pending_row = pending_agg.one()
-    pending_count = pending_row[0]
-    # pending_total_gold is the aggregate gold, but we need commission total
+    pending_count = pending_count_result.scalar() or 0
 
-    confirmed_agg = await db.execute(
-        select(func.count(), func.coalesce(func.sum(Order.total_gold), 0))
-        .select_from(Order)
-        .where(
-            Order.advertiser_id == user.id,
-            Order.status.in_(confirmed_statuses),
-        )
-    )
-    confirmed_row = confirmed_agg.one()
-
-    # --- Load individual entries (capped at 50 per section) ---
     ENTRIES_CAP = 50
 
     # Helper to build commission entry from an Order
@@ -348,17 +331,17 @@ async def get_commission_pipeline(
     return CommissionPipelineResponse(
         pending=PipelineSection(
             count=pending_count,
-            total_gold=pending_commission_total,
+            total_commission_gold=pending_commission_total,
             entries=pending_entries[:ENTRIES_CAP],
         ),
         confirmed=PipelineSection(
             count=len(confirmed_entries),
-            total_gold=confirmed_commission_total,
+            total_commission_gold=confirmed_commission_total,
             entries=confirmed_entries[:ENTRIES_CAP],
         ),
         paid=PipelineSection(
             count=len(paid_entries),
-            total_gold=paid_commission_total,
+            total_commission_gold=paid_commission_total,
             entries=paid_entries[:ENTRIES_CAP],
         ),
         current_tier=tier_info["label"],

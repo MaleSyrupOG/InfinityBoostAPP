@@ -139,10 +139,8 @@ async def test_commission_rate_display(
 # ---------------------------------------------------------------------------
 
 
-async def test_commission_pipeline_empty(advertiser_client):
-    """New advertiser with no orders gets empty pipeline (0 counts, 0 gold, empty entries)."""
-    # Note: Previous tests already created orders for this advertiser, but the
-    # pipeline should still return a valid response structure.
+async def test_commission_pipeline_structure(advertiser_client):
+    """Pipeline response has correct structure with tier info and all three sections."""
     resp = await advertiser_client.get("/advertiser/commission-pipeline")
     assert resp.status_code == 200
     body = resp.json()
@@ -151,15 +149,47 @@ async def test_commission_pipeline_empty(advertiser_client):
     assert "paid" in body
     assert body["current_tier"] == "Bronze"
     assert body["current_rate_display"] == "25.00%"
-    # Verify structure of each section
     for section_key in ("pending", "confirmed", "paid"):
         section = body[section_key]
         assert "count" in section
-        assert "total_gold" in section
+        assert "total_commission_gold" in section
         assert "entries" in section
         assert isinstance(section["entries"], list)
         assert section["count"] >= 0
-        assert section["total_gold"] >= 0
+        assert section["total_commission_gold"] >= 0
+
+
+async def test_commission_pipeline_empty(db_session, test_app):
+    """Advertiser with no orders gets empty pipeline (0 counts, 0 gold, empty entries)."""
+    from app.models.user import User, UserRole
+    from httpx import AsyncClient, ASGITransport
+
+    # Create a fresh advertiser with no orders
+    fresh_adv = User(
+        discord_id="fresh_adv_empty_pipeline",
+        discord_username="FreshAdvEmpty",
+        role=UserRole.ADVERTISER,
+        is_guild_member=True,
+    )
+    db_session.add(fresh_adv)
+    await db_session.flush()
+
+    from app.services.auth import create_access_token
+    token = create_access_token({"sub": str(fresh_adv.id)})
+
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        resp = await client.get("/advertiser/commission-pipeline")
+    assert resp.status_code == 200
+    body = resp.json()
+    for section_key in ("pending", "confirmed", "paid"):
+        section = body[section_key]
+        assert section["count"] == 0
+        assert section["total_commission_gold"] == 0
+        assert section["entries"] == []
 
 
 async def test_commission_pipeline_pending(advertiser_client, test_service):
