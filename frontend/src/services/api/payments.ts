@@ -23,6 +23,7 @@ export interface PayoutQueueItem {
 
 export interface BulkInitiateResult {
   booster_id: string
+  booster_name: string | null
   success: boolean
   payment_id: string | null
   payment_code: string | null

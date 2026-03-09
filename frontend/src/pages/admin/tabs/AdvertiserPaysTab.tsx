@@ -4,7 +4,7 @@ import { useAuth } from '../../../context/AuthContext'
 import { adminApi, advertiserPaymentsApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { formatDate, formatGold } from '../../../utils/admin'
-import { Copy, Check } from 'lucide-react'
+import { Copy, Check, Eye } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -128,6 +128,33 @@ export default function AdvertiserPaysTab() {
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Cancel failed', message: error.message })
+    },
+  })
+
+  // Mark-sent from payment history panel (for pending payments)
+  const markSentFromHistoryMutation = useMutation({
+    mutationFn: (paymentId: string) => advertiserPaymentsApi.markSent(paymentId),
+    onSuccess: () => {
+      addToast({ type: 'success', title: 'Payment marked as sent — awaiting advertiser confirmation' })
+      setSelectedPayment(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
+      queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Mark-sent failed', message: error.message })
+    },
+  })
+
+  // View payment code (for pending/awaiting payments)
+  const [viewedCode, setViewedCode] = useState<{ paymentId: string; code: string } | null>(null)
+  const [codeCopied, setCodeCopied] = useState(false)
+  const viewCodeMutation = useMutation({
+    mutationFn: (paymentId: string) => advertiserPaymentsApi.getCode(paymentId),
+    onSuccess: (response, paymentId) => {
+      setViewedCode({ paymentId, code: response.data.payment_code })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Failed to retrieve code', message: error.message })
     },
   })
 
@@ -291,8 +318,29 @@ export default function AdvertiserPaysTab() {
 
   function paymentPanelFooter(row: AdvertiserPaymentRow) {
     const canCancel = row.status === 'pending' || row.status === 'awaiting_confirmation'
+    const canMarkSent = row.status === 'pending'
+    const canViewCode = row.status === 'pending' || row.status === 'awaiting_confirmation'
     return (
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        {canMarkSent && (
+          <button
+            onClick={() => markSentFromHistoryMutation.mutate(row.id)}
+            disabled={markSentFromHistoryMutation.isPending}
+            className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
+          >
+            {markSentFromHistoryMutation.isPending ? 'Saving...' : 'Mark as Sent'}
+          </button>
+        )}
+        {canViewCode && (
+          <button
+            onClick={() => viewCodeMutation.mutate(row.id)}
+            disabled={viewCodeMutation.isPending}
+            className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors flex items-center gap-1"
+          >
+            <Eye size={14} />
+            {viewCodeMutation.isPending ? 'Loading...' : 'View Code'}
+          </button>
+        )}
         {canCancel && (
           <button
             onClick={() => cancelAdvertiserPaymentMutation.mutate(row.id)}
@@ -303,7 +351,11 @@ export default function AdvertiserPaysTab() {
           </button>
         )}
         <button
-          onClick={() => setSelectedPayment(null)}
+          onClick={() => {
+            setSelectedPayment(null)
+            setViewedCode(null)
+            setCodeCopied(false)
+          }}
           className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors ml-auto"
         >
           Close
@@ -433,12 +485,43 @@ export default function AdvertiserPaysTab() {
       {/* Payment Detail SlidePanel */}
       <SlidePanel
         isOpen={selectedPayment !== null}
-        onClose={() => setSelectedPayment(null)}
+        onClose={() => {
+          setSelectedPayment(null)
+          setViewedCode(null)
+          setCodeCopied(false)
+        }}
         title="Payment Detail"
         footer={selectedPayment ? paymentPanelFooter(selectedPayment) : undefined}
       >
         {selectedPayment && (
           <div className="space-y-4">
+            {/* Payment Code (shown after View Code click) */}
+            {viewedCode && viewedCode.paymentId === selectedPayment.id && (
+              <div className="p-4 bg-wow-accent rounded-lg text-center">
+                <p className="text-sm text-gray-400 mb-2">Payment Code</p>
+                <div className="flex items-center justify-center gap-2">
+                  <span className="text-2xl font-mono font-bold text-wow-gold tracking-wider">
+                    {viewedCode.code}
+                  </span>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(viewedCode.code)
+                      setCodeCopied(true)
+                      setTimeout(() => setCodeCopied(false), 2000)
+                    }}
+                    className="p-2 hover:bg-gray-600 rounded transition-colors"
+                    title="Copy to clipboard"
+                  >
+                    {codeCopied ? (
+                      <Check size={16} className="text-green-400" />
+                    ) : (
+                      <Copy size={16} className="text-gray-400" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <DetailRow label="Advertiser" value={selectedPayment.advertiser_name || 'Unknown'} />
             <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
             <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>

@@ -184,6 +184,7 @@ class BulkInitiateRequest(BaseModel):
 
 class BulkInitiateResult(BaseModel):
     booster_id: UUID
+    booster_name: str | None = None
     success: bool
     payment_id: UUID | None = None
     payment_code: str | None = None
@@ -575,9 +576,33 @@ async def initiate_bulk_payments(
 
             if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
                 results.append(BulkInitiateResult(
-                    booster_id=item.booster_id, success=False, error="User is not a booster"
+                    booster_id=item.booster_id, booster_name=booster.discord_username,
+                    success=False, error="User is not a booster"
                 ))
                 continue
+
+            # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the
+            # same booster that overlap any of the same order IDs (same as single initiate).
+            if item.order_ids:
+                active_statuses = [PaymentStatus.PENDING, PaymentStatus.AWAITING_CONFIRMATION]
+                stale_result = await db.execute(
+                    select(BoosterPayment).where(
+                        BoosterPayment.booster_id == item.booster_id,
+                        BoosterPayment.status.in_(active_statuses),
+                    )
+                )
+                stale_payments = stale_result.scalars().all()
+                requested_ids = set(item.order_ids)
+                for sp in stale_payments:
+                    if sp.order_ids:
+                        existing_ids = set(json.loads(sp.order_ids))
+                        if existing_ids & requested_ids:
+                            sp.status = PaymentStatus.CANCELLED
+                            logger.info(
+                                "Auto-cancelled stale payment %s (code=%s) for booster %s — "
+                                "superseded by bulk payment for overlapping orders",
+                                sp.id, sp.payment_code, item.booster_id,
+                            )
 
             # Generate unique code
             code = generate_payment_code()
@@ -642,6 +667,7 @@ async def initiate_bulk_payments(
 
             results.append(BulkInitiateResult(
                 booster_id=item.booster_id,
+                booster_name=booster.discord_username,
                 success=True,
                 payment_id=payment.id,
                 payment_code=payment.payment_code,
