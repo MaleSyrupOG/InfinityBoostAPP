@@ -87,6 +87,10 @@ class AuditAction(str, enum.Enum):
     PAYOUT_STALE_ALERT = "payout_stale_alert"
     PAYOUT_AMOUNT_FLAGGED = "payout_amount_flagged"
 
+    # Tier actions
+    TIER_PROMOTED = "tier_promoted"
+    TIER_DEMOTED = "tier_demoted"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

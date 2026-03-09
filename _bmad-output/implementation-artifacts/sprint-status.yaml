@@ -107,7 +107,7 @@ development_status:
   6-1-advertisers-create-orders-on-behalf-of-customers: done
   6-2-auto-calculate-commissions-based-on-tier-rate: done
   6-3-view-commission-pipeline-in-real-time: done
-  6-4-tier-assignment-by-order-volume-with-dynamic-rates: backlog
+  6-4-tier-assignment-by-order-volume-with-dynamic-rates: done
   6-5-view-tier-progress-and-benefits: backlog
   6-6-automatic-tier-promotion: backlog
   6-7-advertiser-performance-leaderboard: backlog

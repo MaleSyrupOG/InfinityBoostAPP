@@ -66,10 +66,10 @@ class TestTierDefinitions:
 
     def test_get_advertiser_rate(self):
         assert get_advertiser_rate(AdvertiserTier.BRONZE) == 0.25
-        assert get_advertiser_rate(AdvertiserTier.SILVER) == 0.27
-        assert get_advertiser_rate(AdvertiserTier.GOLD) == 0.30
-        assert get_advertiser_rate(AdvertiserTier.PLATINUM) == 0.33
-        assert get_advertiser_rate(AdvertiserTier.DIAMOND) == 0.35
+        assert get_advertiser_rate(AdvertiserTier.SILVER) == 0.30
+        assert get_advertiser_rate(AdvertiserTier.GOLD) == 0.35
+        assert get_advertiser_rate(AdvertiserTier.PLATINUM) == 0.38
+        assert get_advertiser_rate(AdvertiserTier.DIAMOND) == 0.40
 
     def test_get_next_tier(self):
         assert get_next_tier(AdvertiserTier.BRONZE) == AdvertiserTier.SILVER
@@ -191,7 +191,7 @@ class TestAdvertiserEarningsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert data["current_tier"] == "Diamond"
-        assert data["current_rate"] == 0.35
+        assert data["current_rate"] == 0.40
         assert data["next_tier_threshold"] is None
         assert data["gold_to_next_tier"] is None
         assert data["progress_percentage"] == 100.0
@@ -230,8 +230,8 @@ class TestAdvertiserOrdersEndpoint:
         data = resp.json()
         assert len(data["orders"]) >= 1
         order = data["orders"][0]
-        assert order["commission_rate"] == 0.27
-        assert order["advertiser_cut"] == int(200_000 * 0.27)
+        assert order["commission_rate"] == 0.30
+        assert order["advertiser_cut"] == int(200_000 * 0.30)
 
 
 class TestTierUpgradeOnCompletion:

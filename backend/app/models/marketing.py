@@ -13,6 +13,11 @@ if TYPE_CHECKING:
     from app.models.game import Game
 
 
+def _utc_now_naive() -> datetime:
+    """Return current UTC time as a naive datetime for TIMESTAMP WITHOUT TIME ZONE columns."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 # ==================== ADVERTISER TIERS ====================
 
 class AdvertiserTier(str, enum.Enum):
@@ -24,6 +29,14 @@ class AdvertiserTier(str, enum.Enum):
     DIAMOND = "diamond"
 
 
+class TierChangeTrigger(str, enum.Enum):
+    """What triggered a tier change."""
+    ORDER_COMPLETION = "order_completion"
+    SCHEDULED_EVALUATION = "scheduled_evaluation"
+    ADMIN_OVERRIDE = "admin_override"
+    SYSTEM_MIGRATION = "system_migration"
+
+
 ADVERTISER_TIERS = {
     AdvertiserTier.BRONZE: {
         "rate": 0.25,
@@ -32,25 +45,25 @@ ADVERTISER_TIERS = {
         "color": "#CD7F32",
     },
     AdvertiserTier.SILVER: {
-        "rate": 0.27,
+        "rate": 0.30,
         "threshold": 500_000,
         "label": "Silver",
         "color": "#C0C0C0",
     },
     AdvertiserTier.GOLD: {
-        "rate": 0.30,
+        "rate": 0.35,
         "threshold": 2_000_000,
         "label": "Gold",
         "color": "#FFD700",
     },
     AdvertiserTier.PLATINUM: {
-        "rate": 0.33,
+        "rate": 0.38,
         "threshold": 5_000_000,
         "label": "Platinum",
         "color": "#E5E4E2",
     },
     AdvertiserTier.DIAMOND: {
-        "rate": 0.35,
+        "rate": 0.40,
         "threshold": 15_000_000,
         "label": "Diamond",
         "color": "#B9F2FF",
@@ -87,6 +100,88 @@ def get_next_tier(current_tier: AdvertiserTier) -> AdvertiserTier | None:
     if idx + 1 < len(order):
         return order[idx + 1]
     return None
+
+
+# ==================== TIER CONFIGURATION ====================
+
+class TierConfig(Base):
+    """Dynamic tier configuration stored in database."""
+    __tablename__ = "tier_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tier_level: Mapped[AdvertiserTier] = mapped_column(
+        Enum(
+            AdvertiserTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="advertisertier",
+            create_type=False,
+        ),
+        unique=True,
+        nullable=False,
+    )
+    display_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    min_orders_30d: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_completion_rate: Mapped[float] = mapped_column(Float, nullable=False)
+    commission_rate_bp: Mapped[int] = mapped_column(Integer, nullable=False)
+    color: Mapped[str] = mapped_column(String(10), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+
+    @property
+    def commission_rate_display(self) -> str:
+        """Format basis points as percentage string."""
+        return f"{self.commission_rate_bp / 100:.2f}%"
+
+
+class TierHistory(Base):
+    """Records tier changes for advertisers."""
+    __tablename__ = "tier_histories"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+    )
+    old_tier: Mapped[AdvertiserTier] = mapped_column(
+        Enum(
+            AdvertiserTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="advertisertier",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    new_tier: Mapped[AdvertiserTier] = mapped_column(
+        Enum(
+            AdvertiserTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="advertisertier",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    trigger: Mapped[TierChangeTrigger] = mapped_column(
+        Enum(
+            TierChangeTrigger,
+            values_callable=lambda x: [e.value for e in x],
+            name="tierchangetrigger",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    triggered_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
+    triggered_by: Mapped["User | None"] = relationship("User", foreign_keys=[triggered_by_id])
 
 
 # ==================== BUNDLE DEALS ====================

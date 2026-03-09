@@ -175,7 +175,7 @@ async def test_commission_pipeline_empty(db_session, test_app):
     await db_session.flush()
 
     from app.services.auth import create_access_token
-    token = create_access_token({"sub": str(fresh_adv.id)})
+    token = create_access_token({"sub": fresh_adv.discord_id})
 
     async with AsyncClient(
         transport=ASGITransport(app=test_app),
@@ -341,3 +341,211 @@ async def test_earnings_uses_bp_math(
     body = earn_resp.json()
     assert body["current_rate_display"] == "25.00%"
     assert body["current_rate"] == 0.25
+
+
+# ---------------------------------------------------------------------------
+# Story 6.4: Admin Tier Management Endpoints
+# ---------------------------------------------------------------------------
+
+import uuid
+from app.models.marketing import TierConfig, AdvertiserTier
+
+
+async def _seed_tier_configs_if_needed(db_session):
+    """Ensure tier configs exist in DB for admin endpoint tests."""
+    from datetime import datetime, timezone
+    result = await db_session.execute(select(TierConfig))
+    existing = result.scalars().all()
+    if existing:
+        return
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    configs = [
+        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.BRONZE, display_name="Bronze",
+                   min_orders_30d=0, min_completion_rate=0.0, commission_rate_bp=2500,
+                   color="#CD7F32", sort_order=1, created_at=now, updated_at=now),
+        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.SILVER, display_name="Silver",
+                   min_orders_30d=10, min_completion_rate=0.80, commission_rate_bp=3000,
+                   color="#C0C0C0", sort_order=2, created_at=now, updated_at=now),
+        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.GOLD, display_name="Gold",
+                   min_orders_30d=25, min_completion_rate=0.85, commission_rate_bp=3500,
+                   color="#FFD700", sort_order=3, created_at=now, updated_at=now),
+        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.PLATINUM, display_name="Platinum",
+                   min_orders_30d=50, min_completion_rate=0.90, commission_rate_bp=3800,
+                   color="#E5E4E2", sort_order=4, created_at=now, updated_at=now),
+    ]
+    db_session.add_all(configs)
+    await db_session.commit()
+
+
+async def test_admin_get_tier_configs(admin_client, db_session):
+    """GET /admin/tiers returns seeded tier configs with correct rates."""
+    await _seed_tier_configs_if_needed(db_session)
+    resp = await admin_client.get("/admin/tiers")
+    assert resp.status_code == 200
+    configs = resp.json()
+    assert len(configs) >= 4
+    # Check Bronze config
+    bronze = next(c for c in configs if c["tier_level"] == "bronze")
+    assert bronze["commission_rate_bp"] == 2500
+    assert bronze["commission_rate_display"] == "25.00%"
+    assert bronze["min_orders_30d"] == 0
+    # Check ordering
+    sort_orders = [c["sort_order"] for c in configs]
+    assert sort_orders == sorted(sort_orders)
+
+
+async def test_admin_update_tier_config(admin_client, db_session):
+    """PUT /admin/tiers/{tier_level} updates threshold and rate, persists correctly."""
+    await _seed_tier_configs_if_needed(db_session)
+    resp = await admin_client.put(
+        "/admin/tiers/silver",
+        json={
+            "min_orders_30d": 15,
+            "min_completion_rate": 0.85,
+            "commission_rate_bp": 3200,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["min_orders_30d"] == 15
+    assert data["min_completion_rate"] == 0.85
+    assert data["commission_rate_bp"] == 3200
+    assert data["commission_rate_display"] == "32.00%"
+
+    # Revert to original values for other tests
+    await admin_client.put(
+        "/admin/tiers/silver",
+        json={
+            "min_orders_30d": 10,
+            "min_completion_rate": 0.80,
+            "commission_rate_bp": 3000,
+        },
+    )
+
+
+async def test_admin_update_tier_config_monotonicity_rejected(admin_client, db_session):
+    """Non-monotonic update returns 422."""
+    await _seed_tier_configs_if_needed(db_session)
+    # Try to set Gold's min_orders_30d below Silver's (10)
+    resp = await admin_client.put(
+        "/admin/tiers/gold",
+        json={
+            "min_orders_30d": 5,  # Less than Silver's 10
+            "min_completion_rate": 0.85,
+            "commission_rate_bp": 3500,
+        },
+    )
+    assert resp.status_code == 422
+    assert "strictly increasing" in resp.json()["detail"]
+
+
+async def test_admin_update_tier_config_completion_rate_rejected(admin_client, db_session):
+    """Non-monotonic completion rate update returns 422."""
+    await _seed_tier_configs_if_needed(db_session)
+    # Try to set Gold's min_completion_rate below Silver's (0.80)
+    resp = await admin_client.put(
+        "/admin/tiers/gold",
+        json={
+            "min_orders_30d": 25,
+            "min_completion_rate": 0.50,  # Less than Silver's 0.80
+            "commission_rate_bp": 3500,
+        },
+    )
+    assert resp.status_code == 422
+    assert "non-decreasing" in resp.json()["detail"]
+
+
+async def test_admin_evaluate_advertiser(admin_client, advertiser_user, db_session):
+    """Manual evaluation returns correct result."""
+    await _seed_tier_configs_if_needed(db_session)
+    resp = await admin_client.post(f"/admin/tiers/evaluate/{advertiser_user.id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "current_tier" in data
+    assert "evaluated_tier" in data
+    assert "changed" in data
+
+
+async def test_admin_tier_history_paginated(admin_client, advertiser_user, db_session):
+    """History endpoint returns tier changes with pagination metadata."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    # Create a tier change so there's at least one entry
+    from app.models.user import User
+    result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
+    user = result.scalar_one()
+    user.advertiser_tier = AdvertiserTier.BRONZE
+    await db_session.commit()
+
+    override_resp = await admin_client.post(
+        f"/admin/tiers/override/{advertiser_user.id}",
+        json={"new_tier": "silver", "reason": "Pagination test"},
+    )
+    assert override_resp.status_code == 200
+
+    # Fetch history (all users)
+    resp = await admin_client.get("/admin/tiers/history")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "items" in data
+    assert "total_count" in data
+    assert "page" in data
+    assert "page_size" in data
+    assert data["total_count"] >= 1
+    assert len(data["items"]) >= 1
+
+    # Verify entry structure
+    entry = data["items"][0]
+    assert "user_id" in entry
+    assert "user_name" in entry
+    assert "old_tier" in entry
+    assert "new_tier" in entry
+    assert "trigger" in entry
+    assert "created_at" in entry
+
+    # Filter by user_id
+    filtered_resp = await admin_client.get(
+        f"/admin/tiers/history?user_id={advertiser_user.id}"
+    )
+    assert filtered_resp.status_code == 200
+    filtered_data = filtered_resp.json()
+    for item in filtered_data["items"]:
+        assert item["user_id"] == str(advertiser_user.id)
+
+
+async def test_admin_tier_override(admin_client, advertiser_user, db_session):
+    """Override sets tier + writes history with ADMIN_OVERRIDE trigger."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    # Reset advertiser to Bronze first
+    from app.models.user import User
+    result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
+    user = result.scalar_one()
+    user.advertiser_tier = AdvertiserTier.BRONZE
+    await db_session.commit()
+
+    resp = await admin_client.post(
+        f"/admin/tiers/override/{advertiser_user.id}",
+        json={
+            "new_tier": "gold",
+            "reason": "Test override from admin",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["changed"] is True
+    assert data["old_tier"] == "bronze"
+    assert data["new_tier"] == "gold"
+    assert data["reason"] == "Test override from admin"
+
+    # Verify history was written
+    history_resp = await admin_client.get(
+        f"/admin/tiers/history?user_id={advertiser_user.id}"
+    )
+    assert history_resp.status_code == 200
+    history_data = history_resp.json()
+    assert history_data["total_count"] >= 1
+    latest = history_data["items"][0]
+    assert latest["old_tier"] == "bronze"
+    assert latest["new_tier"] == "gold"
+    assert latest["trigger"] == "admin_override"

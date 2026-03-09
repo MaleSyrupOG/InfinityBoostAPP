@@ -5,6 +5,9 @@ app imports. get_rate_bp() is a bridge helper that imports from app.models.marke
 to convert tier float rates to integer basis points.
 """
 
+from sqlalchemy import select
+from app.models.marketing import get_advertiser_rate, TierConfig
+
 
 def calculate_commission(gold: int, rate_bp: int) -> int:
     """Calculate commission amount from gold and rate in basis points.
@@ -17,13 +20,32 @@ def calculate_commission(gold: int, rate_bp: int) -> int:
     return gold * rate_bp // 10000
 
 
-def get_rate_bp(tier) -> int:
-    """Convert a tier's float rate to integer basis points.
+def get_rate_bp(tier, config_rate_bp: int | None = None) -> int:
+    """Return the commission rate in basis points for a tier.
 
-    Bridge function until ADVERTISER_TIERS stores bp natively.
+    If config_rate_bp is provided (from tier_configs table), use it directly.
+    Otherwise fall back to the hardcoded ADVERTISER_TIERS dict.
     """
-    from app.models.marketing import get_advertiser_rate
+    if config_rate_bp is not None:
+        return config_rate_bp
     return int(get_advertiser_rate(tier) * 10000)
+
+
+async def get_rate_bp_from_config(db, tier) -> int:
+    """Read commission rate from tier_configs table, falling back to ADVERTISER_TIERS dict.
+
+    Primary source: tier_configs table (DB).
+    Fallback: ADVERTISER_TIERS dict (hardcoded).
+    """
+    result = await db.execute(
+        select(TierConfig.commission_rate_bp)
+        .where(TierConfig.tier_level == tier)
+        .where(TierConfig.is_active.is_(True))
+    )
+    rate_bp = result.scalar()
+    if rate_bp is not None:
+        return rate_bp
+    return get_rate_bp(tier)
 
 
 def format_rate_display(rate_bp: int) -> str:
