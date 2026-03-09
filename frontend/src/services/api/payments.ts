@@ -57,6 +57,15 @@ export const boosterPaymentsApi = {
     api.post(`/booster-payments/${paymentId}/flag-amount`, { reason }),
 }
 
+export interface AdvertiserBulkInitiateResult {
+  advertiser_id: string
+  advertiser_name: string | null
+  success: boolean
+  payment_id: string | null
+  payment_code: string | null
+  error: string | null
+}
+
 export const advertiserPaymentsApi = {
   // Advertiser endpoints
   getMyPayments: () =>
@@ -75,4 +84,6 @@ export const advertiserPaymentsApi = {
     api.post(`/advertiser-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
     api.get('/advertiser-payments', { params }),
+  initiateBulk: (items: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
+    api.post<{ results: AdvertiserBulkInitiateResult[] }>('/advertiser-payments/initiate-bulk', { items }),
 }

@@ -7,7 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel, ConfigDict
+import logging
+import secrets
+from pydantic import BaseModel, ConfigDict, Field
+
+logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
@@ -94,6 +98,23 @@ class AdvertiserPaymentListResponse(BaseModel):
     pending: list[AdvertiserPaymentResponse]
     confirmed: list[AdvertiserPaymentResponse]
     total_earned: int
+
+
+class BulkInitiateResult(BaseModel):
+    advertiser_id: UUID
+    advertiser_name: str | None = None
+    success: bool
+    payment_id: UUID | None = None
+    payment_code: str | None = None
+    error: str | None = None
+
+
+class BulkInitiateRequest(BaseModel):
+    items: list[InitiatePaymentRequest] = Field(max_length=20)
+
+
+class BulkInitiateResponse(BaseModel):
+    results: list[BulkInitiateResult]
 
 
 # === Admin Endpoints ===
@@ -296,6 +317,89 @@ async def list_payments(
         ],
         total=total
     )
+
+
+@router.post("/initiate-bulk", response_model=BulkInitiateResponse)
+async def initiate_bulk_payments(
+    data: BulkInitiateRequest,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
+    results: list[BulkInitiateResult] = []
+
+    for item in data.items:
+        try:
+            # Verify advertiser
+            adv_result = await db.execute(select(User).where(User.id == item.advertiser_id))
+            advertiser = adv_result.scalar_one_or_none()
+
+            if not advertiser:
+                results.append(BulkInitiateResult(
+                    advertiser_id=item.advertiser_id, success=False, error="Advertiser not found"
+                ))
+                continue
+
+            # Auto-cancel stale overlapping payments
+            if item.order_ids:
+                active_statuses = [AdvertiserPaymentStatus.PENDING.value, AdvertiserPaymentStatus.AWAITING_CONFIRMATION.value]
+                stale_result = await db.execute(
+                    select(AdvertiserPayment).where(
+                        AdvertiserPayment.advertiser_id == item.advertiser_id,
+                        AdvertiserPayment.status.in_(active_statuses),
+                    )
+                )
+                stale_payments = stale_result.scalars().all()
+                requested_ids = set(item.order_ids)
+                for sp in stale_payments:
+                    if sp.order_ids:
+                        existing_ids = set(json.loads(sp.order_ids))
+                        if existing_ids & requested_ids:
+                            sp.cancel()
+                            logger.info(
+                                "Auto-cancelled stale advertiser payment %s (code=%s) — "
+                                "superseded by bulk payment for overlapping orders",
+                                sp.id, sp.payment_code,
+                            )
+
+            # Generate unique code
+            code = generate_payment_code()
+            while True:
+                existing = await db.execute(
+                    select(AdvertiserPayment).where(AdvertiserPayment.payment_code == code)
+                )
+                if not existing.scalar_one_or_none():
+                    break
+                code = generate_payment_code()
+
+            payment = AdvertiserPayment(
+                advertiser_id=item.advertiser_id,
+                admin_id=admin.id,
+                amount=item.amount,
+                payment_code=code,
+                notes=item.notes,
+                order_ids=json.dumps(item.order_ids) if item.order_ids else None,
+                status=AdvertiserPaymentStatus.PENDING.value,
+            )
+            db.add(payment)
+            await db.flush()
+
+            results.append(BulkInitiateResult(
+                advertiser_id=item.advertiser_id,
+                advertiser_name=advertiser.discord_username,
+                success=True,
+                payment_id=payment.id,
+                payment_code=payment.payment_code,
+            ))
+        except Exception as e:
+            logger.error("Bulk initiation error for advertiser %s: %s", item.advertiser_id, e, exc_info=True)
+            results.append(BulkInitiateResult(
+                advertiser_id=item.advertiser_id, success=False, error="Internal error"
+            ))
+
+    await db.commit()
+
+    return BulkInitiateResponse(results=results)
 
 
 # === Advertiser Endpoints ===

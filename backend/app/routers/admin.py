@@ -972,12 +972,14 @@ async def get_advertiser_earnings(
                 "unpaid": 0,
                 "completed_orders": 0,
                 "in_progress_orders": 0,
+                "unpaid_order_ids": [],
             }
 
         advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
 
         if order.status == OrderStatus.COMPLETED:
             advertiser_totals[str(advertiser.id)]["completed_orders"] += 1
+            advertiser_totals[str(advertiser.id)]["unpaid_order_ids"].append(str(order.id))
         else:
             advertiser_totals[str(advertiser.id)]["in_progress_orders"] += 1
 
