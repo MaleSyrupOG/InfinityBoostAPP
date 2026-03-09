@@ -156,7 +156,7 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
   }
 
   return (
-    <div role="list" className="flex flex-col md:flex-row items-start md:items-center gap-1 md:gap-0 w-full">
+    <div role="list" className="flex flex-col md:flex-row items-start gap-1 md:gap-0 w-full">
       {stages.map((stage, i) => (
         <div
           key={stage.key}
