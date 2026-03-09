@@ -14,6 +14,12 @@ down_revision = "024_payout_audit"
 branch_labels = None
 depends_on = None
 
+# Reference existing enum — DO NOT create_type (already exists from User model)
+advertisertier = postgresql.ENUM(
+    'bronze', 'silver', 'gold', 'platinum', 'diamond',
+    name='advertisertier', create_type=False
+)
+
 
 def upgrade():
     # 1. Create tierchangetrigger enum (both lowercase and UPPERCASE values)
@@ -24,11 +30,16 @@ def upgrade():
     )
     tierchangetrigger.create(op.get_bind(), checkfirst=True)
 
+    tierchangetrigger_col = postgresql.ENUM(
+        'order_completion', 'scheduled_evaluation', 'admin_override', 'system_migration',
+        name='tierchangetrigger', create_type=False
+    )
+
     # 2. Create tier_configs table
     op.create_table(
         'tier_configs',
         sa.Column('id', postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text('gen_random_uuid()')),
-        sa.Column('tier_level', sa.Enum('bronze', 'silver', 'gold', 'platinum', 'diamond', name='advertisertier', create_type=False), nullable=False, unique=True),
+        sa.Column('tier_level', advertisertier, nullable=False, unique=True),
         sa.Column('display_name', sa.String(50), nullable=False),
         sa.Column('min_orders_30d', sa.Integer, nullable=False),
         sa.Column('min_completion_rate', sa.Float, nullable=False),
@@ -45,9 +56,9 @@ def upgrade():
         'tier_histories',
         sa.Column('id', postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text('gen_random_uuid()')),
         sa.Column('user_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id'), nullable=False, index=True),
-        sa.Column('old_tier', sa.Enum('bronze', 'silver', 'gold', 'platinum', 'diamond', name='advertisertier', create_type=False), nullable=False),
-        sa.Column('new_tier', sa.Enum('bronze', 'silver', 'gold', 'platinum', 'diamond', name='advertisertier', create_type=False), nullable=False),
-        sa.Column('trigger', sa.Enum('order_completion', 'scheduled_evaluation', 'admin_override', 'system_migration', name='tierchangetrigger', create_type=False), nullable=False),
+        sa.Column('old_tier', advertisertier, nullable=False),
+        sa.Column('new_tier', advertisertier, nullable=False),
+        sa.Column('trigger', tierchangetrigger_col, nullable=False),
         sa.Column('triggered_by_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id'), nullable=True),
         sa.Column('reason', sa.Text, nullable=True),
         sa.Column('created_at', sa.DateTime, server_default=sa.func.now()),
