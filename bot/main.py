@@ -2091,6 +2091,52 @@ async def handle_recovery_scan(request):
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def handle_review_reminder(request):
+    """Handle review reminder webhook — send follow-up DM to customer."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if api_key != Config.BOT_API_KEY:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        customer_discord_id = data.get("customer_discord_id")
+        order_number = data.get("order_number")
+        service_name = data.get("service_name", "N/A")
+        frontend_url = data.get("frontend_url", "http://localhost:3000")
+
+        if customer_discord_id:
+            try:
+                customer = await bot.fetch_user(int(customer_discord_id))
+                if customer:
+                    embed = discord.Embed(
+                        title="How was your boost?",
+                        description=f"Your order **{order_number}** was completed recently. We'd love to hear your feedback!",
+                        color=discord.Color.blue()
+                    )
+                    embed.add_field(name="Service", value=service_name, inline=True)
+                    embed.add_field(
+                        name="Share Your Experience",
+                        value="Your review helps other customers and our boosters improve.",
+                        inline=False
+                    )
+                    embed.set_footer(text="This is a one-time reminder. No further messages will be sent about this order.")
+
+                    view = FeedbackView(order_number, frontend_url)
+                    await customer.send(embed=embed, view=view)
+                    logger.info("[Webhook] Sent review reminder to customer %s for order %s", customer_discord_id, order_number)
+            except ValueError:
+                logger.warning("[Webhook] Invalid discord_id for review reminder: %s", customer_discord_id)
+            except discord.Forbidden:
+                logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
+            except discord.HTTPException as e:
+                logger.error("[Webhook] Failed to send review reminder: %s", e)
+
+        return web.json_response({"success": True})
+    except Exception as e:
+        logger.error("[Webhook] Review reminder error: %s", e)
+        return web.json_response({"error": str(e)}, status=500)
+
+
 async def start_webhook_server():
     """Start the webhook server."""
     app = web.Application()
@@ -2120,6 +2166,7 @@ async def start_webhook_server():
     app.router.add_post("/webhook/sla-alert", handle_sla_alert)
     app.router.add_post("/webhook/stuck-order", handle_stuck_order)
     app.router.add_post("/webhook/recovery-scan", handle_recovery_scan)
+    app.router.add_post("/webhook/review-reminder", handle_review_reminder)
 
     runner = web.AppRunner(app)
     await runner.setup()

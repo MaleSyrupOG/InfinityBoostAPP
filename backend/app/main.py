@@ -585,6 +585,62 @@ async def stale_payment_monitoring_task():
         await asyncio.sleep(300)  # 5 minutes
 
 
+async def review_reminder_task():
+    """Send review reminder DMs for completed orders past the configured delay."""
+    from app.database import async_session
+    from app.models.audit import AuditAction
+    from app.services.audit_service import log_audit_event
+    from app.services.notification_service import send_review_reminder
+    from app.services.review_reminder_service import get_orders_needing_reminder
+
+    await asyncio.sleep(240)  # Offset from other tasks
+
+    while True:
+        try:
+            delay_hours = settings.review_reminder_delay_hours
+
+            async with async_session() as db:
+                orders = await get_orders_needing_reminder(db, delay_hours)
+
+                for order in orders:
+                    try:
+                        # Skip if customer has no Discord linked
+                        customer_discord_id = order.customer.discord_id if order.customer else None
+                        if not customer_discord_id:
+                            continue
+
+                        # Save fields before potential session expiry
+                        order_id = str(order.id)
+                        order_number = order.order_number
+                        service_name = order.service.name if order.service else None
+
+                        await send_review_reminder(
+                            discord_id=customer_discord_id,
+                            order_number=order_number,
+                            service_name=service_name,
+                        )
+
+                        await log_audit_event(
+                            db=db,
+                            action=AuditAction.REVIEW_REMINDER_SENT,
+                            user=None,
+                            resource_type="order",
+                            resource_id=order_id,
+                            details={"order_number": order_number},
+                        )
+                        await db.commit()
+                    except Exception:
+                        logger.exception("Failed to send review reminder for order %s", order.id)
+                        await db.rollback()
+
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Review reminder task error")
+
+        await asyncio.sleep(900)  # 15 minutes
+
+
 async def tier_demotion_evaluation_task():
     """Background task that evaluates all advertisers for tier demotion every 6 hours.
 
@@ -743,6 +799,10 @@ async def lifespan(app: FastAPI):
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
 
+    # Start review reminder background task (15min interval, 4min offset)
+    review_reminder_bg_task = asyncio.create_task(review_reminder_task())
+    logger.info("Review reminder monitor started")
+
     # Start tier demotion evaluation background task (6h interval, 5min offset)
     tier_task = asyncio.create_task(tier_demotion_evaluation_task())
     logger.info("Tier demotion monitor started")
@@ -768,8 +828,9 @@ async def lifespan(app: FastAPI):
     stuck_task.cancel()
     assignment_task.cancel()
     stale_payment_task.cancel()
+    review_reminder_bg_task.cancel()
     tier_task.cancel()
-    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, tier_task]:
+    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task]:
         try:
             await task
         except asyncio.CancelledError:

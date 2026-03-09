@@ -1,18 +1,20 @@
-"""Tests for review endpoints: PUT /customer/reviews/{id}, GET /customer/orders/{id}/review.
+"""Tests for review endpoints and review reminder background task logic.
 
 Covers: edit success, owner-only auth, avg rating recalculation, 404, rating validation,
-        is_verified field in responses.
+        is_verified field in responses, review reminder query logic.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import timezone, datetime
+from datetime import timezone, datetime, timedelta
 
 import pytest
 
 from app.models.customer import Review
 from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.audit import AuditAction
+from app.services.audit_service import log_audit_event
 from app.utils.code_generation import generate_payment_code
 
 
@@ -242,3 +244,151 @@ class TestIsVerifiedField:
         for review in body["reviews"]:
             assert "is_verified" in review
             assert review["is_verified"] is True
+
+
+# ---------------------------------------------------------------------------
+# Review Reminder Background Task Tests
+# ---------------------------------------------------------------------------
+
+
+from app.services.review_reminder_service import get_orders_needing_reminder
+
+
+def _make_completed_order(customer_id, booster_id, service_id, completed_hours_ago):
+    """Create a completed order with a specific completion time."""
+    now = _utc_now_naive()
+    return Order(
+        id=uuid.uuid4(),
+        order_number=f"REM-{uuid.uuid4().hex[:8]}",
+        customer_id=customer_id,
+        booster_id=booster_id,
+        service_id=service_id,
+        status=OrderStatus.COMPLETED,
+        total_gold=50000,
+        character_name="ReminderChar",
+        character_realm="Tarren Mill",
+        faction=Faction.HORDE,
+        region=Region.EU,
+        verification_code=generate_payment_code(),
+        created_at=now - timedelta(hours=completed_hours_ago),
+        updated_at=now,
+        completed_at=now - timedelta(hours=completed_hours_ago),
+    )
+
+
+class TestReviewReminderQuery:
+    """Test the query logic used by the review_reminder_task."""
+
+    async def test_qualifying_order_found(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Completed order past delay with no review should qualify."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=3,
+        )
+        db_session.add(order)
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id in order_ids
+
+    async def test_suppressed_when_review_exists(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Order with an existing review should NOT qualify."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=3,
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        review = Review(
+            id=uuid.uuid4(),
+            order_id=order.id,
+            customer_id=customer_user.id,
+            booster_id=booster_user.id,
+            rating=5,
+            comment="Great!",
+            is_public=True,
+            created_at=_utc_now_naive(),
+        )
+        db_session.add(review)
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id not in order_ids
+
+    async def test_dedup_no_second_reminder_within_24h(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Order with REVIEW_REMINDER_SENT audit log in last 24h should NOT qualify."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=3,
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        await log_audit_event(
+            db=db_session,
+            action=AuditAction.REVIEW_REMINDER_SENT,
+            user=None,
+            resource_type="order",
+            resource_id=str(order.id),
+            details={"order_number": order.order_number},
+        )
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id not in order_ids
+
+    async def test_not_sent_for_non_completed_orders(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Non-COMPLETED order should NOT qualify."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=3,
+        )
+        order.status = OrderStatus.IN_PROGRESS
+        db_session.add(order)
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id not in order_ids
+
+    async def test_delay_honored(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Order completed 30 min ago should NOT qualify with 1h delay."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=0.5,  # 30 minutes
+        )
+        db_session.add(order)
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id not in order_ids
+
+    async def test_old_order_excluded_after_7_days(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Order completed more than 7 days ago should NOT qualify."""
+        order = _make_completed_order(
+            customer_user.id, booster_user.id, test_service.id,
+            completed_hours_ago=24 * 8,  # 8 days ago
+        )
+        db_session.add(order)
+        await db_session.commit()
+
+        result = await get_orders_needing_reminder(db_session, delay_hours=1)
+        order_ids = [o.id for o in result]
+        assert order.id not in order_ids

@@ -91,6 +91,9 @@ class AuditAction(str, enum.Enum):
     TIER_PROMOTED = "tier_promoted"
     TIER_DEMOTED = "tier_demoted"
 
+    # Review actions
+    REVIEW_REMINDER_SENT = "review_reminder_sent"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

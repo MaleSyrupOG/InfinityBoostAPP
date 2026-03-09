@@ -388,6 +388,29 @@ async def send_order_complete_notification(
         logger.warning("Failed to send order complete notification: %s", e)
 
 
+async def send_review_reminder(
+    discord_id: str,
+    order_number: str,
+    service_name: str = None,
+):
+    """Send review reminder DM via bot webhook."""
+    try:
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/review-reminder",
+                json={
+                    "customer_discord_id": discord_id,
+                    "order_number": order_number,
+                    "service_name": service_name,
+                    "frontend_url": FRONTEND_URL,
+                },
+                headers={"X-Bot-Key": BOT_API_KEY},
+                timeout=10.0,
+            )
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send review reminder: %s", e)
+
+
 async def notify_gift_card_delivered(
     db: AsyncSession,
     user_id: UUID,
