@@ -71,7 +71,7 @@ function OrderLookup() {
   })
 
   // Check if order already has a review
-  const { data: hasReviewData, refetch: refetchHasReview } = useQuery({
+  const { data: hasReviewData, refetch: refetchHasReview, isFetched: hasReviewFetched } = useQuery({
     queryKey: ['hasReview', order?.id],
     queryFn: () => customerApi.checkHasReview(order!.id),
     enabled: !!order && order.status === 'completed' && isAuthenticated,
@@ -557,6 +557,7 @@ function OrderLookup() {
               orderId={order.id}
               orderStatus={order.status}
               hasReview={hasReview}
+              hasReviewLoaded={hasReviewFetched}
               onReviewSubmitted={() => refetchHasReview()}
             />
           </div>

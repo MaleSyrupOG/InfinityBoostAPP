@@ -824,8 +824,8 @@ async def handle_new_review(request):
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
             if booster:
-                # Create stars display
-                stars = "⭐" * rating + "☆" * (5 - rating)
+                # Create stars display (use text stars — ⭐ renders as green squares in embeds)
+                stars = "★" * rating + "☆" * (5 - rating)
 
                 embed = discord.Embed(
                     title="New Review Received!",

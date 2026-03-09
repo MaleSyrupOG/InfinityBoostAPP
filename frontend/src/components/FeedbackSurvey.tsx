@@ -7,6 +7,7 @@ interface FeedbackSurveyProps {
   orderId: string
   orderStatus: string
   hasReview?: boolean
+  hasReviewLoaded?: boolean
   onReviewSubmitted?: () => void
   autoPopup?: boolean
 }
@@ -138,6 +139,7 @@ export default function FeedbackSurvey({
   orderId,
   orderStatus,
   hasReview,
+  hasReviewLoaded = true,
   onReviewSubmitted,
   autoPopup = true,
 }: FeedbackSurveyProps) {
@@ -167,11 +169,12 @@ export default function FeedbackSurvey({
     enabled: !!hasReview && orderStatus === 'completed',
   })
 
-  // Auto-popup for completed orders without review
+  // Auto-popup for completed orders without review (only after has-review check completes)
   useEffect(() => {
     if (
       autoPopup &&
       orderStatus === 'completed' &&
+      hasReviewLoaded &&
       !hasReview &&
       !submitted &&
       !dismissed
@@ -179,7 +182,7 @@ export default function FeedbackSurvey({
       const timer = setTimeout(() => setShowModal(true), 800)
       return () => clearTimeout(timer)
     }
-  }, [orderStatus, hasReview, submitted, dismissed, autoPopup])
+  }, [orderStatus, hasReview, hasReviewLoaded, submitted, dismissed, autoPopup])
 
   const submitReview = useMutation({
     mutationFn: (data: CreateReviewData) => customerApi.createReview(data),
