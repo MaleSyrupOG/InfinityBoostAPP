@@ -28,8 +28,10 @@ from app.models.service import Service
 from app.models.user import User, UserRole
 from app.models.marketing import (
     Bundle, BundleItem, Affiliate,
-    ADVERTISER_TIERS, get_tier_for_gold, get_advertiser_rate,
+    AdvertiserTier, TierChangeTrigger,
+    ADVERTISER_TIERS, TIER_ORDER, get_advertiser_rate,
 )
+from app.services.tier_service import evaluate_advertiser, assign_tier
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
@@ -60,57 +62,66 @@ FRONTEND_URL = _settings.frontend_url
 async def _process_advertiser_tier(
     db: AsyncSession, order: Order,
 ) -> None:
-    """Snapshot the advertiser commission rate, accumulate gold, and upgrade tier if threshold crossed."""
+    """Evaluate and promote advertiser tier on order completion.
+
+    Snapshots the commission rate on the order, then evaluates tier
+    via tier_service (30-day metrics). Promotes if qualified for a higher tier.
+    Wrapped in try/except — order completion must never fail due to tier processing.
+    """
     if not order.advertiser_id:
         return
 
-    advertiser_result = await db.execute(select(User).where(User.id == order.advertiser_id))
-    advertiser = advertiser_result.scalar_one_or_none()
-    if not advertiser:
-        return
+    try:
+        advertiser_result = await db.execute(select(User).where(User.id == order.advertiser_id))
+        advertiser = advertiser_result.scalar_one_or_none()
+        if not advertiser:
+            return
 
-    # Snapshot the current commission rate on the order
-    current_rate = get_advertiser_rate(advertiser.advertiser_tier)
-    order.commission_rate_at_completion = current_rate
+        # Snapshot the current commission rate on the order
+        current_rate = get_advertiser_rate(advertiser.advertiser_tier)
+        order.commission_rate_at_completion = current_rate
 
-    # Atomically accumulate gold to prevent race conditions
-    await db.execute(
-        update(User)
-        .where(User.id == advertiser.id)
-        .values(total_advertised_gold=User.total_advertised_gold + order.total_gold)
-    )
-    await db.refresh(advertiser)
+        # Evaluate tier based on 30-day metrics
+        evaluated_tier = await evaluate_advertiser(db, order.advertiser_id)
 
-    # Check for tier upgrade (only upgrade, never downgrade — preserves admin overrides)
-    new_tier = get_tier_for_gold(advertiser.total_advertised_gold)
-    old_tier = advertiser.advertiser_tier
-    if ADVERTISER_TIERS[new_tier]["threshold"] > ADVERTISER_TIERS[old_tier]["threshold"]:
-        advertiser.advertiser_tier = new_tier
-        new_tier_label = ADVERTISER_TIERS[new_tier]["label"]
-        new_rate = ADVERTISER_TIERS[new_tier]["rate"]
-        logger.info(
-            "Advertiser %s upgraded %s -> %s (total gold: %s)",
-            advertiser.discord_username, old_tier.value, new_tier.value, advertiser.total_advertised_gold,
-        )
-        # Notify via Discord bot webhook (fire-and-forget)
-        try:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/advertiser-tier-upgrade",
-                    json={
-                        "discord_id": advertiser.discord_id,
-                        "discord_username": advertiser.discord_username,
-                        "old_tier": old_tier.value,
-                        "new_tier": new_tier.value,
-                        "new_tier_label": new_tier_label,
-                        "new_rate": new_rate,
-                        "total_gold": advertiser.total_advertised_gold,
-                    },
-                    headers={"X-Bot-Key": BOT_API_KEY},
-                    timeout=10.0,
-                )
-        except Exception as e:
-            logger.warning("Failed to notify bot of tier upgrade for %s: %s", advertiser.discord_username, e)
+        # Normalize current tier for comparison
+        raw_old_tier = advertiser.advertiser_tier
+        old_tier = AdvertiserTier(raw_old_tier) if isinstance(raw_old_tier, str) else raw_old_tier
+
+        # Only promote, never demote (demotion handled by background task with grace period)
+        if TIER_ORDER.index(evaluated_tier) > TIER_ORDER.index(old_tier):
+            history = await assign_tier(
+                db=db,
+                user_id=order.advertiser_id,
+                new_tier=evaluated_tier,
+                trigger=TierChangeTrigger.ORDER_COMPLETION,
+                reason=f"Promoted on order completion (order {order.order_number})",
+            )
+            logger.info(
+                "Advertiser %s promoted %s -> %s on order %s",
+                advertiser.discord_username, old_tier.value, evaluated_tier.value, order.order_number,
+            )
+            # Notify via Discord bot webhook (fire-and-forget)
+            try:
+                new_tier_info = ADVERTISER_TIERS.get(evaluated_tier, {})
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/advertiser-tier-upgrade",
+                        json={
+                            "discord_id": advertiser.discord_id,
+                            "discord_username": advertiser.discord_username,
+                            "old_tier": old_tier.value,
+                            "new_tier": evaluated_tier.value,
+                            "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
+                            "new_rate": new_tier_info.get("rate", 0),
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0,
+                    )
+            except Exception as e:
+                logger.warning("Failed to notify bot of tier upgrade for %s: %s", advertiser.discord_username, e)
+    except Exception:
+        logger.exception("Tier processing failed for advertiser_id=%s", order.advertiser_id)
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):

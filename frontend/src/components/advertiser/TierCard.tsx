@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Shield } from 'lucide-react'
+import { toast } from 'sonner'
 import { advertiserApi } from '../../services/api'
 import TierBadge from './TierBadge'
 import TierProgressBar from './TierProgressBar'
@@ -23,6 +24,9 @@ function TierCardSkeleton() {
 
 function TierCard() {
   const [showBenefits, setShowBenefits] = useState(false)
+  const [justPromoted, setJustPromoted] = useState(false)
+  const prevTierRef = useRef<string | null>(null)
+  const prevGraceRef = useRef(false)
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['advertiser-tier'],
@@ -31,6 +35,51 @@ function TierCard() {
   })
 
   const tier = data?.data
+
+  useEffect(() => {
+    if (!tier) return
+
+    const currentTier = tier.current_tier_display
+    const prevTier = prevTierRef.current
+
+    if (prevTier !== null && prevTier !== currentTier) {
+      const tierOrder = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond']
+      const prevIdx = tierOrder.indexOf(prevTier)
+      const currIdx = tierOrder.indexOf(currentTier)
+
+      if (currIdx > prevIdx) {
+        // Promotion
+        setJustPromoted(true)
+        toast.success(
+          `Congratulations! You've been promoted to ${currentTier}!`,
+          {
+            icon: <Shield size={20} style={{ color: tier.current_color }} />,
+            style: { borderLeft: `4px solid ${tier.current_color}` },
+            duration: 6000,
+          }
+        )
+        setTimeout(() => setJustPromoted(false), 3000)
+      } else if (currIdx < prevIdx) {
+        // Demotion
+        toast(
+          `Your tier has been updated to ${currentTier}. Keep going — you can earn it back!`,
+          {
+            icon: <Shield size={20} style={{ color: tier.current_color }} />,
+            style: { borderLeft: `4px solid ${tier.current_color}` },
+            duration: 6000,
+          }
+        )
+      }
+    }
+
+    // Detect grace period transitioning from inactive to active
+    if (prevTier !== null && tier.grace_period_active && !prevGraceRef.current && tier.grace_period_message) {
+      toast.warning(tier.grace_period_message, { duration: 8000 })
+    }
+    prevGraceRef.current = tier.grace_period_active ?? false
+
+    prevTierRef.current = currentTier
+  }, [tier])
 
   if (isLoading) return <TierCardSkeleton />
 
@@ -55,7 +104,7 @@ function TierCard() {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         {/* Left: Badge + Rate */}
         <div className="flex items-center gap-4">
-          <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" />
+          <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="lg" animate={justPromoted} />
           <div>
             <div className="text-lg font-bold text-white">{tier.current_rate_display}</div>
             <div className="text-sm text-gray-400">Commission rate</div>

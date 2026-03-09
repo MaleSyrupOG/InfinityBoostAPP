@@ -1,9 +1,11 @@
 import { Shield } from 'lucide-react'
+import { motion } from 'framer-motion'
 
 interface TierBadgeProps {
   tier: string
   color: string
   size?: 'sm' | 'md' | 'lg'
+  animate?: boolean
 }
 
 const SIZE_CLASSES = {
@@ -14,7 +16,33 @@ const SIZE_CLASSES = {
 
 const ICON_SIZES = { sm: 12, md: 16, lg: 20 } as const
 
-function TierBadge({ tier, color, size = 'md' }: TierBadgeProps) {
+function TierBadge({ tier, color, size = 'md', animate = false }: TierBadgeProps) {
+  const content = (
+    <>
+      <Shield size={ICON_SIZES[size]} />
+      {tier}
+    </>
+  )
+
+  if (animate) {
+    return (
+      <motion.span
+        role="status"
+        className={`inline-flex items-center font-bold rounded-lg border ${SIZE_CLASSES[size]}`}
+        style={{
+          borderColor: color,
+          backgroundColor: `${color}20`,
+          color: color,
+        }}
+        initial={{ scale: 0.8 }}
+        animate={{ scale: 1 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 15 }}
+      >
+        {content}
+      </motion.span>
+    )
+  }
+
   return (
     <span
       role="status"
@@ -25,8 +53,7 @@ function TierBadge({ tier, color, size = 'md' }: TierBadgeProps) {
         color: color,
       }}
     >
-      <Shield size={ICON_SIZES[size]} />
-      {tier}
+      {content}
     </span>
   )
 }

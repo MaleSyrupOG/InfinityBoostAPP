@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.marketing import AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory
+from app.models.marketing import AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory, TIER_ORDER
 from app.models.order import Order, OrderStatus
 from app.models.user import User
 from app.models.audit import AuditAction
@@ -131,10 +131,8 @@ async def assign_tier(
     await db.flush()
 
     # Determine audit action
-    tier_order = [AdvertiserTier.BRONZE, AdvertiserTier.SILVER, AdvertiserTier.GOLD,
-                  AdvertiserTier.PLATINUM, AdvertiserTier.DIAMOND]
-    old_idx = tier_order.index(old_tier)
-    new_idx = tier_order.index(new_tier)
+    old_idx = TIER_ORDER.index(old_tier)
+    new_idx = TIER_ORDER.index(new_tier)
     action = AuditAction.TIER_PROMOTED if new_idx > old_idx else AuditAction.TIER_DEMOTED
 
     # Resolve triggering user info for audit log
@@ -168,6 +166,56 @@ async def assign_tier(
     )
 
     return history
+
+
+async def get_grace_period_entry(db: AsyncSession, user_id: UUID) -> TierHistory | None:
+    """Return the most recent grace-period marker for this advertiser, if any.
+
+    A grace marker is a TierHistory entry where old_tier == new_tier
+    AND trigger == SCHEDULED_EVALUATION AND created_at within last 7 days.
+    """
+    seven_days_ago = _utc_now_naive() - timedelta(days=7)
+    result = await db.execute(
+        select(TierHistory)
+        .where(
+            TierHistory.user_id == user_id,
+            TierHistory.trigger == TierChangeTrigger.SCHEDULED_EVALUATION,
+            TierHistory.old_tier == TierHistory.new_tier,
+            TierHistory.created_at >= seven_days_ago,
+        )
+        .order_by(TierHistory.created_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def is_in_grace_period(db: AsyncSession, user_id: UUID) -> bool:
+    """Return True if the advertiser has an active grace period marker."""
+    entry = await get_grace_period_entry(db, user_id)
+    return entry is not None
+
+
+async def create_grace_marker(
+    db: AsyncSession,
+    user_id: UUID,
+    current_tier: AdvertiserTier,
+    reason: str,
+) -> TierHistory:
+    """Create a grace-period marker in TierHistory.
+
+    Uses old_tier == new_tier (same tier) with trigger=SCHEDULED_EVALUATION
+    to signal grace period started. Uses db.flush() only.
+    """
+    marker = TierHistory(
+        user_id=user_id,
+        old_tier=current_tier,
+        new_tier=current_tier,
+        trigger=TierChangeTrigger.SCHEDULED_EVALUATION,
+        reason=reason,
+    )
+    db.add(marker)
+    await db.flush()
+    return marker
 
 
 def validate_configs(configs: list[dict]) -> None:

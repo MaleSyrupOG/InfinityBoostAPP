@@ -70,14 +70,17 @@ ADVERTISER_TIERS = {
     },
 }
 
-# Ordered list for threshold lookups (highest first)
-_TIER_ORDER_DESC = [
-    AdvertiserTier.DIAMOND,
-    AdvertiserTier.PLATINUM,
-    AdvertiserTier.GOLD,
-    AdvertiserTier.SILVER,
+# Canonical tier ordering (lowest to highest) — use this instead of inline lists
+TIER_ORDER = [
     AdvertiserTier.BRONZE,
+    AdvertiserTier.SILVER,
+    AdvertiserTier.GOLD,
+    AdvertiserTier.PLATINUM,
+    AdvertiserTier.DIAMOND,
 ]
+
+# Ordered list for threshold lookups (highest first)
+_TIER_ORDER_DESC = list(reversed(TIER_ORDER))
 
 
 def get_tier_for_gold(total_gold: int) -> AdvertiserTier:

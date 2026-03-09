@@ -585,6 +585,95 @@ async def stale_payment_monitoring_task():
         await asyncio.sleep(300)  # 5 minutes
 
 
+async def tier_demotion_evaluation_task():
+    """Background task that evaluates all advertisers for tier demotion every 6 hours.
+
+    Uses a 7-day grace period: first detection creates a grace marker,
+    demotion only executes after the grace marker is >7 days old.
+    """
+    from app.database import async_session
+    from app.models.user import User, UserRole
+    from app.models.marketing import AdvertiserTier, TierChangeTrigger, TIER_ORDER
+    from app.services.tier_service import (
+        evaluate_advertiser, assign_tier, get_grace_period_entry,
+        create_grace_marker, is_in_grace_period, _utc_now_naive,
+    )
+
+    await asyncio.sleep(300)  # Offset 5 min after startup to avoid thundering herd
+
+    while True:
+        try:
+            async with async_session() as db:
+                # Query all active advertisers
+                result = await db.execute(
+                    select(User).where(User.role == UserRole.ADVERTISER)
+                )
+                advertisers = result.scalars().all()
+
+                for advertiser in advertisers:
+                    try:
+                        raw_tier = advertiser.advertiser_tier
+                        current_tier = AdvertiserTier(raw_tier) if isinstance(raw_tier, str) else raw_tier
+
+                        # Bronze can never be demoted
+                        if current_tier == AdvertiserTier.BRONZE:
+                            continue
+
+                        evaluated_tier = await evaluate_advertiser(db, advertiser.id)
+
+                        if TIER_ORDER.index(evaluated_tier) >= TIER_ORDER.index(current_tier):
+                            # Metrics qualify for current tier or higher — no demotion needed.
+                            # Any existing grace marker becomes stale naturally.
+                            continue
+
+                        # Metrics below current tier threshold
+                        grace_entry = await get_grace_period_entry(db, advertiser.id)
+
+                        if grace_entry is None:
+                            # First detection — create grace marker
+                            await create_grace_marker(
+                                db=db,
+                                user_id=advertiser.id,
+                                current_tier=current_tier,
+                                reason=f"Grace period started: metrics below {current_tier.value} thresholds",
+                            )
+                            await db.commit()
+                            logger.info(
+                                "[TIER] Grace period started for advertiser %s (%s)",
+                                advertiser.discord_username, current_tier.value,
+                            )
+                        else:
+                            # Grace entry exists — check if expired (>7 days)
+                            grace_age = _utc_now_naive() - grace_entry.created_at
+                            if grace_age > timedelta(days=7):
+                                # Grace expired — execute demotion
+                                await assign_tier(
+                                    db=db,
+                                    user_id=advertiser.id,
+                                    new_tier=evaluated_tier,
+                                    trigger=TierChangeTrigger.SCHEDULED_EVALUATION,
+                                    reason=f"Demoted after 7-day grace period ({current_tier.value} -> {evaluated_tier.value})",
+                                )
+                                await db.commit()
+                                logger.info(
+                                    "[TIER] Demoted advertiser %s: %s -> %s (grace expired)",
+                                    advertiser.discord_username, current_tier.value, evaluated_tier.value,
+                                )
+                            # else: grace still active, skip
+                    except Exception:
+                        logger.exception(
+                            "[TIER] Error evaluating advertiser %s", advertiser.id
+                        )
+                        await db.rollback()
+
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("[TIER] Background demotion task error")
+
+        await asyncio.sleep(21600)  # 6 hours
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
@@ -654,6 +743,10 @@ async def lifespan(app: FastAPI):
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
 
+    # Start tier demotion evaluation background task (6h interval, 5min offset)
+    tier_task = asyncio.create_task(tier_demotion_evaluation_task())
+    logger.info("Tier demotion monitor started")
+
     logger.info("Listening on port 8000")
 
     yield
@@ -675,7 +768,8 @@ async def lifespan(app: FastAPI):
     stuck_task.cancel()
     assignment_task.cancel()
     stale_payment_task.cancel()
-    for task in [sla_task, stuck_task, assignment_task, stale_payment_task]:
+    tier_task.cancel()
+    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, tier_task]:
         try:
             await task
         except asyncio.CancelledError:
