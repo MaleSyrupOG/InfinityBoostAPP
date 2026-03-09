@@ -330,12 +330,12 @@ async def handle_notification(request):
 
         # Emoji based on status
         status_emojis = {
-            "order_created": "📦",
+            "order_created": "🆕",
             "order_confirmed": "✅",
             "order_in_progress": "🔄",
             "order_completed": "🎉",
             "order_cancelled": "❌",
-            "price_set": "💰",
+            "price_set": "✅",
             "booster_assigned": "👤",
         }
         emoji = status_emojis.get(status, "🔔")

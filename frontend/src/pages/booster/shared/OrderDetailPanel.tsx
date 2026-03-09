@@ -5,6 +5,7 @@ import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS, formatGold, formatDate, getStatusColor } from './boosterHelpers'
 import RollCountdown from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
+import { resolveUploadUrl } from '../../../services/api/client'
 
 interface OrderDetailPanelProps {
   selectedOrder: Order
@@ -368,7 +369,7 @@ export default function OrderDetailPanel({
               {screenshots.map((ss: any) => (
                 <div key={ss.id} className="relative group">
                   <img
-                    src={ss.image_url}
+                    src={resolveUploadUrl(ss.image_url)}
                     alt={ss.caption || 'Screenshot'}
                     className="w-full h-24 object-cover rounded-lg"
                   />

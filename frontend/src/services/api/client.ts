@@ -2,6 +2,12 @@ import axios from 'axios'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
+/** Resolve a backend-relative path (e.g. /uploads/screenshots/foo.jpg) to a full URL. */
+export function resolveUploadUrl(path: string): string {
+  if (path.startsWith('http')) return path
+  return `${API_URL}${path}`
+}
+
 export const api = axios.create({
   baseURL: API_URL,
   headers: {

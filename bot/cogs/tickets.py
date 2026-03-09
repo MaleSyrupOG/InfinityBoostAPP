@@ -672,7 +672,7 @@ class OrderRollView(discord.ui.View):
         ]) or "No one yet"
 
         embed = discord.Embed(
-            title=f"📦 Order Available: {self.order['order_number']}",
+            title=f"Order Available: {self.order['order_number']}",
             description="A new order is ready for boosters! Click the button to roll. **Highest roll wins!**",
             color=discord.Color.gold()
         )
@@ -810,7 +810,7 @@ class OrderRollView(discord.ui.View):
                 color=discord.Color.green()
             )
             winner_embed.add_field(name="Service", value=self.order["service_name"], inline=True)
-            winner_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g", inline=True)
+            winner_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
             winner_embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=False)
             if required_boosters > 1:
                 winner_embed.add_field(
@@ -957,7 +957,7 @@ class BoosterCog(commands.Cog):
                                 color=discord.Color.green()
                             )
                             booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                            booster_embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g", inline=True)
+                            booster_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
                             booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
                             if ticket_channel:
                                 booster_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
@@ -1284,13 +1284,13 @@ class BoosterCog(commands.Cog):
         booster_earnings = int(gold_paid * 0.65)
 
         embed = discord.Embed(
-            title=f"📦 Order Available: {order['order_number']}",
+            title=f"Order Available: {order['order_number']}",
             description="A new order is ready for boosters! Click the button to roll.",
             color=discord.Color.gold()
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-        embed.add_field(name="💰 Your Earnings", value=f"{booster_earnings:,}g", inline=True)
+        embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.set_footer(text="Click the button below to roll for this order!")
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { customerExperienceApi, OrderScreenshot } from '../services/api'
+import { resolveUploadUrl } from '../services/api/client'
 
 interface ScreenshotGalleryProps {
   orderId: string
@@ -61,7 +62,7 @@ export default function ScreenshotGallery({ orderId, orderStatus }: ScreenshotGa
             >
               <div className="aspect-video bg-gray-800 rounded-lg overflow-hidden">
                 <img
-                  src={screenshot.image_url}
+                  src={resolveUploadUrl(screenshot.image_url)}
                   alt={screenshot.caption || 'Progress screenshot'}
                   className="w-full h-full object-cover transition-transform group-hover:scale-105"
                 />
@@ -109,7 +110,7 @@ export default function ScreenshotGallery({ orderId, orderStatus }: ScreenshotGa
               </button>
             </div>
             <img
-              src={selectedImage.image_url}
+              src={resolveUploadUrl(selectedImage.image_url)}
               alt={selectedImage.caption || 'Progress screenshot'}
               className="max-h-[80vh] object-contain rounded-lg"
             />
