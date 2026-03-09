@@ -29,6 +29,7 @@ export interface AdvertiserEarnings {
   unpaid: number
   current_tier: string
   current_rate: number
+  current_rate_display: string
   next_tier_threshold: number | null
   gold_to_next_tier: number | null
   progress_percentage: number
@@ -74,6 +75,51 @@ export interface CommissionPipelineResponse {
   current_rate_display: string
 }
 
+export interface TierBenefitInfo {
+  tier: string
+  display_name: string
+  commission_rate_display: string
+  color: string
+  is_current: boolean
+  is_next: boolean
+}
+
+export interface TierProgressResponse {
+  current_tier: string
+  current_tier_display: string
+  current_rate_bp: number
+  current_rate_display: string
+  current_color: string
+  orders_30d: number
+  completion_rate: number
+  completion_rate_display: string
+  next_tier: string | null
+  next_tier_display: string | null
+  next_tier_orders_required: number | null
+  next_tier_completion_required: number | null
+  orders_progress_pct: number
+  completion_progress_pct: number
+  grace_period_active: boolean
+  grace_period_message: string | null
+  tier_benefits: TierBenefitInfo[]
+}
+
+export interface TierHistoryItem {
+  id: string
+  old_tier: string
+  new_tier: string
+  trigger: string
+  reason: string | null
+  created_at: string
+}
+
+export interface TierHistoryPage {
+  items: TierHistoryItem[]
+  total_count: number
+  page: number
+  page_size: number
+}
+
 export const advertiserApi = {
   // Orders
   getMyOrders: (params?: { status?: string; page?: number; page_size?: number }) =>
@@ -84,4 +130,8 @@ export const advertiserApi = {
     api.post<{ id: string; order_number: string; status: string; total_gold: number; message: string }>('/advertiser/orders', data),
   getCommissionPipeline: () =>
     api.get<CommissionPipelineResponse>('/advertiser/commission-pipeline'),
+  getTierProgress: () =>
+    api.get<TierProgressResponse>('/advertiser/tier'),
+  getTierHistory: (page?: number) =>
+    api.get<TierHistoryPage>('/advertiser/tier/history', { params: { page } }),
 }

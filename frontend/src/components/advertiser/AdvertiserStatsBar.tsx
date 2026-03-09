@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { Package, CheckCircle, Coins, Wallet, TrendingUp } from 'lucide-react'
+import { Package, CheckCircle, Coins, Wallet } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold } from '../../pages/advertiser/shared/advertiserHelpers'
+import TierBadge from './TierBadge'
 import type { LucideIcon } from 'lucide-react'
 
 interface StatCardProps {
@@ -31,22 +32,6 @@ function StatCard({ label, value, icon: Icon, color }: StatCardProps) {
   )
 }
 
-const TIER_COLORS: Record<string, string> = {
-  Bronze: 'text-amber-600',
-  Silver: 'text-gray-300',
-  Gold: 'text-wow-gold',
-  Platinum: 'text-blue-200',
-  Diamond: 'text-cyan-300',
-}
-
-const TIER_BAR_COLORS: Record<string, string> = {
-  Bronze: 'from-amber-700 to-amber-500',
-  Silver: 'from-gray-500 to-gray-300',
-  Gold: 'from-yellow-600 to-wow-gold',
-  Platinum: 'from-blue-400 to-blue-200',
-  Diamond: 'from-cyan-500 to-cyan-300',
-}
-
 function AdvertiserStatsBar() {
   const { isAuthenticated, user } = useAuth()
 
@@ -61,7 +46,15 @@ function AdvertiserStatsBar() {
     enabled: hasAccess,
   })
 
+  const { data: tierData } = useQuery({
+    queryKey: ['advertiser-tier'],
+    queryFn: () => advertiserApi.getTierProgress(),
+    enabled: hasAccess,
+    refetchInterval: 30000,
+  })
+
   const earnings = earningsData?.data
+  const tier = tierData?.data
 
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
@@ -78,11 +71,6 @@ function AdvertiserStatsBar() {
     visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } }
   }
 
-  const tierLabel = earnings?.current_tier ?? 'Bronze'
-  const tierColor = TIER_COLORS[tierLabel] ?? 'text-wow-gold'
-  const tierBarColor = TIER_BAR_COLORS[tierLabel] ?? 'from-amber-700 to-amber-500'
-  const progressPct = earnings?.progress_percentage ?? 0
-
   return (
     <div className="px-6 py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
       <motion.div
@@ -91,28 +79,16 @@ function AdvertiserStatsBar() {
         animate="visible"
         className="space-y-4"
       >
-        {/* Tier & Progress */}
-        <motion.div variants={itemVariants} className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <TrendingUp size={18} className={tierColor} />
-            <span className={`font-bold text-lg ${tierColor}`}>{tierLabel}</span>
-            <span className="text-sm text-gray-400">({Math.round((earnings?.current_rate ?? 0.25) * 100)}%)</span>
-          </div>
-          <div className="flex-1 max-w-xs">
-            <div className="h-2 bg-midnight-deep/80 rounded-full overflow-hidden">
-              <motion.div
-                className={`h-full rounded-full bg-gradient-to-r ${tierBarColor}`}
-                initial={{ width: 0 }}
-                animate={{ width: `${progressPct}%` }}
-                transition={{ duration: 1, ease: "easeOut" }}
-              />
-            </div>
-          </div>
-          <span className="text-xs text-gray-400 shrink-0">
-            {earnings?.gold_to_next_tier != null
-              ? `${formatGold(earnings.gold_to_next_tier)} to next tier`
-              : 'Max Tier'}
-          </span>
+        {/* Compact Tier Badge */}
+        <motion.div variants={itemVariants} className="flex items-center gap-3">
+          {tier ? (
+            <>
+              <TierBadge tier={tier.current_tier_display} color={tier.current_color} size="sm" />
+              <span className="text-sm text-gray-400">{tier.current_rate_display}</span>
+            </>
+          ) : (
+            <span className="text-sm text-gray-400">Loading tier...</span>
+          )}
         </motion.div>
 
         {/* Stats Grid */}

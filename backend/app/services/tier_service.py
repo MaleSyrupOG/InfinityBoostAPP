@@ -31,6 +31,39 @@ async def get_active_configs(db: AsyncSession) -> list[TierConfig]:
     return list(result.scalars().all())
 
 
+async def get_advertiser_metrics(db: AsyncSession, user_id: UUID) -> dict:
+    """Return 30-day order metrics for an advertiser.
+
+    Returns dict with completed_orders_30d, total_orders_30d, completion_rate.
+    Reuses the same query logic as evaluate_advertiser() but returns raw metrics.
+    """
+    now = _utc_now_naive()
+    thirty_days_ago = now - timedelta(days=30)
+
+    total_result = await db.execute(
+        select(func.count(Order.id))
+        .where(Order.advertiser_id == user_id)
+        .where(Order.created_at >= thirty_days_ago)
+    )
+    total_orders_30d = total_result.scalar() or 0
+
+    completed_result = await db.execute(
+        select(func.count(Order.id))
+        .where(Order.advertiser_id == user_id)
+        .where(Order.status == OrderStatus.COMPLETED)
+        .where(Order.created_at >= thirty_days_ago)
+    )
+    completed_orders_30d = completed_result.scalar() or 0
+
+    completion_rate = completed_orders_30d / total_orders_30d if total_orders_30d > 0 else 0.0
+
+    return {
+        "completed_orders_30d": completed_orders_30d,
+        "total_orders_30d": total_orders_30d,
+        "completion_rate": completion_rate,
+    }
+
+
 async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier:
     """Evaluate which tier an advertiser qualifies for based on 30-day metrics.
 
@@ -39,27 +72,9 @@ async def evaluate_advertiser(db: AsyncSession, user_id: UUID) -> AdvertiserTier
     - completion_rate: completed / total orders in 30-day window
     - Highest qualifying tier is returned (iterate from highest sort_order down)
     """
-    now = _utc_now_naive()
-    thirty_days_ago = now - timedelta(days=30)
-
-    # Count total orders in 30-day window (any status)
-    total_result = await db.execute(
-        select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
-        .where(Order.created_at >= thirty_days_ago)
-    )
-    total_orders = total_result.scalar() or 0
-
-    # Count completed orders in 30-day window
-    completed_result = await db.execute(
-        select(func.count(Order.id))
-        .where(Order.advertiser_id == user_id)
-        .where(Order.status == OrderStatus.COMPLETED)
-        .where(Order.created_at >= thirty_days_ago)
-    )
-    completed_orders = completed_result.scalar() or 0
-
-    completion_rate = completed_orders / total_orders if total_orders > 0 else 0.0
+    metrics = await get_advertiser_metrics(db, user_id)
+    completed_orders = metrics["completed_orders_30d"]
+    completion_rate = metrics["completion_rate"]
 
     # Load active tier configs, iterate from highest to lowest
     configs = await get_active_configs(db)

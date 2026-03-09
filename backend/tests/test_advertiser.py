@@ -549,3 +549,249 @@ async def test_admin_tier_override(admin_client, advertiser_user, db_session):
     assert latest["old_tier"] == "bronze"
     assert latest["new_tier"] == "gold"
     assert latest["trigger"] == "admin_override"
+
+
+# ---------------------------------------------------------------------------
+# Story 6.5: View Tier Progress and Benefits
+# ---------------------------------------------------------------------------
+
+
+async def test_get_tier_progress_bronze_default(
+    db_session, test_app, advertiser_user
+):
+    """New advertiser returns Bronze tier, 0 orders, next tier = Silver."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    # Reset advertiser to Bronze for a clean test
+    from app.models.user import User
+    result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
+    user = result.scalar_one()
+    user.advertiser_tier = AdvertiserTier.BRONZE
+    await db_session.commit()
+
+    from app.services.auth import create_access_token
+    token = create_access_token({"sub": advertiser_user.discord_id})
+
+    from httpx import AsyncClient, ASGITransport
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        resp = await client.get("/advertiser/tier")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["current_tier"] == "bronze"
+    assert body["current_tier_display"] == "Bronze"
+    assert body["current_rate_bp"] == 2500
+    assert body["current_rate_display"] == "25.00%"
+    assert body["next_tier"] == "silver"
+    assert body["next_tier_display"] == "Silver"
+    assert body["grace_period_active"] is False
+    assert isinstance(body["tier_benefits"], list)
+    assert len(body["tier_benefits"]) >= 4
+
+
+async def test_get_tier_progress_with_orders(
+    advertiser_client, test_service, db_session
+):
+    """Advertiser with completed orders returns correct 30-day metrics and progress."""
+    await _seed_tier_configs_if_needed(db_session)
+    from app.models.order import Order, OrderStatus
+
+    # Create orders and mark them as completed so they count in completed_orders_30d
+    order_ids = []
+    for i in range(3):
+        resp = await advertiser_client.post(
+            "/advertiser/orders",
+            json={
+                "customer_discord_id": f"test_tier_progress_{i}",
+                "service_id": str(test_service.id),
+                "character_name": f"TierChar{i}",
+                "character_realm": "Silvermoon",
+                "faction": "alliance",
+                "region": "eu",
+                "total_gold": 10000,
+            },
+        )
+        assert resp.status_code == 200
+        order_ids.append(resp.json()["id"])
+
+    # Mark the 3 orders as completed
+    import uuid
+    for oid in order_ids:
+        result = await db_session.execute(
+            select(Order).where(Order.id == uuid.UUID(oid))
+        )
+        order = result.scalar_one()
+        order.status = OrderStatus.COMPLETED
+        order.gold_paid = 10000
+    await db_session.commit()
+
+    resp = await advertiser_client.get("/advertiser/tier")
+    assert resp.status_code == 200
+    body = resp.json()
+    # The 3 completed orders should appear in 30-day metrics
+    assert body["orders_30d"] >= 3
+    assert body["completion_rate"] > 0.0
+    assert 0.0 <= body["orders_progress_pct"] <= 100.0
+    assert 0.0 <= body["completion_progress_pct"] <= 100.0
+    assert "completion_rate_display" in body
+
+
+async def test_get_tier_progress_max_tier(
+    db_session, test_app
+):
+    """Platinum advertiser (max active tier) returns null next_tier, full benefits list."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    from app.models.user import User, UserRole
+    max_adv = User(
+        discord_id="max_tier_adv_65",
+        discord_username="MaxTierAdv",
+        role=UserRole.ADVERTISER,
+        is_guild_member=True,
+        advertiser_tier=AdvertiserTier.PLATINUM,
+    )
+    db_session.add(max_adv)
+    await db_session.flush()
+
+    from app.services.auth import create_access_token
+    token = create_access_token({"sub": max_adv.discord_id})
+
+    from httpx import AsyncClient, ASGITransport
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        resp = await client.get("/advertiser/tier")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["current_tier"] == "platinum"
+    assert body["next_tier"] is None
+    assert body["next_tier_display"] is None
+    assert body["next_tier_orders_required"] is None
+    assert body["orders_progress_pct"] == 0.0
+    assert body["completion_progress_pct"] == 0.0
+    assert len(body["tier_benefits"]) >= 4
+
+
+async def test_get_tier_progress_grace_period(
+    db_session, test_app
+):
+    """Advertiser below current tier threshold returns grace warning active."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    from app.models.user import User, UserRole
+    # Create a Silver-tier advertiser with 0 orders (below Silver threshold)
+    grace_adv = User(
+        discord_id="grace_adv_65",
+        discord_username="GraceAdv",
+        role=UserRole.ADVERTISER,
+        is_guild_member=True,
+        advertiser_tier=AdvertiserTier.SILVER,
+    )
+    db_session.add(grace_adv)
+    await db_session.flush()
+
+    from app.services.auth import create_access_token
+    token = create_access_token({"sub": grace_adv.discord_id})
+
+    from httpx import AsyncClient, ASGITransport
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        resp = await client.get("/advertiser/tier")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["current_tier"] == "silver"
+    assert body["grace_period_active"] is True
+    assert body["grace_period_message"] is not None
+    assert "maintain Silver" in body["grace_period_message"]
+
+
+async def test_get_tier_history_empty(
+    db_session, test_app
+):
+    """New advertiser returns empty tier history."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    from app.models.user import User, UserRole
+    fresh_adv = User(
+        discord_id="fresh_history_adv_65",
+        discord_username="FreshHistAdv",
+        role=UserRole.ADVERTISER,
+        is_guild_member=True,
+    )
+    db_session.add(fresh_adv)
+    await db_session.flush()
+
+    from app.services.auth import create_access_token
+    token = create_access_token({"sub": fresh_adv.discord_id})
+
+    from httpx import AsyncClient, ASGITransport
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        resp = await client.get("/advertiser/tier/history")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["items"] == []
+    assert body["total_count"] == 0
+    assert body["page"] == 1
+
+
+async def test_get_tier_history_with_entries(
+    admin_client, advertiser_client, advertiser_user, db_session
+):
+    """Advertiser with tier changes returns chronological entries."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    # Reset to Bronze then override to Silver to create a history entry
+    from app.models.user import User
+    result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
+    user = result.scalar_one()
+    user.advertiser_tier = AdvertiserTier.BRONZE
+    await db_session.commit()
+
+    override_resp = await admin_client.post(
+        f"/admin/tiers/override/{advertiser_user.id}",
+        json={"new_tier": "silver", "reason": "History test 6.5"},
+    )
+    assert override_resp.status_code == 200
+
+    resp = await advertiser_client.get("/advertiser/tier/history")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_count"] >= 1
+    entry = body["items"][0]
+    assert "id" in entry
+    assert "old_tier" in entry
+    assert "new_tier" in entry
+    assert "trigger" in entry
+    assert "created_at" in entry
+
+
+async def test_get_tier_history_pagination(
+    advertiser_client, admin_client, advertiser_user, db_session
+):
+    """Pagination params work correctly."""
+    await _seed_tier_configs_if_needed(db_session)
+
+    resp = await advertiser_client.get("/advertiser/tier/history?page=1&page_size=1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["page"] == 1
+    assert body["page_size"] == 1
+    assert len(body["items"]) <= 1
+
+
+async def test_get_tier_progress_unauthenticated(client):
+    """Unauthenticated request returns 401."""
+    resp = await client.get("/advertiser/tier")
+    assert resp.status_code == 401

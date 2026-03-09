@@ -119,4 +119,8 @@ export type {
   CommissionEntry,
   PipelineSection,
   CommissionPipelineResponse,
+  TierBenefitInfo,
+  TierProgressResponse,
+  TierHistoryItem,
+  TierHistoryPage,
 } from './api/advertiser'

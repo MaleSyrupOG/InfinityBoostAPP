@@ -22,7 +22,10 @@ from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import (
     AdvertiserTier, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
+    TierConfig, TierHistory, TierChangeTrigger,
 )
+from app.services.tier_service import get_active_configs, get_advertiser_metrics
+from app.services.commission_service import format_rate_display
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -126,6 +129,55 @@ class CreateOrderResponse(BaseModel):
     status: str
     total_gold: int
     message: str
+
+
+# === Tier Progress Schemas ===
+
+class TierBenefitInfo(BaseModel):
+    tier: str
+    display_name: str
+    commission_rate_display: str
+    color: str
+    is_current: bool
+    is_next: bool
+
+
+class TierProgressResponse(BaseModel):
+    current_tier: str
+    current_tier_display: str
+    current_rate_bp: int
+    current_rate_display: str
+    current_color: str
+    orders_30d: int
+    completion_rate: float
+    completion_rate_display: str
+    next_tier: str | None
+    next_tier_display: str | None
+    next_tier_orders_required: int | None
+    next_tier_completion_required: float | None
+    orders_progress_pct: float
+    completion_progress_pct: float
+    grace_period_active: bool
+    grace_period_message: str | None
+    tier_benefits: list[TierBenefitInfo]
+
+
+class TierHistoryItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    old_tier: str
+    new_tier: str
+    trigger: str
+    reason: str | None
+    created_at: datetime
+
+
+class TierHistoryPageResponse(BaseModel):
+    items: list[TierHistoryItemResponse]
+    total_count: int
+    page: int
+    page_size: int
 
 
 # === Endpoints ===
@@ -428,6 +480,149 @@ async def get_my_earnings(
         next_tier_threshold=next_threshold,
         gold_to_next_tier=gold_to_next,
         progress_percentage=round(progress_percentage, 1),
+    )
+
+
+@router.get("/tier", response_model=TierProgressResponse)
+async def get_tier_progress(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get current tier, progress toward next tier, and tier benefits."""
+    configs = await get_active_configs(db)
+    if not configs:
+        raise HTTPException(status_code=500, detail="No tier configurations found")
+
+    metrics = await get_advertiser_metrics(db, user.id)
+
+    # Normalize tier to enum
+    raw_tier = user.advertiser_tier
+    current_tier = AdvertiserTier(raw_tier) if isinstance(raw_tier, str) else raw_tier
+
+    # Find current and next tier configs
+    current_config = next((c for c in configs if c.tier_level == current_tier), None)
+    if not current_config:
+        raise HTTPException(status_code=500, detail="Current tier config not found")
+
+    next_config = next(
+        (c for c in configs if c.sort_order == current_config.sort_order + 1),
+        None,
+    )
+
+    orders_30d = metrics["completed_orders_30d"]
+    completion_rate = metrics["completion_rate"]
+
+    # Progress percentages
+    if next_config:
+        orders_progress_pct = min(100.0, (orders_30d / next_config.min_orders_30d * 100)) if next_config.min_orders_30d > 0 else 100.0
+        completion_progress_pct = min(100.0, (completion_rate / next_config.min_completion_rate * 100)) if next_config.min_completion_rate > 0 else 100.0
+    else:
+        orders_progress_pct = 0.0
+        completion_progress_pct = 0.0
+
+    # Grace period detection
+    grace_period_active = False
+    grace_period_message = None
+    if current_tier != AdvertiserTier.BRONZE:
+        below_orders = orders_30d < current_config.min_orders_30d
+        below_completion = completion_rate < current_config.min_completion_rate
+        if below_orders or below_completion:
+            grace_period_active = True
+            if below_orders and below_completion:
+                needed = max(0, current_config.min_orders_30d - orders_30d)
+                rate_needed = f"{current_config.min_completion_rate * 100:.0f}%"
+                grace_period_message = (
+                    f"Complete {needed} more order{'s' if needed != 1 else ''} "
+                    f"and reach {rate_needed} completion rate "
+                    f"in the next 30 days to maintain {current_config.display_name}"
+                )
+            elif below_orders:
+                needed = max(0, current_config.min_orders_30d - orders_30d)
+                grace_period_message = (
+                    f"Complete {needed} more order{'s' if needed != 1 else ''} "
+                    f"in the next 30 days to maintain {current_config.display_name}"
+                )
+            else:
+                rate_needed = f"{current_config.min_completion_rate * 100:.0f}%"
+                grace_period_message = (
+                    f"Reach {rate_needed} completion rate "
+                    f"in the next 30 days to maintain {current_config.display_name}"
+                )
+
+    # Build tier benefits list
+    tier_benefits = [
+        TierBenefitInfo(
+            tier=c.tier_level.value,
+            display_name=c.display_name,
+            commission_rate_display=c.commission_rate_display,
+            color=c.color,
+            is_current=(c.tier_level == current_tier),
+            is_next=(next_config is not None and c.tier_level == next_config.tier_level),
+        )
+        for c in configs
+    ]
+
+    return TierProgressResponse(
+        current_tier=current_tier.value,
+        current_tier_display=current_config.display_name,
+        current_rate_bp=current_config.commission_rate_bp,
+        current_rate_display=current_config.commission_rate_display,
+        current_color=current_config.color,
+        orders_30d=orders_30d,
+        completion_rate=round(completion_rate, 4),
+        completion_rate_display=f"{completion_rate * 100:.1f}%",
+        next_tier=next_config.tier_level.value if next_config else None,
+        next_tier_display=next_config.display_name if next_config else None,
+        next_tier_orders_required=next_config.min_orders_30d if next_config else None,
+        next_tier_completion_required=next_config.min_completion_rate if next_config else None,
+        orders_progress_pct=round(orders_progress_pct, 1),
+        completion_progress_pct=round(completion_progress_pct, 1),
+        grace_period_active=grace_period_active,
+        grace_period_message=grace_period_message,
+        tier_benefits=tier_benefits,
+    )
+
+
+@router.get("/tier/history", response_model=TierHistoryPageResponse)
+async def get_tier_history(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get tier change history for the current advertiser."""
+    # Count total
+    count_result = await db.execute(
+        select(func.count(TierHistory.id))
+        .where(TierHistory.user_id == user.id)
+    )
+    total_count = count_result.scalar() or 0
+
+    # Fetch page
+    result = await db.execute(
+        select(TierHistory)
+        .where(TierHistory.user_id == user.id)
+        .order_by(TierHistory.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    items = result.scalars().all()
+
+    return TierHistoryPageResponse(
+        items=[
+            TierHistoryItemResponse(
+                id=h.id,
+                old_tier=h.old_tier.value if isinstance(h.old_tier, AdvertiserTier) else h.old_tier,
+                new_tier=h.new_tier.value if isinstance(h.new_tier, AdvertiserTier) else h.new_tier,
+                trigger=h.trigger.value if isinstance(h.trigger, TierChangeTrigger) else h.trigger,
+                reason=h.reason,
+                created_at=h.created_at,
+            )
+            for h in items
+        ],
+        total_count=total_count,
+        page=page,
+        page_size=page_size,
     )
 
 
