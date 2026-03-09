@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 import re
 import html
 import httpx
@@ -82,6 +82,34 @@ class ReviewCreate(BaseModel):
         return sanitize_string(v, max_length=1000)
 
 
+class ReviewUpdate(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    rating: int | None = None  # 1-5
+    comment: str | None = None
+    is_public: bool | None = None
+    communication_rating: int | None = None  # 1-5
+    speed_rating: int | None = None  # 1-5
+    skill_rating: int | None = None  # 1-5
+    would_recommend: bool | None = None
+
+    @field_validator('rating', 'communication_rating', 'speed_rating', 'skill_rating')
+    @classmethod
+    def validate_rating(cls, v):
+        if v is None:
+            return v
+        if not 1 <= v <= 5:
+            raise ValueError("Rating must be between 1 and 5")
+        return v
+
+    @field_validator('comment')
+    @classmethod
+    def validate_comment(cls, v):
+        if v is None:
+            return v
+        return sanitize_string(v, max_length=1000)
+
+
 class ReviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -95,6 +123,8 @@ class ReviewResponse(BaseModel):
     booster_name: str | None
     service_name: str
     created_at: datetime
+    updated_at: datetime | None = None
+    is_verified: bool = True
     # Detailed feedback fields
     communication_rating: int | None = None
     speed_rating: int | None = None
@@ -323,13 +353,15 @@ async def create_review(
     db.add(review)
 
     # Update booster's average rating
+    booster = None
     if order.booster_id:
         booster_result = await db.execute(
             select(User).where(User.id == order.booster_id)
         )
         booster = booster_result.scalar_one_or_none()
         if booster:
-            # Calculate new average
+            # Flush so the new review is included in the avg calculation
+            await db.flush()
             avg_result = await db.execute(
                 select(func.avg(Review.rating)).where(Review.booster_id == booster.id)
             )
@@ -349,16 +381,9 @@ async def create_review(
         except Exception as e:
             logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
 
-    # Get names for response
-    customer_result = await db.execute(select(User).where(User.id == review.customer_id))
-    customer = customer_result.scalar_one()
-
-    booster_name = None
-    if review.booster_id:
-        booster_result = await db.execute(select(User).where(User.id == review.booster_id))
-        booster = booster_result.scalar_one_or_none()
-        if booster:
-            booster_name = booster.discord_username
+    # Save booster fields before commit to avoid re-fetching (booster already loaded above)
+    booster_name = booster.discord_username if booster else None
+    booster_discord_id = booster.discord_id if booster else None
 
     # Get service name (might be NULL if deleted)
     from app.models.service import Service
@@ -366,31 +391,29 @@ async def create_review(
     if order.service_id:
         service_result = await db.execute(select(Service).where(Service.id == order.service_id))
         service = service_result.scalar_one_or_none()
+    service_name = service.name if service else "[Deleted Service]"
 
     # Send webhook to notify booster of new review
-    if order.booster_id:
+    if booster_discord_id:
         try:
-            booster_result2 = await db.execute(select(User).where(User.id == order.booster_id))
-            booster2 = booster_result2.scalar_one_or_none()
-            if booster2 and booster2.discord_id:
-                async with httpx.AsyncClient() as client:
-                    await client.post(
-                        f"{BOT_WEBHOOK_URL}/webhook/new-review",
-                        json={
-                            "booster_discord_id": booster2.discord_id,
-                            "order_number": order.order_number,
-                            "service_name": service.name if service else "Unknown",
-                            "rating": review.rating,
-                            "communication_rating": review.communication_rating,
-                            "speed_rating": review.speed_rating,
-                            "skill_rating": review.skill_rating,
-                            "would_recommend": review.would_recommend,
-                            "comment": review.comment,
-                            "customer_name": customer.discord_username,
-                        },
-                        headers={"X-Bot-Key": BOT_API_KEY},
-                        timeout=10.0
-                    )
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/new-review",
+                    json={
+                        "booster_discord_id": booster_discord_id,
+                        "order_number": order.order_number,
+                        "service_name": service_name if service else "Unknown",
+                        "rating": review.rating,
+                        "communication_rating": review.communication_rating,
+                        "speed_rating": review.speed_rating,
+                        "skill_rating": review.skill_rating,
+                        "would_recommend": review.would_recommend,
+                        "comment": review.comment,
+                        "customer_name": user.discord_username,
+                    },
+                    headers={"X-Bot-Key": BOT_API_KEY},
+                    timeout=10.0
+                )
         except httpx.HTTPError as e:
             logger.warning("Failed to send review webhook: %s", e)
 
@@ -400,11 +423,12 @@ async def create_review(
         rating=review.rating,
         comment=review.comment,
         is_public=review.is_public,
-        customer_name=customer.discord_username,
+        customer_name=user.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        service_name=service.name if service else "[Deleted Service]",
+        service_name=service_name,
         created_at=review.created_at,
+        updated_at=review.updated_at,
         communication_rating=review.communication_rating,
         speed_rating=review.speed_rating,
         skill_rating=review.skill_rating,
@@ -438,12 +462,176 @@ async def check_order_has_review(
     return {"has_review": review is not None}
 
 
+@router.get("/orders/{order_id}/review", response_model=ReviewResponse)
+async def get_order_review(
+    order_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the review for a specific order (for edit pre-fill)."""
+    order_result = await db.execute(select(Order).where(Order.id == order_id))
+    order = order_result.scalar_one_or_none()
+
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    result = await db.execute(
+        select(Review).where(Review.order_id == order_id)
+    )
+    review = result.scalar_one_or_none()
+
+    if not review:
+        raise HTTPException(status_code=404, detail="No review found for this order")
+
+    customer_result = await db.execute(select(User).where(User.id == review.customer_id))
+    customer = customer_result.scalar_one()
+
+    booster_name = None
+    if review.booster_id:
+        booster_result = await db.execute(select(User).where(User.id == review.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            booster_name = booster.discord_username
+
+    from app.models.service import Service
+    service = None
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+
+    return ReviewResponse(
+        id=review.id,
+        order_id=review.order_id,
+        rating=review.rating,
+        comment=review.comment,
+        is_public=review.is_public,
+        customer_name=customer.discord_username,
+        booster_id=review.booster_id,
+        booster_name=booster_name,
+        service_name=service.name if service else "[Deleted Service]",
+        created_at=review.created_at,
+        updated_at=review.updated_at,
+        communication_rating=review.communication_rating,
+        speed_rating=review.speed_rating,
+        skill_rating=review.skill_rating,
+        would_recommend=review.would_recommend,
+    )
+
+
+@router.put("/reviews/{review_id}", response_model=ReviewResponse)
+async def update_review(
+    review_id: UUID,
+    data: ReviewUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Edit an existing review. Only the review's author can edit."""
+    result = await db.execute(
+        select(Review).where(Review.id == review_id)
+    )
+    review = result.scalar_one_or_none()
+
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+
+    if review.customer_id != user.id:
+        raise HTTPException(status_code=403, detail="You can only edit your own reviews")
+
+    update_data = data.model_dump(exclude_unset=True)
+    if not update_data:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    # Reject explicit null for non-nullable fields
+    non_nullable = ("rating", "is_public")
+    for field_name in non_nullable:
+        if field_name in update_data and update_data[field_name] is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field_name} cannot be null",
+            )
+
+    for field, value in update_data.items():
+        setattr(review, field, value)
+
+    review.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # Recalculate booster's average rating if rating was changed
+    if "rating" in update_data and review.booster_id:
+        await db.flush()
+        avg_result = await db.execute(
+            select(func.avg(Review.rating)).where(Review.booster_id == review.booster_id)
+        )
+        avg_rating = avg_result.scalar()
+        booster_result = await db.execute(
+            select(User).where(User.id == review.booster_id)
+        )
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            booster.average_rating = float(avg_rating) if avg_rating else None
+
+    await db.commit()
+    await db.refresh(review)
+
+    # Invalidate Redis cache for booster reviews
+    if review.booster_id:
+        try:
+            from app.redis import redis_client
+            pattern = f"booster:reviews:{review.booster_id}:*"
+            async for key in redis_client.scan_iter(match=pattern):
+                await redis_client.delete(key)
+        except Exception as e:
+            logger.error("Failed to invalidate booster reviews cache: %s", e, exc_info=True)
+
+    # Build response
+    customer_result = await db.execute(select(User).where(User.id == review.customer_id))
+    customer = customer_result.scalar_one()
+
+    booster_name = None
+    if review.booster_id:
+        booster_result = await db.execute(select(User).where(User.id == review.booster_id))
+        booster = booster_result.scalar_one_or_none()
+        if booster:
+            booster_name = booster.discord_username
+
+    order_result = await db.execute(select(Order).where(Order.id == review.order_id))
+    order = order_result.scalar_one()
+
+    from app.models.service import Service
+    service = None
+    if order.service_id:
+        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
+        service = service_result.scalar_one_or_none()
+
+    return ReviewResponse(
+        id=review.id,
+        order_id=review.order_id,
+        rating=review.rating,
+        comment=review.comment,
+        is_public=review.is_public,
+        customer_name=customer.discord_username,
+        booster_id=review.booster_id,
+        booster_name=booster_name,
+        service_name=service.name if service else "[Deleted Service]",
+        created_at=review.created_at,
+        updated_at=review.updated_at,
+        communication_rating=review.communication_rating,
+        speed_rating=review.speed_rating,
+        skill_rating=review.skill_rating,
+        would_recommend=review.would_recommend,
+    )
+
+
 @router.get("/reviews", response_model=list[ReviewResponse])
 async def get_public_reviews(
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db)
 ):
     """Get public reviews."""
+    from app.models.service import Service
+
     result = await db.execute(
         select(Review)
         .where(Review.is_public == True)
@@ -452,26 +640,45 @@ async def get_public_reviews(
     )
     reviews = result.scalars().all()
 
+    if not reviews:
+        return []
+
+    # Batch-load related entities to avoid N+1 queries
+    customer_ids = {r.customer_id for r in reviews}
+    booster_ids = {r.booster_id for r in reviews if r.booster_id}
+    order_ids = {r.order_id for r in reviews}
+
+    customers_result = await db.execute(
+        select(User).where(User.id.in_(customer_ids))
+    )
+    customers_map: dict[UUID, User] = {u.id: u for u in customers_result.scalars().all()}
+
+    boosters_map: dict[UUID, User] = {}
+    if booster_ids:
+        boosters_result = await db.execute(
+            select(User).where(User.id.in_(booster_ids))
+        )
+        boosters_map = {u.id: u for u in boosters_result.scalars().all()}
+
+    orders_result = await db.execute(
+        select(Order).where(Order.id.in_(order_ids))
+    )
+    orders_map: dict[UUID, Order] = {o.id: o for o in orders_result.scalars().all()}
+
+    service_ids = {o.service_id for o in orders_map.values() if o.service_id}
+    services_map: dict[UUID, Service] = {}
+    if service_ids:
+        services_result = await db.execute(
+            select(Service).where(Service.id.in_(service_ids))
+        )
+        services_map = {s.id: s for s in services_result.scalars().all()}
+
     response = []
     for review in reviews:
-        customer_result = await db.execute(select(User).where(User.id == review.customer_id))
-        customer = customer_result.scalar_one()
-
-        booster_name = None
-        if review.booster_id:
-            booster_result = await db.execute(select(User).where(User.id == review.booster_id))
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_name = booster.discord_username
-
-        order_result = await db.execute(select(Order).where(Order.id == review.order_id))
-        order = order_result.scalar_one()
-
-        from app.models.service import Service
-        service = None
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
+        customer = customers_map[review.customer_id]
+        booster = boosters_map.get(review.booster_id) if review.booster_id else None
+        order = orders_map[review.order_id]
+        service = services_map.get(order.service_id) if order.service_id else None
 
         response.append(ReviewResponse(
             id=review.id,
@@ -481,9 +688,10 @@ async def get_public_reviews(
             is_public=review.is_public,
             customer_name=customer.discord_username,
             booster_id=review.booster_id,
-            booster_name=booster_name,
+            booster_name=booster.discord_username if booster else None,
             service_name=service.name if service else "[Deleted Service]",
             created_at=review.created_at,
+            updated_at=review.updated_at,
             communication_rating=review.communication_rating,
             speed_rating=review.speed_rating,
             skill_rating=review.skill_rating,
@@ -898,6 +1106,7 @@ async def get_booster_reviews(
             booster_name=booster.discord_username,
             service_name=service.name if service else "[Deleted Service]",
             created_at=review.created_at,
+            updated_at=review.updated_at,
             communication_rating=review.communication_rating,
             speed_rating=review.speed_rating,
             skill_rating=review.skill_rating,

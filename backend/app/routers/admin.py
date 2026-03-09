@@ -1050,6 +1050,7 @@ async def list_all_reviews(
             "comment": review.comment,
             "is_public": review.is_public,
             "created_at": review.created_at.isoformat(),
+            "updated_at": review.updated_at.isoformat() if review.updated_at else None,
         })
 
     # Calculate stats

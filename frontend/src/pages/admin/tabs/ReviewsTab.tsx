@@ -151,6 +151,14 @@ export default function ReviewsTab() {
                         </span>
                       ))}
                     </div>
+                    <span className="text-xs px-2 py-1 rounded bg-green-500/10 text-green-400">
+                      Verified
+                    </span>
+                    {review.updated_at && (
+                      <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-400">
+                        Edited
+                      </span>
+                    )}
                     <span className={`text-xs px-2 py-1 rounded ${
                       review.is_public ? 'bg-green-500/20 text-green-400' : 'bg-gray-600/20 text-gray-400'
                     }`}>
@@ -315,6 +323,18 @@ export default function ReviewsTab() {
                   })}
                 </div>
               </div>
+              {selectedReview.updated_at && (
+                <div>
+                  <div className="text-xs text-gray-500 uppercase mb-1">Last Edited</div>
+                  <div className="text-yellow-400">
+                    {new Date(selectedReview.updated_at).toLocaleDateString('en-US', {
+                      month: 'long',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

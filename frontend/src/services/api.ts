@@ -32,6 +32,7 @@ export type {
   UpdateCharacterData,
   Review,
   CreateReviewData,
+  UpdateReviewData,
   ReferralInfo,
   OrderProgress,
   BoosterProfile,

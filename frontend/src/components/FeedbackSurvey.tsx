@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { customerApi, CreateReviewData } from '../services/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { customerApi, CreateReviewData, UpdateReviewData, Review } from '../services/api'
 import InfinityLoader from './InfinityLoader'
 
 interface FeedbackSurveyProps {
@@ -145,6 +145,7 @@ export default function FeedbackSurvey({
   const [showModal, setShowModal] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [dismissed, setDismissed] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
 
   const [formData, setFormData] = useState({
     rating: 0,
@@ -156,7 +157,17 @@ export default function FeedbackSurvey({
     is_public: true,
   })
 
-  // Auto-popup for completed orders
+  // Fetch existing review data when hasReview is true
+  const { data: existingReviewData } = useQuery({
+    queryKey: ['orderReview', orderId],
+    queryFn: async () => {
+      const res = await customerApi.getOrderReview(orderId)
+      return res.data as Review
+    },
+    enabled: !!hasReview && orderStatus === 'completed',
+  })
+
+  // Auto-popup for completed orders without review
   useEffect(() => {
     if (
       autoPopup &&
@@ -165,7 +176,6 @@ export default function FeedbackSurvey({
       !submitted &&
       !dismissed
     ) {
-      // Small delay for better UX
       const timer = setTimeout(() => setShowModal(true), 800)
       return () => clearTimeout(timer)
     }
@@ -177,32 +187,85 @@ export default function FeedbackSurvey({
       setSubmitted(true)
       queryClient.invalidateQueries({ queryKey: ['reviews'] })
       queryClient.invalidateQueries({ queryKey: ['hasReview', orderId] })
+      queryClient.invalidateQueries({ queryKey: ['orderReview', orderId] })
       onReviewSubmitted?.()
     },
   })
 
-  if (orderStatus !== 'completed' || hasReview) return null
+  const updateReview = useMutation({
+    mutationFn: ({ reviewId, data }: { reviewId: string; data: UpdateReviewData }) =>
+      customerApi.updateReview(reviewId, data),
+    onSuccess: () => {
+      setSubmitted(true)
+      setIsEditing(false)
+      queryClient.invalidateQueries({ queryKey: ['reviews'] })
+      queryClient.invalidateQueries({ queryKey: ['orderReview', orderId] })
+      queryClient.invalidateQueries({ queryKey: ['public-reviews'] })
+      queryClient.invalidateQueries({ queryKey: ['public-reviews-marquee'] })
+      onReviewSubmitted?.()
+    },
+  })
+
+  if (orderStatus !== 'completed') return null
+
+  // Pre-fill form for editing
+  const startEditing = () => {
+    setSubmitted(false)
+    if (existingReviewData) {
+      setFormData({
+        rating: existingReviewData.rating,
+        communication_rating: existingReviewData.communication_rating || 0,
+        speed_rating: existingReviewData.speed_rating || 0,
+        skill_rating: existingReviewData.skill_rating || 0,
+        comment: existingReviewData.comment || '',
+        would_recommend: existingReviewData.would_recommend ?? true,
+        is_public: existingReviewData.is_public,
+      })
+    }
+    setIsEditing(true)
+    setShowModal(true)
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (formData.rating === 0) return
 
-    submitReview.mutate({
-      order_id: orderId,
-      rating: formData.rating,
-      comment: formData.comment || undefined,
-      is_public: formData.is_public,
-      communication_rating: formData.communication_rating || undefined,
-      speed_rating: formData.speed_rating || undefined,
-      skill_rating: formData.skill_rating || undefined,
-      would_recommend: formData.would_recommend,
-    })
+    if (isEditing && existingReviewData) {
+      updateReview.mutate({
+        reviewId: existingReviewData.id,
+        data: {
+          rating: formData.rating,
+          comment: formData.comment || undefined,
+          is_public: formData.is_public,
+          communication_rating: formData.communication_rating || undefined,
+          speed_rating: formData.speed_rating || undefined,
+          skill_rating: formData.skill_rating || undefined,
+          would_recommend: formData.would_recommend,
+        },
+      })
+    } else {
+      submitReview.mutate({
+        order_id: orderId,
+        rating: formData.rating,
+        comment: formData.comment || undefined,
+        is_public: formData.is_public,
+        communication_rating: formData.communication_rating || undefined,
+        speed_rating: formData.speed_rating || undefined,
+        skill_rating: formData.skill_rating || undefined,
+        would_recommend: formData.would_recommend,
+      })
+    }
   }
 
   const handleClose = () => {
     setShowModal(false)
-    setDismissed(true)
+    setIsEditing(false)
+    if (!hasReview) {
+      setDismissed(true)
+    }
   }
+
+  const isPending = submitReview.isPending || updateReview.isPending
 
   // Success state in modal
   if (submitted && showModal) {
@@ -214,7 +277,9 @@ export default function FeedbackSurvey({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h3 className="text-2xl font-bold text-wow-gold mb-3">Thank You!</h3>
+          <h3 className="text-2xl font-bold text-wow-gold mb-3">
+            {isEditing ? 'Review Updated!' : 'Thank You!'}
+          </h3>
           <p className="text-gray-400 mb-6">
             Your feedback helps us maintain high-quality service and reward our best boosters.
           </p>
@@ -229,8 +294,60 @@ export default function FeedbackSurvey({
     )
   }
 
+  // Show existing review card with edit button when review exists
+  if (hasReview && existingReviewData && !showModal) {
+    return (
+      <div className="card p-6">
+        <div className="flex items-start justify-between mb-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-gradient-to-br from-wow-gold/20 to-yellow-600/20 rounded-full flex items-center justify-center flex-shrink-0">
+              <svg className="w-5 h-5 text-wow-gold" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="text-lg font-bold">Your Review</h3>
+              <div className="flex items-center gap-1 mt-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <svg
+                    key={star}
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill={star <= existingReviewData.rating ? '#FFD700' : 'transparent'}
+                    stroke={star <= existingReviewData.rating ? '#FFD700' : '#4B5563'}
+                    strokeWidth="1.5"
+                  >
+                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                  </svg>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={startEditing}
+            className="text-wow-gold hover:text-yellow-400 transition-colors text-sm font-medium flex items-center gap-1"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            Edit Review
+          </button>
+        </div>
+        {existingReviewData.comment && (
+          <p className="text-gray-300 text-sm mb-2">{existingReviewData.comment}</p>
+        )}
+        {existingReviewData.updated_at && (
+          <p className="text-xs text-gray-500">
+            Edited {new Date(existingReviewData.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+          </p>
+        )}
+      </div>
+    )
+  }
+
   // Inline prompt (shown when modal is dismissed or not auto-popup)
-  if (!showModal && !submitted) {
+  if (!showModal && !submitted && !hasReview) {
     return (
       <div className="card p-6">
         <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -268,7 +385,9 @@ export default function FeedbackSurvey({
                 <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
               </svg>
             </div>
-            <h3 className="text-xl font-bold">Rate Your Experience</h3>
+            <h3 className="text-xl font-bold">
+              {isEditing ? 'Edit Your Review' : 'Rate Your Experience'}
+            </h3>
           </div>
           <button
             onClick={handleClose}
@@ -417,20 +536,20 @@ export default function FeedbackSurvey({
               onClick={handleClose}
               className="flex-1 py-3 rounded-xl border border-gray-700 text-gray-400 hover:bg-gray-800 transition-colors"
             >
-              Maybe Later
+              {isEditing ? 'Cancel' : 'Maybe Later'}
             </button>
             <button
               type="submit"
-              disabled={formData.rating === 0 || submitReview.isPending}
+              disabled={formData.rating === 0 || isPending}
               className="flex-1 py-3 rounded-xl bg-gradient-to-r from-wow-gold to-yellow-600 text-black font-bold disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-wow-gold/30 transition-all duration-200"
             >
-              {submitReview.isPending ? (
+              {isPending ? (
                 <span className="flex items-center justify-center gap-2">
                   <InfinityLoader size="sm" color="gold" />
-                  Submitting...
+                  {isEditing ? 'Updating...' : 'Submitting...'}
                 </span>
               ) : (
-                'Submit Review'
+                isEditing ? 'Update Review' : 'Submit Review'
               )}
             </button>
           </div>

@@ -103,20 +103,20 @@ development_status:
   epic-5-retrospective: done
 
   # Epic 6: Advertiser Commission & Tier System
-  epic-6: in-progress
+  epic-6: done
   6-1-advertisers-create-orders-on-behalf-of-customers: done
   6-2-auto-calculate-commissions-based-on-tier-rate: done
   6-3-view-commission-pipeline-in-real-time: done
   6-4-tier-assignment-by-order-volume-with-dynamic-rates: done
   6-5-view-tier-progress-and-benefits: done
   6-6-automatic-tier-promotion: done
-  6-7-advertiser-performance-leaderboard: backlog
-  6-8-advertiser-referral-tracking: backlog
-  epic-6-retrospective: optional
+  6-7-advertiser-performance-leaderboard: skipped
+  6-8-advertiser-referral-tracking: skipped
+  epic-6-retrospective: done
 
   # Epic 7: Customer Engagement & Loyalty
-  epic-7: backlog
-  7-1-submit-reviews-with-star-ratings: backlog
+  epic-7: in-progress
+  7-1-submit-reviews-with-star-ratings: done
   7-2-discord-dm-review-prompts: backlog
   7-3-view-order-history-and-lifetime-statistics: backlog
   7-4-customer-loyalty-tiers: backlog

@@ -39,6 +39,8 @@ export interface Review {
   booster_name: string | null
   service_name: string
   created_at: string
+  updated_at: string | null
+  is_verified: boolean
   // Detailed feedback fields
   communication_rating: number | null
   speed_rating: number | null
@@ -52,6 +54,16 @@ export interface CreateReviewData {
   comment?: string
   is_public?: boolean
   // Detailed feedback (survey)
+  communication_rating?: number
+  speed_rating?: number
+  skill_rating?: number
+  would_recommend?: boolean
+}
+
+export interface UpdateReviewData {
+  rating?: number
+  comment?: string
+  is_public?: boolean
   communication_rating?: number
   speed_rating?: number
   skill_rating?: number
@@ -105,7 +117,9 @@ export const customerApi = {
   // Reviews
   getPublicReviews: (limit?: number) => api.get('/customer/reviews', { params: { limit } }),
   createReview: (data: CreateReviewData) => api.post('/customer/reviews', data),
+  updateReview: (reviewId: string, data: UpdateReviewData) => api.put(`/customer/reviews/${reviewId}`, data),
   checkHasReview: (orderId: string) => api.get(`/customer/orders/${orderId}/has-review`),
+  getOrderReview: (orderId: string) => api.get(`/customer/orders/${orderId}/review`),
 
   // Referrals
   getReferralInfo: () => api.get('/customer/referral'),
