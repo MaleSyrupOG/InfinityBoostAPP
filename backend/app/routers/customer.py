@@ -53,8 +53,6 @@ def validate_wow_name(value: str) -> str:
 # ==================== SCHEMAS ====================
 
 class ReviewCreate(BaseModel):
-    model_config = ConfigDict(strict=True)
-
     order_id: UUID
     rating: int  # 1-5 overall
     comment: str | None = None
@@ -83,8 +81,6 @@ class ReviewCreate(BaseModel):
 
 
 class ReviewUpdate(BaseModel):
-    model_config = ConfigDict(strict=True)
-
     rating: int | None = None  # 1-5
     comment: str | None = None
     is_public: bool | None = None
