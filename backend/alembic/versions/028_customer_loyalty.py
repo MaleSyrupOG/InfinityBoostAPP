@@ -19,6 +19,27 @@ down_revision = "027_review_reminder_audit"
 branch_labels = None
 depends_on = None
 
+
+def _table_exists(conn, table_name: str) -> bool:
+    result = conn.execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = :t)"
+    ), {"t": table_name})
+    return result.scalar()
+
+
+def _column_exists(conn, table_name: str, column_name: str) -> bool:
+    result = conn.execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = :t AND column_name = :c)"
+    ), {"t": table_name, "c": column_name})
+    return result.scalar()
+
+
+def _enum_value_exists(conn, enum_name: str, value: str) -> bool:
+    result = conn.execute(sa.text(
+        "SELECT EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON e.enumtypid = t.oid WHERE t.typname = :e AND e.enumlabel = :v)"
+    ), {"e": enum_name, "v": value})
+    return result.scalar()
+
 # Default tier configs to seed
 DEFAULT_CONFIGS = [
     {"tier_level": "bronze", "display_name": "Bronze", "min_completed_orders": 0, "discount_percentage": 0, "color": "#CD7F32", "sort_order": 1},
@@ -30,76 +51,89 @@ DEFAULT_CONFIGS = [
 
 
 def upgrade() -> None:
-    # 1. Create customerloyaltytier enum type
-    op.execute("CREATE TYPE customerloyaltytier AS ENUM ('bronze', 'silver', 'gold', 'platinum', 'diamond')")
+    conn = op.get_bind()
 
-    # 2. Create customer_loyalty_tier_configs table
-    op.create_table(
-        "customer_loyalty_tier_configs",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
-        sa.Column("tier_level", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), unique=True, nullable=False),
-        sa.Column("display_name", sa.String(50), nullable=False),
-        sa.Column("min_completed_orders", sa.Integer, nullable=False),
-        sa.Column("discount_percentage", sa.Integer, nullable=False),
-        sa.Column("color", sa.String(10), nullable=False),
-        sa.Column("sort_order", sa.Integer, nullable=False),
-        sa.Column("is_active", sa.Boolean, server_default="true"),
-        sa.Column("created_at", sa.DateTime(timezone=False)),
-        sa.Column("updated_at", sa.DateTime(timezone=False)),
-    )
+    # 1. Create customerloyaltytier enum type (idempotent for partial migration recovery)
+    op.execute("""
+        DO $$ BEGIN
+            CREATE TYPE customerloyaltytier AS ENUM ('bronze', 'silver', 'gold', 'platinum', 'diamond');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;
+    """)
 
-    # 3. Create customer_tier_histories table
-    op.create_table(
-        "customer_tier_histories",
-        sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
-        sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False, index=True),
-        sa.Column("old_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
-        sa.Column("new_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
-        sa.Column("trigger", sa.Enum("order_completion", "scheduled_evaluation", "admin_override", "system_migration", name="tierchangetrigger", create_type=False), nullable=False),
-        sa.Column("triggered_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True, index=True),
-        sa.Column("reason", sa.Text, nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=False)),
-    )
-
-    # 4. Add customer_loyalty_tier column to users table
-    op.add_column(
-        "users",
-        sa.Column(
-            "customer_loyalty_tier",
-            sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False),
-            server_default="bronze",
-            nullable=False,
-        ),
-    )
-
-    # 5. Add LOYALTY_TIER_PROMOTED to auditaction enum
-    op.execute("ALTER TYPE auditaction ADD VALUE 'loyalty_tier_promoted'")
-
-    # 6. Seed default tier configs
-    configs_table = sa.table(
-        "customer_loyalty_tier_configs",
-        sa.column("id", UUID(as_uuid=True)),
-        sa.column("tier_level", sa.String),
-        sa.column("display_name", sa.String),
-        sa.column("min_completed_orders", sa.Integer),
-        sa.column("discount_percentage", sa.Integer),
-        sa.column("color", sa.String),
-        sa.column("sort_order", sa.Integer),
-        sa.column("is_active", sa.Boolean),
-    )
-    for cfg in DEFAULT_CONFIGS:
-        op.execute(
-            configs_table.insert().values(
-                id=uuid.uuid4(),
-                tier_level=cfg["tier_level"],
-                display_name=cfg["display_name"],
-                min_completed_orders=cfg["min_completed_orders"],
-                discount_percentage=cfg["discount_percentage"],
-                color=cfg["color"],
-                sort_order=cfg["sort_order"],
-                is_active=True,
-            )
+    # 2. Create customer_loyalty_tier_configs table (idempotent)
+    if not _table_exists(conn, "customer_loyalty_tier_configs"):
+        op.create_table(
+            "customer_loyalty_tier_configs",
+            sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+            sa.Column("tier_level", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), unique=True, nullable=False),
+            sa.Column("display_name", sa.String(50), nullable=False),
+            sa.Column("min_completed_orders", sa.Integer, nullable=False),
+            sa.Column("discount_percentage", sa.Integer, nullable=False),
+            sa.Column("color", sa.String(10), nullable=False),
+            sa.Column("sort_order", sa.Integer, nullable=False),
+            sa.Column("is_active", sa.Boolean, server_default="true"),
+            sa.Column("created_at", sa.DateTime(timezone=False)),
+            sa.Column("updated_at", sa.DateTime(timezone=False)),
         )
+
+    # 3. Create customer_tier_histories table (idempotent)
+    if not _table_exists(conn, "customer_tier_histories"):
+        op.create_table(
+            "customer_tier_histories",
+            sa.Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+            sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False, index=True),
+            sa.Column("old_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
+            sa.Column("new_tier", sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False), nullable=False),
+            sa.Column("trigger", sa.Enum("order_completion", "scheduled_evaluation", "admin_override", "system_migration", name="tierchangetrigger", create_type=False), nullable=False),
+            sa.Column("triggered_by_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True, index=True),
+            sa.Column("reason", sa.Text, nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=False)),
+        )
+
+    # 4. Add customer_loyalty_tier column to users table (idempotent)
+    if not _column_exists(conn, "users", "customer_loyalty_tier"):
+        op.add_column(
+            "users",
+            sa.Column(
+                "customer_loyalty_tier",
+                sa.Enum("bronze", "silver", "gold", "platinum", "diamond", name="customerloyaltytier", create_type=False),
+                server_default="bronze",
+                nullable=False,
+            ),
+        )
+
+    # 5. Add LOYALTY_TIER_PROMOTED to auditaction enum (idempotent)
+    if not _enum_value_exists(conn, "auditaction", "loyalty_tier_promoted"):
+        op.execute("ALTER TYPE auditaction ADD VALUE 'loyalty_tier_promoted'")
+
+    # 6. Seed default tier configs (idempotent — skip if already seeded)
+    existing_count = conn.execute(sa.text("SELECT count(*) FROM customer_loyalty_tier_configs")).scalar()
+    if existing_count == 0:
+        configs_table = sa.table(
+            "customer_loyalty_tier_configs",
+            sa.column("id", UUID(as_uuid=True)),
+            sa.column("tier_level", sa.String),
+            sa.column("display_name", sa.String),
+            sa.column("min_completed_orders", sa.Integer),
+            sa.column("discount_percentage", sa.Integer),
+            sa.column("color", sa.String),
+            sa.column("sort_order", sa.Integer),
+            sa.column("is_active", sa.Boolean),
+        )
+        for cfg in DEFAULT_CONFIGS:
+            op.execute(
+                configs_table.insert().values(
+                    id=uuid.uuid4(),
+                    tier_level=cfg["tier_level"],
+                    display_name=cfg["display_name"],
+                    min_completed_orders=cfg["min_completed_orders"],
+                    discount_percentage=cfg["discount_percentage"],
+                    color=cfg["color"],
+                    sort_order=cfg["sort_order"],
+                    is_active=True,
+                )
+            )
 
 
 def downgrade() -> None:
