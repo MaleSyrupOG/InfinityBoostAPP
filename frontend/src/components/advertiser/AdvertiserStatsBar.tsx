@@ -5,6 +5,7 @@ import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { formatGold } from '../../pages/advertiser/shared/advertiserHelpers'
 import TierBadge from './TierBadge'
+import { parseDiscordRoles } from '../../utils/discord'
 import type { LucideIcon } from 'lucide-react'
 
 interface StatCardProps {
@@ -37,7 +38,7 @@ function AdvertiserStatsBar() {
 
   const hasAccess = isAuthenticated && (
     user?.role === 'advertiser' || user?.role === 'admin' ||
-    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
   const { data: earningsData } = useQuery({

@@ -166,8 +166,13 @@ async def update_game(
         if dup.scalar_one_or_none():
             raise HTTPException(status_code=400, detail="Game with this slug already exists")
 
+    _GAME_ALLOWED_FIELDS = {
+        "name", "slug", "subtitle", "description", "image_url",
+        "is_active", "sort_order",
+    }
     for field, value in update_data.items():
-        setattr(game, field, value)
+        if field in _GAME_ALLOWED_FIELDS:
+            setattr(game, field, value)
 
     await db.commit()
     await db.refresh(game)

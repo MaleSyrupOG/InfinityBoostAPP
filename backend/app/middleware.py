@@ -83,6 +83,7 @@ rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
 rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
 rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
 rate_limit_orders = RouteRateLimiter(requests_per_minute=15)
+rate_limit_bot = RouteRateLimiter(requests_per_minute=30)
 
 # ---------------------------------------------------------------------------
 # BoundedRateLimiter

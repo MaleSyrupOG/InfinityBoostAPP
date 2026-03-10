@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { parseDiscordRoles } from '../../utils/discord'
 import { formatGold, formatDate, getStatusColor } from './shared/advertiserHelpers'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
@@ -13,7 +14,7 @@ function MyOrdersPage() {
 
   const hasAccess = isAuthenticated && (
     user?.role === 'advertiser' || user?.role === 'admin' ||
-    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({

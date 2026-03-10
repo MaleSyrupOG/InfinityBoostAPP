@@ -11,6 +11,15 @@ logger = logging.getLogger(__name__)
 class ServicesCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
         # Backend uses uppercase enum values
         self.category_emojis = {
             "MYTHIC_PLUS": "🔑",
@@ -84,6 +93,7 @@ class ServicesCog(commands.Cog):
         return str(amount)
 
     @app_commands.command(name="services", description="Browse available boosting services")
+    @app_commands.checks.cooldown(2, 15.0)
     async def services(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 

@@ -141,6 +141,15 @@ class OrdersCog(commands.Cog):
         # Register persistent view
         self.bot.add_view(CreateOrderView(self))
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     async def create_payment_ticket(
         self,
         guild: discord.Guild,
@@ -384,6 +393,7 @@ class OrdersCog(commands.Cog):
             return None
 
     @app_commands.command(name="order", description="Create a new boost order")
+    @app_commands.checks.cooldown(1, 30.0)
     async def create_order(self, interaction: discord.Interaction):
         """Opens game selection → service selection → order modal"""
         await interaction.response.defer(ephemeral=True)
@@ -420,6 +430,7 @@ class OrdersCog(commands.Cog):
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
     @app_commands.command(name="mystatus", description="Check status of your order")
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(order_number="Your order number (e.g., WOW-0001)")
     async def check_status(self, interaction: discord.Interaction, order_number: str = None):
         await interaction.response.defer(ephemeral=True)
@@ -449,6 +460,7 @@ class OrdersCog(commands.Cog):
                 await interaction.followup.send("You have no orders.", ephemeral=True)
 
     @app_commands.command(name="myorders", description="View your order history")
+    @app_commands.checks.cooldown(2, 15.0)
     async def my_orders(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -481,6 +493,7 @@ class OrdersCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="profile", description="View your customer profile and loyalty status")
+    @app_commands.checks.cooldown(2, 15.0)
     async def view_profile(self, interaction: discord.Interaction):
         """View customer profile with loyalty information."""
         await interaction.response.defer(ephemeral=True)
@@ -567,6 +580,7 @@ class OrdersCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="referral", description="Get your referral code to share with friends")
+    @app_commands.checks.cooldown(2, 15.0)
     async def get_referral_code(self, interaction: discord.Interaction):
         """Get user's referral code."""
         await interaction.response.defer(ephemeral=True)
@@ -603,6 +617,7 @@ class OrdersCog(commands.Cog):
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
 
     @app_commands.command(name="apply-referral", description="Apply a referral code from a friend")
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(code="The referral code you received")
     async def apply_referral_code(self, interaction: discord.Interaction, code: str):
         """Apply a referral code."""
@@ -638,6 +653,7 @@ class OrdersCog(commands.Cog):
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
 
     @app_commands.command(name="confirm-payment", description="Confirm a booster payment with your payment code")
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(code="The payment code you received from the admin")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_messages=True)
@@ -684,6 +700,7 @@ class OrdersCog(commands.Cog):
             await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="my-earnings", description="View your pending and confirmed payments")
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_messages=True)
     async def my_earnings(self, interaction: discord.Interaction):
@@ -755,6 +772,7 @@ class OrdersCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="schedule", description="Schedule a boost for a specific time")
+    @app_commands.checks.cooldown(2, 15.0)
     async def schedule_boost(self, interaction: discord.Interaction):
         """Show schedule boost options."""
         embed = discord.Embed(

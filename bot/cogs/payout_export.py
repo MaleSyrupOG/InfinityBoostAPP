@@ -29,6 +29,15 @@ class PayoutExportCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @property
     def _session(self):
         return self.bot.api_client.session
@@ -68,6 +77,7 @@ class PayoutExportCog(commands.Cog):
         name="payout-export",
         description="Export gold payout list for addon Mail Sender (supports multiple orders)",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(
         orders="Order number(s), comma-separated (e.g., WOW-0001,WOW-0002,WOW-0003)"
     )

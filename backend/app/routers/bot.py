@@ -11,6 +11,7 @@ import secrets
 from app.config import get_settings
 from app.database import get_db
 from app.errors import validate_enum
+from app.middleware import rate_limit_bot
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
@@ -40,7 +41,7 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
-router = APIRouter(prefix="/bot", tags=["Bot Integration"])
+router = APIRouter(prefix="/bot", tags=["Bot Integration"], dependencies=[Depends(rate_limit_bot)])
 
 # Bot API key from centralized settings (no insecure fallback)
 BOT_API_KEY = _settings.bot_api_key

@@ -6,6 +6,7 @@ import type { CommissionEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 import { formatGold } from './shared/advertiserHelpers'
+import { parseDiscordRoles } from '../../utils/discord'
 
 interface SectionCardProps {
   title: string
@@ -112,7 +113,7 @@ export default function CommissionPipelinePage() {
 
   const hasAccess = isAuthenticated && (
     user?.role === 'advertiser' || user?.role === 'admin' ||
-    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
   const { data, isLoading, isError, refetch } = useQuery({

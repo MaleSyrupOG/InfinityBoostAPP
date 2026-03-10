@@ -136,6 +136,15 @@ class UtilitiesCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
+
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
         self.api = APIClient(bot)
         self.audit_logger = AuditLogger(bot)
         self.order_status_message_id = None
@@ -491,6 +500,7 @@ class UtilitiesCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @app_commands.checks.has_permissions(administrator=True)
+    @app_commands.checks.cooldown(3, 30.0)
     async def manual_report(self, interaction: discord.Interaction):
         """Manually trigger a report."""
         await interaction.response.defer()

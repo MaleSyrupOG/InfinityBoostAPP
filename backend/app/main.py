@@ -40,9 +40,12 @@ audit_logger = logging.getLogger("audit")
 audit_logger.setLevel(logging.INFO)
 
 # Create file handler for audit logs
-audit_handler = logging.FileHandler(LOGS_DIR / "audit.log")
+audit_log_path = LOGS_DIR / "audit.log"
+audit_handler = logging.FileHandler(audit_log_path)
 audit_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
 audit_logger.addHandler(audit_handler)
+import os
+os.chmod(audit_log_path, 0o600)
 
 logger = logging.getLogger("app")
 
@@ -167,6 +170,9 @@ class CacheControlMiddleware(BaseHTTPMiddleware):
 
 
 # HTTPS enforcement middleware (for production behind reverse proxy)
+_INTERNAL_HOSTS = frozenset({"localhost", "127.0.0.1", "backend", "0.0.0.0"})
+
+
 class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         # Check X-Forwarded-Proto header (set by reverse proxy like nginx)
@@ -176,8 +182,7 @@ class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
         settings = get_settings()
         if not settings.debug and forwarded_proto == "http":
             host = request.headers.get("Host", "")
-            # Don't redirect localhost or internal docker traffic
-            if not host.startswith("localhost") and not host.startswith("127.") and not host.startswith("backend"):
+            if host.split(":")[0] not in _INTERNAL_HOSTS:
                 url = request.url.replace(scheme="https")
                 return RedirectResponse(url=str(url), status_code=301)
 

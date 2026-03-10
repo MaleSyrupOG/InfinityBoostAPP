@@ -48,10 +48,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(userData)
   }
 
-  const logout = () => {
+  const logout = useCallback(() => {
     localStorage.removeItem('token')
     setUser(null)
-  }
+  }, [])
+
+  useEffect(() => {
+    const token = localStorage.getItem('token')
+    if (!token) return
+
+    let lastActivity = Date.now()
+    const TIMEOUT = 30 * 60 * 1000
+
+    const resetTimer = () => { lastActivity = Date.now() }
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const
+    events.forEach(e => window.addEventListener(e, resetTimer))
+
+    const interval = setInterval(() => {
+      if (Date.now() - lastActivity > TIMEOUT) {
+        logout()
+      }
+    }, 60_000)
+
+    return () => {
+      events.forEach(e => window.removeEventListener(e, resetTimer))
+      clearInterval(interval)
+    }
+  }, [logout])
 
   return (
     <AuthContext.Provider

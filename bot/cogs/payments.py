@@ -36,7 +36,17 @@ class PaymentsCog(commands.Cog):
         self.bot = bot
         self.api = PaymentsAPIClient(bot)
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @app_commands.command(name="confirm-payout", description="Confirm you received a payout")
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(code="The PAY-XXXXXX verification code you received")
     async def confirm_payout(self, interaction: discord.Interaction, code: str):
         await interaction.response.defer(ephemeral=True)

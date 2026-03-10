@@ -761,8 +761,13 @@ async def update_review(
                 detail=f"{field_name} cannot be null",
             )
 
+    _REVIEW_ALLOWED_FIELDS = {
+        "rating", "comment", "is_public", "communication_rating",
+        "speed_rating", "skill_rating", "would_recommend",
+    }
     for field, value in update_data.items():
-        setattr(review, field, value)
+        if field in _REVIEW_ALLOWED_FIELDS:
+            setattr(review, field, value)
 
     review.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -996,8 +1001,12 @@ async def update_saved_character(
             .values(is_default=False)
         )
 
+    _CHARACTER_ALLOWED_FIELDS = {
+        "name", "realm", "region", "faction", "character_class", "is_default",
+    }
     for field, value in update_data.items():
-        setattr(character, field, value)
+        if field in _CHARACTER_ALLOWED_FIELDS:
+            setattr(character, field, value)
 
     await db.flush()
     await db.refresh(character)

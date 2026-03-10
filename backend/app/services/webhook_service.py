@@ -54,8 +54,9 @@ async def update_webhook(
     if not webhook:
         return None
 
+    _WEBHOOK_ALLOWED_FIELDS = {"name", "url", "events", "secret", "description", "is_active"}
     for key, value in kwargs.items():
-        if hasattr(webhook, key):
+        if key in _WEBHOOK_ALLOWED_FIELDS:
             setattr(webhook, key, value)
 
     webhook.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)

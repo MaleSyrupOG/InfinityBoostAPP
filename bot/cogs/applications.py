@@ -46,7 +46,7 @@ class APIClient:
                     return None, "Failed to submit application"
         except Exception as e:
             logger.error("API connection error: %s", e)
-            return None, f"Connection error: {e}"
+            return None, "An error occurred. Please try again or contact an admin."
 
     async def check_application_status(self, discord_id: str) -> dict | None:
         """Check if user has already applied."""
@@ -497,7 +497,17 @@ class ApplicationsCog(commands.Cog):
         self.bot = bot
         self.api = APIClient(bot)
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
+    @app_commands.checks.cooldown(1, 120.0)
     async def apply_booster(self, interaction: discord.Interaction):
         """Start the booster application process."""
         # Check if already applied
@@ -552,6 +562,7 @@ class ApplicationsCog(commands.Cog):
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(status="Filter by status")
     @app_commands.choices(status=[
         app_commands.Choice(name="Pending", value="pending"),
@@ -638,7 +649,7 @@ class AdvertiserAPIClient:
                     return None, "Failed to submit application"
         except Exception as e:
             logger.error("API connection error: %s", e)
-            return None, f"Connection error: {e}"
+            return None, "An error occurred. Please try again or contact an admin."
 
     async def check_application_status(self, discord_id: str) -> dict | None:
         """Check if user has already applied as advertiser."""
@@ -1025,7 +1036,17 @@ class AdvertiserApplicationsCog(commands.Cog):
         self.bot = bot
         self.api = AdvertiserAPIClient(bot)
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
+    @app_commands.checks.cooldown(1, 120.0)
     async def apply_advertiser(self, interaction: discord.Interaction):
         """Start the advertiser application process."""
         # Check if already applied

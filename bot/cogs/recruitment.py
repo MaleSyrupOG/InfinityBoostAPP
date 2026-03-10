@@ -739,6 +739,15 @@ class RecruitmentCog(commands.Cog):
         self.check_expired_task.cancel()
         self.check_assembly_timeout_task.cancel()
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     # -- group embed ----------------------------------------------------------
 
     async def build_group_embed(self, order_number: str) -> discord.Embed | None:
@@ -1098,6 +1107,7 @@ class RecruitmentCog(commands.Cog):
         mentions="Mention boosters with optional roles: @user1 tank @user2 healer @user3. Omit to see recommendations.",
     )
     @app_commands.guild_only()
+    @app_commands.checks.cooldown(2, 15.0)
     async def invite(
         self, interaction: discord.Interaction, mentions: str | None = None,
     ) -> None:
@@ -1259,6 +1269,7 @@ class RecruitmentCog(commands.Cog):
         description="Confirm group is ready and start the boost",
     )
     @app_commands.guild_only()
+    @app_commands.checks.cooldown(1, 30.0)
     async def start(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
 
@@ -1314,6 +1325,7 @@ class RecruitmentCog(commands.Cog):
         description="Leave the current order group",
     )
     @app_commands.guild_only()
+    @app_commands.checks.cooldown(1, 30.0)
     async def leave(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
 

@@ -329,9 +329,16 @@ async def update_service(
     else:
         audit_action = AuditAction.SERVICE_UPDATED
 
-    # Apply updates
+    _SERVICE_ALLOWED_FIELDS = {
+        "name", "category", "description", "plain_description",
+        "price_eu", "price_us", "price_kr", "price_tw",
+        "is_active", "image_url", "sort_order", "estimated_minutes",
+        "default_boosters_required", "role_template",
+        "invitation_timeout_minutes", "game_id",
+    }
     for field, value in update_data.items():
-        setattr(service, field, value)
+        if field in _SERVICE_ALLOWED_FIELDS:
+            setattr(service, field, value)
 
     # Audit log: service updated/disabled/enabled
     if changes:

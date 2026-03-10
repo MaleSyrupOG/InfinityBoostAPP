@@ -34,11 +34,17 @@ WORKDIR /app
 # Install serve for static file serving
 RUN npm install -g serve
 
+# Create non-root user
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+
 # Copy built files from builder
-COPY --from=builder /app/dist ./dist
+COPY --from=builder --chown=appuser:appgroup /app/dist ./dist
 
 # Copy serve config into served directory (cache-control headers)
-COPY serve.json ./dist/serve.json
+COPY --chown=appuser:appgroup serve.json ./dist/serve.json
+
+# Switch to non-root user
+USER appuser
 
 # Expose port
 EXPOSE 3000

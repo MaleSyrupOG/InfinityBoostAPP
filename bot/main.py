@@ -83,6 +83,13 @@ class WoWBoostBot(commands.Bot):
 bot = WoWBoostBot()
 
 
+def _validate_discord_id(value: str | None) -> bool:
+    """Return True if value is a valid Discord snowflake (numeric, <=20 chars)."""
+    if not value:
+        return False
+    return value.isdigit() and len(value) <= 20
+
+
 # Feedback button view for order completion
 class FeedbackView(discord.ui.View):
     def __init__(self, order_number: str, frontend_url: str):
@@ -118,6 +125,9 @@ async def handle_order_complete(request):
 
         # Send DM to customer with feedback button
         if customer_discord_id:
+            if not _validate_discord_id(customer_discord_id):
+                logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+                return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             try:
                 customer = await bot.fetch_user(int(customer_discord_id))
                 if customer:
@@ -215,6 +225,9 @@ async def handle_order_created(request):
         # Get customer member
         customer = None
         if customer_discord_id:
+            if not _validate_discord_id(customer_discord_id):
+                logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+                return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             try:
                 customer = guild.get_member(int(customer_discord_id))
                 if not customer:
@@ -269,6 +282,9 @@ async def handle_booster_payout(request):
 
         # Send DM to booster
         if booster_discord_id:
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             try:
                 booster = await bot.fetch_user(int(booster_discord_id))
                 if booster:
@@ -315,6 +331,10 @@ async def handle_notification(request):
 
         if not discord_id:
             return web.json_response({"error": "No discord_id provided"}, status=400)
+
+        if not _validate_discord_id(discord_id):
+            logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
 
         # Color based on status
         status_colors = {
@@ -399,7 +419,9 @@ async def handle_new_application(request):
             channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
             if channel:
                 # Get member for avatar
-                member = guild.get_member(int(discord_id)) if discord_id else None
+                member = None
+                if discord_id and _validate_discord_id(discord_id):
+                    member = guild.get_member(int(discord_id))
 
                 embed = discord.Embed(
                     title="New Booster Application",
@@ -460,6 +482,10 @@ async def handle_application_result(request):
 
         logger.info("[Webhook] Application result: %s - %s", discord_id, "approved" if approved else "rejected")
 
+        if discord_id and not _validate_discord_id(discord_id):
+            logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
+
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
             logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
@@ -467,16 +493,19 @@ async def handle_application_result(request):
 
         # Delete the Discord message from applications channel
         if discord_message_id and Config.BOOSTER_APPLICATIONS_CHANNEL_ID:
-            try:
-                channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
-                if channel:
-                    message = await channel.fetch_message(int(discord_message_id))
-                    await message.delete()
-                    logger.info("[Webhook] Deleted application message %s", discord_message_id)
-            except discord.NotFound:
-                logger.info("[Webhook] Application message %s not found (already deleted)", discord_message_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to delete application message: %s", e)
+            if not _validate_discord_id(discord_message_id):
+                logger.warning("[Webhook] Invalid discord_message_id: %s", discord_message_id)
+            else:
+                try:
+                    channel = guild.get_channel(Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
+                    if channel:
+                        message = await channel.fetch_message(int(discord_message_id))
+                        await message.delete()
+                        logger.info("[Webhook] Deleted application message %s", discord_message_id)
+                except discord.NotFound:
+                    logger.info("[Webhook] Application message %s not found (already deleted)", discord_message_id)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to delete application message: %s", e)
 
         # Get the member
         member = None
@@ -610,7 +639,9 @@ async def handle_new_advertiser_application(request):
             channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
             if channel:
                 # Get member for avatar
-                member = guild.get_member(int(discord_id)) if discord_id else None
+                member = None
+                if discord_id and _validate_discord_id(discord_id):
+                    member = guild.get_member(int(discord_id))
 
                 embed = discord.Embed(
                     title="New Advertiser Application",
@@ -671,6 +702,10 @@ async def handle_advertiser_application_result(request):
 
         logger.info("[Webhook] Advertiser application result: %s - %s", discord_id, "approved" if approved else "rejected")
 
+        if discord_id and not _validate_discord_id(discord_id):
+            logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
+
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
             logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
@@ -678,16 +713,19 @@ async def handle_advertiser_application_result(request):
 
         # Delete the Discord message from applications channel
         if discord_message_id and Config.ADVERTISER_APPLICATIONS_CHANNEL_ID:
-            try:
-                channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
-                if channel:
-                    message = await channel.fetch_message(int(discord_message_id))
-                    await message.delete()
-                    logger.info("[Webhook] Deleted advertiser application message %s", discord_message_id)
-            except discord.NotFound:
-                logger.info("[Webhook] Advertiser application message %s not found (already deleted)", discord_message_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to delete advertiser application message: %s", e)
+            if not _validate_discord_id(discord_message_id):
+                logger.warning("[Webhook] Invalid discord_message_id: %s", discord_message_id)
+            else:
+                try:
+                    channel = guild.get_channel(Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
+                    if channel:
+                        message = await channel.fetch_message(int(discord_message_id))
+                        await message.delete()
+                        logger.info("[Webhook] Deleted advertiser application message %s", discord_message_id)
+                except discord.NotFound:
+                    logger.info("[Webhook] Advertiser application message %s not found (already deleted)", discord_message_id)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to delete advertiser application message: %s", e)
 
         # Get the member
         member = None
@@ -820,6 +858,10 @@ async def handle_new_review(request):
         if not booster_discord_id:
             return web.json_response({"success": True, "message": "No booster to notify"})
 
+        if not _validate_discord_id(booster_discord_id):
+            logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+            return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
+
         # Send DM to booster
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
@@ -892,6 +934,10 @@ async def handle_screenshot_uploaded(request):
 
         if not customer_discord_id:
             return web.json_response({"success": True, "message": "No customer to notify"})
+
+        if not _validate_discord_id(customer_discord_id):
+            logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+            return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
 
         # Send DM to customer with the actual screenshot
         try:
@@ -966,6 +1012,10 @@ async def handle_tracking_update(request):
 
         if not customer_discord_id:
             return web.json_response({"success": True, "message": "No customer to notify"})
+
+        if not _validate_discord_id(customer_discord_id):
+            logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+            return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
 
         # Send DM to customer
         try:
@@ -1043,6 +1093,9 @@ async def handle_dispute_created(request):
         # Get customer member
         customer = None
         if customer_discord_id:
+            if not _validate_discord_id(customer_discord_id):
+                logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+                return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             try:
                 customer = guild.get_member(int(customer_discord_id))
                 if not customer:
@@ -1053,6 +1106,9 @@ async def handle_dispute_created(request):
         # Get booster member
         booster = None
         if booster_discord_id:
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             try:
                 booster = guild.get_member(int(booster_discord_id))
                 if not booster:
@@ -1183,6 +1239,10 @@ async def handle_user_ban(request):
 
         logger.info("[Webhook] %s user: %s (%s)", "Ban" if ban else "Unban", discord_username, discord_id)
 
+        if not _validate_discord_id(discord_id):
+            logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
+
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
             logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
@@ -1240,6 +1300,10 @@ async def handle_user_kick(request):
         reason = data.get("reason", "Removed via web admin panel")
 
         logger.info("[Webhook] Kick user: %s (%s)", discord_username, discord_id)
+
+        if not _validate_discord_id(discord_id):
+            logger.warning("[Webhook] Invalid discord_id: %s", discord_id)
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
@@ -1308,6 +1372,9 @@ async def handle_dispute_resolved(request):
 
         # DM the customer with resolution
         if customer_discord_id:
+            if not _validate_discord_id(customer_discord_id):
+                logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
+                return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
             try:
                 customer = guild.get_member(int(customer_discord_id))
                 if not customer:
@@ -1335,69 +1402,75 @@ async def handle_dispute_resolved(request):
 
         # DM the booster if there's a penalty
         if booster_discord_id and r_info["is_penalty"]:
-            try:
-                booster = guild.get_member(int(booster_discord_id))
-                if not booster:
-                    booster = await guild.fetch_member(int(booster_discord_id))
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+            else:
+                try:
+                    booster = guild.get_member(int(booster_discord_id))
+                    if not booster:
+                        booster = await guild.fetch_member(int(booster_discord_id))
 
-                if booster:
-                    booster_embed = discord.Embed(
-                        title="Dispute Resolution - Action Taken",
-                        description=f"A dispute for order **{order_number}** has resulted in action against your account.",
-                        color=r_info["color"]
-                    )
-                    booster_embed.add_field(name="Action", value=r_info["label"], inline=True)
-                    booster_embed.add_field(name="Reason", value=resolution_notes, inline=False)
+                    if booster:
+                        booster_embed = discord.Embed(
+                            title="Dispute Resolution - Action Taken",
+                            description=f"A dispute for order **{order_number}** has resulted in action against your account.",
+                            color=r_info["color"]
+                        )
+                        booster_embed.add_field(name="Action", value=r_info["label"], inline=True)
+                        booster_embed.add_field(name="Reason", value=resolution_notes, inline=False)
 
-                    if resolution_type == "booster_warning":
-                        booster_embed.set_footer(text="Please review our guidelines to avoid future issues.")
-                    elif resolution_type == "booster_suspended":
-                        booster_embed.set_footer(text="Contact an admin if you wish to appeal this decision.")
+                        if resolution_type == "booster_warning":
+                            booster_embed.set_footer(text="Please review our guidelines to avoid future issues.")
+                        elif resolution_type == "booster_suspended":
+                            booster_embed.set_footer(text="Contact an admin if you wish to appeal this decision.")
 
-                    try:
-                        await booster.send(embed=booster_embed)
-                        logger.info("[Webhook] Sent penalty DM to booster %s", booster_discord_id)
-                    except discord.Forbidden:
-                        logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Error DMing booster: %s", e)
+                        try:
+                            await booster.send(embed=booster_embed)
+                            logger.info("[Webhook] Sent penalty DM to booster %s", booster_discord_id)
+                        except discord.Forbidden:
+                            logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Error DMing booster: %s", e)
 
         # Handle the ticket channel
         if discord_channel_id:
-            try:
-                channel = guild.get_channel(int(discord_channel_id))
-                if not channel:
-                    channel = await bot.fetch_channel(int(discord_channel_id))
+            if not _validate_discord_id(discord_channel_id):
+                logger.warning("[Webhook] Invalid discord_channel_id: %s", discord_channel_id)
+            else:
+                try:
+                    channel = guild.get_channel(int(discord_channel_id))
+                    if not channel:
+                        channel = await bot.fetch_channel(int(discord_channel_id))
 
-                if channel:
-                    # Send resolution message to channel
-                    resolve_embed = discord.Embed(
-                        title="Dispute Resolved",
-                        description="This dispute has been resolved by an administrator.",
-                        color=r_info["color"]
-                    )
-                    resolve_embed.add_field(name="Resolution", value=r_info["label"], inline=True)
-                    if refund_amount:
-                        resolve_embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
-                    resolve_embed.add_field(name="Details", value=resolution_notes, inline=False)
-                    resolve_embed.set_footer(text="This channel will be deleted in 60 seconds.")
+                    if channel:
+                        # Send resolution message to channel
+                        resolve_embed = discord.Embed(
+                            title="Dispute Resolved",
+                            description="This dispute has been resolved by an administrator.",
+                            color=r_info["color"]
+                        )
+                        resolve_embed.add_field(name="Resolution", value=r_info["label"], inline=True)
+                        if refund_amount:
+                            resolve_embed.add_field(name="Refund Amount", value=f"{refund_amount:,}g", inline=True)
+                        resolve_embed.add_field(name="Details", value=resolution_notes, inline=False)
+                        resolve_embed.set_footer(text="This channel will be deleted in 60 seconds.")
 
-                    await channel.send(embed=resolve_embed)
+                        await channel.send(embed=resolve_embed)
 
-                    # Schedule channel deletion
-                    async def delete_channel_after_delay():
-                        await asyncio.sleep(60)
-                        try:
-                            await channel.delete(reason=f"Dispute resolved for order {order_number}")
-                            logger.info("[Webhook] Deleted dispute channel %s", discord_channel_id)
-                        except (discord.NotFound, discord.Forbidden) as e:
-                            logger.warning("[Webhook] Error deleting channel: %s", e)
+                        # Schedule channel deletion
+                        async def delete_channel_after_delay():
+                            await asyncio.sleep(60)
+                            try:
+                                await channel.delete(reason=f"Dispute resolved for order {order_number}")
+                                logger.info("[Webhook] Deleted dispute channel %s", discord_channel_id)
+                            except (discord.NotFound, discord.Forbidden) as e:
+                                logger.warning("[Webhook] Error deleting channel: %s", e)
 
-                    asyncio.create_task(delete_channel_after_delay())
-                    logger.info("[Webhook] Scheduled deletion of dispute channel %s", discord_channel_id)
+                        asyncio.create_task(delete_channel_after_delay())
+                        logger.info("[Webhook] Scheduled deletion of dispute channel %s", discord_channel_id)
 
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Error handling dispute channel: %s", e)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Error handling dispute channel: %s", e)
 
         return web.json_response({"success": True})
 
@@ -1424,6 +1497,10 @@ async def handle_payment_initiated(request):
 
         if not booster_discord_id:
             return web.json_response({"error": "No booster_discord_id provided"}, status=400)
+
+        if not _validate_discord_id(booster_discord_id):
+            logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+            return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
@@ -1476,6 +1553,10 @@ async def handle_payment_confirmed(request):
         if not booster_discord_id:
             return web.json_response({"error": "No booster_discord_id provided"}, status=400)
 
+        if not _validate_discord_id(booster_discord_id):
+            logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+            return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
+
         # Send DM to booster
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
@@ -1527,6 +1608,10 @@ async def handle_payout_confirmed_admin(request):
         if not admin_discord_id:
             return web.json_response({"error": "No admin_discord_id provided"}, status=400)
 
+        if not _validate_discord_id(admin_discord_id):
+            logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
+            return web.json_response({"error": "Invalid admin_discord_id"}, status=400)
+
         try:
             admin_user = await bot.fetch_user(int(admin_discord_id))
             if admin_user:
@@ -1572,6 +1657,9 @@ async def handle_payment_stale(request):
 
         # DM booster reminder
         if booster_discord_id:
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             try:
                 booster = await bot.fetch_user(int(booster_discord_id))
                 if booster:
@@ -1596,23 +1684,26 @@ async def handle_payment_stale(request):
 
         # DM admin alert
         if admin_discord_id:
-            try:
-                admin_user = await bot.fetch_user(int(admin_discord_id))
-                if admin_user:
-                    embed = discord.Embed(
-                        title="Stale Payment Alert",
-                        description="A payment has been awaiting booster confirmation.",
-                        color=0xFFA500,
-                    )
-                    embed.add_field(name="Booster", value=booster_name, inline=True)
-                    embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
-                    embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
-                    embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
-                    await admin_user.send(embed=embed)
-            except discord.Forbidden:
-                logger.warning("[Webhook] Cannot DM admin %s - DMs disabled", admin_discord_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to DM admin: %s", e)
+            if not _validate_discord_id(admin_discord_id):
+                logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
+            else:
+                try:
+                    admin_user = await bot.fetch_user(int(admin_discord_id))
+                    if admin_user:
+                        embed = discord.Embed(
+                            title="Stale Payment Alert",
+                            description="A payment has been awaiting booster confirmation.",
+                            color=0xFFA500,
+                        )
+                        embed.add_field(name="Booster", value=booster_name, inline=True)
+                        embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+                        embed.add_field(name="Code", value=f"`{payment_code}`", inline=True)
+                        embed.add_field(name="Waiting", value=f"{hours_stale:.0f} hours", inline=True)
+                        await admin_user.send(embed=embed)
+                except discord.Forbidden:
+                    logger.warning("[Webhook] Cannot DM admin %s - DMs disabled", admin_discord_id)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to DM admin: %s", e)
 
         return web.json_response({"success": True})
 
@@ -1638,6 +1729,9 @@ async def handle_payment_flagged(request):
         logger.info("[Webhook] Payment flagged: %s by %s - reason: %s", payment_code, booster_name, reason)
 
         if admin_discord_id:
+            if not _validate_discord_id(admin_discord_id):
+                logger.warning("[Webhook] Invalid admin_discord_id: %s", admin_discord_id)
+                return web.json_response({"error": "Invalid admin_discord_id"}, status=400)
             try:
                 admin_user = await bot.fetch_user(int(admin_discord_id))
                 if admin_user:
@@ -1688,6 +1782,9 @@ async def handle_advertiser_payout(request):
 
         # Send DM to advertiser
         if advertiser_discord_id:
+            if not _validate_discord_id(advertiser_discord_id):
+                logger.warning("[Webhook] Invalid advertiser_discord_id: %s", advertiser_discord_id)
+                return web.json_response({"error": "Invalid advertiser_discord_id"}, status=400)
             try:
                 advertiser = await bot.fetch_user(int(advertiser_discord_id))
                 if advertiser:
@@ -1732,6 +1829,10 @@ async def handle_advertiser_payment_confirmed(request):
 
         if not advertiser_discord_id:
             return web.json_response({"error": "No advertiser_discord_id provided"}, status=400)
+
+        if not _validate_discord_id(advertiser_discord_id):
+            logger.warning("[Webhook] Invalid advertiser_discord_id: %s", advertiser_discord_id)
+            return web.json_response({"error": "Invalid advertiser_discord_id"}, status=400)
 
         # Send DM to advertiser
         try:
@@ -1782,6 +1883,10 @@ async def handle_roll_winner(request):
 
         if not order_number or not winner_discord_id:
             return web.json_response({"error": "Missing order_number or winner_discord_id"}, status=400)
+
+        if not _validate_discord_id(winner_discord_id):
+            logger.warning("[Webhook] Invalid winner_discord_id: %s", winner_discord_id)
+            return web.json_response({"error": "Invalid winner_discord_id"}, status=400)
 
         guild = bot.get_guild(Config.GUILD_ID)
         if not guild:
@@ -1919,6 +2024,9 @@ async def handle_sla_alert(request):
 
         # DM the booster (if assigned and not assignment breach)
         if booster_discord_id and breach_type != "assignment":
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             try:
                 booster_user = await bot.fetch_user(int(booster_discord_id))
                 if booster_user:
@@ -2024,6 +2132,9 @@ async def handle_stuck_order(request):
 
         # DM the assigned booster
         if booster_discord_id:
+            if not _validate_discord_id(booster_discord_id):
+                logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
             try:
                 booster_user = await bot.fetch_user(int(booster_discord_id))
                 if booster_user:

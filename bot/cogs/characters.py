@@ -27,6 +27,15 @@ class CharactersCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @property
     def _session(self):
         return self.bot.api_client.session
@@ -88,6 +97,7 @@ class CharactersCog(commands.Cog):
         name="link-character",
         description="Quick-link your WoW character (unverified — use addon /ib verify for full verification)",
     )
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(
         name="Your character name (e.g., Krase)",
         realm="Your realm (e.g., Ragnaros)",
@@ -169,6 +179,7 @@ class CharactersCog(commands.Cog):
         name="verify-character",
         description="Verify your WoW character using the token from /ib verify in-game",
     )
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(
         token="The verification token from the addon (e.g., IBV-Krase-Ragnaros-EU-Horde-a3f9x2)",
     )
@@ -246,6 +257,7 @@ class CharactersCog(commands.Cog):
         name="my-character",
         description="Show your linked WoW character and verification status",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     async def my_character(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -319,6 +331,7 @@ class CharactersCog(commands.Cog):
         name="admin-link",
         description="[Admin] Override a user's linked character",
     )
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         user="The Discord user to link",
         name="Character name",
@@ -439,6 +452,7 @@ class CharactersCog(commands.Cog):
         name="set-payment-alt",
         description="Set a different character to receive gold payouts (or clear it)",
     )
+    @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(
         name="Alt character name for payouts (leave empty to clear)",
         realm="Alt character realm (leave empty to clear)",

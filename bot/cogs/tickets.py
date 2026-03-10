@@ -176,7 +176,17 @@ class TicketsCog(commands.Cog):
         self.bot = bot
         self.active_tickets = {}
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @app_commands.command(name="ticket", description="Create a support ticket")
+    @app_commands.checks.cooldown(1, 30.0)
     @app_commands.describe(reason="Reason for creating the ticket")
     async def create_ticket(self, interaction: discord.Interaction, reason: str = "General Support"):
         await interaction.response.defer(ephemeral=True)
@@ -285,6 +295,7 @@ class TicketsCog(commands.Cog):
     @app_commands.command(name="closeticket", description="Close the current ticket (Staff only)")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_messages=True)
+    @app_commands.checks.cooldown(2, 15.0)
     async def close_ticket(self, interaction: discord.Interaction):
         # Check if user is staff (admin or booster)
         member = interaction.guild.get_member(interaction.user.id)
@@ -1151,6 +1162,15 @@ class BoosterCog(commands.Cog):
     async def before_check_cancellations(self):
         await self.bot.wait_until_ready()
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     booster_group = app_commands.Group(
         name="booster",
         description="Booster commands",
@@ -1307,6 +1327,7 @@ class BoosterCog(commands.Cog):
 
     @booster_group.command(name="available", description="Toggle your availability status")
     @is_booster_or_admin()
+    @app_commands.checks.cooldown(2, 15.0)
     async def toggle_available(self, interaction: discord.Interaction):
         """Toggle booster availability for orders."""
         await interaction.response.defer(ephemeral=True)
@@ -1360,6 +1381,7 @@ class BoosterCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @booster_group.command(name="myorders", description="View your assigned orders")
+    @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     async def my_assigned_orders(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -1398,6 +1420,7 @@ class BoosterCog(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @booster_group.command(name="track", description="Update the tracking step for your order")
+    @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     @app_commands.describe(
         order_number="Order number",
@@ -1489,6 +1512,7 @@ class BoosterCog(commands.Cog):
         )
 
     @booster_group.command(name="progress", description="Post a progress update for your current order")
+    @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     @app_commands.describe(
         order_number="Order number",
@@ -1582,6 +1606,7 @@ class BoosterCog(commands.Cog):
         await interaction.followup.send(f"Progress update posted for order {order_number.upper()}!", ephemeral=True)
 
     @booster_group.command(name="earnings", description="View your earnings statistics")
+    @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     async def view_earnings(self, interaction: discord.Interaction):
         """View booster earnings and statistics."""

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { parseDiscordRoles } from '../../utils/discord'
 import { formatGold, formatDate } from './shared/advertiserHelpers'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
@@ -14,7 +15,7 @@ function PaymentsPage() {
 
   const hasAccess = isAuthenticated && (
     user?.role === 'advertiser' || user?.role === 'admin' ||
-    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
   const { data: paymentsData, isLoading: paymentsLoading } = useQuery({

@@ -1,5 +1,6 @@
 """Advertiser cog for order booking and earnings management."""
 import logging
+import re
 
 import discord
 from discord.ext import commands
@@ -112,6 +113,12 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
+        # Validate customer Discord ID (H8)
+        customer_id_str = self.customer_discord_id.value.strip()
+        if not customer_id_str.isdigit() or len(customer_id_str) > 20:
+            await interaction.followup.send("Invalid customer Discord ID. Must be a numeric ID.", ephemeral=True)
+            return
+
         try:
             # Parse gold amount
             gold_str = self.total_gold.value.replace(",", "").replace("g", "").replace("k", "000").strip()
@@ -121,6 +128,11 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                 return
         except ValueError:
             await interaction.followup.send("Please enter a valid number for gold.", ephemeral=True)
+            return
+
+        # Gold amount max check (L6)
+        if total_gold > 999_999_999:
+            await interaction.followup.send("Gold amount exceeds maximum (999,999,999).", ephemeral=True)
             return
 
         # Parse character info: "CharName - Realm (Region/Faction)"
@@ -149,10 +161,17 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             else:
                 character_realm = rest
 
-        if region not in ["eu", "us", "kr", "tw"]:
+        # Character input validation (M13)
+        if not character_name or len(character_name) > 15 or not re.match(r'^[A-Za-z]+$', character_name):
+            await interaction.followup.send("Invalid character name.", ephemeral=True)
+            return
+        if not character_realm or len(character_realm) > 50:
+            await interaction.followup.send("Invalid realm name.", ephemeral=True)
+            return
+        if region not in ("eu", "us"):
             region = "eu"
-        if faction not in ["alliance", "horde"]:
-            faction = "horde"
+        if faction not in ("alliance", "horde"):
+            faction = "alliance"
 
         # Create order via API with advertiser_discord_id
         order_data = {
@@ -243,8 +262,19 @@ class Advertiser(commands.Cog):
         return any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles) or \
                any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.cooldown(1, 30.0)
     async def book_order(self, interaction: discord.Interaction):
         """Open modal to book an order for a customer."""
         if not self.is_advertiser(interaction.user):
@@ -259,6 +289,8 @@ class Advertiser(commands.Cog):
 
     @app_commands.command(name="my-ad-orders", description="View orders you've booked (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.cooldown(2, 15.0)
     async def my_ad_orders(self, interaction: discord.Interaction):
         """View orders created by this advertiser."""
         if not self.is_advertiser(interaction.user):
@@ -308,6 +340,8 @@ class Advertiser(commands.Cog):
 
     @app_commands.command(name="ad-earnings", description="View your advertiser earnings (Advertiser only)")
     @app_commands.guild_only()
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.cooldown(2, 15.0)
     async def ad_earnings(self, interaction: discord.Interaction):
         """View earnings summary."""
         if not self.is_advertiser(interaction.user):

@@ -168,6 +168,15 @@ class AdminCog(commands.Cog):
         self.bot = bot
         self.api = APIClient(bot)
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     admin_group = app_commands.Group(
         name="admin",
         description="Admin commands",
@@ -259,6 +268,7 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(name="orders", description="View all orders")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(status="Filter by status")
     @app_commands.choices(status=[
         app_commands.Choice(name="Pending", value="pending"),
@@ -307,6 +317,7 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(name="assign", description="Assign a booster to an order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
         booster="The booster to assign"
@@ -388,13 +399,14 @@ class AdminCog(commands.Cog):
                 if ticket_channel:
                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
                 await customer.send(embed=customer_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM customer for assignment %s: %s", order_number, e)
 
     @admin_group.command(name="confirm", description="Confirm payment received for an order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
         gold_amount="Amount of gold received",
@@ -481,13 +493,14 @@ class AdminCog(commands.Cog):
                 customer_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
                 customer_embed.add_field(name="Status", value=result["order_status"].replace("_", " ").title(), inline=True)
                 await customer.send(embed=customer_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM customer for payment confirmation %s: %s", order_number, e)
 
     @admin_group.command(name="payments", description="View payment history for an order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(order_number="Order number (e.g., WOW-0001)")
     async def view_payments(
         self,
@@ -522,6 +535,7 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(name="stats", description="View order statistics")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     async def view_stats(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -564,6 +578,7 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(name="cancel", description="Cancel an order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(order_number="Order number to cancel", reason="Reason for cancellation")
     async def cancel_order(
         self,
@@ -636,7 +651,7 @@ class AdminCog(commands.Cog):
                     customer_embed.add_field(name="Reason", value=reason, inline=False)
                 customer_embed.set_footer(text="If you have any questions, please contact support.")
                 await customer.send(embed=customer_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM customer for cancellation %s: %s", order_number, e)
@@ -655,13 +670,14 @@ class AdminCog(commands.Cog):
                     if reason:
                         booster_embed.add_field(name="Reason", value=reason, inline=False)
                     await booster.send(embed=booster_embed)
-            except discord.Forbidden:
+            except (ValueError, discord.Forbidden):
                 pass
             except discord.HTTPException as e:
                 logger.warning("Failed to DM booster for cancellation %s: %s", order_number, e)
 
     @admin_group.command(name="complete", description="Mark an order as completed")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(order_number="Order number to complete")
     async def complete_order(
         self,
@@ -717,7 +733,7 @@ class AdminCog(commands.Cog):
                     inline=False
                 )
                 await customer.send(embed=customer_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM customer for completion %s: %s", order_number, e)
@@ -746,6 +762,7 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(name="setprice", description="Set the price for a custom order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
         gold_amount="Total gold price for this order"
@@ -836,13 +853,14 @@ class AdminCog(commands.Cog):
                     inline=False
                 )
                 await customer.send(embed=customer_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM customer for price set %s: %s", order_number, e)
 
     @admin_group.command(name="payout", description="Record a payout to a booster for an order")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.describe(
         order_number="Order number (e.g., WOW-0001)",
         gold_amount="Amount of gold paid to booster",
@@ -910,13 +928,14 @@ class AdminCog(commands.Cog):
                 booster_embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
                 booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
                 await booster.send(embed=booster_embed)
-        except discord.Forbidden:
+        except (ValueError, discord.Forbidden):
             pass
         except discord.HTTPException as e:
             logger.warning("Failed to DM booster for payout %s: %s", order_number, e)
 
     @admin_group.command(name="summary", description="View weekly performance summary")
     @is_admin()
+    @app_commands.checks.cooldown(3, 30.0)
     async def view_summary(self, interaction: discord.Interaction):
         """Generate a performance summary with top boosters."""
         await interaction.response.defer(ephemeral=True)
@@ -977,7 +996,7 @@ class AdminCog(commands.Cog):
                 try:
                     user = await self.bot.fetch_user(int(booster_id))
                     leaderboard.append(f"{medal} **{user.display_name}** - {count} orders ({gold:,}g)")
-                except (discord.NotFound, discord.HTTPException):
+                except (ValueError, discord.NotFound, discord.HTTPException):
                     leaderboard.append(f"{medal} Unknown - {count} orders ({gold:,}g)")
 
             embed.add_field(name="Top Boosters", value="\n".join(leaderboard), inline=False)

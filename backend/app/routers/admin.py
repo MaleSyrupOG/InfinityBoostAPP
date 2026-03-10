@@ -85,9 +85,15 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    _ADMIN_USER_ALLOWED_FIELDS = {
+        "battle_tag", "email", "role", "is_available", "is_banned",
+        "ban_reason", "advertiser_tier", "email_order_updates",
+        "email_marketing", "wow_roles",
+    }
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
-        setattr(user, field, value)
+        if field in _ADMIN_USER_ALLOWED_FIELDS:
+            setattr(user, field, value)
 
     await db.commit()
     await db.refresh(user)

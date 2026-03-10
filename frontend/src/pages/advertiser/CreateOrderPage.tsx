@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { parseDiscordRoles } from '../../utils/discord'
 import { formatGold } from './shared/advertiserHelpers'
 import type { Service, Bundle } from '../../services/api'
 import { SEO } from '../../components/SEO'
@@ -12,7 +13,7 @@ function CreateOrderPage() {
 
   const hasAccess = isAuthenticated && (
     user?.role === 'advertiser' || user?.role === 'admin' ||
-    (user?.discord_roles && JSON.parse(user.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID))
+    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
   const [createForm, setCreateForm] = useState({

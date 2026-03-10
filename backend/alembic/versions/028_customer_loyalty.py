@@ -112,12 +112,23 @@ def upgrade() -> None:
     existing_count = conn.execute(sa.text("SELECT count(*) FROM customer_loyalty_tier_configs")).scalar()
     if existing_count == 0:
         for cfg in DEFAULT_CONFIGS:
-            op.execute(
-                f"INSERT INTO customer_loyalty_tier_configs "
-                f"(id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active, created_at, updated_at) "
-                f"VALUES ('{uuid.uuid4()}', '{cfg['tier_level']}'::customerloyaltytier, "
-                f"'{cfg['display_name']}', {cfg['min_completed_orders']}, {cfg['discount_percentage']}, "
-                f"'{cfg['color']}', {cfg['sort_order']}, true, now(), now())"
+            conn.execute(
+                sa.text(
+                    "INSERT INTO customer_loyalty_tier_configs "
+                    "(id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active, created_at, updated_at) "
+                    "VALUES (:id, :tier_level::customerloyaltytier, "
+                    ":display_name, :min_completed_orders, :discount_percentage, "
+                    ":color, :sort_order, true, now(), now())"
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "tier_level": cfg["tier_level"],
+                    "display_name": cfg["display_name"],
+                    "min_completed_orders": cfg["min_completed_orders"],
+                    "discount_percentage": cfg["discount_percentage"],
+                    "color": cfg["color"],
+                    "sort_order": cfg["sort_order"],
+                },
             )
 
 

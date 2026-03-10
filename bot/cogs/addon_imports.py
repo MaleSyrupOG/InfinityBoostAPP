@@ -36,6 +36,15 @@ class AddonImportsCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     @property
     def _session(self):
         return self.bot.api_client.session
@@ -57,6 +66,7 @@ class AddonImportsCog(commands.Cog):
         name="report-session",
         description="Submit addon session stats (paste [IBStats:1] string from /ib stats export)",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(paste_string="The encoded string from the addon")
     @app_commands.guild_only()
     async def report_session(self, interaction: discord.Interaction, paste_string: str):
@@ -112,6 +122,7 @@ class AddonImportsCog(commands.Cog):
         name="log-trades",
         description="Submit addon trade log (paste [IBTrades:1] string from /ib tradelog export)",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(paste_string="The encoded string from the addon")
     @app_commands.guild_only()
     async def log_trades(self, interaction: discord.Interaction, paste_string: str):
@@ -166,6 +177,7 @@ class AddonImportsCog(commands.Cog):
         name="verify-gold",
         description="Verify booster gold balance (paste [IBGold:1] string from /ib gold export)",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(paste_string="The encoded string from the addon")
     @app_commands.guild_only()
     async def verify_gold(self, interaction: discord.Interaction, paste_string: str):
@@ -207,6 +219,7 @@ class AddonImportsCog(commands.Cog):
         name="leaderboard",
         description="Show top advertisers by activity",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(period="Time period for leaderboard")
     @app_commands.choices(period=[
         app_commands.Choice(name="Today", value="today"),

@@ -52,6 +52,15 @@ class MacroExportCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            await interaction.response.send_message(
+                f"Please wait {error.retry_after:.0f}s before using this command again.",
+                ephemeral=True
+            )
+        else:
+            raise error
+
     def _is_advertiser_or_admin(self, member: discord.Member) -> bool:
         return any(
             role.id in (Config.ADVERTISER_ROLE_ID, Config.ADMIN_ROLE_ID)
@@ -101,6 +110,7 @@ class MacroExportCog(commands.Cog):
         name="macro-export",
         description="Generate addon import string with current service prices (Advertiser/Admin)",
     )
+    @app_commands.checks.cooldown(2, 15.0)
     @app_commands.guild_only()
     async def macro_export(self, interaction: discord.Interaction):
         if not self._is_advertiser_or_admin(interaction.user):
@@ -169,6 +179,7 @@ class MacroExportCog(commands.Cog):
         name="announce-prices",
         description="[Admin] Post macro export string in a channel for all advertisers",
     )
+    @app_commands.checks.cooldown(3, 30.0)
     @app_commands.guild_only()
     async def announce_prices(self, interaction: discord.Interaction):
         if not any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles):
