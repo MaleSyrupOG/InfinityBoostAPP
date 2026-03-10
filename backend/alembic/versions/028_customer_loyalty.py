@@ -108,32 +108,24 @@ def upgrade() -> None:
         op.execute("ALTER TYPE auditaction ADD VALUE 'loyalty_tier_promoted'")
 
     # 6. Seed default tier configs (idempotent — skip if already seeded)
+    # Use raw SQL to avoid asyncpg type mismatch on enum column
     existing_count = conn.execute(sa.text("SELECT count(*) FROM customer_loyalty_tier_configs")).scalar()
     if existing_count == 0:
-        configs_table = sa.table(
-            "customer_loyalty_tier_configs",
-            sa.column("id", UUID(as_uuid=True)),
-            sa.column("tier_level", sa.String),
-            sa.column("display_name", sa.String),
-            sa.column("min_completed_orders", sa.Integer),
-            sa.column("discount_percentage", sa.Integer),
-            sa.column("color", sa.String),
-            sa.column("sort_order", sa.Integer),
-            sa.column("is_active", sa.Boolean),
-        )
         for cfg in DEFAULT_CONFIGS:
-            op.execute(
-                configs_table.insert().values(
-                    id=uuid.uuid4(),
-                    tier_level=cfg["tier_level"],
-                    display_name=cfg["display_name"],
-                    min_completed_orders=cfg["min_completed_orders"],
-                    discount_percentage=cfg["discount_percentage"],
-                    color=cfg["color"],
-                    sort_order=cfg["sort_order"],
-                    is_active=True,
-                )
-            )
+            conn.execute(sa.text("""
+                INSERT INTO customer_loyalty_tier_configs
+                    (id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active)
+                VALUES
+                    (:id, :tier_level::customerloyaltytier, :display_name, :min_completed_orders, :discount_percentage, :color, :sort_order, true)
+            """), {
+                "id": str(uuid.uuid4()),
+                "tier_level": cfg["tier_level"],
+                "display_name": cfg["display_name"],
+                "min_completed_orders": cfg["min_completed_orders"],
+                "discount_percentage": cfg["discount_percentage"],
+                "color": cfg["color"],
+                "sort_order": cfg["sort_order"],
+            })
 
 
 def downgrade() -> None:
