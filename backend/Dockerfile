@@ -6,8 +6,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Create non-root user
-RUN useradd -m -u 1000 appuser
+# Create non-root user and logs directory
+RUN useradd -m -u 1000 appuser && mkdir -p /app/logs && chown appuser:appuser /app/logs
 
 # Copy application code
 COPY --chown=appuser:appuser . .
