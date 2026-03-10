@@ -30,6 +30,7 @@ const AdvertiserCreateOrderPage = lazy(() => import('./pages/advertiser/CreateOr
 const AdvertiserPaymentsPage = lazy(() => import('./pages/advertiser/PaymentsPage'))
 const CommissionPipelinePage = lazy(() => import('./pages/advertiser/CommissionPipelinePage'))
 const TierHistoryPage = lazy(() => import('./pages/advertiser/TierHistoryPage'))
+const CustomerTierHistoryPage = lazy(() => import('./pages/customer/CustomerTierHistoryPage'))
 
 // Booster layout and pages (lazy-loaded, code-split)
 const BoosterLayout = lazy(() => import('./components/booster/BoosterLayout'))
@@ -91,6 +92,7 @@ function App() {
           <Route path="disputes" element={<DisputesPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="dashboard/tier/history" element={<CustomerTierHistoryPage />} />
           <Route path="auth/callback" element={<AuthCallback />} />
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />

@@ -90,6 +90,7 @@ class AuditAction(str, enum.Enum):
     # Tier actions
     TIER_PROMOTED = "tier_promoted"
     TIER_DEMOTED = "tier_demoted"
+    LOYALTY_TIER_PROMOTED = "loyalty_tier_promoted"
 
     # Review actions
     REVIEW_REMINDER_SENT = "review_reminder_sent"

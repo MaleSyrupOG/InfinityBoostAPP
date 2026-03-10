@@ -1,0 +1,57 @@
+export const ROUTES = {
+  // Public
+  home: '/',
+  services: '/services',
+  lookup: '/lookup',
+  joinTeam: '/join-team',
+  becomeAdvertiser: '/become-advertiser',
+  bundles: '/bundles',
+  bundleDetail: (id: string) => `/bundle/${id}`,
+  serviceDetail: (id: string) => `/service/${id}`,
+  boosterProfile: (id: string) => `/boosters/${id}`,
+  affiliate: '/affiliate',
+  disputes: '/disputes',
+  settings: '/settings',
+  dashboard: '/dashboard',
+  authCallback: '/auth/callback',
+  terms: '/terms',
+  privacy: '/privacy',
+  legal: '/legal',
+
+  // Booster
+  booster: '/booster',
+  boosterQueue: '/booster/queue',
+  boosterRolling: '/booster/rolling',
+  boosterAssigned: '/booster/assigned',
+  boosterOrders: '/booster/orders',
+  boosterEarnings: '/booster/earnings',
+  boosterPerformance: '/booster/performance',
+
+  // Advertiser
+  advertiser: '/advertiser',
+  advertiserOrders: '/advertiser/orders',
+  advertiserCreate: '/advertiser/create',
+  advertiserEarnings: '/advertiser/earnings',
+
+  // Admin
+  admin: '/admin',
+  adminOrders: '/admin/orders',
+  adminOrderDetail: (id: string) => `/admin/orders/${id}`,
+  adminOrdersImport: '/admin/orders/import',
+  adminPaymentsBooster: '/admin/payments/booster',
+  adminPaymentsAdvertiser: '/admin/payments/advertiser',
+  adminPaymentsTransactions: '/admin/payments/transactions',
+  adminPeopleUsers: '/admin/people/users',
+  adminPeopleApplications: '/admin/people/applications',
+  adminPeopleReviews: '/admin/people/reviews',
+  adminAnalyticsRevenue: '/admin/analytics/revenue',
+  adminAnalyticsOperations: '/admin/analytics/operations',
+  adminCatalogGames: '/admin/catalog/games',
+  adminCatalogServices: '/admin/catalog/services',
+  adminSystemWebhooks: '/admin/system/webhooks',
+  adminSystemAudit: '/admin/system/audit',
+  adminStats: '/admin/stats',
+
+  // Customer
+  customerTierHistory: '/dashboard/tier/history',
+} as const;

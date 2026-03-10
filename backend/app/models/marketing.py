@@ -105,7 +105,68 @@ def get_next_tier(current_tier: AdvertiserTier) -> AdvertiserTier | None:
     return None
 
 
-# ==================== TIER CONFIGURATION ====================
+# ==================== CUSTOMER LOYALTY TIERS ====================
+
+class CustomerLoyaltyTier(str, enum.Enum):
+    """Customer loyalty tiers based on lifetime completed order count."""
+    BRONZE = "bronze"
+    SILVER = "silver"
+    GOLD = "gold"
+    PLATINUM = "platinum"
+    DIAMOND = "diamond"
+
+
+CUSTOMER_LOYALTY_TIERS = {
+    CustomerLoyaltyTier.BRONZE: {
+        "label": "Bronze",
+        "min_completed_orders": 0,
+        "discount_percentage": 0,
+        "color": "#CD7F32",
+    },
+    CustomerLoyaltyTier.SILVER: {
+        "label": "Silver",
+        "min_completed_orders": 5,
+        "discount_percentage": 3,
+        "color": "#C0C0C0",
+    },
+    CustomerLoyaltyTier.GOLD: {
+        "label": "Gold",
+        "min_completed_orders": 15,
+        "discount_percentage": 5,
+        "color": "#FFD700",
+    },
+    CustomerLoyaltyTier.PLATINUM: {
+        "label": "Platinum",
+        "min_completed_orders": 30,
+        "discount_percentage": 8,
+        "color": "#E5E4E2",
+    },
+    CustomerLoyaltyTier.DIAMOND: {
+        "label": "Diamond",
+        "min_completed_orders": 50,
+        "discount_percentage": 12,
+        "color": "#B9F2FF",
+    },
+}
+
+CUSTOMER_TIER_ORDER = [
+    CustomerLoyaltyTier.BRONZE,
+    CustomerLoyaltyTier.SILVER,
+    CustomerLoyaltyTier.GOLD,
+    CustomerLoyaltyTier.PLATINUM,
+    CustomerLoyaltyTier.DIAMOND,
+]
+
+
+def normalize_customer_tier(raw: object) -> CustomerLoyaltyTier:
+    """Normalize a raw customer tier value to the CustomerLoyaltyTier enum.
+
+    Handles both string values from PostgreSQL and enum instances from SQLAlchemy.
+    """
+    return CustomerLoyaltyTier(raw) if isinstance(raw, str) else raw  # type: ignore[return-value]
+
+
+# ==================== TIER CONFIGURATION (ADVERTISER) ====================
 
 class TierConfig(Base):
     """Dynamic tier configuration stored in database."""
@@ -164,6 +225,82 @@ class TierHistory(Base):
             AdvertiserTier,
             values_callable=lambda x: [e.value for e in x],
             name="advertisertier",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    trigger: Mapped[TierChangeTrigger] = mapped_column(
+        Enum(
+            TierChangeTrigger,
+            values_callable=lambda x: [e.value for e in x],
+            name="tierchangetrigger",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    triggered_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
+    triggered_by: Mapped["User | None"] = relationship("User", foreign_keys=[triggered_by_id])
+
+
+# ==================== CUSTOMER LOYALTY TIER CONFIGURATION ====================
+
+class CustomerLoyaltyTierConfig(Base):
+    """Dynamic customer loyalty tier configuration stored in database."""
+    __tablename__ = "customer_loyalty_tier_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tier_level: Mapped[CustomerLoyaltyTier] = mapped_column(
+        Enum(
+            CustomerLoyaltyTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="customerloyaltytier",
+            create_type=False,
+        ),
+        unique=True,
+        nullable=False,
+    )
+    display_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    min_completed_orders: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_percentage: Mapped[int] = mapped_column(Integer, nullable=False)
+    color: Mapped[str] = mapped_column(String(10), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+
+
+class CustomerTierHistory(Base):
+    """Records tier changes for customers."""
+    __tablename__ = "customer_tier_histories"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+    )
+    old_tier: Mapped[CustomerLoyaltyTier] = mapped_column(
+        Enum(
+            CustomerLoyaltyTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="customerloyaltytier",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    new_tier: Mapped[CustomerLoyaltyTier] = mapped_column(
+        Enum(
+            CustomerLoyaltyTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="customerloyaltytier",
             create_type=False,
         ),
         nullable=False,

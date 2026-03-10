@@ -1929,8 +1929,12 @@ async def partial_approve_assembly(
 # ==================== TIER MANAGEMENT ====================
 
 from pydantic import BaseModel, ConfigDict, Field
-from app.models.marketing import AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory
+from app.models.marketing import (
+    AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
+    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+)
 from app.services import tier_service
+from app.services import customer_tier_service
 from app.services.commission_service import format_rate_display
 
 
@@ -2204,3 +2208,182 @@ async def get_tier_history(
         page=page,
         page_size=page_size,
     )
+
+
+# ==================== CUSTOMER LOYALTY TIER MANAGEMENT ====================
+
+class LoyaltyTierConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    tier_level: CustomerLoyaltyTier
+    display_name: str
+    min_completed_orders: int
+    discount_percentage: int
+    color: str
+    sort_order: int
+    is_active: bool
+
+
+class LoyaltyTierConfigUpdateRequest(BaseModel):
+    min_completed_orders: int = Field(..., ge=0)
+    discount_percentage: int = Field(..., ge=0, le=100)
+    display_name: str | None = None
+    color: str | None = None
+
+
+class LoyaltyTierOverrideRequest(BaseModel):
+    new_tier: CustomerLoyaltyTier
+    reason: str = Field(..., min_length=1)
+
+
+@router.get("/loyalty-tiers", response_model=list[LoyaltyTierConfigResponse])
+async def get_loyalty_tier_configs(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return all active customer loyalty tier configurations ordered by sort_order."""
+    configs = await customer_tier_service.get_active_loyalty_configs(db)
+    return [LoyaltyTierConfigResponse.model_validate(c) for c in configs]
+
+
+@router.put("/loyalty-tiers/{tier_level}", response_model=LoyaltyTierConfigResponse)
+async def update_loyalty_tier_config(
+    tier_level: CustomerLoyaltyTier,
+    data: LoyaltyTierConfigUpdateRequest,
+    request: Request,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update thresholds and discounts for a specific customer loyalty tier."""
+    result = await db.execute(
+        select(CustomerLoyaltyTierConfig).where(CustomerLoyaltyTierConfig.tier_level == tier_level)
+    )
+    config = result.scalar_one_or_none()
+    if not config:
+        raise HTTPException(status_code=404, detail=f"Loyalty tier config not found: {tier_level.value}")
+
+    # Build config list for monotonicity validation
+    all_configs = await customer_tier_service.get_active_loyalty_configs(db)
+    validation_list = []
+    for c in all_configs:
+        if c.tier_level == tier_level:
+            validation_list.append({
+                "sort_order": c.sort_order,
+                "min_completed_orders": data.min_completed_orders,
+            })
+        else:
+            validation_list.append({
+                "sort_order": c.sort_order,
+                "min_completed_orders": c.min_completed_orders,
+            })
+
+    try:
+        customer_tier_service.validate_loyalty_configs(validation_list)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    config.min_completed_orders = data.min_completed_orders
+    config.discount_percentage = data.discount_percentage
+    if data.display_name is not None:
+        config.display_name = data.display_name
+    if data.color is not None:
+        config.color = data.color
+
+    await log_audit_event(
+        db=db,
+        action=AuditAction.ADMIN_SETTING_CHANGED,
+        user=admin,
+        resource_type="customer_loyalty_tier_config",
+        resource_id=str(config.id),
+        resource_name=config.display_name,
+        details={
+            "tier_level": tier_level.value,
+            "min_completed_orders": data.min_completed_orders,
+            "discount_percentage": data.discount_percentage,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.commit()
+    await db.refresh(config)
+    return LoyaltyTierConfigResponse.model_validate(config)
+
+
+@router.post("/loyalty-tiers/evaluate/{user_id}")
+async def evaluate_customer_loyalty_tier(
+    user_id: UUID,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Manually evaluate a customer's loyalty tier (promote only, no demotion)."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    current_tier = normalize_customer_tier(user.customer_loyalty_tier)
+    evaluated_tier = await customer_tier_service.evaluate_customer_loyalty(db, user_id)
+
+    changed = False
+    if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(current_tier):
+        await customer_tier_service.assign_customer_tier(
+            db=db,
+            user_id=user_id,
+            new_tier=evaluated_tier,
+            trigger=TierChangeTrigger.ADMIN_OVERRIDE,
+            triggered_by_id=admin.id,
+            reason="Manual loyalty tier evaluation by admin",
+        )
+        await db.commit()
+        changed = True
+
+    return {
+        "user_id": str(user_id),
+        "current_tier": current_tier.value,
+        "evaluated_tier": evaluated_tier.value,
+        "changed": changed,
+    }
+
+
+@router.post("/loyalty-tiers/override/{user_id}")
+async def override_customer_loyalty_tier(
+    user_id: UUID,
+    data: LoyaltyTierOverrideRequest,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Override a customer's loyalty tier to a specific value."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    old_tier = normalize_customer_tier(user.customer_loyalty_tier)
+
+    if data.new_tier == old_tier:
+        return {
+            "user_id": str(user_id),
+            "old_tier": old_tier.value,
+            "new_tier": data.new_tier.value,
+            "changed": False,
+            "reason": data.reason,
+        }
+
+    await customer_tier_service.assign_customer_tier(
+        db=db,
+        user_id=user_id,
+        new_tier=data.new_tier,
+        trigger=TierChangeTrigger.ADMIN_OVERRIDE,
+        triggered_by_id=admin.id,
+        reason=data.reason,
+    )
+    await db.commit()
+
+    return {
+        "user_id": str(user_id),
+        "old_tier": old_tier.value,
+        "new_tier": data.new_tier.value,
+        "changed": True,
+        "reason": data.reason,
+    }

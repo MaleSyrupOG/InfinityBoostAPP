@@ -30,8 +30,10 @@ from app.models.marketing import (
     Bundle, BundleItem, Affiliate,
     AdvertiserTier, TierChangeTrigger,
     ADVERTISER_TIERS, TIER_ORDER, get_advertiser_rate,
+    CustomerLoyaltyTier, CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
 from app.services.tier_service import evaluate_advertiser, assign_tier
+from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
@@ -122,6 +124,63 @@ async def _process_advertiser_tier(
                 logger.warning("Failed to notify bot of tier upgrade for %s: %s", advertiser.discord_username, e)
     except Exception:
         logger.exception("Tier processing failed for advertiser_id=%s", order.advertiser_id)
+
+
+async def _process_customer_loyalty_tier(
+    db: AsyncSession, order: Order,
+) -> None:
+    """Evaluate and promote customer loyalty tier on order completion.
+
+    Based on lifetime completed order count. Only promotes, never demotes.
+    Wrapped in try/except — order completion must never fail due to tier processing.
+    """
+    if not order.customer_id:
+        return
+
+    try:
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+        if not customer:
+            return
+
+        evaluated_tier = await evaluate_customer_loyalty(db, order.customer_id)
+
+        current_tier = normalize_customer_tier(customer.customer_loyalty_tier)
+
+        if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(current_tier):
+            await assign_customer_tier(
+                db=db,
+                user_id=order.customer_id,
+                new_tier=evaluated_tier,
+                trigger=TierChangeTrigger.ORDER_COMPLETION,
+                reason=f"Promoted after completing order {order.order_number}",
+            )
+            logger.info(
+                "Customer %s promoted %s -> %s on order %s",
+                customer.discord_username, current_tier.value, evaluated_tier.value, order.order_number,
+            )
+            # Notify via Discord bot webhook (fire-and-forget)
+            try:
+                from app.models.marketing import CUSTOMER_LOYALTY_TIERS
+                new_tier_info = CUSTOMER_LOYALTY_TIERS.get(evaluated_tier, {})
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/customer-tier-upgrade",
+                        json={
+                            "discord_id": customer.discord_id,
+                            "discord_username": customer.discord_username,
+                            "old_tier": current_tier.value,
+                            "new_tier": evaluated_tier.value,
+                            "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
+                            "discount_percentage": new_tier_info.get("discount_percentage", 0),
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0,
+                    )
+            except Exception as e:
+                logger.warning("Failed to notify bot of customer tier upgrade for %s: %s", customer.discord_username, e)
+    except Exception:
+        logger.exception("Customer loyalty tier processing failed for customer_id=%s", order.customer_id)
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):
@@ -1346,6 +1405,9 @@ async def update_order(
             # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
             await _process_advertiser_tier(db, order)
 
+            # Process customer loyalty tier: promote if lifetime order count crosses threshold
+            await _process_customer_loyalty_tier(db, order)
+
     if data.booster_id is not None and user.role == UserRole.ADMIN:
         order.booster_id = data.booster_id
 
@@ -1480,6 +1542,9 @@ async def complete_order(
 
     # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
     await _process_advertiser_tier(db, order)
+
+    # Process customer loyalty tier: promote if lifetime order count crosses threshold
+    await _process_customer_loyalty_tier(db, order)
 
     # Get service name for notification
     service_name = "[Deleted Service]"

@@ -38,6 +38,10 @@ export type {
   BoosterProfile,
   BoosterReviewsResponse,
   CustomerStats,
+  CustomerTierProgress,
+  CustomerTierBenefit,
+  CustomerTierHistoryItem,
+  CustomerTierHistoryPage,
 } from './api/customer'
 
 // Notifications

@@ -115,9 +115,53 @@ export interface CustomerStats {
   member_since: string
 }
 
+export interface CustomerTierBenefit {
+  tier: string
+  display_name: string
+  color: string
+  min_completed_orders: number
+  discount_percentage: number
+  is_current: boolean
+  is_next: boolean
+}
+
+export interface CustomerTierProgress {
+  current_tier: string
+  current_tier_display: string
+  current_color: string
+  current_discount: number
+  completed_orders: number
+  next_tier: string | null
+  next_tier_display: string | null
+  next_tier_orders_required: number | null
+  orders_progress_pct: number
+  tier_benefits: CustomerTierBenefit[]
+}
+
+export interface CustomerTierHistoryItem {
+  id: string
+  old_tier: string
+  new_tier: string
+  trigger: string
+  triggered_by_name: string | null
+  reason: string | null
+  created_at: string
+}
+
+export interface CustomerTierHistoryPage {
+  items: CustomerTierHistoryItem[]
+  total_count: number
+  page: number
+  page_size: number
+}
+
 export const customerApi = {
   // Stats
   getStats: () => api.get<CustomerStats>('/customer/stats'),
+
+  // Loyalty Tier
+  getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
+  getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),
 
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),

@@ -5,6 +5,7 @@ import { ordersApi, customerApi, Order } from '../services/api'
 import { Link, Navigate, useNavigate } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
+import CustomerTierCard from '../components/customer/CustomerTierCard'
 import { SEO } from '../components/SEO'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
@@ -155,6 +156,11 @@ function Dashboard() {
             </div>
             <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Total Gold Spent</div>
           </div>
+        </div>
+
+        {/* Loyalty Tier */}
+        <div className="mb-6 sm:mb-8">
+          <CustomerTierCard />
         </div>
 
         {/* Orders List */}

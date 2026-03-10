@@ -6,7 +6,7 @@ from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Boolea
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
-from app.models.marketing import AdvertiserTier
+from app.models.marketing import AdvertiserTier, CustomerLoyaltyTier
 
 
 def _utc_now_naive() -> datetime:
@@ -64,6 +64,18 @@ class User(Base):
         server_default="bronze",
     )
     total_advertised_gold: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+
+    # Customer loyalty tier system
+    customer_loyalty_tier: Mapped[CustomerLoyaltyTier] = mapped_column(
+        Enum(
+            CustomerLoyaltyTier,
+            values_callable=lambda x: [e.value for e in x],
+            name="customerloyaltytier",
+            create_type=False,
+        ),
+        default=CustomerLoyaltyTier.BRONZE.value,
+        server_default="bronze",
+    )
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)

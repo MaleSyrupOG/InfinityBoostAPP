@@ -19,7 +19,14 @@ from app.database import get_db
 from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
+from app.models.marketing import (
+    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory,
+    TierChangeTrigger, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+)
 from app.services.auth import get_current_user
+from app.services.customer_tier_service import (
+    get_active_loyalty_configs, get_customer_completed_count,
+)
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -334,6 +341,172 @@ async def get_customer_stats(
         total_gold_spent=row.total_gold_spent,
         average_rating_given=float(avg_rating) if avg_rating is not None else None,
         member_since=user.created_at,
+    )
+
+
+# ==================== CUSTOMER LOYALTY TIERS ====================
+
+class CustomerTierBenefitInfo(BaseModel):
+    tier: str
+    display_name: str
+    color: str
+    min_completed_orders: int
+    discount_percentage: int
+    is_current: bool
+    is_next: bool
+
+
+class CustomerTierProgressResponse(BaseModel):
+    current_tier: str
+    current_tier_display: str
+    current_color: str
+    current_discount: int
+    completed_orders: int
+    next_tier: str | None
+    next_tier_display: str | None
+    next_tier_orders_required: int | None
+    orders_progress_pct: float
+    tier_benefits: list[CustomerTierBenefitInfo]
+
+
+class CustomerTierHistoryItem(BaseModel):
+    id: UUID
+    old_tier: str
+    new_tier: str
+    trigger: str
+    triggered_by_name: str | None
+    reason: str | None
+    created_at: datetime
+
+
+class CustomerTierHistoryPageResponse(BaseModel):
+    items: list[CustomerTierHistoryItem]
+    total_count: int
+    page: int
+    page_size: int
+
+
+@router.get("/tier", response_model=CustomerTierProgressResponse)
+async def get_customer_tier(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get the authenticated customer's loyalty tier progress."""
+    configs = await get_active_loyalty_configs(db)
+    completed_count = await get_customer_completed_count(db, user.id)
+
+    current_tier = normalize_customer_tier(user.customer_loyalty_tier)
+    current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
+
+    # Find current config
+    current_config = next((c for c in configs if c.tier_level == current_tier), None)
+    current_display = current_config.display_name if current_config else current_tier.value.capitalize()
+    current_color = current_config.color if current_config else "#CD7F32"
+    current_discount = current_config.discount_percentage if current_config else 0
+
+    # Find next tier
+    next_tier = None
+    next_display = None
+    next_orders_required = None
+    orders_progress_pct = 100.0
+
+    if current_idx + 1 < len(CUSTOMER_TIER_ORDER):
+        next_tier_enum = CUSTOMER_TIER_ORDER[current_idx + 1]
+        next_config = next((c for c in configs if c.tier_level == next_tier_enum), None)
+        if next_config:
+            next_tier = next_tier_enum.value
+            next_display = next_config.display_name
+            next_orders_required = next_config.min_completed_orders
+            # Progress between current tier threshold and next tier threshold
+            current_threshold = current_config.min_completed_orders if current_config else 0
+            span = next_orders_required - current_threshold
+            if span > 0:
+                progress_in_span = completed_count - current_threshold
+                orders_progress_pct = min(100.0, max(0.0, (progress_in_span / span) * 100))
+            else:
+                orders_progress_pct = 100.0
+
+    # Build benefits list
+    tier_benefits = []
+    for config in sorted(configs, key=lambda c: c.sort_order):
+        tier_benefits.append(CustomerTierBenefitInfo(
+            tier=config.tier_level.value if hasattr(config.tier_level, 'value') else str(config.tier_level),
+            display_name=config.display_name,
+            color=config.color,
+            min_completed_orders=config.min_completed_orders,
+            discount_percentage=config.discount_percentage,
+            is_current=config.tier_level == current_tier,
+            is_next=(next_tier is not None and config.tier_level.value == next_tier),
+        ))
+
+    return CustomerTierProgressResponse(
+        current_tier=current_tier.value,
+        current_tier_display=current_display,
+        current_color=current_color,
+        current_discount=current_discount,
+        completed_orders=completed_count,
+        next_tier=next_tier,
+        next_tier_display=next_display,
+        next_tier_orders_required=next_orders_required,
+        orders_progress_pct=orders_progress_pct,
+        tier_benefits=tier_benefits,
+    )
+
+
+@router.get("/tier/history", response_model=CustomerTierHistoryPageResponse)
+async def get_customer_tier_history(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get paginated tier change history for the authenticated customer."""
+    count_result = await db.execute(
+        select(func.count(CustomerTierHistory.id))
+        .where(CustomerTierHistory.user_id == user.id)
+    )
+    total_count = count_result.scalar() or 0
+
+    query = (
+        select(CustomerTierHistory)
+        .where(CustomerTierHistory.user_id == user.id)
+        .order_by(CustomerTierHistory.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    result = await db.execute(query)
+    histories = result.scalars().all()
+
+    # Batch-load triggered_by names
+    triggered_by_ids = {h.triggered_by_id for h in histories if h.triggered_by_id}
+    triggered_by_names: dict[UUID, str] = {}
+    if triggered_by_ids:
+        tb_result = await db.execute(
+            select(User.id, User.discord_username)
+            .where(User.id.in_(triggered_by_ids))
+        )
+        triggered_by_names = {row.id: row.discord_username for row in tb_result.all()}
+
+    items = []
+    for h in histories:
+        old_tier_val = h.old_tier.value if hasattr(h.old_tier, 'value') else str(h.old_tier)
+        new_tier_val = h.new_tier.value if hasattr(h.new_tier, 'value') else str(h.new_tier)
+        trigger_val = h.trigger.value if hasattr(h.trigger, 'value') else str(h.trigger)
+        items.append(CustomerTierHistoryItem(
+            id=h.id,
+            old_tier=old_tier_val,
+            new_tier=new_tier_val,
+            trigger=trigger_val,
+            triggered_by_name=triggered_by_names.get(h.triggered_by_id),
+            reason=h.reason,
+            created_at=h.created_at,
+        ))
+
+    return CustomerTierHistoryPageResponse(
+        items=items,
+        total_count=total_count,
+        page=page,
+        page_size=page_size,
     )
 
 
