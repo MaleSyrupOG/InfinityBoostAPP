@@ -114,10 +114,10 @@ def upgrade() -> None:
         for cfg in DEFAULT_CONFIGS:
             op.execute(
                 f"INSERT INTO customer_loyalty_tier_configs "
-                f"(id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active) "
+                f"(id, tier_level, display_name, min_completed_orders, discount_percentage, color, sort_order, is_active, created_at, updated_at) "
                 f"VALUES ('{uuid.uuid4()}', '{cfg['tier_level']}'::customerloyaltytier, "
                 f"'{cfg['display_name']}', {cfg['min_completed_orders']}, {cfg['discount_percentage']}, "
-                f"'{cfg['color']}', {cfg['sort_order']}, true)"
+                f"'{cfg['color']}', {cfg['sort_order']}, true, now(), now())"
             )
 
 
