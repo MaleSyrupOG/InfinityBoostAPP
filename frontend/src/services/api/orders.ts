@@ -47,6 +47,9 @@ export interface Order {
   // Customer Discord info
   customer_discord_username?: string | null
   customer_discord_avatar?: string | null
+  // Booster Discord info
+  booster_discord_username?: string | null
+  booster_discord_avatar?: string | null
   // Multi-booster assembly fields
   assembly_status: 'assembling' | 'ready' | 'in_progress' | 'completed' | null
   assembly_timeout_at: string | null
@@ -248,7 +251,7 @@ export interface UpdateOrderData {
 }
 
 export const ordersApi = {
-  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean }) =>
+  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; date_from?: string; date_to?: string }) =>
     api.get('/orders', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),

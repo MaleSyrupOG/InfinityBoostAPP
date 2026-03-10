@@ -37,6 +37,7 @@ export type {
   OrderProgress,
   BoosterProfile,
   BoosterReviewsResponse,
+  CustomerStats,
 } from './api/customer'
 
 // Notifications

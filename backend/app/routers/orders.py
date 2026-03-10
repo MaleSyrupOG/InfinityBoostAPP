@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import Float, and_, case, select, or_, update
+from sqlalchemy import Float, and_, case, func, select, or_, update
 from sqlalchemy.sql.expression import literal
 from sqlalchemy.orm import selectinload
 from uuid import UUID
@@ -183,13 +183,19 @@ async def list_orders(
     status: OrderStatus | None = None,
     my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
     booster_orders: bool = Query(False, description="If true, only show orders where user is the assigned booster"),
+    date_from: datetime | None = Query(None, description="Filter orders created on or after this datetime"),
+    date_to: datetime | None = Query(None, description="Filter orders created on or before this datetime"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """List orders. Customers see their own, staff see all (unless my_orders/booster_orders=true)."""
-    query = select(Order).options(selectinload(Order.customer))
+    query = select(Order).options(
+        selectinload(Order.customer),
+        selectinload(Order.service),
+        selectinload(Order.booster),
+    )
 
     # Explicit filter params take priority over role-based defaults
     if booster_orders:
@@ -213,6 +219,11 @@ async def list_orders(
 
     if status:
         query = query.where(Order.status == status)
+    if date_from:
+        query = query.where(Order.created_at >= date_from)
+    if date_to:
+        # date inputs send "YYYY-MM-DD" parsed as midnight; include the entire day
+        query = query.where(Order.created_at < date_to + timedelta(days=1))
 
     # Count total (without selectinload for counting)
     count_query = select(Order)
@@ -234,6 +245,10 @@ async def list_orders(
         count_query = count_query.where(Order.advertiser_id == user.id)
     if status:
         count_query = count_query.where(Order.status == status)
+    if date_from:
+        count_query = count_query.where(Order.created_at >= date_from)
+    if date_to:
+        count_query = count_query.where(Order.created_at < date_to + timedelta(days=1))
     count_result = await db.execute(select(func.count()).select_from(count_query.subquery()))
     total = count_result.scalar() or 0
 
@@ -244,13 +259,18 @@ async def list_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
-    # Build response with customer Discord info
+    # Build response with customer/service/booster info
     order_responses = []
     for o in orders:
         resp = OrderResponse.model_validate(o)
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
+        if o.service:
+            resp.service_name = o.service.name
+        if o.booster:
+            resp.booster_discord_username = o.booster.discord_username
+            resp.booster_discord_avatar = o.booster.discord_avatar
         order_responses.append(resp)
 
     return OrderListResponse(
@@ -259,10 +279,6 @@ async def list_orders(
         page=page,
         page_size=page_size
     )
-
-
-# Need to import func for count
-from sqlalchemy import func
 
 
 async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:

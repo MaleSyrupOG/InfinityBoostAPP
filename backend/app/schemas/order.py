@@ -267,6 +267,10 @@ class OrderResponse(OrderBase):
     # Customer Discord info
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
+    # Service and booster info for order history
+    service_name: str | None = None
+    booster_discord_username: str | None = None
+    booster_discord_avatar: str | None = None
 
 
 class AdminOrderResponse(OrderResponse):

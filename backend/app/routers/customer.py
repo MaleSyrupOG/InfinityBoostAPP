@@ -1,4 +1,4 @@
-"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress."""
+"""Customer-related API endpoints: Reviews, Referrals, Saved Characters, Progress, Stats."""
 import json
 import logging
 
@@ -296,6 +296,45 @@ class BoosterProfileResponse(BaseModel):
             if len(parts) == 2:
                 return parts[1]  # Return just 'hash.png'
         return v
+
+
+# ==================== CUSTOMER STATS ====================
+
+class CustomerStatsResponse(BaseModel):
+    total_orders: int
+    total_gold_spent: int
+    completed_orders: int
+    average_rating_given: float | None
+    member_since: datetime
+
+
+@router.get("/stats", response_model=CustomerStatsResponse)
+async def get_customer_stats(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get lifetime statistics for the authenticated customer."""
+    order_stats = await db.execute(
+        select(
+            func.count(Order.id).label("total_orders"),
+            func.count(Order.id).filter(Order.status == OrderStatus.COMPLETED).label("completed_orders"),
+            func.coalesce(func.sum(Order.total_gold).filter(Order.status == OrderStatus.COMPLETED), 0).label("total_gold_spent"),
+        ).where(Order.customer_id == user.id)
+    )
+    row = order_stats.one()
+
+    avg_rating_result = await db.execute(
+        select(func.avg(Review.rating)).where(Review.customer_id == user.id)
+    )
+    avg_rating = avg_rating_result.scalar()
+
+    return CustomerStatsResponse(
+        total_orders=row.total_orders,
+        completed_orders=row.completed_orders,
+        total_gold_spent=row.total_gold_spent,
+        average_rating_given=float(avg_rating) if avg_rating is not None else None,
+        member_since=user.created_at,
+    )
 
 
 # ==================== REVIEWS ====================

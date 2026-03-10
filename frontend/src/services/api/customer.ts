@@ -107,7 +107,18 @@ export interface BoosterReviewsResponse {
   page_size: number
 }
 
+export interface CustomerStats {
+  total_orders: number
+  total_gold_spent: number
+  completed_orders: number
+  average_rating_given: number | null
+  member_since: string
+}
+
 export const customerApi = {
+  // Stats
+  getStats: () => api.get<CustomerStats>('/customer/stats'),
+
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),
   createCharacter: (data: CreateCharacterData) => api.post('/customer/characters', data),

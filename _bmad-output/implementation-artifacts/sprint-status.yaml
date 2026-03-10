@@ -118,7 +118,7 @@ development_status:
   epic-7: in-progress
   7-1-submit-reviews-with-star-ratings: done
   7-2-discord-dm-review-prompts: done
-  7-3-view-order-history-and-lifetime-statistics: backlog
+  7-3-view-order-history-and-lifetime-statistics: done
   7-4-customer-loyalty-tiers: backlog
   7-5-automatic-discounts-for-returning-customers: backlog
   7-6-milestone-tracking-with-reward-triggers: backlog
