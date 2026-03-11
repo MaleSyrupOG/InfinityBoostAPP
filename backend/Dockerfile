@@ -4,7 +4,7 @@ WORKDIR /app
 
 # Install dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Create non-root user and logs directory
 RUN useradd -m -u 1000 appuser && mkdir -p /app/logs && chown appuser:appuser /app/logs

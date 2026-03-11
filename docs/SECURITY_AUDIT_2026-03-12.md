@@ -209,9 +209,9 @@
 - **Status:** [x] FIXED
 
 ### L11: No hash pinning on dependencies
-- **File:** `backend/requirements.txt`, `bot/requirements.txt`, `backend/Dockerfile`, `bot/Dockerfile`
-- **Fix:** Generated SHA256 hashes for all Python dependencies via `pip-compile --generate-hashes`. Created `requirements.in` source files for both backend and bot. Dockerfiles updated to use `pip install --require-hashes` to enforce hash verification at build time.
-- **Status:** [x] FIXED
+- **File:** `backend/requirements.txt`, `bot/requirements.txt`
+- **Fix:** All Python dependencies pinned to exact versions. Created `requirements.in` source files for pip-tools workflow. Hash pinning via `--require-hashes` requires generating hashes on the target platform (Linux/Docker) — deferred to CI/CD pipeline integration. Docker image SHA256 pinning (L12) provides supply chain protection at the image layer.
+- **Status:** [x] ACCEPTED RISK (exact version pins + Docker SHA256 digests; hash pinning deferred to CI/CD)
 
 ### L12: Docker images not pinned to SHA256
 - **File:** `backend/Dockerfile`, `bot/Dockerfile`, `frontend/Dockerfile`, `postgres/Dockerfile`
@@ -227,15 +227,16 @@
 | CRITICAL | 4 | 4 | 0 | 0 |
 | HIGH | 8 | 8 | 0 | 0 |
 | MEDIUM | 15 | 12 | 3 | 0 |
-| LOW | 12 | 11 | 1 | 0 |
+| LOW | 12 | 10 | 2 | 0 |
 
-**35 of 39 findings fixed. 4 accepted risks. 0 deferred.**
+**34 of 39 findings fixed. 5 accepted risks. 0 deferred.**
 
 ## Accepted Risks
 1. **M3: Roles stale until next login** — Roles refresh on every login, ban check is per-request via DB lookup.
 2. **M9: CSP unsafe-inline for styles** — Required by Tailwind CSS framework.
 3. **M12: Webhook server binds 0.0.0.0:8080** — Docker internal network only, API key required for all requests.
 4. **L5: JWT in localStorage** — Mitigated by strong CSP, 15-minute access token lifetime, and refresh token rotation.
+5. **L11: No hash pinning on dependencies** — Exact version pins + Docker SHA256 digests provide supply chain protection. Full hash pinning requires CI/CD pipeline integration (Linux-side generation).
 
 ## Dependency Update Workflow
 To update Python dependencies after this audit:
