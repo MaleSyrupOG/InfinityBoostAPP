@@ -15,3 +15,5 @@ RUN chown postgres:postgres /var/lib/postgresql/ssl/server.* && \
 COPY init-user.sql /usr/local/share/init-user.sql
 COPY init-app-user.sh /docker-entrypoint-initdb.d/10-init-app-user.sh
 RUN chmod +x /docker-entrypoint-initdb.d/10-init-app-user.sh
+
+USER postgres
