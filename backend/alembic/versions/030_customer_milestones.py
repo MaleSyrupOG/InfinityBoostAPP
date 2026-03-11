@@ -97,7 +97,7 @@ def upgrade() -> None:
                 "INSERT INTO customer_milestone_configs "
                 "(id, milestone, label, order_threshold, reward_type, reward_value, "
                 "description, icon, is_active, retroactive, created_at, updated_at) "
-                "VALUES (:id, :milestone::customermilestone, :label, :threshold, "
+                "VALUES (:id, CAST(:milestone AS customermilestone), :label, :threshold, "
                 ":reward_type, :reward_value, :description, :icon, true, false, :now, :now)"
             ).bindparams(
                 id=uuid4(), milestone=milestone, label=label, threshold=threshold,
