@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers
 revision = "029_loyalty_discount"
-down_revision = "028_customer_loyalty"
+down_revision = "025_check_constraints"
 branch_labels = None
 depends_on = None
 
