@@ -196,6 +196,11 @@ class Order(Base):
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
 
+    # Loyalty discount snapshot (captured at order creation time)
+    loyalty_discount_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    loyalty_tier_at_creation: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    loyalty_discount_gold: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
     # Multi-booster assembly
     assembly_status: Mapped[AssemblyStatus | None] = mapped_column(
         Enum(AssemblyStatus, name="assemblystatus", create_type=False),
@@ -248,6 +253,14 @@ class Order(Base):
     @property
     def is_paid(self) -> bool:
         return self.gold_paid >= self.total_gold
+
+    @property
+    def loyalty_discount_display(self) -> str | None:
+        """Human-readable loyalty discount summary for API responses."""
+        if not self.loyalty_discount_gold or not self.loyalty_tier_at_creation:
+            return None
+        tier_label = self.loyalty_tier_at_creation.capitalize()
+        return f"{self.loyalty_discount_percentage}% {tier_label} tier discount (-{self.loyalty_discount_gold:,}g)"
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"

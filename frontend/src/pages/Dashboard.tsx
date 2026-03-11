@@ -254,6 +254,11 @@ function Dashboard() {
                               Paid: {formatGold(order.gold_paid)}g
                             </div>
                           )}
+                          {order.loyalty_discount_gold && order.loyalty_discount_gold > 0 && (
+                            <div className="text-xs text-green-400">
+                              -{formatGold(order.loyalty_discount_gold)}g loyalty
+                            </div>
+                          )}
                         </td>
                         <td className="py-4 pr-4 text-gray-400">
                           {formatDate(order.created_at)}

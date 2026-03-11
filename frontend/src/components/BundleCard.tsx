@@ -1,6 +1,14 @@
 import { Bundle } from '../services/api'
 import { Link } from 'react-router'
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+function resolveImageUrl(url: string | null): string | null {
+  if (!url) return null
+  if (url.startsWith('http')) return url
+  return `${API_URL}${url}`
+}
+
 interface BundleCardProps {
   bundle: Bundle
   region?: string
@@ -29,7 +37,7 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
       {bundle.image_url ? (
         <div className="relative h-32 mb-4 rounded-lg overflow-hidden">
           <img
-            src={bundle.image_url}
+            src={resolveImageUrl(bundle.image_url)!}
             alt={bundle.name}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform"
             onError={(e) => {

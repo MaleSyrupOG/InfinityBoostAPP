@@ -61,6 +61,12 @@ export interface Order {
   version: number
   // One-click reorder tracking
   reorder_from_id: string | null
+  // Loyalty discount snapshot
+  affiliate_balance_used?: number
+  loyalty_discount_percentage?: number | null
+  loyalty_tier_at_creation?: string | null
+  loyalty_discount_gold?: number | null
+  loyalty_discount_display?: string | null
 }
 
 export type TransitionType = 'status' | 'step'

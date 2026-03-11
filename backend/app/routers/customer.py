@@ -510,6 +510,48 @@ async def get_customer_tier_history(
     )
 
 
+# ==================== DISCOUNT PREVIEW ====================
+
+
+class CustomerDiscountPreviewResponse(BaseModel):
+    tier: str
+    tier_display: str
+    discount_percentage: int
+    color: str
+
+
+@router.get("/discount-preview", response_model=CustomerDiscountPreviewResponse)
+async def get_customer_discount_preview(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the customer's current loyalty tier discount info for service listing display."""
+    current_tier = normalize_customer_tier(user.customer_loyalty_tier)
+
+    config_result = await db.execute(
+        select(CustomerLoyaltyTierConfig)
+        .where(CustomerLoyaltyTierConfig.tier_level == current_tier)
+        .where(CustomerLoyaltyTierConfig.is_active == True)  # noqa: E712
+    )
+    config = config_result.scalar_one_or_none()
+
+    if config:
+        return CustomerDiscountPreviewResponse(
+            tier=current_tier.value,
+            tier_display=config.display_name,
+            discount_percentage=config.discount_percentage,
+            color=config.color,
+        )
+
+    # Fallback for missing config
+    return CustomerDiscountPreviewResponse(
+        tier=current_tier.value,
+        tier_display=current_tier.value.capitalize(),
+        discount_percentage=0,
+        color="#CD7F32",
+    )
+
+
 # ==================== REVIEWS ====================
 
 @router.post("/reviews", response_model=ReviewResponse)

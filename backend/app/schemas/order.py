@@ -261,6 +261,13 @@ class OrderResponse(OrderBase):
     current_step: BoostStep | None = None
     # Optimistic concurrency control
     version: int = 1
+    # Affiliate balance discount
+    affiliate_balance_used: int = 0
+    # Loyalty discount snapshot
+    loyalty_discount_percentage: int | None = None
+    loyalty_tier_at_creation: str | None = None
+    loyalty_discount_gold: int | None = None
+    loyalty_discount_display: str | None = None
     # One-click reorder tracking
     reorder_from_id: UUID | None = None
     # Customer Discord info

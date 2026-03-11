@@ -12,6 +12,10 @@ interface ServiceCardProps {
   apiUrl?: string
   flashSale?: FlashSale | null
   discountedPrice?: string
+  loyaltyDiscount?: number
+  loyaltyTierDisplay?: string
+  loyaltyTierColor?: string
+  loyaltyPrice?: string
 }
 
 type RarityTier = 'common' | 'rare' | 'epic' | 'legendary'
@@ -52,6 +56,10 @@ export default function ServiceCard({
   apiUrl,
   flashSale,
   discountedPrice,
+  loyaltyDiscount,
+  loyaltyTierDisplay,
+  loyaltyTierColor,
+  loyaltyPrice,
 }: ServiceCardProps) {
   const rarity = getRarityTier(service.price_eu)
   const glowClass = getCategoryGlow(service.category)
@@ -136,6 +144,16 @@ export default function ServiceCard({
             <div className="flex items-center gap-2">
               <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
               <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}g</span>
+            </div>
+          ) : loyaltyDiscount && loyaltyDiscount > 0 && loyaltyPrice ? (
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2">
+                <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
+                <span className="text-green-400 text-lg sm:text-xl font-black drop-shadow-md">{loyaltyPrice}g</span>
+              </div>
+              <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                {loyaltyTierDisplay} -{loyaltyDiscount}%
+              </span>
             </div>
           ) : (
             <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">

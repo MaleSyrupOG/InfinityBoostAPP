@@ -30,7 +30,7 @@ from app.models.marketing import (
     Bundle, BundleItem, Affiliate,
     AdvertiserTier, TierChangeTrigger,
     ADVERTISER_TIERS, TIER_ORDER, get_advertiser_rate,
-    CustomerLoyaltyTier, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
 from app.services.tier_service import evaluate_advertiser, assign_tier
 from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier
@@ -1134,6 +1134,28 @@ async def create_order(
                 # Reduce order total
                 total_gold -= affiliate_balance_used
 
+    # Apply loyalty tier discount (after affiliate balance, on remaining amount)
+    loyalty_discount_percentage = 0
+    loyalty_tier_at_creation = None
+    loyalty_discount_gold = None
+
+    if user.customer_loyalty_tier:
+        tier_enum = normalize_customer_tier(user.customer_loyalty_tier)
+        tier_config_result = await db.execute(
+            select(CustomerLoyaltyTierConfig)
+            .where(CustomerLoyaltyTierConfig.tier_level == tier_enum)
+            .where(CustomerLoyaltyTierConfig.is_active == True)  # noqa: E712
+        )
+        config = tier_config_result.scalar_one_or_none()
+        if config and config.discount_percentage > 0:
+            calculated_discount = total_gold * config.discount_percentage // 100
+            if calculated_discount > 0:
+                loyalty_discount_percentage = config.discount_percentage
+                loyalty_tier_at_creation = tier_enum.value
+                loyalty_discount_gold = calculated_discount
+                total_gold -= loyalty_discount_gold
+                total_gold = max(total_gold, 0)
+
     # Generate order number
     order_number = await generate_order_number(db)
 
@@ -1161,6 +1183,9 @@ async def create_order(
         service_id=data.service_id,
         total_gold=total_gold,
         affiliate_balance_used=affiliate_balance_used,
+        loyalty_discount_percentage=loyalty_discount_percentage if loyalty_discount_percentage > 0 else None,
+        loyalty_tier_at_creation=loyalty_tier_at_creation,
+        loyalty_discount_gold=loyalty_discount_gold,
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,
@@ -1203,6 +1228,8 @@ async def create_order(
             "character_name": data.character_name,
             "region": data.region.value,
             "total_gold": total_gold,
+            **({"affiliate_balance_used": affiliate_balance_used} if affiliate_balance_used > 0 else {}),
+            **({"loyalty_discount_percentage": loyalty_discount_percentage, "loyalty_tier": loyalty_tier_at_creation, "loyalty_discount_gold": loyalty_discount_gold} if loyalty_discount_gold else {}),
             **({"reorder_from": str(data.reorder_from_id)} if data.reorder_from_id else {}),
         },
         ip_address=client_ip,

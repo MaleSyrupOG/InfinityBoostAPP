@@ -155,6 +155,13 @@ export interface CustomerTierHistoryPage {
   page_size: number
 }
 
+export interface CustomerDiscountPreview {
+  tier: string
+  tier_display: string
+  discount_percentage: number
+  color: string
+}
+
 export const customerApi = {
   // Stats
   getStats: () => api.get<CustomerStats>('/customer/stats'),
@@ -162,6 +169,7 @@ export const customerApi = {
   // Loyalty Tier
   getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
   getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),
+  getDiscountPreview: () => api.get<CustomerDiscountPreview>('/customer/discount-preview'),
 
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),

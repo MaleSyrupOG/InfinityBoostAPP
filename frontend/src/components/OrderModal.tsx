@@ -67,6 +67,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     character_realm: string
     faction: string
     total_gold: number
+    loyalty_discount_display?: string | null
   } | null>(null)
   const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
@@ -91,6 +92,15 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
 
   const affiliateBalance = affiliateBalanceData?.data?.balance || 0
   const hasAffiliateBalance = affiliateBalanceData?.data?.has_balance || false
+
+  const { data: discountPreviewData } = useQuery({
+    queryKey: ['customer-discount-preview'],
+    queryFn: () => customerApi.getDiscountPreview(),
+    staleTime: 5 * 60 * 1000,
+    enabled: isAuthenticated && isOpen,
+  })
+  const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
+  const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
 
   useEffect(() => {
     const storedCode = getStoredReferralCode()
@@ -160,6 +170,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         character_realm: formData.character_realm,
         faction: formData.faction,
         total_gold: response.data.total_gold,
+        loyalty_discount_display: response.data.loyalty_discount_display,
       })
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })
@@ -394,7 +405,9 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
 
   const basePrice = getRegionPrice(service, region)
   const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
-  const finalPrice = basePrice - discountAmount
+  const afterAffiliatePrice = basePrice - discountAmount
+  const loyaltyDiscountGold = loyaltyDiscount > 0 ? Math.floor(afterAffiliatePrice * loyaltyDiscount / 100) : 0
+  const finalPrice = Math.max(0, afterAffiliatePrice - loyaltyDiscountGold)
 
   if (!isOpen) return null
 
@@ -507,9 +520,14 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                   <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
                   <li>An admin will verify and confirm your payment</li>
                 </ol>
-                {discountAmount > 0 && (
-                  <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm">
-                    Affiliate balance discount applied: -{formatGold(discountAmount)}g
+                {(discountAmount > 0 || orderDetails.loyalty_discount_display) && (
+                  <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm space-y-1">
+                    {discountAmount > 0 && (
+                      <div>Affiliate balance discount applied: -{formatGold(discountAmount)}g</div>
+                    )}
+                    {orderDetails.loyalty_discount_display && (
+                      <div>Loyalty discount: {orderDetails.loyalty_discount_display}</div>
+                    )}
                   </div>
                 )}
                 <div className="mt-3 pt-3 border-t border-gray-700">
@@ -603,13 +621,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 <h3 className="font-bold text-sm sm:text-base">{service.name}</h3>
                 <p className="text-xs sm:text-sm text-gray-400">{service.description}</p>
                 <div className="mt-2">
-                  {discountAmount > 0 ? (
+                  {(discountAmount > 0 || loyaltyDiscountGold > 0) ? (
                     <div className="flex items-center gap-2">
                       <span className="text-gray-500 line-through text-sm">{formatGold(basePrice)}g</span>
                       <span className="text-wow-gold text-lg sm:text-xl font-bold">{formatGold(finalPrice)}g</span>
-                      <span className="text-green-400 text-xs bg-green-500/20 px-2 py-0.5 rounded">
-                        -{formatGold(discountAmount)}g
-                      </span>
                     </div>
                   ) : (
                     <div className="text-wow-gold text-lg sm:text-xl font-bold">
@@ -658,15 +673,39 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                         <span>{formatGold(basePrice)}g</span>
                       </div>
                       <div className="flex justify-between text-green-400">
-                        <span>Discount:</span>
+                        <span>Affiliate credit:</span>
                         <span>-{formatGold(discountAmount)}g</span>
                       </div>
+                      {loyaltyDiscountGold > 0 && (
+                        <div className="flex justify-between text-green-400">
+                          <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+                          <span>-{formatGold(loyaltyDiscountGold)}g</span>
+                        </div>
+                      )}
                       <div className="flex justify-between font-bold text-wow-gold mt-1">
                         <span>You pay:</span>
                         <span>{formatGold(finalPrice)}g</span>
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Loyalty Discount Info (shown when discount exists) */}
+              {loyaltyDiscountGold > 0 && !useAffiliateBalance && (
+                <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 mb-4 text-sm">
+                  <div className="flex justify-between text-gray-400">
+                    <span>Service price:</span>
+                    <span>{formatGold(basePrice)}g</span>
+                  </div>
+                  <div className="flex justify-between text-green-400">
+                    <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+                    <span>-{formatGold(loyaltyDiscountGold)}g</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-wow-gold mt-1">
+                    <span>You pay:</span>
+                    <span>{formatGold(finalPrice)}g</span>
+                  </div>
                 </div>
               )}
 

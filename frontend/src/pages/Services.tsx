@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { servicesApi, categoriesApi, marketingApi, ordersApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
+import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import OrderModal from '../components/OrderModal'
@@ -301,6 +302,17 @@ ${customOrderForm.description}
     staleTime: 60_000,
   })
 
+  // Fetch customer discount preview (only when authenticated)
+  const { data: discountPreviewData } = useQuery({
+    queryKey: ['customer-discount-preview'],
+    queryFn: () => customerApi.getDiscountPreview(),
+    staleTime: 5 * 60 * 1000,
+    enabled: isAuthenticated,
+  })
+  const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
+  const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
+  const loyaltyTierColor = discountPreviewData?.data?.color || ''
+
   const services: Service[] = apiServices?.data || []
   const activeFlashSales: FlashSale[] = flashSalesData?.data?.flash_sales || []
 
@@ -343,6 +355,11 @@ ${customOrderForm.description}
 
   const getPrice = (service: Service) => {
     return getRegionPrice(service, selectedRegion)
+  }
+
+  const getLoyaltyPrice = (service: Service): number => {
+    const price = getPrice(service)
+    return price - Math.floor(price * loyaltyDiscount / 100)
   }
 
   const getDiscountedPrice = (service: Service, sale: FlashSale): number => {
@@ -968,6 +985,10 @@ ${customOrderForm.description}
                                 apiUrl={import.meta.env.VITE_API_URL}
                                 flashSale={sale}
                                 discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                                loyaltyDiscount={loyaltyDiscount}
+                                loyaltyTierDisplay={loyaltyTierDisplay}
+                                loyaltyTierColor={loyaltyTierColor}
+                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                               />
                             )
                           })}
@@ -991,6 +1012,10 @@ ${customOrderForm.description}
                         apiUrl={import.meta.env.VITE_API_URL}
                         flashSale={sale}
                         discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                        loyaltyDiscount={loyaltyDiscount}
+                        loyaltyTierDisplay={loyaltyTierDisplay}
+                        loyaltyTierColor={loyaltyTierColor}
+                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                       />
                     )
                   })}
@@ -1014,6 +1039,10 @@ ${customOrderForm.description}
                       apiUrl={import.meta.env.VITE_API_URL}
                       flashSale={sale}
                       discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                      loyaltyDiscount={loyaltyDiscount}
+                      loyaltyTierDisplay={loyaltyTierDisplay}
+                      loyaltyTierColor={loyaltyTierColor}
+                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
                     />
                   )
                 })}

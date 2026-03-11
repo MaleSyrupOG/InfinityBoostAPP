@@ -282,6 +282,12 @@ function OrderLookup() {
                       {formatPrice(order)}
                     </dd>
                   </div>
+                  {order.loyalty_discount_display && (
+                    <div className="flex justify-between">
+                      <dt className="text-gray-400">Loyalty Discount</dt>
+                      <dd className="text-green-400">{order.loyalty_discount_display}</dd>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <dt className="text-gray-400">Gold Paid</dt>
                     <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>

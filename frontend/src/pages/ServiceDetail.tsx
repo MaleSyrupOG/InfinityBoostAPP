@@ -2,6 +2,7 @@ import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
 import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order } from '../services/api'
+import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
@@ -138,6 +139,17 @@ function ServiceDetail() {
   })
 
   const flashSale: FlashSale | null = flashSaleData?.data?.has_sale ? flashSaleData.data.sale : null
+
+  // Fetch customer discount preview (only when authenticated)
+  const { data: discountPreviewData } = useQuery({
+    queryKey: ['customer-discount-preview'],
+    queryFn: () => customerApi.getDiscountPreview(),
+    staleTime: 5 * 60 * 1000,
+    enabled: isAuthenticated,
+  })
+  const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
+  const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
+  const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
   const backParams = new URLSearchParams()
   const gameParam = searchParams.get('game')
@@ -316,6 +328,16 @@ function ServiceDetail() {
                     <div className="flex flex-col items-center mt-2">
                       <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
                       <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
+                    </div>
+                  </div>
+                ) : loyaltyDiscount > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-center gap-3">
+                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
+                      <span className="text-green-400 font-bold text-4xl">{formatGold(originalPrice - Math.floor(originalPrice * loyaltyDiscount / 100))}g</span>
+                    </div>
+                    <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                      Your {loyaltyTierDisplay} tier saves you {formatGold(Math.floor(originalPrice * loyaltyDiscount / 100))}g on this service
                     </div>
                   </div>
                 ) : (

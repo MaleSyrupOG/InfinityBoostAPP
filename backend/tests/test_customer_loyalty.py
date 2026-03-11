@@ -1,4 +1,4 @@
-"""Tests for customer loyalty tier system (Story 7.4).
+"""Tests for customer loyalty tier system (Stories 7.4 + 7.5).
 
 Covers:
 - Service layer: get_customer_completed_count, evaluate_customer_loyalty,
@@ -7,6 +7,7 @@ Covers:
   GET /admin/loyalty-tiers, PUT /admin/loyalty-tiers/{tier},
   POST /admin/loyalty-tiers/evaluate/{user_id},
   POST /admin/loyalty-tiers/override/{user_id}
+- Discount: GET /customer/discount-preview, loyalty discount on order creation
 - Auth: unauthenticated access returns 401
 """
 
@@ -23,7 +24,7 @@ from app.models.marketing import (
     TierChangeTrigger, CUSTOMER_TIER_ORDER,
 )
 from app.models.order import Order, OrderStatus
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.audit import AuditLog, AuditAction
 from app.services.customer_tier_service import (
     get_customer_completed_count,
@@ -90,7 +91,7 @@ async def loyalty_customer(db_session: AsyncSession):
         id=uuid.uuid4(),
         discord_id=f"loyalty_customer_{uuid.uuid4().hex[:8]}",
         discord_username="LoyaltyTestCustomer",
-        role="customer",
+        role=UserRole.CUSTOMER,
         is_guild_member=True,
         customer_loyalty_tier=CustomerLoyaltyTier.BRONZE,
         created_at=_utc_now_naive(),
@@ -124,7 +125,7 @@ class TestGetCustomerCompletedCount:
         orders = []
         for i in range(3):
             orders.append(Order(
-                id=uuid.uuid4(), order_number=f"LT-C-{uuid.uuid4().hex[:6]}",
+                id=uuid.uuid4(), order_number=f"WOW-{90000 + i}",
                 verification_code=generate_payment_code(),
                 customer_id=loyalty_customer.id, service_id=test_service.id,
                 status=OrderStatus.COMPLETED, total_gold=10000,
@@ -133,7 +134,7 @@ class TestGetCustomerCompletedCount:
             ))
         for i in range(2):
             orders.append(Order(
-                id=uuid.uuid4(), order_number=f"LT-P-{uuid.uuid4().hex[:6]}",
+                id=uuid.uuid4(), order_number=f"WOW-{91000 + i}",
                 verification_code=generate_payment_code(),
                 customer_id=loyalty_customer.id, service_id=test_service.id,
                 status=OrderStatus.PENDING, total_gold=10000,
@@ -168,7 +169,7 @@ class TestEvaluateCustomerLoyalty:
             id=uuid.uuid4(),
             discord_id=f"eval_test_{uuid.uuid4().hex[:8]}",
             discord_username="EvalTestUser",
-            role="customer",
+            role=UserRole.CUSTOMER,
             is_guild_member=True,
             customer_loyalty_tier=CustomerLoyaltyTier.BRONZE,
             created_at=_utc_now_naive(),
@@ -180,7 +181,7 @@ class TestEvaluateCustomerLoyalty:
         now = _utc_now_naive()
         for i in range(5):
             db_session.add(Order(
-                id=uuid.uuid4(), order_number=f"EVAL-{uuid.uuid4().hex[:6]}",
+                id=uuid.uuid4(), order_number=f"WOW-{92000 + i}",
                 verification_code=generate_payment_code(),
                 customer_id=user.id, service_id=test_service.id,
                 status=OrderStatus.COMPLETED, total_gold=10000,
@@ -203,7 +204,7 @@ class TestAssignCustomerTier:
             id=uuid.uuid4(),
             discord_id=f"assign_test_{uuid.uuid4().hex[:8]}",
             discord_username="AssignTestUser",
-            role="customer",
+            role=UserRole.CUSTOMER,
             is_guild_member=True,
             customer_loyalty_tier=CustomerLoyaltyTier.BRONZE,
             created_at=_utc_now_naive(),
@@ -248,7 +249,7 @@ class TestAssignCustomerTier:
             id=uuid.uuid4(),
             discord_id=f"same_tier_{uuid.uuid4().hex[:8]}",
             discord_username="SameTierUser",
-            role="customer",
+            role=UserRole.CUSTOMER,
             is_guild_member=True,
             customer_loyalty_tier=CustomerLoyaltyTier.GOLD,
             created_at=_utc_now_naive(),
@@ -366,7 +367,7 @@ class TestAdminLoyaltyTierEndpoints:
             id=uuid.uuid4(),
             discord_id=f"override_test_{uuid.uuid4().hex[:8]}",
             discord_username="OverrideTestUser",
-            role="customer",
+            role=UserRole.CUSTOMER,
             is_guild_member=True,
             customer_loyalty_tier=CustomerLoyaltyTier.BRONZE,
             created_at=_utc_now_naive(),
@@ -390,3 +391,364 @@ class TestAdminLoyaltyTierEndpoints:
     ):
         resp = await client.get("/admin/loyalty-tiers")
         assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Story 7.5: Discount preview endpoint
+# ---------------------------------------------------------------------------
+
+class TestDiscountPreviewEndpoint:
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_returns_discount_info(
+        self, customer_client, seed_loyalty_tier_configs,
+    ):
+        resp = await customer_client.get("/customer/discount-preview")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "tier" in data
+        assert "tier_display" in data
+        assert "discount_percentage" in data
+        assert "color" in data
+        assert isinstance(data["discount_percentage"], int)
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_unauthenticated_returns_401(
+        self, client, seed_loyalty_tier_configs,
+    ):
+        resp = await client.get("/customer/discount-preview")
+        assert resp.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Story 7.5: Loyalty discount on order creation
+# ---------------------------------------------------------------------------
+
+class TestLoyaltyDiscountOnOrderCreation:
+    @pytest_asyncio.fixture(loop_scope="session")
+    async def gold_customer(self, db_session: AsyncSession, seed_loyalty_tier_configs):
+        """A customer at GOLD tier (5% discount)."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"gold_cust_{uuid.uuid4().hex[:8]}",
+            discord_username="GoldCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            customer_loyalty_tier=CustomerLoyaltyTier.GOLD,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    @pytest_asyncio.fixture(loop_scope="session")
+    async def diamond_customer(self, db_session: AsyncSession, seed_loyalty_tier_configs):
+        """A customer at DIAMOND tier (12% discount)."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"diamond_cust_{uuid.uuid4().hex[:8]}",
+            discord_username="DiamondCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            customer_loyalty_tier=CustomerLoyaltyTier.DIAMOND,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    @pytest_asyncio.fixture(loop_scope="session")
+    async def bronze_customer(self, db_session: AsyncSession, seed_loyalty_tier_configs):
+        """A customer at BRONZE tier (0% discount)."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"bronze_cust_{uuid.uuid4().hex[:8]}",
+            discord_username="BronzeCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            customer_loyalty_tier=CustomerLoyaltyTier.BRONZE,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    def _make_client(self, test_app, user):
+        """Build an authenticated httpx client for a specific user."""
+        import httpx
+        from tests.conftest import make_token
+        token = make_token(user.discord_id)
+        transport = httpx.ASGITransport(app=test_app)
+        return httpx.AsyncClient(
+            transport=transport,
+            base_url="http://localhost",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_gold_tier_5_percent_discount(
+        self, test_app, gold_customer, test_service, seed_loyalty_tier_configs,
+    ):
+        """GOLD tier (5%) on 100,000g order → discount 5,000g → total 95,000g."""
+        async with self._make_client(test_app, gold_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "GoldChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            # Service price is whatever the test_service gives; verify discount was applied
+            assert data["loyalty_discount_percentage"] == 5
+            assert data["loyalty_tier_at_creation"] == "gold"
+            assert data["loyalty_discount_gold"] is not None
+            assert data["loyalty_discount_gold"] > 0
+            # Verify total_gold = original - discount
+            original = data["total_gold"] + data["loyalty_discount_gold"]
+            expected_discount = original * 5 // 100
+            assert data["loyalty_discount_gold"] == expected_discount
+            assert data["loyalty_discount_display"] is not None
+            assert "Gold" in data["loyalty_discount_display"]
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_diamond_tier_12_percent_discount(
+        self, test_app, diamond_customer, test_service, seed_loyalty_tier_configs,
+    ):
+        """DIAMOND tier (12%) — verify max discount tier works."""
+        async with self._make_client(test_app, diamond_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "DiamondChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["loyalty_discount_percentage"] == 12
+            assert data["loyalty_tier_at_creation"] == "diamond"
+            assert data["loyalty_discount_gold"] is not None
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_bronze_tier_no_discount(
+        self, test_app, bronze_customer, test_service, seed_loyalty_tier_configs,
+    ):
+        """BRONZE tier (0%) — no discount applied, snapshot fields are None."""
+        async with self._make_client(test_app, bronze_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "BronzeChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["loyalty_discount_percentage"] is None
+            assert data["loyalty_tier_at_creation"] is None
+            assert data["loyalty_discount_gold"] is None
+            assert data["loyalty_discount_display"] is None
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_discount_snapshot_on_order_record(
+        self, test_app, gold_customer, test_service, db_session,
+        seed_loyalty_tier_configs,
+    ):
+        """Verify discount fields are persisted on the Order row in the database."""
+        async with self._make_client(test_app, gold_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "SnapshotChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+            })
+            assert resp.status_code == 200, resp.text
+            order_id = resp.json()["id"]
+
+        # Verify directly in DB
+        result = await db_session.execute(
+            select(Order).where(Order.id == uuid.UUID(order_id))
+        )
+        order = result.scalar_one()
+        assert order.loyalty_discount_percentage == 5
+        assert order.loyalty_tier_at_creation == "gold"
+        assert order.loyalty_discount_gold is not None
+        assert order.loyalty_discount_gold > 0
+
+    @pytest_asyncio.fixture(loop_scope="session")
+    async def silver_customer(self, db_session: AsyncSession, seed_loyalty_tier_configs):
+        """A customer at SILVER tier (3% discount)."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"silver_cust_{uuid.uuid4().hex[:8]}",
+            discord_username="SilverCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            customer_loyalty_tier=CustomerLoyaltyTier.SILVER,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_silver_tier_3_percent_discount(
+        self, test_app, silver_customer, test_service, seed_loyalty_tier_configs,
+    ):
+        """SILVER tier (3%) on 50,000g order → discount 1,500g → total 48,500g."""
+        async with self._make_client(test_app, silver_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "SilverChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["loyalty_discount_percentage"] == 3
+            assert data["loyalty_tier_at_creation"] == "silver"
+            assert data["loyalty_discount_gold"] is not None
+            assert data["loyalty_discount_gold"] > 0
+            # Verify correct calculation
+            original = data["total_gold"] + data["loyalty_discount_gold"]
+            expected_discount = original * 3 // 100
+            assert data["loyalty_discount_gold"] == expected_discount
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_discount_plus_affiliate_balance_stacking(
+        self, test_app, gold_customer, test_service, db_session,
+        seed_loyalty_tier_configs,
+    ):
+        """Affiliate balance deducted first, then loyalty discount on remainder.
+
+        GOLD tier (5%), affiliate balance 10,000g, service 50,000g (EU):
+        1. After affiliate: 50,000 - 10,000 = 40,000g
+        2. Loyalty discount: 40,000 * 5 // 100 = 2,000g
+        3. Final: 40,000 - 2,000 = 38,000g
+        """
+        from app.models.marketing import Affiliate
+
+        # Create affiliate record with 10,000g balance for the gold customer
+        affiliate = Affiliate(
+            id=uuid.uuid4(),
+            user_id=gold_customer.id,
+            referral_code=f"STACK{uuid.uuid4().hex[:6].upper()}",
+            available_balance=10000,
+            is_active=True,
+        )
+        db_session.add(affiliate)
+        await db_session.commit()
+
+        async with self._make_client(test_app, gold_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "StackChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+                "use_affiliate_balance": True,
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+
+            # Affiliate balance was applied first
+            assert data["affiliate_balance_used"] == 10000
+            # Loyalty discount applied on remaining amount (40,000g)
+            assert data["loyalty_discount_percentage"] == 5
+            assert data["loyalty_tier_at_creation"] == "gold"
+            post_affiliate = 50000 - 10000  # 40,000
+            expected_loyalty = post_affiliate * 5 // 100  # 2,000
+            assert data["loyalty_discount_gold"] == expected_loyalty
+            # Final total
+            assert data["total_gold"] == post_affiliate - expected_loyalty  # 38,000
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_total_gold_never_below_zero(
+        self, test_app, diamond_customer, test_service, db_session,
+        seed_loyalty_tier_configs,
+    ):
+        """Verify server-side max(total_gold, 0) guard via API call.
+
+        Create an affiliate with huge balance for diamond customer so affiliate
+        eats most of the price, then loyalty discount on the tiny remainder
+        should not go negative.
+        """
+        from app.models.marketing import Affiliate
+
+        # Give diamond customer a massive affiliate balance
+        existing = await db_session.execute(
+            select(Affiliate).where(Affiliate.user_id == diamond_customer.id)
+        )
+        aff = existing.scalar_one_or_none()
+        if aff:
+            aff.available_balance = 49990
+        else:
+            aff = Affiliate(
+                id=uuid.uuid4(),
+                user_id=diamond_customer.id,
+                referral_code=f"ZERO{uuid.uuid4().hex[:6].upper()}",
+                available_balance=49990,
+                is_active=True,
+            )
+            db_session.add(aff)
+        await db_session.commit()
+
+        async with self._make_client(test_app, diamond_customer) as client:
+            resp = await client.post("/orders", json={
+                "service_id": str(test_service.id),
+                "character_name": "ZeroChar",
+                "character_realm": "Ravencrest",
+                "faction": "alliance",
+                "region": "eu",
+                "use_affiliate_balance": True,
+            })
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["total_gold"] >= 0
+            assert data["affiliate_balance_used"] > 0
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_existing_order_creation_still_works_without_tier(
+        self, customer_client, test_service, seed_loyalty_tier_configs,
+    ):
+        """Orders from the default customer (who may have BRONZE) should still succeed."""
+        resp = await customer_client.post("/orders", json={
+            "service_id": str(test_service.id),
+            "character_name": "RegularChar",
+            "character_realm": "Ravencrest",
+            "faction": "alliance",
+            "region": "eu",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        # Should have the discount fields in the response (even if None)
+        assert "loyalty_discount_percentage" in data
+        assert "loyalty_discount_gold" in data
+        assert "loyalty_discount_display" in data
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_order_response_includes_discount_fields(
+        self, customer_client, test_service, seed_loyalty_tier_configs,
+    ):
+        """Verify OrderResponse schema includes all loyalty discount fields."""
+        resp = await customer_client.post("/orders", json={
+            "service_id": str(test_service.id),
+            "character_name": "SchemaChar",
+            "character_realm": "Ravencrest",
+            "faction": "horde",
+            "region": "eu",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        # All new fields must be present in response
+        for field in ["loyalty_discount_percentage", "loyalty_tier_at_creation",
+                      "loyalty_discount_gold", "loyalty_discount_display",
+                      "affiliate_balance_used"]:
+            assert field in data, f"Missing field: {field}"

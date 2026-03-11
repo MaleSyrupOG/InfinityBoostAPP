@@ -2,12 +2,21 @@ import { useParams, Link, useNavigate } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { marketingApi, ordersApi } from '../services/api'
+import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+function resolveImageUrl(url: string | null): string | null {
+  if (!url) return null
+  if (url.startsWith('http')) return url
+  return `${API_URL}${url}`
+}
 import type { Region } from '../types/region'
 
 function BundleDetail() {
@@ -28,6 +37,16 @@ function BundleDetail() {
   })
 
   const bundle = data?.data
+
+  const { data: discountPreviewData } = useQuery({
+    queryKey: ['customer-discount-preview'],
+    queryFn: () => customerApi.getDiscountPreview(),
+    staleTime: 5 * 60 * 1000,
+    enabled: isAuthenticated,
+  })
+  const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
+  const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
+  const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
   const createOrderMutation = useMutation({
     mutationFn: (orderData: {
@@ -136,7 +155,7 @@ function BundleDetail() {
               {bundle.image_url ? (
                 <>
                   <img
-                    src={bundle.image_url}
+                    src={resolveImageUrl(bundle.image_url)!}
                     alt={bundle.name}
                     className="w-full h-full object-cover"
                     onError={(e) => {
@@ -247,6 +266,11 @@ function BundleDetail() {
                   You save {formatGold(savings)}g ({bundle.discount_value}% off)!
                 </span>
               </div>
+              {loyaltyDiscount > 0 && (
+                <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                  Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))}g)
+                </div>
+              )}
 
               {/* Live purchase indicator */}
               {bundle.times_purchased > 0 && (
