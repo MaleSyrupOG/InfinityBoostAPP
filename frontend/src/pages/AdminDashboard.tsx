@@ -19,6 +19,7 @@ import WebhooksTab from './admin/tabs/WebhooksTab'
 import BulkImportTab from './admin/tabs/BulkImportTab'
 import UsersTab from './admin/tabs/UsersTab'
 import StatsTab from './admin/tabs/StatsTab'
+import MilestonesTab from './admin/tabs/MilestonesTab'
 
 type AdminTab =
   | 'orders'
@@ -34,6 +35,7 @@ type AdminTab =
   | 'audit'
   | 'webhooks'
   | 'import'
+  | 'milestones'
   | 'stats'
 
 const TAB_ORDER: AdminTab[] = [
@@ -44,6 +46,7 @@ const TAB_ORDER: AdminTab[] = [
   'advertiser-pays',
   'applications',
   'reviews',
+  'milestones',
   'analytics',
   'operations',
   'audit',
@@ -61,6 +64,7 @@ const TAB_LABELS: Record<AdminTab, string> = {
   'advertiser-pays': 'Advertiser Pays',
   applications: 'Applications',
   reviews: 'Reviews',
+  milestones: 'Milestones',
   analytics: 'Analytics',
   operations: 'Operations',
   audit: 'Audit Log',
@@ -159,6 +163,7 @@ function AdminDashboard() {
         {activeTab === 'advertiser-pays' && <AdvertiserPaysTab />}
         {activeTab === 'applications' && <ApplicationsTab />}
         {activeTab === 'reviews' && <ReviewsTab />}
+        {activeTab === 'milestones' && <MilestonesTab />}
         {activeTab === 'analytics' && <AnalyticsTab />}
         {activeTab === 'operations' && <OperationsTab />}
         {activeTab === 'audit' && <AuditLogTab />}

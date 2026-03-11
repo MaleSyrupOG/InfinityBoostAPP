@@ -168,6 +168,13 @@ export const marketingApi = {
   }) => api.put(`/marketing/bundles/${id}`, data),
   deleteBundle: (id: string) =>
     api.delete(`/marketing/bundles/${id}`),
+  uploadBundleImage: (id: string, file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post(`/marketing/bundles/${id}/image`, formData)
+  },
+  deleteBundleImage: (id: string) =>
+    api.delete(`/marketing/bundles/${id}/image`),
 
   // Flash Sales
   getFlashSales: (homepageOnly: boolean = false) =>

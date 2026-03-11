@@ -1,9 +1,11 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
     | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
+    | 'milestone'
   data: {
     order_id?: string
     order_number?: string
@@ -20,6 +22,13 @@ interface WebSocketMessage {
     service_name?: string
     payout_amount?: number
     invitation_expires_at?: string
+    // Milestone fields
+    milestone?: string
+    label?: string
+    icon?: string
+    reward_type?: string
+    reward_value?: number
+    description?: string
   }
 }
 
@@ -159,6 +168,23 @@ export function useOrderWebSocket() {
                 `Order ${message.data.order_number}: ${message.data.step_name}`)
             }
             break
+
+          case 'milestone': {
+            queryClient.invalidateQueries({ queryKey: ['customer-milestones'] })
+            queryClient.invalidateQueries({ queryKey: ['notifications'] })
+            const milestoneLabel = message.data.label || 'Milestone'
+            const milestoneIcon = message.data.icon || ''
+            const milestoneDesc = message.data.description || 'You achieved a milestone!'
+            const isGoldReward = message.data.reward_type === 'bonus_gold'
+            toast.success(`${milestoneIcon} ${milestoneLabel}`, {
+              description: milestoneDesc,
+              style: {
+                borderLeft: `4px solid ${isGoldReward ? '#FFD700' : '#22c55e'}`,
+              },
+              duration: 6000,
+            })
+            break
+          }
 
           case 'notification': {
             queryClient.invalidateQueries({ queryKey: ['notifications'] })

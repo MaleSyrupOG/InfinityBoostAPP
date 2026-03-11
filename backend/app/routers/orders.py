@@ -33,7 +33,8 @@ from app.models.marketing import (
     CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
 from app.services.tier_service import evaluate_advertiser, assign_tier
-from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier
+from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier, get_customer_completed_count
+from app.services.customer_milestone_service import check_and_award_milestones, apply_milestone_reward
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
@@ -181,6 +182,103 @@ async def _process_customer_loyalty_tier(
                 logger.warning("Failed to notify bot of customer tier upgrade for %s: %s", customer.discord_username, e)
     except Exception:
         logger.exception("Customer loyalty tier processing failed for customer_id=%s", order.customer_id)
+
+
+async def _process_customer_milestones(
+    db: AsyncSession, order: Order, completed_count: int | None = None,
+) -> None:
+    """Evaluate and award customer milestones on order completion.
+
+    Checks if the customer's completed order count crosses any milestone thresholds.
+    Awards milestones, applies rewards, creates notifications, and sends WebSocket/Discord messages.
+    Wrapped in try/except — order completion must never fail due to milestone processing.
+
+    Args:
+        completed_count: If provided, reuses the count from the caller to avoid a duplicate query.
+    """
+    if not order.customer_id:
+        return
+
+    try:
+        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
+        customer = customer_result.scalar_one_or_none()
+        if not customer:
+            return
+
+        if completed_count is None:
+            completed_count = await get_customer_completed_count(db, order.customer_id)
+        new_achievements = await check_and_award_milestones(
+            db, order.customer_id, completed_count, order_id=order.id,
+        )
+
+        for achievement in new_achievements:
+            await apply_milestone_reward(db, achievement)
+
+            from app.models.marketing import CUSTOMER_MILESTONES, CustomerMilestone, normalize_milestone
+            milestone_val = normalize_milestone(achievement.milestone)
+            milestone_enum = CustomerMilestone(milestone_val)
+            milestone_info = CUSTOMER_MILESTONES.get(milestone_enum, {})
+
+            # In-app notification
+            try:
+                from app.services.notification_service import create_notification
+                from app.models.notification import NotificationType
+                await create_notification(
+                    db=db,
+                    user_id=order.customer_id,
+                    notification_type=NotificationType.MILESTONE_ACHIEVED,
+                    title=f"Milestone Achieved: {milestone_info.get('label', milestone_val)}",
+                    message=milestone_info.get("description", f"You achieved the {milestone_val} milestone!"),
+                    order_id=order.id,
+                )
+            except Exception as e:
+                logger.warning("Failed to create milestone notification for %s: %s", customer.discord_username, e)
+
+            # WebSocket notification
+            try:
+                await manager.send_personal(
+                    str(order.customer_id),
+                    {
+                        "type": "milestone",
+                        "data": {
+                            "milestone": milestone_val,
+                            "label": milestone_info.get("label", milestone_val),
+                            "icon": milestone_info.get("icon", ""),
+                            "reward_type": achievement.reward_type or "recognition",
+                            "reward_value": achievement.reward_value or 0,
+                            "description": milestone_info.get("description", ""),
+                        },
+                    },
+                )
+            except Exception as e:
+                logger.warning("Failed to send milestone WebSocket for %s: %s", customer.discord_username, e)
+
+            # Discord DM webhook (fire-and-forget)
+            try:
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{BOT_WEBHOOK_URL}/webhook/customer-milestone",
+                        json={
+                            "discord_id": customer.discord_id,
+                            "discord_username": customer.discord_username,
+                            "milestone_label": milestone_info.get("label", milestone_val),
+                            "reward_type": achievement.reward_type or "recognition",
+                            "reward_value": achievement.reward_value or 0,
+                            "description": milestone_info.get("description", ""),
+                            "icon": milestone_info.get("icon", ""),
+                        },
+                        headers={"X-Bot-Key": BOT_API_KEY},
+                        timeout=10.0,
+                    )
+            except Exception as e:
+                logger.warning("Failed to notify bot of milestone for %s: %s", customer.discord_username, e)
+
+            logger.info(
+                "Customer %s achieved milestone %s on order %s",
+                customer.discord_username, milestone_val, order.order_number,
+            )
+    except Exception:
+        logger.exception("Customer milestone processing failed for customer_id=%s", order.customer_id)
 
 
 async def notify_bot_order_complete(order_number: str, customer_discord_id: str, service_name: str, discord_channel_id: str | None):
@@ -1440,6 +1538,10 @@ async def update_order(
             # Process customer loyalty tier: promote if lifetime order count crosses threshold
             await _process_customer_loyalty_tier(db, order)
 
+            # Process customer milestones: reuse completed count to avoid duplicate query
+            _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
+            await _process_customer_milestones(db, order, completed_count=_completed_count)
+
     if data.booster_id is not None and user.role == UserRole.ADMIN:
         order.booster_id = data.booster_id
 
@@ -1577,6 +1679,10 @@ async def complete_order(
 
     # Process customer loyalty tier: promote if lifetime order count crosses threshold
     await _process_customer_loyalty_tier(db, order)
+
+    # Process customer milestones: reuse completed count to avoid duplicate query
+    _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
+    await _process_customer_milestones(db, order, completed_count=_completed_count)
 
     # Get service name for notification
     service_name = "[Deleted Service]"

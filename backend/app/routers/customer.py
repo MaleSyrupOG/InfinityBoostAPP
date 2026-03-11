@@ -22,11 +22,14 @@ from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
 from app.models.marketing import (
     CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory,
     TierChangeTrigger, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+    CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
+    normalize_milestone,
 )
 from app.services.auth import get_current_user
 from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
 )
+from app.services.customer_milestone_service import get_customer_achievements
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -549,6 +552,101 @@ async def get_customer_discount_preview(
         tier_display=current_tier.value.capitalize(),
         discount_percentage=0,
         color="#CD7F32",
+    )
+
+
+# ==================== MILESTONES ====================
+
+class MilestoneAchievementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    milestone: str
+    label: str
+    icon: str
+    reward_type: str
+    reward_value: int
+    reward_applied: bool
+    achieved_at: datetime
+
+
+class MilestoneProgressResponse(BaseModel):
+    milestone: str
+    label: str
+    icon: str
+    order_threshold: int
+    reward_type: str
+    reward_value: int
+    description: str | None
+    is_achieved: bool
+    achieved_at: datetime | None
+    orders_remaining: int
+
+
+class CustomerMilestonesResponse(BaseModel):
+    achievements: list[MilestoneAchievementResponse]
+    available_milestones: list[MilestoneProgressResponse]
+    completed_orders: int
+
+
+@router.get("/milestones", response_model=CustomerMilestonesResponse)
+async def get_customer_milestones(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get the authenticated customer's milestone progress and achievements."""
+    completed_count = await get_customer_completed_count(db, user.id)
+
+    # Single query: left join configs with achievements for this user
+    result = await db.execute(
+        select(CustomerMilestoneConfig, CustomerMilestoneAchievement)
+        .outerjoin(
+            CustomerMilestoneAchievement,
+            (CustomerMilestoneConfig.milestone == CustomerMilestoneAchievement.milestone)
+            & (CustomerMilestoneAchievement.user_id == user.id),
+        )
+        .where(CustomerMilestoneConfig.is_active.is_(True))
+        .order_by(CustomerMilestoneConfig.order_threshold)
+    )
+    rows = result.all()
+
+    achievements: list[MilestoneAchievementResponse] = []
+    available_milestones: list[MilestoneProgressResponse] = []
+
+    for config, achievement in rows:
+        milestone_val = normalize_milestone(config.milestone)
+        is_achieved = achievement is not None
+
+        if is_achieved:
+            achievements.append(MilestoneAchievementResponse(
+                milestone=milestone_val,
+                label=config.label,
+                icon=config.icon or "",
+                reward_type=achievement.reward_type or "recognition",
+                reward_value=achievement.reward_value or 0,
+                reward_applied=achievement.reward_applied,
+                achieved_at=achievement.achieved_at,
+            ))
+
+        orders_remaining = max(0, config.order_threshold - completed_count) if not is_achieved else 0
+        available_milestones.append(MilestoneProgressResponse(
+            milestone=milestone_val,
+            label=config.label,
+            icon=config.icon or "",
+            order_threshold=config.order_threshold,
+            reward_type=config.reward_type,
+            reward_value=config.reward_value,
+            description=config.description,
+            is_achieved=is_achieved,
+            achieved_at=achievement.achieved_at if is_achieved else None,
+            orders_remaining=orders_remaining,
+        ))
+
+    # Sort achievements most recent first
+    achievements.sort(key=lambda a: a.achieved_at, reverse=True)
+
+    return CustomerMilestonesResponse(
+        achievements=achievements,
+        available_milestones=available_milestones,
+        completed_orders=completed_count,
     )
 
 

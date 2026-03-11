@@ -68,6 +68,32 @@ export interface AdminOrderResponse {
   payout_per_booster: number
 }
 
+export interface MilestoneConfig {
+  id: string
+  milestone: string
+  label: string
+  order_threshold: number
+  reward_type: string
+  reward_value: number
+  description: string | null
+  icon: string | null
+  is_active: boolean
+  retroactive: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface MilestoneConfigUpdate {
+  label?: string
+  order_threshold?: number
+  reward_type?: string
+  reward_value?: number
+  description?: string
+  icon?: string
+  is_active?: boolean
+  retroactive?: boolean
+}
+
 export const adminApi = {
   createOrder: (data: AdminCreateOrderData) =>
     api.post<AdminOrderResponse>('/admin/orders', data),
@@ -148,4 +174,10 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/assembly/extend-timeout`, { minutes }),
   partialApproveAssembly: (orderId: string) =>
     api.post(`/admin/orders/${orderId}/assembly/partial-approve`),
+
+  // Milestone configs
+  getMilestoneConfigs: () =>
+    api.get<MilestoneConfig[]>('/admin/milestone-configs'),
+  updateMilestoneConfig: (milestone: string, data: MilestoneConfigUpdate) =>
+    api.put<MilestoneConfig>(`/admin/milestone-configs/${milestone}`, data),
 }

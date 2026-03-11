@@ -247,6 +247,26 @@ export default function ServicesTab() {
     },
   })
 
+  const uploadBundleImageMutation = useMutation({
+    mutationFn: ({ id, file }: { id: string; file: File }) =>
+      marketingApi.uploadBundleImage(id, file),
+    onSuccess: () => {
+      refetchBundles()
+      addToast({ type: 'success', title: 'Bundle image uploaded' })
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Failed to upload image', message: err.response?.data?.detail || err.message })
+    },
+  })
+
+  const deleteBundleImageMutation = useMutation({
+    mutationFn: (id: string) => marketingApi.deleteBundleImage(id),
+    onSuccess: () => {
+      refetchBundles()
+      addToast({ type: 'success', title: 'Bundle image deleted' })
+    },
+  })
+
   const createFlashSaleMutation = useMutation({
     mutationFn: (data: Parameters<typeof marketingApi.createFlashSale>[0]) =>
       marketingApi.createFlashSale(data),
@@ -559,7 +579,7 @@ export default function ServicesTab() {
                   {bundle.image_url && (
                     <div className="mb-3">
                       <img
-                        src={bundle.image_url}
+                        src={bundle.image_url.startsWith('http') ? bundle.image_url : `${API_URL}${bundle.image_url}`}
                         alt={bundle.name}
                         className="w-full h-32 object-cover rounded"
                       />
@@ -1078,7 +1098,6 @@ export default function ServicesTab() {
               price_us: parseInt(formData.get('price_us') as string) || 0,
               price_kr: parseInt(formData.get('price_kr') as string) || 0,
               price_tw: parseInt(formData.get('price_tw') as string) || 0,
-              image_url: formData.get('image_url') as string || undefined,
               max_purchases: parseInt(formData.get('max_purchases') as string) || undefined,
               game_id: bundleFormGameId || null,
             }
@@ -1104,10 +1123,53 @@ export default function ServicesTab() {
             <label className="block text-sm mb-1">Description</label>
             <textarea name="description" className="input" rows={3} defaultValue={editingBundle?.description} placeholder="Describe what's included in this bundle" required />
           </div>
-          <div>
-            <label className="block text-sm mb-1">Image URL (optional)</label>
-            <input type="text" name="image_url" className="input" defaultValue={editingBundle?.image_url || ''} placeholder="https://example.com/image.jpg" />
-          </div>
+          {editingBundle && (
+            <div>
+              <label className="block text-sm mb-1">Image</label>
+              {editingBundle.image_url ? (
+                <div className="relative inline-block w-full">
+                  <img
+                    src={editingBundle.image_url.startsWith('http') ? editingBundle.image_url : `${API_URL}${editingBundle.image_url}`}
+                    alt={editingBundle.name}
+                    className="w-full h-32 object-cover rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteBundleImageMutation.mutate(editingBundle.id)
+                      setEditingBundle({ ...editingBundle, image_url: null })
+                    }}
+                    className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-xs"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center w-full h-28 border-2 border-dashed border-gray-600 cursor-pointer hover:border-wow-gold transition-colors rounded bg-wow-card/30">
+                  <div className="text-center text-gray-400">
+                    <div className="text-2xl mb-1">+</div>
+                    <div className="text-xs">{uploadBundleImageMutation.isPending ? 'Uploading...' : 'Upload Image'}</div>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) {
+                        uploadBundleImageMutation.mutate({ id: editingBundle.id, file }, {
+                          onSuccess: (res: any) => {
+                            setEditingBundle({ ...editingBundle, image_url: res.data.image_url })
+                          }
+                        })
+                      }
+                    }}
+                  />
+                </label>
+              )}
+              <p className="text-xs text-gray-500 mt-1">Max 5 MB. JPEG, PNG, GIF, WebP. Save the bundle first, then upload an image.</p>
+            </div>
+          )}
           <div>
             <label className="block text-sm mb-1">Game</label>
             <select

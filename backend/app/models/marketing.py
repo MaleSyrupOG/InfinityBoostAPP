@@ -3,6 +3,7 @@ import uuid
 import enum
 import secrets
 from datetime import datetime, timezone
+import sqlalchemy as sa
 from sqlalchemy import String, Enum, DateTime, Text, Integer, Float, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
@@ -322,6 +323,144 @@ class CustomerTierHistory(Base):
 
     user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
     triggered_by: Mapped["User | None"] = relationship("User", foreign_keys=[triggered_by_id])
+
+
+# ==================== CUSTOMER MILESTONES ====================
+
+class CustomerMilestone(str, enum.Enum):
+    """Customer milestone thresholds based on completed order count."""
+    FIRST_ORDER = "first_order"
+    FIFTH_ORDER = "fifth_order"
+    TENTH_ORDER = "tenth_order"
+    TWENTY_FIFTH_ORDER = "twenty_fifth_order"
+    FIFTIETH_ORDER = "fiftieth_order"
+    HUNDREDTH_ORDER = "hundredth_order"
+
+
+CUSTOMER_MILESTONES = {
+    CustomerMilestone.FIRST_ORDER: {
+        "label": "First Order!",
+        "order_threshold": 1,
+        "reward_type": "recognition",
+        "reward_value": 0,
+        "description": "Welcome to Infinity Boost!",
+        "icon": "\U0001f389",
+    },
+    CustomerMilestone.FIFTH_ORDER: {
+        "label": "Regular!",
+        "order_threshold": 5,
+        "reward_type": "bonus_gold",
+        "reward_value": 500,
+        "description": "You've completed 5 orders! 500 gold bonus credited to your account.",
+        "icon": "\u2b50",
+    },
+    CustomerMilestone.TENTH_ORDER: {
+        "label": "Dedicated!",
+        "order_threshold": 10,
+        "reward_type": "bonus_gold",
+        "reward_value": 1000,
+        "description": "You've completed 10 orders! 1000 gold bonus credited to your account.",
+        "icon": "\U0001f31f",
+    },
+    CustomerMilestone.TWENTY_FIFTH_ORDER: {
+        "label": "Loyal!",
+        "order_threshold": 25,
+        "reward_type": "bonus_gold",
+        "reward_value": 2500,
+        "description": "You've completed 25 orders! 2500 gold bonus credited to your account.",
+        "icon": "\U0001f48e",
+    },
+    CustomerMilestone.FIFTIETH_ORDER: {
+        "label": "Champion!",
+        "order_threshold": 50,
+        "reward_type": "bonus_gold",
+        "reward_value": 5000,
+        "description": "You've completed 50 orders! 5000 gold bonus credited to your account.",
+        "icon": "\U0001f3c6",
+    },
+    CustomerMilestone.HUNDREDTH_ORDER: {
+        "label": "Legend!",
+        "order_threshold": 100,
+        "reward_type": "bonus_gold",
+        "reward_value": 10000,
+        "description": "You've completed 100 orders! 10000 gold bonus credited to your account.",
+        "icon": "\U0001f451",
+    },
+}
+
+
+def normalize_milestone(raw: object) -> str:
+    """Normalize a milestone enum or string value to its string representation."""
+    if isinstance(raw, CustomerMilestone):
+        return raw.value
+    return str(raw)
+
+
+class CustomerMilestoneConfig(Base):
+    """Dynamic customer milestone configuration stored in database."""
+    __tablename__ = "customer_milestone_configs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    milestone: Mapped[CustomerMilestone] = mapped_column(
+        Enum(
+            CustomerMilestone,
+            values_callable=lambda x: [e.value for e in x],
+            name="customermilestone",
+            create_type=False,
+        ),
+        unique=True,
+        nullable=False,
+    )
+    label: Mapped[str] = mapped_column(String(50), nullable=False)
+    order_threshold: Mapped[int] = mapped_column(Integer, nullable=False)
+    reward_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    reward_value: Mapped[int] = mapped_column(Integer, default=0)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    icon: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    retroactive: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+
+    __table_args__ = (
+        sa.Index("ix_milestone_config_active", "milestone", "is_active"),
+    )
+
+
+class CustomerMilestoneAchievement(Base):
+    """Records customer milestone achievements."""
+    __tablename__ = "customer_milestone_achievements"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+    )
+    milestone: Mapped[CustomerMilestone] = mapped_column(
+        Enum(
+            CustomerMilestone,
+            values_callable=lambda x: [e.value for e in x],
+            name="customermilestone",
+            create_type=False,
+        ),
+        nullable=False,
+    )
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id"), nullable=True
+    )
+    reward_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    reward_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reward_applied: Mapped[bool] = mapped_column(Boolean, default=False)
+    achieved_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=_utc_now_naive)
+
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "milestone", name="uq_user_milestone"),
+    )
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
 
 
 # ==================== BUNDLE DEALS ====================

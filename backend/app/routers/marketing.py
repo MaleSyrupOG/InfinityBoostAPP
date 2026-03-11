@@ -3,13 +3,15 @@ import logging
 from datetime import datetime
 from typing import Optional
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.marketing import Affiliate, FlashSale
+from app.models.marketing import Affiliate, Bundle, FlashSale
+from app.upload_validation import validate_image_upload
 from app.models.audit import AuditLog, AuditAction
 from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
@@ -508,6 +510,12 @@ async def update_bundle(
 
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
+
+    def _json_safe(v: object) -> object:
+        if isinstance(v, uuid.UUID):
+            return str(v)
+        return v
+
     for field, new_value in update_data.items():
         if field == "service_items":
             continue  # Complex nested — log as replacement
@@ -515,7 +523,7 @@ async def update_bundle(
         if field in ("price_eu", "price_us", "price_kr", "price_tw"):
             old_value = getattr(existing, field, 0)
         if old_value != new_value:
-            changes[field] = {"old": old_value, "new": new_value}
+            changes[field] = {"old": _json_safe(old_value), "new": _json_safe(new_value)}
 
     region_prices = {}
     if data.price_eu is not None:
@@ -619,6 +627,83 @@ async def delete_bundle(
     await db.delete(bundle)
     await db.commit()
     return {"message": "Bundle deleted successfully"}
+
+
+# ==================== BUNDLE IMAGE UPLOAD ====================
+
+BUNDLE_UPLOAD_DIR = Path("/app/uploads/bundles")
+BUNDLE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@router.post("/bundles/{bundle_id}/image")
+async def upload_bundle_image(
+    bundle_id: str,
+    file: UploadFile = File(...),
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Upload an image for a bundle (admin only)."""
+    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    bundle = result.scalar_one_or_none()
+    if not bundle:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    max_size = 5 * 1024 * 1024
+    chunk_size = 1024 * 1024
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
+    try:
+        ext = validate_image_upload(content)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid image format")
+
+    filename = f"{uuid.uuid4()}.{ext}"
+    filepath = BUNDLE_UPLOAD_DIR / filename
+
+    with open(filepath, "wb") as f:
+        f.write(content)
+
+    bundle.image_url = f"/uploads/bundles/{filename}"
+    await db.commit()
+
+    return {"image_url": bundle.image_url}
+
+
+@router.delete("/bundles/{bundle_id}/image")
+async def delete_bundle_image(
+    bundle_id: str,
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete the image for a bundle (admin only)."""
+    result = await db.execute(select(Bundle).where(Bundle.id == uuid.UUID(bundle_id)))
+    bundle = result.scalar_one_or_none()
+    if not bundle:
+        raise HTTPException(status_code=404, detail="Bundle not found")
+
+    if bundle.image_url and bundle.image_url.startswith("/uploads/"):
+        filename = bundle.image_url.split("/")[-1]
+        filepath = BUNDLE_UPLOAD_DIR / filename
+        if filepath.exists():
+            filepath.unlink()
+
+    bundle.image_url = None
+    await db.commit()
+
+    return {"message": "Image deleted"}
 
 
 # ==================== FLASH SALE HELPERS ====================

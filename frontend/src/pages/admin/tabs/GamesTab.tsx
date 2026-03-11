@@ -255,19 +255,18 @@ export default function GamesTab() {
             e.preventDefault()
             const form = e.target as HTMLFormElement
             const formData = new FormData(form)
-            const gameData: CreateGameData = {
+            const gameData = {
               name: formData.get('name') as string,
               slug: formData.get('slug') as string,
               subtitle: (formData.get('subtitle') as string) || null,
               description: (formData.get('description') as string) || null,
-              image_url: (formData.get('image_url') as string) || null,
               is_active: (formData.get('is_active') as string) === 'true',
               sort_order: parseInt(formData.get('sort_order') as string) || 0,
             }
             if (editingGame) {
               updateMutation.mutate({ id: editingGame.id, data: gameData })
             } else {
-              createMutation.mutate(gameData)
+              createMutation.mutate({ ...gameData, image_url: null } as CreateGameData)
             }
           }}
           className="space-y-4"
@@ -334,16 +333,53 @@ export default function GamesTab() {
               placeholder="Short description for the game card"
             />
           </div>
-          <div>
-            <label className="block text-sm mb-1">Image URL (optional, or use upload after creation)</label>
-            <input
-              type="text"
-              name="image_url"
-              className="input"
-              defaultValue={editingGame?.image_url || ''}
-              placeholder="https://example.com/image.jpg"
-            />
-          </div>
+          {editingGame && (
+            <div>
+              <label className="block text-sm mb-1">Image</label>
+              {editingGame.image_url ? (
+                <div className="relative inline-block">
+                  <img
+                    src={resolveImageUrl(editingGame.image_url)!}
+                    alt={editingGame.name}
+                    className="w-full h-40 object-cover rounded"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteImageMutation.mutate(editingGame.id)
+                      setEditingGame({ ...editingGame, image_url: null })
+                    }}
+                    className="absolute top-2 right-2 bg-red-600 hover:bg-red-700 text-white px-2 py-1 rounded text-xs"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center w-full h-32 border-2 border-dashed border-gray-600 cursor-pointer hover:border-wow-gold transition-colors rounded bg-wow-card/30">
+                  <div className="text-center text-gray-400">
+                    <div className="text-2xl mb-1">+</div>
+                    <div className="text-xs">{uploadImageMutation.isPending ? 'Uploading...' : 'Upload Image'}</div>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) {
+                        uploadImageMutation.mutate({ id: editingGame.id, file }, {
+                          onSuccess: (res: any) => {
+                            setEditingGame({ ...editingGame, image_url: res.data.image_url })
+                          }
+                        })
+                      }
+                    }}
+                  />
+                </label>
+              )}
+              <p className="text-xs text-gray-500 mt-1">Max 5 MB. JPEG, PNG, GIF, WebP.</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-sm mb-1">Status</label>

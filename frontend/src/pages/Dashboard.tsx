@@ -6,6 +6,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
+import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
 import { SEO } from '../components/SEO'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
@@ -159,8 +160,9 @@ function Dashboard() {
         </div>
 
         {/* Loyalty Tier */}
-        <div className="mb-6 sm:mb-8">
+        <div className="mb-6 sm:mb-8 space-y-4">
           <CustomerTierCard />
+          <CustomerMilestoneCard />
         </div>
 
         {/* Orders List */}

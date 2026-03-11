@@ -22,7 +22,7 @@ export type { Order, OrderBooster, OrderRoll, RollResult, QueueOrder, AssignedOr
 
 // Admin
 export { adminApi } from './api/admin'
-export type { CreateTransactionData, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse } from './api/admin'
+export type { CreateTransactionData, AdminReview, AdminReviewStats, AdminCreateOrderData, AdminOrderResponse, MilestoneConfig, MilestoneConfigUpdate } from './api/admin'
 
 // Customer
 export { customerApi } from './api/customer'
@@ -42,6 +42,9 @@ export type {
   CustomerTierBenefit,
   CustomerTierHistoryItem,
   CustomerTierHistoryPage,
+  MilestoneAchievement,
+  MilestoneProgress,
+  CustomerMilestonesResponse,
 } from './api/customer'
 
 // Notifications

@@ -162,6 +162,35 @@ export interface CustomerDiscountPreview {
   color: string
 }
 
+export interface MilestoneAchievement {
+  milestone: string
+  label: string
+  icon: string
+  reward_type: string
+  reward_value: number
+  reward_applied: boolean
+  achieved_at: string
+}
+
+export interface MilestoneProgress {
+  milestone: string
+  label: string
+  icon: string
+  order_threshold: number
+  reward_type: string
+  reward_value: number
+  description: string | null
+  is_achieved: boolean
+  achieved_at: string | null
+  orders_remaining: number
+}
+
+export interface CustomerMilestonesResponse {
+  achievements: MilestoneAchievement[]
+  available_milestones: MilestoneProgress[]
+  completed_orders: number
+}
+
 export const customerApi = {
   // Stats
   getStats: () => api.get<CustomerStats>('/customer/stats'),
@@ -170,6 +199,7 @@ export const customerApi = {
   getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
   getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),
   getDiscountPreview: () => api.get<CustomerDiscountPreview>('/customer/discount-preview'),
+  getMilestones: () => api.get<CustomerMilestonesResponse>('/customer/milestones'),
 
   // Saved Characters
   getCharacters: () => api.get('/customer/characters'),
