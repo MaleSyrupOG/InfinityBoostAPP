@@ -1,4 +1,5 @@
 const OAUTH_NONCE_KEY = 'oauth_nonce'
+const OAUTH_RETURN_URL_KEY = 'oauth_return_url'
 
 /**
  * Validates a return URL to prevent open-redirect attacks.
@@ -19,45 +20,36 @@ export function sanitizeReturnUrl(raw: string | null): string {
 }
 
 /**
- * Generates a cryptographic nonce, stores it in sessionStorage, and returns it.
- * Used as the CSRF token for the Discord OAuth state parameter.
+ * Builds the OAuth state parameter for Discord login.
+ * Stores both a CSRF nonce and the return URL in sessionStorage,
+ * then returns ONLY the nonce as the state value.  This avoids
+ * encoding issues with special characters in URLs being mangled
+ * by the OAuth provider's redirect.
  */
-export function generateOAuthNonce(): string {
+export function buildOAuthState(returnUrl: string): string {
   const nonce = crypto.randomUUID()
   sessionStorage.setItem(OAUTH_NONCE_KEY, nonce)
+  sessionStorage.setItem(OAUTH_RETURN_URL_KEY, returnUrl)
   return nonce
 }
 
 /**
- * Encodes a return URL and nonce into the OAuth `state` parameter.
- * Format: `<returnUrl>|<nonce>`
- */
-export function buildOAuthState(returnUrl: string): string {
-  const nonce = generateOAuthNonce()
-  return `${returnUrl}|${nonce}`
-}
-
-/**
- * Parses the OAuth state parameter and validates the nonce against sessionStorage.
+ * Validates the OAuth state (nonce) returned by Discord and retrieves
+ * the stored return URL from sessionStorage.
  * Returns the sanitized return URL on success, or `/dashboard` on any failure.
- * Always cleans up the stored nonce after validation.
+ * Always cleans up stored values after validation.
  */
 export function validateOAuthState(state: string | null): string {
   const fallback = '/dashboard'
-  if (!state) return fallback
 
   const storedNonce = sessionStorage.getItem(OAUTH_NONCE_KEY)
+  const storedReturnUrl = sessionStorage.getItem(OAUTH_RETURN_URL_KEY)
   sessionStorage.removeItem(OAUTH_NONCE_KEY)
+  sessionStorage.removeItem(OAUTH_RETURN_URL_KEY)
 
-  if (!storedNonce) return fallback
+  if (!state || !storedNonce) return fallback
 
-  const pipeIndex = state.lastIndexOf('|')
-  if (pipeIndex === -1) return fallback
+  if (state !== storedNonce) return fallback
 
-  const returnUrl = state.substring(0, pipeIndex)
-  const nonce = state.substring(pipeIndex + 1)
-
-  if (nonce !== storedNonce) return fallback
-
-  return sanitizeReturnUrl(returnUrl)
+  return sanitizeReturnUrl(storedReturnUrl)
 }
