@@ -1,7 +1,7 @@
 """Add CHECK constraints on bounded columns and freeform status strings.
 
 Revision ID: 025_check_constraints
-Revises: 024_payout_audit
+Revises: 028_customer_loyalty
 Create Date: 2026-03-11
 
 Adds database-level CHECK constraints for:
@@ -15,7 +15,7 @@ Adds database-level CHECK constraints for:
 from alembic import op
 
 revision = "025_check_constraints"
-down_revision = "024_payout_audit"
+down_revision = "028_customer_loyalty"
 branch_labels = None
 depends_on = None
 
