@@ -1020,12 +1020,27 @@ async def health_check(request: Request, detail: bool = Query(False)):
 
 
 @app.websocket("/ws/orders")
-async def websocket_orders(websocket: WebSocket, token: str | None = None):
+async def websocket_orders(websocket: WebSocket):
     """WebSocket endpoint for real-time order updates.
 
-    Requires a valid JWT token. Connections without a token or with an
-    invalid token are rejected with close code 4001.
+    Authentication flow: the client connects, then sends a JSON message
+    ``{"type": "auth", "token": "<JWT>"}`` as the first frame.  The
+    server validates the token and either keeps the connection or closes
+    it with code 4001.  This avoids exposing the JWT in the URL (which
+    would be logged by proxies, Cloudflare, and browser history).
     """
+    await websocket.accept()
+
+    # Wait for the auth message (first frame)
+    import json as _json
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+        msg = _json.loads(raw)
+        token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
+    except Exception:
+        await websocket.close(code=4001)
+        return
+
     if not token:
         await websocket.close(code=4001)
         return
@@ -1044,7 +1059,7 @@ async def websocket_orders(websocket: WebSocket, token: str | None = None):
     await manager.connect(websocket, user_id)
     try:
         while True:
-            data = await websocket.receive_text()
+            await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket, user_id)
 
