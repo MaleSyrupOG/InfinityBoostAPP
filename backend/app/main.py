@@ -1028,16 +1028,19 @@ async def health_check(request: Request, detail: bool = Query(False)):
 async def websocket_orders(websocket: WebSocket):
     """WebSocket endpoint for real-time order updates.
 
-    Authentication flow: the client connects, then sends a JSON message
-    ``{"type": "auth", "token": "<JWT>"}`` as the first frame.  The
-    server validates the token, queries the DB to verify the user exists
-    and is not banned, and either accepts the connection or closes it
-    with code 4001 (auth failure) or 4003 (banned).  ``accept()`` is
-    called only after successful authentication so that unauthenticated
-    clients never receive WebSocket frames.
+    Authentication flow: the server accepts the TCP/TLS handshake, then
+    waits for the client to send ``{"type": "auth", "token": "<JWT>"}``
+    as the first frame.  The token is validated and the DB is queried to
+    verify the user exists and is not banned.  Only after successful
+    authentication is the connection added to the broadcast manager, so
+    unauthenticated clients never receive any order data.  Failed auth
+    results in an immediate close with code 4001 (auth) or 4003 (banned).
     """
-    # Wait for the auth message BEFORE accepting the connection.
-    # WebSocket protocol allows receiving the initial frame before accept.
+    # Accept the WebSocket handshake first — required by the ASGI protocol
+    # before any data frames can be exchanged.
+    await websocket.accept()
+
+    # Wait for the auth message with a short timeout.
     import json as _json
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
@@ -1083,9 +1086,8 @@ async def websocket_orders(websocket: WebSocket):
         await websocket.close(code=4003)
         return
 
-    # Authentication and authorization passed — accept the connection
-    await websocket.accept()
-
+    # Authentication passed — register with broadcast manager.
+    # No data is sent to the client until this point.
     await manager.connect(websocket, user_id)
     try:
         while True:
