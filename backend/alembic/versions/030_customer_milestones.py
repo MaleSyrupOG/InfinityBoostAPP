@@ -81,67 +81,30 @@ def upgrade() -> None:
     # 5. Add MILESTONE_ACHIEVED to notificationtype enum
     op.execute("ALTER TYPE notificationtype ADD VALUE IF NOT EXISTS 'milestone_achieved'")
 
-    # 6. Seed default milestone configs
+    # 6. Seed default milestone configs via raw SQL (asyncpg requires explicit enum cast)
     now = _utc_now_naive()
-    milestone_configs = sa.table(
-        "customer_milestone_configs",
-        sa.column("id", UUID(as_uuid=True)),
-        sa.column("milestone", sa.String),
-        sa.column("label", sa.String),
-        sa.column("order_threshold", sa.Integer),
-        sa.column("reward_type", sa.String),
-        sa.column("reward_value", sa.Integer),
-        sa.column("description", sa.Text),
-        sa.column("icon", sa.String),
-        sa.column("is_active", sa.Boolean),
-        sa.column("retroactive", sa.Boolean),
-        sa.column("created_at", sa.DateTime),
-        sa.column("updated_at", sa.DateTime),
-    )
-    op.bulk_insert(milestone_configs, [
-        {
-            "id": uuid4(), "milestone": "first_order", "label": "First Order!",
-            "order_threshold": 1, "reward_type": "recognition", "reward_value": 0,
-            "description": "Welcome to Infinity Boost!", "icon": "\U0001f389",
-            "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-        {
-            "id": uuid4(), "milestone": "fifth_order", "label": "Regular!",
-            "order_threshold": 5, "reward_type": "bonus_gold", "reward_value": 500,
-            "description": "You've completed 5 orders! 500 gold bonus credited to your account.",
-            "icon": "\u2b50", "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-        {
-            "id": uuid4(), "milestone": "tenth_order", "label": "Dedicated!",
-            "order_threshold": 10, "reward_type": "bonus_gold", "reward_value": 1000,
-            "description": "You've completed 10 orders! 1000 gold bonus credited to your account.",
-            "icon": "\U0001f31f", "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-        {
-            "id": uuid4(), "milestone": "twenty_fifth_order", "label": "Loyal!",
-            "order_threshold": 25, "reward_type": "bonus_gold", "reward_value": 2500,
-            "description": "You've completed 25 orders! 2500 gold bonus credited to your account.",
-            "icon": "\U0001f48e", "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-        {
-            "id": uuid4(), "milestone": "fiftieth_order", "label": "Champion!",
-            "order_threshold": 50, "reward_type": "bonus_gold", "reward_value": 5000,
-            "description": "You've completed 50 orders! 5000 gold bonus credited to your account.",
-            "icon": "\U0001f3c6", "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-        {
-            "id": uuid4(), "milestone": "hundredth_order", "label": "Legend!",
-            "order_threshold": 100, "reward_type": "bonus_gold", "reward_value": 10000,
-            "description": "You've completed 100 orders! 10000 gold bonus credited to your account.",
-            "icon": "\U0001f451", "is_active": True, "retroactive": False,
-            "created_at": now, "updated_at": now,
-        },
-    ])
+    seeds = [
+        ("first_order", "First Order!", 1, "recognition", 0, "Welcome to Infinity Boost!", "\U0001f389"),
+        ("fifth_order", "Regular!", 5, "bonus_gold", 500, "You've completed 5 orders! 500 gold bonus credited to your account.", "\u2b50"),
+        ("tenth_order", "Dedicated!", 10, "bonus_gold", 1000, "You've completed 10 orders! 1000 gold bonus credited to your account.", "\U0001f31f"),
+        ("twenty_fifth_order", "Loyal!", 25, "bonus_gold", 2500, "You've completed 25 orders! 2500 gold bonus credited to your account.", "\U0001f48e"),
+        ("fiftieth_order", "Champion!", 50, "bonus_gold", 5000, "You've completed 50 orders! 5000 gold bonus credited to your account.", "\U0001f3c6"),
+        ("hundredth_order", "Legend!", 100, "bonus_gold", 10000, "You've completed 100 orders! 10000 gold bonus credited to your account.", "\U0001f451"),
+    ]
+    for milestone, label, threshold, reward_type, reward_value, description, icon in seeds:
+        op.execute(
+            sa.text(
+                "INSERT INTO customer_milestone_configs "
+                "(id, milestone, label, order_threshold, reward_type, reward_value, "
+                "description, icon, is_active, retroactive, created_at, updated_at) "
+                "VALUES (:id, :milestone::customermilestone, :label, :threshold, "
+                ":reward_type, :reward_value, :description, :icon, true, false, :now, :now)"
+            ).bindparams(
+                id=uuid4(), milestone=milestone, label=label, threshold=threshold,
+                reward_type=reward_type, reward_value=reward_value,
+                description=description, icon=icon, now=now,
+            )
+        )
 
 
 def downgrade() -> None:
