@@ -6,7 +6,7 @@ interface AuthContextType {
   user: User | null
   isLoading: boolean
   isAuthenticated: boolean
-  login: (token: string, user: User) => void
+  login: (token: string, user: User, refreshToken?: string) => void
   logout: () => void
   refreshUser: () => Promise<void>
 }
@@ -24,7 +24,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       const status = (error instanceof AxiosError) ? error.response?.status : undefined
       if (status === 401) {
+        // The 401 interceptor in client.ts will attempt a token refresh
+        // automatically. If we still get a 401 here, the refresh failed
+        // and tokens were already cleared by the interceptor.
         localStorage.removeItem('token')
+        localStorage.removeItem('refresh_token')
         setUser(null)
       }
       // On 429 (rate limited) or network errors, leave token and user intact
@@ -43,13 +47,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshUser])
 
-  const login = (token: string, userData: User) => {
+  const login = useCallback((token: string, userData: User, refreshToken?: string) => {
     localStorage.setItem('token', token)
+    if (refreshToken) {
+      localStorage.setItem('refresh_token', refreshToken)
+    }
     setUser(userData)
-  }
+  }, [])
 
   const logout = useCallback(() => {
+    const refreshToken = localStorage.getItem('refresh_token') || undefined
+    // Fire-and-forget: call backend logout to revoke tokens server-side.
+    // Even if this fails, we clear local state immediately.
+    authApi.logout(refreshToken).catch(() => {
+      // Swallowing intentionally: user experience takes priority over
+      // server-side revocation. The access token will expire shortly (15 min)
+      // and the refresh token TTL will handle eventual cleanup.
+    })
     localStorage.removeItem('token')
+    localStorage.removeItem('refresh_token')
     setUser(null)
   }, [])
 

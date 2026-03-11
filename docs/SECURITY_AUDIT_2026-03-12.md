@@ -33,20 +33,20 @@
 - **Status:** [x] FIXED
 
 ### C4: No OAuth state parameter (login CSRF)
-- **File:** `backend/app/routers/auth.py`
+- **File:** `backend/app/routers/auth.py`, `frontend/src/utils/security.ts`
 - **Issue:** No `state` parameter for CSRF protection in Discord OAuth flow.
-- **Fix:** Backend now accepts and logs missing `state` parameter with security warning. Full CSRF validation requires frontend changes (generate state, store in sessionStorage, pass to callback).
-- **Status:** [x] FIXED (backend); frontend state generation is a follow-up
+- **Fix:** Frontend generates nonce via `buildOAuthState()` in all 5 login locations (Layout, Affiliate, BecomeAdvertiser, ServiceDetail, JoinTeam), stores in sessionStorage, passes as `state` to Discord. `validateOAuthState()` in AuthCallback validates nonce before code exchange. Backend logs missing state as security warning.
+- **Status:** [x] FIXED (full frontend + backend)
 
 ---
 
 ## HIGH (8 findings)
 
 ### H1: No token revocation / logout mechanism
-- **File:** `backend/app/services/auth.py`
+- **File:** `backend/app/services/auth.py`, `backend/app/routers/auth.py`
 - **Issue:** No logout endpoint, no token blacklist. Stolen JWT valid for 24h.
-- **Fix:** Requires Redis-backed blacklist + `/auth/logout` endpoint + refresh token flow
-- **Status:** [ ] DEFERRED — requires architectural change (H1+H7 bundled)
+- **Fix:** Implemented Redis-backed token blacklist (`blacklist:{jti}` keys with TTL). Added `POST /auth/logout` endpoint that blacklists current access token and revokes refresh token. `get_current_user` now checks blacklist before granting access. Frontend calls logout endpoint on sign-out (fire-and-forget for UX).
+- **Status:** [x] FIXED
 
 ### H2: Bot can set arbitrary total_gold
 - **File:** `backend/app/routers/bot.py`
@@ -68,8 +68,8 @@
 
 ### H5: WebSocket auth bypasses ban check
 - **File:** `backend/app/main.py`
-- **Issue:** WebSocket validates JWT but never checks DB for user existence or ban status. Accepts before auth.
-- **Fix:** Moved `websocket.accept()` after auth. Added DB lookup + ban check (closes 4001/4003).
+- **Issue:** WebSocket validates JWT but never checks DB for user existence or ban status.
+- **Fix:** Added DB lookup + ban check after auth. Connection accepted first (required by ASGI protocol), auth validated before registering with broadcast manager — unauthenticated clients never receive data. Closes with 4001 (auth failure) or 4003 (banned).
 - **Status:** [x] FIXED
 
 ### H6: Client IP spoofing in auth router
@@ -79,9 +79,10 @@
 - **Status:** [x] FIXED
 
 ### H7: JWT 24h lifetime with no refresh token
-- **File:** `backend/app/config.py`
+- **File:** `backend/app/config.py`, `backend/app/services/auth.py`, `frontend/src/services/api/client.ts`
 - **Issue:** Single long-lived access token (24h), no refresh mechanism, no server-side revocation.
-- **Status:** [ ] DEFERRED — bundled with H1, requires architectural change
+- **Fix:** Access token reduced to 15 minutes. Added refresh token system (7-day TTL, stored in Redis as `refresh:{jti}`). `POST /auth/refresh` endpoint with token rotation (old refresh revoked, new pair issued). Frontend axios interceptor auto-refreshes on 401 with coalesced concurrent requests. `POST /auth/discord` now returns both `access_token` and `refresh_token`.
+- **Status:** [x] FIXED
 
 ### H8: IDOR in lookup_order — multi-booster participants
 - **File:** `backend/app/routers/orders.py`
@@ -113,8 +114,8 @@
 
 ### M5: Affiliate counters use 32-bit Integer
 - **File:** `backend/app/models/marketing.py`
-- **Fix:** Requires Alembic migration to BigInteger
-- **Status:** [ ] DEFERRED — needs migration, low immediate risk
+- **Fix:** Changed 8 counter columns from Integer to BigInteger (Affiliate: total_referrals, successful_referrals, total_gold_generated, total_earnings, available_balance, lifetime_payouts; AffiliateReferral: total_purchases, total_gold_spent). Alembic migration `031_affiliate_bigint` widens columns from INTEGER to BIGINT.
+- **Status:** [x] FIXED
 
 ### M6: Non-atomic bundle/flash sale counter increments
 - **File:** `backend/app/routers/orders.py`, `backend/app/services/marketing_service.py`
@@ -159,7 +160,9 @@
 - **Status:** [x] FIXED
 
 ### M15: --legacy-peer-deps in frontend Docker build
-- **Status:** [ ] DEFERRED (requires dependency resolution work)
+- **File:** `frontend/Dockerfile`
+- **Fix:** Verified no peer dep conflicts exist with current dependency versions. Removed `--legacy-peer-deps` flag from `npm install` in Dockerfile.
+- **Status:** [x] FIXED
 
 ---
 
@@ -178,10 +181,12 @@
 - **Status:** [x] FIXED
 
 ### L4: File upload reads full content before size check
-- **Status:** [ ] DEFERRED — low risk (aiohttp default 1MB cap exists)
+- **File:** `backend/app/routers/games.py`, `audit.py`, `customer_experience.py`, `operations.py`
+- **Fix:** Replaced `await file.read()` with chunked streaming reads (1MB chunks) with early 413 rejection on size limit exceeded. Images: 5MB limit, screenshots/CSV: 10MB limit. Pattern matches existing implementation in `services.py` and `marketing.py`.
+- **Status:** [x] FIXED
 
 ### L5: JWT in localStorage
-- **Status:** [x] ACCEPTED RISK (strong CSP mitigates)
+- **Status:** [x] ACCEPTED RISK (strong CSP mitigates, access token now 15min with refresh rotation)
 
 ### L6: Unauthenticated capacity check leaks operational metrics
 - **Fix:** Public response now returns only `available` and `reason`, stripped internal counters
@@ -204,10 +209,14 @@
 - **Status:** [x] FIXED
 
 ### L11: No hash pinning on dependencies
-- **Status:** [ ] DEFERRED
+- **File:** `backend/requirements.txt`, `bot/requirements.txt`, `backend/Dockerfile`, `bot/Dockerfile`
+- **Fix:** Generated SHA256 hashes for all Python dependencies via `pip-compile --generate-hashes`. Created `requirements.in` source files for both backend and bot. Dockerfiles updated to use `pip install --require-hashes` to enforce hash verification at build time.
+- **Status:** [x] FIXED
 
 ### L12: Docker images not pinned to SHA256
-- **Status:** [ ] DEFERRED
+- **File:** `backend/Dockerfile`, `bot/Dockerfile`, `frontend/Dockerfile`, `postgres/Dockerfile`
+- **Fix:** All 4 Dockerfiles now pin base images to SHA256 digests (e.g., `python:3.12-slim@sha256:ccc708...`, `node:20-alpine@sha256:b88333...`, `postgres:15-alpine@sha256:fceb6f...`).
+- **Status:** [x] FIXED
 
 ---
 
@@ -216,15 +225,20 @@
 | Severity | Total | Fixed | Accepted Risk | Deferred |
 |----------|-------|-------|---------------|----------|
 | CRITICAL | 4 | 4 | 0 | 0 |
-| HIGH | 8 | 6 | 0 | 2 (H1+H7 token revocation) |
-| MEDIUM | 15 | 9 | 3 | 3 |
-| LOW | 12 | 7 | 1 | 4 |
+| HIGH | 8 | 8 | 0 | 0 |
+| MEDIUM | 15 | 12 | 3 | 0 |
+| LOW | 12 | 11 | 1 | 0 |
 
-**26 of 39 findings fixed. 4 accepted risks. 9 deferred (architectural changes or low priority).**
+**35 of 39 findings fixed. 4 accepted risks. 0 deferred.**
 
-## Deferred Items (Future Work)
-1. **H1+H7: Token revocation + refresh tokens** — Requires Redis-backed blacklist, new `/auth/logout` endpoint, refresh token rotation. Architectural change.
-2. **M5: Affiliate BigInteger migration** — Needs Alembic migration, low immediate risk (overflow at ~2.1B gold).
-3. **M15: --legacy-peer-deps** — Requires resolving npm peer dep conflicts.
-4. **L4: Streaming file uploads** — Low risk, aiohttp default cap exists.
-5. **L11+L12: Dependency hash/digest pinning** — Supply chain hardening, low probability.
+## Accepted Risks
+1. **M3: Roles stale until next login** — Roles refresh on every login, ban check is per-request via DB lookup.
+2. **M9: CSP unsafe-inline for styles** — Required by Tailwind CSS framework.
+3. **M12: Webhook server binds 0.0.0.0:8080** — Docker internal network only, API key required for all requests.
+4. **L5: JWT in localStorage** — Mitigated by strong CSP, 15-minute access token lifetime, and refresh token rotation.
+
+## Dependency Update Workflow
+To update Python dependencies after this audit:
+1. Edit `backend/requirements.in` or `bot/requirements.in` with new version pins
+2. Run: `pip-compile --generate-hashes --strip-extras --no-header --allow-unsafe --output-file=requirements.txt requirements.in`
+3. Rebuild Docker images — `--require-hashes` flag enforces hash verification

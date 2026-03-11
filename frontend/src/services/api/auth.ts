@@ -6,6 +6,10 @@ export const authApi = {
   getMe: () => api.get('/auth/me'),
   updateMe: (data: { battle_tag?: string; email?: string; email_order_updates?: boolean; email_marketing?: boolean; wow_roles?: string[] }) =>
     api.patch('/auth/me', data),
+  refresh: (refreshToken: string) =>
+    api.post('/auth/refresh', { refresh_token: refreshToken }),
+  logout: (refreshToken?: string) =>
+    api.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : null),
 }
 
 export interface User {

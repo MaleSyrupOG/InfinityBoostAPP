@@ -4,7 +4,7 @@ import enum
 import secrets
 from datetime import datetime, timezone
 import sqlalchemy as sa
-from sqlalchemy import String, Enum, DateTime, Text, Integer, Float, ForeignKey, Boolean
+from sqlalchemy import String, Enum, DateTime, Text, Integer, BigInteger, Float, ForeignKey, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
 from app.database import Base
@@ -685,15 +685,15 @@ class Affiliate(Base):
     # Current tier and stats
     tier: Mapped[AffiliateTier] = mapped_column(Enum(AffiliateTier), default=AffiliateTier.BRONZE)
 
-    # Lifetime stats
-    total_referrals: Mapped[int] = mapped_column(Integer, default=0)
-    successful_referrals: Mapped[int] = mapped_column(Integer, default=0)  # Referrals that made a purchase
-    total_gold_generated: Mapped[int] = mapped_column(Integer, default=0)
-    total_earnings: Mapped[int] = mapped_column(Integer, default=0)  # Commission earned
+    # Lifetime stats (BigInteger to prevent overflow at ~2.1B)
+    total_referrals: Mapped[int] = mapped_column(BigInteger, default=0)
+    successful_referrals: Mapped[int] = mapped_column(BigInteger, default=0)  # Referrals that made a purchase
+    total_gold_generated: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_earnings: Mapped[int] = mapped_column(BigInteger, default=0)  # Commission earned
 
-    # Current balance
-    available_balance: Mapped[int] = mapped_column(Integer, default=0)  # Pending payout
-    lifetime_payouts: Mapped[int] = mapped_column(Integer, default=0)
+    # Current balance (BigInteger to prevent overflow at ~2.1B)
+    available_balance: Mapped[int] = mapped_column(BigInteger, default=0)  # Pending payout
+    lifetime_payouts: Mapped[int] = mapped_column(BigInteger, default=0)
 
     # Additional info
     website_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -742,8 +742,8 @@ class AffiliateReferral(Base):
     # Status
     has_purchased: Mapped[bool] = mapped_column(Boolean, default=False)
     first_purchase_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    total_purchases: Mapped[int] = mapped_column(Integer, default=0)
-    total_gold_spent: Mapped[int] = mapped_column(Integer, default=0)
+    total_purchases: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_gold_spent: Mapped[int] = mapped_column(BigInteger, default=0)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 

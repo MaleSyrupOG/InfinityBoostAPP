@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import logging
 import uuid
 import jwt
 from jwt.exceptions import InvalidTokenError
@@ -11,6 +12,9 @@ import httpx
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.redis import redis_client
+
+logger = logging.getLogger("app")
 
 settings = get_settings()
 
@@ -18,6 +22,10 @@ settings = get_settings()
 security = HTTPBearer(auto_error=False)
 
 DISCORD_API_URL = "https://discord.com/api/v10"
+
+# Redis key prefixes for token management
+_REFRESH_PREFIX = "refresh:"
+_BLACKLIST_PREFIX = "blacklist:"
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
@@ -29,6 +37,86 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         "jti": str(uuid.uuid4()),
     })
     return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
+
+
+async def create_refresh_token(discord_id: str) -> str:
+    """Create a refresh token JWT and register it in Redis."""
+    jti = str(uuid.uuid4())
+    expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
+    payload = {
+        "sub": discord_id,
+        "type": "refresh",
+        "jti": jti,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+    }
+    token = jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
+    ttl_seconds = settings.refresh_token_expire_days * 86400
+    await redis_client.setex(f"{_REFRESH_PREFIX}{jti}", ttl_seconds, discord_id)
+    return token
+
+
+async def validate_refresh_token(token: str) -> dict:
+    """Decode and validate a refresh token. Returns the payload or raises HTTPException."""
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+    except InvalidTokenError:
+        if settings.previous_secret_key:
+            try:
+                payload = jwt.decode(token, settings.previous_secret_key, algorithms=[settings.algorithm])
+            except InvalidTokenError:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid refresh token",
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid refresh token",
+            )
+
+    if payload.get("type") != "refresh":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token type",
+        )
+
+    jti = payload.get("jti")
+    if not jti:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+
+    exists = await redis_client.exists(f"{_REFRESH_PREFIX}{jti}")
+    if not exists:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked",
+        )
+
+    return payload
+
+
+async def revoke_refresh_token(jti: str) -> None:
+    """Delete a refresh token from Redis, effectively revoking it."""
+    await redis_client.delete(f"{_REFRESH_PREFIX}{jti}")
+
+
+async def blacklist_access_token(jti: str, exp: datetime) -> None:
+    """Blacklist an access token by storing its jti in Redis until it expires."""
+    now = datetime.now(timezone.utc)
+    # Ensure exp is tz-aware for comparison
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    ttl = int((exp - now).total_seconds())
+    if ttl > 0:
+        await redis_client.setex(f"{_BLACKLIST_PREFIX}{jti}", ttl, "1")
+
+
+async def is_token_blacklisted(jti: str) -> bool:
+    """Check if an access token jti has been blacklisted."""
+    return bool(await redis_client.exists(f"{_BLACKLIST_PREFIX}{jti}"))
 
 
 def decode_token(token: str) -> dict:
@@ -64,6 +152,14 @@ async def get_current_user(
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token payload")
+
+    # Check if this access token has been revoked (logout)
+    jti = payload.get("jti")
+    if jti and await is_token_blacklisted(jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
+        )
 
     result = await db.execute(select(User).where(User.discord_id == user_id))
     user = result.scalar_one_or_none()

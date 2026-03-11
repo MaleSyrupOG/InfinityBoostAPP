@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     secret_key: str
     previous_secret_key: str = ""  # For zero-downtime rotation
     algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
-    access_token_expire_minutes: int = 60 * 24  # 24 hours (reduced from 7 days for security)
+    access_token_expire_minutes: int = 15  # Short-lived access tokens (refresh via refresh_token)
+    refresh_token_expire_days: int = 7
 
     # Frontend
     frontend_url: str = "http://localhost:3000"

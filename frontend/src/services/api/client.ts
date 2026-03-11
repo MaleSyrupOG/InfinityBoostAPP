@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 
 const API_URL = import.meta.env.VITE_API_URL || '/api'
 
@@ -29,16 +29,80 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// Handle auth errors -- clear stale token on 401 but do NOT hard-redirect.
-// AuthContext already handles 401 gracefully (sets user to null).
-// A hard redirect (window.location.href = '/') would break public pages
-// (e.g. /service/:id) when a stale token triggers a 401 on /auth/me.
+// ---- Token refresh on 401 ----
+// Prevents infinite loops: only one refresh attempt is made per failed request.
+// While a refresh is in flight, subsequent 401s queue behind the same promise.
+let isRefreshing = false
+let refreshPromise: Promise<string | null> | null = null
+
+interface RetryableConfig extends InternalAxiosRequestConfig {
+  _retried?: boolean
+}
+
+function clearAuthTokens(): void {
+  localStorage.removeItem('token')
+  localStorage.removeItem('refresh_token')
+}
+
+async function attemptTokenRefresh(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('refresh_token')
+  if (!refreshToken) return null
+
+  try {
+    // Use a plain axios call to bypass our interceptors and avoid recursion
+    const response = await axios.post(`${API_URL}/auth/refresh`, {
+      refresh_token: refreshToken,
+    })
+    const { access_token, refresh_token: newRefresh } = response.data
+    localStorage.setItem('token', access_token)
+    if (newRefresh) {
+      localStorage.setItem('refresh_token', newRefresh)
+    }
+    return access_token
+  } catch {
+    clearAuthTokens()
+    return null
+  }
+}
+
+// Handle auth errors with automatic token refresh.
+// On 401, attempt to refresh the access token using the refresh token.
+// If refresh succeeds, retry the original request with the new token.
+// If refresh fails or no refresh token exists, clear all tokens.
 // 429 (rate limited) must NOT trigger token removal.
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryableConfig | undefined
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retried
+    ) {
+      originalRequest._retried = true
+
+      // Coalesce concurrent refresh attempts into one request
+      if (!isRefreshing) {
+        isRefreshing = true
+        refreshPromise = attemptTokenRefresh().finally(() => {
+          isRefreshing = false
+          refreshPromise = null
+        })
+      }
+
+      const newToken = await refreshPromise
+      if (newToken) {
+        originalRequest.headers.Authorization = `Bearer ${newToken}`
+        return api(originalRequest)
+      }
+
+      // Refresh failed — clear tokens (already done in attemptTokenRefresh)
+      return Promise.reject(error)
+    }
+
+    // Non-401 or already retried — pass through
     if (error.response?.status === 401) {
-      localStorage.removeItem('token')
+      clearAuthTokens()
     }
     return Promise.reject(error)
   }

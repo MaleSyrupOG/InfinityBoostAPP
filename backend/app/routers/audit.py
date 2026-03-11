@@ -562,7 +562,24 @@ async def bulk_import_orders(
     if not file.filename.endswith('.csv'):
         raise HTTPException(status_code=400, detail="File must be a CSV")
 
-    content = await file.read()
+    # Read file content in chunks with a 10 MB hard limit
+    max_size = 10 * 1024 * 1024  # 10 MB
+    chunk_size = 1024 * 1024     # 1 MB
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
     try:
         decoded = content.decode('utf-8')
     except UnicodeDecodeError:

@@ -39,8 +39,8 @@ function AuthCallback() {
     authApi
       .discordCallback(code, redirectUri)
       .then(async (response) => {
-        const { access_token, user } = response.data
-        login(access_token, user)
+        const { access_token, refresh_token, user } = response.data
+        login(access_token, user, refresh_token)
 
         // Track referral if there's a stored code
         const referralCode = getStoredReferralCode()

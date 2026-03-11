@@ -748,8 +748,25 @@ async def add_dispute_evidence(
     is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
     if not is_admin and not is_participant:
         raise HTTPException(status_code=403, detail="Access denied")
-    # Read file content and validate via magic bytes
-    content = await file.read()
+    # Read file content in chunks with a 10 MB hard limit (evidence files)
+    max_size = 10 * 1024 * 1024  # 10 MB
+    chunk_size = 1024 * 1024     # 1 MB
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
+    # Validate via magic bytes
     try:
         ext, file_type = validate_evidence_upload(content)
     except ValueError as e:

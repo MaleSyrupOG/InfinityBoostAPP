@@ -228,7 +228,24 @@ async def upload_game_image(
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
 
-    content = await file.read()
+    # Read file content in chunks with a 5 MB hard limit
+    max_size = 5 * 1024 * 1024  # 5 MB
+    chunk_size = 1024 * 1024    # 1 MB
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
     try:
         ext = validate_image_upload(content)
     except ValueError as e:

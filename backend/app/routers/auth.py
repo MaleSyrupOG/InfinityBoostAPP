@@ -1,6 +1,9 @@
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -12,7 +15,8 @@ from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
     get_current_user, get_discord_guild_member, determine_user_role,
-    get_discord_roles_json
+    get_discord_roles_json, create_refresh_token, validate_refresh_token,
+    revoke_refresh_token, blacklist_access_token, decode_token,
 )
 
 logger = logging.getLogger("app")
@@ -131,14 +135,16 @@ async def discord_callback(
     await db.commit()
     await db.refresh(user)
 
-    # Create JWT token
+    # Create JWT tokens
     access_token = create_access_token({"sub": user.discord_id})
+    refresh_token = await create_refresh_token(user.discord_id)
 
     # Record successful login
     login_tracker.record_attempt(client_ip, success=True)
 
     return TokenResponse(
         access_token=access_token,
+        refresh_token=refresh_token,
         user=UserResponse.model_validate(user)
     )
 
@@ -171,5 +177,81 @@ async def update_me(
     await db.commit()
     await db.refresh(user)
     return UserResponse.model_validate(user)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(..., max_length=2048)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = Field(None, max_length=2048)
+
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_tokens(
+    body: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Exchange a valid refresh token for a new access token (with token rotation)."""
+    payload = await validate_refresh_token(body.refresh_token)
+    discord_id: str = payload["sub"]
+    old_jti: str = payload["jti"]
+
+    # Verify the user still exists and is not banned
+    result = await db.execute(select(User).where(User.discord_id == discord_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        await revoke_refresh_token(old_jti)
+        raise HTTPException(status_code=401, detail="User not found")
+    if user.is_banned:
+        await revoke_refresh_token(old_jti)
+        raise HTTPException(status_code=403, detail="Your account has been suspended")
+
+    # Rotate: revoke old refresh token, issue new pair
+    await revoke_refresh_token(old_jti)
+    new_access_token = create_access_token({"sub": discord_id})
+    new_refresh_token = await create_refresh_token(discord_id)
+
+    return TokenResponse(
+        access_token=new_access_token,
+        refresh_token=new_refresh_token,
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.post("/logout", status_code=200)
+async def logout(
+    body: LogoutRequest | None = None,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+):
+    """Revoke the current access token and optionally the refresh token."""
+    # Blacklist the access token so it cannot be reused
+    if credentials:
+        try:
+            payload = decode_token(credentials.credentials)
+            jti = payload.get("jti")
+            exp_ts = payload.get("exp")
+            if jti and exp_ts:
+                exp_dt = datetime.fromtimestamp(exp_ts, tz=timezone.utc)
+                await blacklist_access_token(jti, exp_dt)
+        except HTTPException:
+            # Token already invalid / expired — nothing to blacklist
+            pass
+
+    # Revoke the refresh token if provided
+    if body and body.refresh_token:
+        try:
+            rf_payload = await validate_refresh_token(body.refresh_token)
+            rf_jti = rf_payload.get("jti")
+            if rf_jti:
+                await revoke_refresh_token(rf_jti)
+        except HTTPException:
+            # Refresh token already invalid — nothing to revoke
+            pass
+
+    return {"detail": "Logged out successfully"}
 
 
