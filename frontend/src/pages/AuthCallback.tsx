@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { authApi, marketingApi } from '../services/api'
 import { getStoredReferralCode, clearStoredReferralCode } from '../hooks/useReferral'
+import { validateOAuthState } from '../utils/security'
 
 function AuthCallback() {
   const [searchParams] = useSearchParams()
@@ -30,8 +31,8 @@ function AuthCallback() {
       return
     }
 
-    // Get the return URL from state parameter (defaults to dashboard)
-    const returnUrl = searchParams.get('state') || '/dashboard'
+    // Validate the OAuth state (nonce check + sanitize return URL)
+    const returnUrl = validateOAuthState(searchParams.get('state'))
 
     // Exchange code for token
     const redirectUri = `${window.location.origin}/auth/callback`

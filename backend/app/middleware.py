@@ -9,6 +9,7 @@ adjustments.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import time
 from typing import Callable
@@ -19,6 +20,27 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 logger = logging.getLogger("app")
+
+# Trusted proxy CIDR ranges (Docker internal, loopback).
+# X-Forwarded-For is only honoured when the direct peer IP falls within
+# one of these ranges; otherwise the peer IP is used directly to prevent
+# spoofing by external clients.
+_TRUSTED_PROXY_NETS = [
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+]
+
+
+def _is_trusted_proxy(ip_str: str) -> bool:
+    """Return True if *ip_str* belongs to a known proxy network."""
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(addr in net for net in _TRUSTED_PROXY_NETS)
 
 
 # ---------------------------------------------------------------------------
@@ -70,11 +92,13 @@ class RouteRateLimiter:
 
 
 def _extract_client_ip(request: Request) -> str:
-    """Extract client IP from request, preferring X-Forwarded-For."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    """Extract client IP, only trusting X-Forwarded-For from known proxies."""
+    peer_ip = request.client.host if request.client else "unknown"
+    if _is_trusted_proxy(peer_ip):
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return peer_ip
 
 
 # Pre-configured limiters for common tiers
@@ -234,10 +258,12 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
     @staticmethod
     def _extract_ip(request: Request) -> str:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "unknown"
+        peer_ip = request.client.host if request.client else "unknown"
+        if _is_trusted_proxy(peer_ip):
+            forwarded = request.headers.get("X-Forwarded-For")
+            if forwarded:
+                return forwarded.split(",")[0].strip()
+        return peer_ip
 
 
 # ---------------------------------------------------------------------------

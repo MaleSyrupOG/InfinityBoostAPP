@@ -65,6 +65,13 @@ async def get_current_user(
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if user.is_banned:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been suspended"
+        )
+
     return user
 
 

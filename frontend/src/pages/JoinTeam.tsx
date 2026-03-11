@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import { buildOAuthState } from '../utils/security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -95,7 +96,7 @@ function JoinTeam() {
       redirect_uri: getDiscordRedirectUri(),
       response_type: 'code',
       scope: 'identify email',
-      state: '/join-team', // Return to this page after login
+      state: buildOAuthState('/join-team'),
     })
     window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
   }

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../services/api'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import { buildOAuthState } from '../utils/security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -81,7 +82,7 @@ function BecomeAdvertiser() {
       redirect_uri: getDiscordRedirectUri(),
       response_type: 'code',
       scope: 'identify email',
-      state: '/become-advertiser',
+      state: buildOAuthState('/become-advertiser'),
     })
     window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
   }

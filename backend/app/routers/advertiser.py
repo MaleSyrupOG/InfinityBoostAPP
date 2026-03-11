@@ -663,10 +663,9 @@ async def create_order_for_customer(
     if not service_name:
         service_name = "[Custom Order]"
 
-    # Generate order number
-    count_result = await db.execute(select(func.count()).select_from(Order))
-    count = count_result.scalar() or 0
-    order_number = f"WOW-{count + 1:04d}"
+    # Generate order number (centralised helper, uses MAX to avoid race conditions)
+    from app.services.order_service import generate_order_number
+    order_number = await generate_order_number(db)
 
     # Snapshot advertiser's current commission rate as basis points at creation time
     current_rate = get_advertiser_rate(user.advertiser_tier)

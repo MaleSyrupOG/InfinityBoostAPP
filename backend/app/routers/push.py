@@ -4,13 +4,13 @@ Push Notification API Endpoints
 Handles push subscription management and VAPID public key retrieval.
 """
 
-import os
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
 from pydantic import BaseModel, ConfigDict, Field
 from uuid import UUID
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.user import User
 from app.models.notification import PushSubscription
@@ -59,7 +59,7 @@ async def get_vapid_public_key():
     Get the VAPID public key for push subscription.
     This is needed by the frontend to subscribe to push notifications.
     """
-    public_key = os.getenv("VAPID_PUBLIC_KEY", "")
+    public_key = get_settings().vapid_public_key
     if not public_key:
         raise HTTPException(status_code=503, detail="Push notifications not configured")
 

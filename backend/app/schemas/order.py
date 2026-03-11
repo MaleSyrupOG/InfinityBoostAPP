@@ -236,7 +236,6 @@ class OrderResponse(OrderBase):
 
     id: UUID
     order_number: str
-    verification_code: str
     service_id: UUID | None  # Override to allow NULL (deleted services)
     customer_id: UUID
     booster_id: UUID | None
@@ -281,8 +280,15 @@ class AdminOrderResponse(OrderResponse):
 
 
 class OrderDetailResponse(OrderResponse):
+    """Extended order response with related entities and verification_code.
+
+    verification_code is intentionally excluded from OrderResponse (visible
+    to boosters) and only surfaced here where the router enforces that the
+    requester is admin, the customer, or the assigned booster.
+    """
     model_config = ConfigDict(from_attributes=True)
 
+    verification_code: str | None = None
     customer: UserResponse
     booster: UserResponse | None
     service: ServiceResponse

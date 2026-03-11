@@ -101,7 +101,9 @@ async def list_services(
 
     # Text search across name, description, plain_description
     if search:
-        search_term = f"%{search}%"
+        # Escape LIKE wildcards to prevent injection of % and _
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        search_term = f"%{escaped}%"
         query = query.where(
             or_(
                 Service.name.ilike(search_term),
@@ -489,8 +491,25 @@ async def upload_service_image(
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
 
-    # Read file content and validate via magic bytes
-    content = await file.read()
+    # Read file content in chunks with a 5 MB hard limit
+    max_size = 5 * 1024 * 1024  # 5 MB
+    chunk_size = 1024 * 1024    # 1 MB
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_size:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
+
+    # Validate via magic bytes
     try:
         ext = validate_image_upload(content)
     except ValueError:
@@ -526,10 +545,10 @@ async def delete_service_image(
         raise HTTPException(status_code=404, detail="Service not found")
 
     if service.image_url:
-        # Try to delete the file
+        # Try to delete the file — validate path stays within UPLOAD_DIR
         filename = service.image_url.split("/")[-1]
         filepath = UPLOAD_DIR / filename
-        if filepath.exists():
+        if filepath.resolve().is_relative_to(UPLOAD_DIR.resolve()) and filepath.exists():
             filepath.unlink()
 
         service.image_url = None

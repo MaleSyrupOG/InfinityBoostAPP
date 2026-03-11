@@ -59,11 +59,16 @@ export function useOrderWebSocket() {
   const connect = useCallback(() => {
     const token = localStorage.getItem('token')
     const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8000'
-    const url = token ? `${wsUrl}/ws/orders?token=${token}` : `${wsUrl}/ws/orders`
+    const url = `${wsUrl}/ws/orders`
 
     const ws = new WebSocket(url)
 
     ws.onopen = () => {
+      // Authenticate by sending token as first message instead of in the URL
+      // This prevents token exposure in proxy logs, Cloudflare logs, and browser history
+      if (token) {
+        ws.send(JSON.stringify({ type: 'auth', token }))
+      }
       setIsConnected(true)
       // Reset reconnect counter on successful connection
       const wasReconnect = reconnectAttemptsRef.current > 0

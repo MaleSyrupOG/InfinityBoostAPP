@@ -11,6 +11,8 @@ services:
       # WARNING: Change this! Use: openssl rand -hex 32
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       POSTGRES_DB: wow_pos
+      # Password for the least-privilege app_user (used by backend/bot at runtime)
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # Database port bound to localhost only for security
@@ -41,7 +43,7 @@ services:
       dockerfile: Dockerfile
     container_name: wow_pos_backend
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@db:5432/wow_pos?ssl=require
+      DATABASE_URL: postgresql+asyncpg://app_user:${APP_DB_PASSWORD}@db:5432/wow_pos?ssl=require
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
@@ -70,8 +72,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+    # NOTE: Do NOT mount source code here. The Dockerfile COPYs the app.
+    # For development, use docker-compose.override.yml with: ./backend:/app
     volumes:
-      - ./backend:/app
       - uploads_data:/app/uploads
 
   # Redis for Caching
@@ -82,7 +85,7 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -94,7 +97,7 @@ services:
       dockerfile: Dockerfile
     container_name: wow_pos_bot
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:${DB_PASSWORD}@db:5432/wow_pos?ssl=require
+      DATABASE_URL: postgresql+asyncpg://app_user:${APP_DB_PASSWORD}@db:5432/wow_pos?ssl=require
       DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN}
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
       API_URL: http://backend:8000
@@ -120,8 +123,9 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
+    # NOTE: Do NOT mount source code here. The Dockerfile COPYs the app.
+    # For development, use docker-compose.override.yml with: ./bot:/app
     volumes:
-      - ./bot:/app
       - uploads_data:/app/uploads
     command: python main.py
 

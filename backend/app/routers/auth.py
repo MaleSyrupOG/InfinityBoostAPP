@@ -96,7 +96,7 @@ async def discord_callback(
         if user.is_banned:
             raise HTTPException(
                 status_code=403,
-                detail=f"Your account has been banned.{' Reason: ' + user.ban_reason if user.ban_reason else ''}"
+                detail="Your account has been banned. Contact support for details."
             )
 
         # Update existing user info

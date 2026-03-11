@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
@@ -34,7 +35,7 @@ class Settings(BaseSettings):
     # JWT (REQUIRED - generate with: openssl rand -hex 32)
     secret_key: str
     previous_secret_key: str = ""  # For zero-downtime rotation
-    algorithm: str = "HS256"
+    algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = 60 * 24  # 24 hours (reduced from 7 days for security)
 
     # Frontend

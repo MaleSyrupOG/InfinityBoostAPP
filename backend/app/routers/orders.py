@@ -971,8 +971,13 @@ async def get_order(
     # Check access - role-based IDOR prevention
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER:
+        is_lead = order.booster_id == user.id
+        is_participant = any(
+            ob.booster_id == user.id for ob in order.order_boosters
+        )
+        if not is_lead and not is_participant:
+            raise HTTPException(status_code=403, detail="Access denied")
     if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 

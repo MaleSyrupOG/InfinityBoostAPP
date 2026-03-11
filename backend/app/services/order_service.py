@@ -1,5 +1,8 @@
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
+from sqlalchemy.exc import IntegrityError
 from uuid import UUID
 from datetime import datetime, timezone
 
@@ -7,12 +10,26 @@ from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.models.user import User
 
+_logger = logging.getLogger(__name__)
+
+_MAX_ORDER_NUMBER_RETRIES = 5
+
 
 async def generate_order_number(db: AsyncSession) -> str:
-    """Generate a unique order number like WOW-0001."""
-    result = await db.execute(select(func.count(Order.id)))
-    count = result.scalar() or 0
-    return f"WOW-{count + 1:04d}"
+    """Generate a unique order number like WOW-0001.
+
+    Uses MAX(order_number) + 1 instead of COUNT(*) to avoid collisions
+    with deleted rows, and the caller must handle IntegrityError retries
+    at commit time since the unique constraint on order_number is the
+    ultimate arbiter of uniqueness.
+    """
+    result = await db.execute(
+        text(
+            "SELECT MAX(CAST(SUBSTRING(order_number FROM 5) AS INTEGER)) FROM orders"
+        )
+    )
+    max_num = result.scalar() or 0
+    return f"WOW-{max_num + 1:04d}"
 
 
 async def calculate_order_total(

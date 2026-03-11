@@ -183,10 +183,9 @@ async def create_bot_order(
                 detail=f"Service not found. Please select a valid service from the list."
             )
 
-    # Generate order number
-    count_result = await db.execute(select(func.count()).select_from(Order))
-    count = count_result.scalar() or 0
-    order_number = f"WOW-{count + 1:04d}"
+    # Generate order number (centralised helper, uses MAX to avoid race conditions)
+    from app.services.order_service import generate_order_number
+    order_number = await generate_order_number(db)
 
     # Validate region and faction -- reject invalid values instead of silently
     # defaulting to EU/Horde which would place orders in the wrong region.

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderBooster
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service
 from app.schemas.transaction import (
@@ -278,8 +278,17 @@ async def get_order_transactions(
     # Check access - role-based IDOR prevention
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER:
+        is_lead = order.booster_id == user.id
+        ob_result = await db.execute(
+            select(OrderBooster.id).where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.booster_id == user.id,
+            ).limit(1)
+        )
+        is_participant = ob_result.scalar_one_or_none() is not None
+        if not is_lead and not is_participant:
+            raise HTTPException(status_code=403, detail="Access denied")
     if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 

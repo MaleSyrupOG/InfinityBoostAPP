@@ -1,17 +1,23 @@
+import logging
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 class Config:
     # REQUIRED - Discord bot token from Developer Portal
     BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
     GUILD_ID = int(os.getenv("DISCORD_GUILD_ID", "0"))
-    DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://postgres:password@localhost:5432/wow_pos")
+    DATABASE_URL = os.getenv("DATABASE_URL", "")
     API_URL = os.getenv("API_URL", "http://backend:8000")
     # REQUIRED - must match backend BOT_API_KEY (generate with: openssl rand -hex 32)
     BOT_API_KEY = os.getenv("BOT_API_KEY", "")
+    FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+    SLA_ALERT_CHANNEL_ID = int(os.getenv("SLA_ALERT_CHANNEL_ID", "0"))
 
     # Channel IDs (REQUIRED - set these in your .env)
     ORDER_CHANNEL_ID = int(os.getenv("ORDER_CHANNEL_ID", "0"))
@@ -38,3 +44,27 @@ class Config:
     # Settings
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))
     PAYMENT_DEADLINE_HOURS = int(os.getenv("PAYMENT_DEADLINE_HOURS", "24"))
+
+    @classmethod
+    def validate(cls) -> None:
+        """Validate that all required configuration values are set.
+
+        Raises RuntimeError if any critical env var is missing or empty.
+        Logs warnings for non-critical but recommended values.
+        """
+        missing: list[str] = []
+        if not cls.BOT_TOKEN:
+            missing.append("DISCORD_BOT_TOKEN")
+        if not cls.BOT_API_KEY:
+            missing.append("BOT_API_KEY")
+        if not cls.DATABASE_URL:
+            missing.append("DATABASE_URL")
+        if missing:
+            raise RuntimeError(
+                f"Required environment variables are not set: {', '.join(missing)}. "
+                "The bot cannot start without these values."
+            )
+        if not cls.SLA_ALERT_CHANNEL_ID:
+            logger.warning(
+                "SLA_ALERT_CHANNEL_ID is not set; SLA alerts will not be posted to a channel"
+            )

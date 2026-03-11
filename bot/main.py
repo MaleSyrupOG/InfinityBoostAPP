@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import secrets
+import time
 from aiohttp import web
 from config import Config
 from api_client import BackendAPIClient
@@ -83,6 +84,41 @@ class WoWBoostBot(commands.Bot):
 bot = WoWBoostBot()
 
 
+def _verify_api_key(api_key: str | None) -> bool:
+    """Constant-time comparison of the webhook API key."""
+    if not api_key or not Config.BOT_API_KEY:
+        return False
+    return secrets.compare_digest(api_key, Config.BOT_API_KEY)
+
+
+class WebhookRateLimiter:
+    """Simple in-memory sliding-window rate limiter for webhook requests."""
+
+    def __init__(self, max_requests: int = 100, window_seconds: int = 60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._requests: dict[str, list[float]] = {}
+
+    def is_allowed(self, client_ip: str) -> bool:
+        now = time.time()
+        timestamps = self._requests.get(client_ip)
+        if timestamps is None:
+            timestamps = []
+            self._requests[client_ip] = timestamps
+        # Prune expired entries
+        cutoff = now - self.window_seconds
+        self._requests[client_ip] = timestamps = [
+            t for t in timestamps if t > cutoff
+        ]
+        if len(timestamps) >= self.max_requests:
+            return False
+        timestamps.append(now)
+        return True
+
+
+_webhook_rate_limiter = WebhookRateLimiter()
+
+
 def _validate_discord_id(value: str | None) -> bool:
     """Return True if value is a valid Discord snowflake (numeric, <=20 chars)."""
     if not value:
@@ -92,11 +128,11 @@ def _validate_discord_id(value: str | None) -> bool:
 
 # Feedback button view for order completion
 class FeedbackView(discord.ui.View):
-    def __init__(self, order_number: str, frontend_url: str):
+    def __init__(self, order_number: str):
         super().__init__(timeout=None)  # Persistent view
         self.order_number = order_number
         # Add link button to leave feedback on web app
-        feedback_url = f"{frontend_url}/lookup?order={order_number}"
+        feedback_url = f"{Config.FRONTEND_URL}/lookup?order={order_number}"
         self.add_item(discord.ui.Button(
             label="Leave Feedback",
             style=discord.ButtonStyle.primary,
@@ -111,7 +147,7 @@ async def handle_order_complete(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -119,8 +155,6 @@ async def handle_order_complete(request):
         customer_discord_id = data.get("customer_discord_id")
         service_name = data.get("service_name")
         discord_channel_id = data.get("discord_channel_id")
-        frontend_url = data.get("frontend_url", "http://localhost:3000")
-
         logger.info("[Webhook] Order completed: %s", order_number)
 
         # Send DM to customer with feedback button
@@ -150,7 +184,7 @@ async def handle_order_complete(request):
                     embed.set_footer(text="Your feedback helps us improve!")
 
                     # Create feedback button view
-                    view = FeedbackView(order_number, frontend_url)
+                    view = FeedbackView(order_number)
                     await customer.send(embed=embed, view=view)
                     logger.info("[Webhook] Sent completion DM with feedback button to customer %s", customer_discord_id)
             except discord.Forbidden:
@@ -189,7 +223,7 @@ async def handle_order_complete(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Order complete error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_order_created(request):
@@ -197,7 +231,7 @@ async def handle_order_created(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -259,7 +293,7 @@ async def handle_order_created(request):
 
     except Exception as e:
         logger.error("[Webhook] Error creating payment ticket: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_booster_payout(request):
@@ -267,7 +301,7 @@ async def handle_booster_payout(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -308,7 +342,7 @@ async def handle_booster_payout(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Booster payout error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_notification(request):
@@ -316,7 +350,7 @@ async def handle_notification(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -384,7 +418,7 @@ async def handle_notification(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Notification error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_new_application(request):
@@ -392,7 +426,7 @@ async def handle_new_application(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -463,7 +497,7 @@ async def handle_new_application(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] New application error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_application_result(request):
@@ -471,7 +505,7 @@ async def handle_application_result(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -605,7 +639,7 @@ async def handle_application_result(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Application result error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_new_advertiser_application(request):
@@ -613,7 +647,7 @@ async def handle_new_advertiser_application(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -683,7 +717,7 @@ async def handle_new_advertiser_application(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] New advertiser application error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_advertiser_application_result(request):
@@ -691,7 +725,7 @@ async def handle_advertiser_application_result(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -830,7 +864,7 @@ async def handle_advertiser_application_result(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Advertiser application result error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_new_review(request):
@@ -838,7 +872,7 @@ async def handle_new_review(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -909,7 +943,7 @@ async def handle_new_review(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] New review error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_screenshot_uploaded(request):
@@ -917,7 +951,7 @@ async def handle_screenshot_uploaded(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -987,7 +1021,7 @@ async def handle_screenshot_uploaded(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Screenshot upload error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_tracking_update(request):
@@ -995,7 +1029,7 @@ async def handle_tracking_update(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1055,7 +1089,7 @@ async def handle_tracking_update(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Tracking update error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_dispute_created(request):
@@ -1063,7 +1097,7 @@ async def handle_dispute_created(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1216,11 +1250,11 @@ async def handle_dispute_created(request):
             return web.json_response({"error": "Insufficient permissions"}, status=500)
         except discord.HTTPException as e:
             logger.error("[Webhook] Error creating dispute channel: %s", e)
-            return web.json_response({"error": str(e)}, status=500)
+            return web.json_response({"error": "Internal server error"}, status=500)
 
     except Exception as e:
         logger.error("[Webhook] Dispute creation error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_user_ban(request):
@@ -1228,7 +1262,7 @@ async def handle_user_ban(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1283,7 +1317,7 @@ async def handle_user_ban(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] User ban error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_user_kick(request):
@@ -1291,7 +1325,7 @@ async def handle_user_kick(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1331,7 +1365,7 @@ async def handle_user_kick(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] User kick error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_dispute_resolved(request):
@@ -1339,7 +1373,7 @@ async def handle_dispute_resolved(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1476,14 +1510,14 @@ async def handle_dispute_resolved(request):
 
     except Exception as e:
         logger.error("[Webhook] Dispute resolution error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_payment_initiated(request):
     """Handle payment initiation webhook from backend - sends DM to booster with payout details and verification code."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
-        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1532,14 +1566,14 @@ async def handle_payment_initiated(request):
 
     except Exception as e:
         logger.error("[Webhook] Payment initiated error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_payment_confirmed(request):
     """Handle payment confirmation webhook from backend - notifies booster of confirmed payment."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
-        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1586,14 +1620,14 @@ async def handle_payment_confirmed(request):
 
     except Exception as e:
         logger.error("[Webhook] Payment confirmed error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_payout_confirmed_admin(request):
     """Handle payout confirmation admin notification - notifies admin that booster confirmed receipt."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
-        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1635,14 +1669,14 @@ async def handle_payout_confirmed_admin(request):
 
     except Exception as e:
         logger.error("[Webhook] Payout confirmed admin error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_payment_stale(request):
     """Handle stale payment alert — remind booster and alert admin."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
-        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1709,14 +1743,14 @@ async def handle_payment_stale(request):
 
     except Exception as e:
         logger.error("[Webhook] Stale payment error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_payment_flagged(request):
     """Handle payment amount flagged by booster — notify admin."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
-        if not secrets.compare_digest(api_key, Config.BOT_API_KEY):
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1759,7 +1793,7 @@ async def handle_payment_flagged(request):
 
     except Exception as e:
         logger.error("[Webhook] Payment flagged error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_advertiser_payout(request):
@@ -1767,7 +1801,7 @@ async def handle_advertiser_payout(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1808,7 +1842,7 @@ async def handle_advertiser_payout(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Advertiser payout error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_advertiser_payment_confirmed(request):
@@ -1816,7 +1850,7 @@ async def handle_advertiser_payment_confirmed(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1863,7 +1897,7 @@ async def handle_advertiser_payment_confirmed(request):
 
     except Exception as e:
         logger.error("[Webhook] Advertiser payment confirmed error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_roll_winner(request):
@@ -1871,7 +1905,7 @@ async def handle_roll_winner(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -1969,7 +2003,7 @@ async def handle_roll_winner(request):
 
     except Exception as e:
         logger.error("[Webhook] Roll winner error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_sla_alert(request):
@@ -1977,7 +2011,7 @@ async def handle_sla_alert(request):
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -2051,10 +2085,10 @@ async def handle_sla_alert(request):
             except discord.HTTPException as e:
                 logger.error("[SLA] Failed to DM booster: %s", e)
 
-        # Post to admin channel (1319349196163383356)
-        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        # Post to admin SLA alert channel
+        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
         try:
-            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            channel = bot.get_channel(sla_channel_id)
             if channel:
                 embed = discord.Embed(
                     title=f"{emoji} {title}: {breach_type.capitalize()}",
@@ -2083,14 +2117,14 @@ async def handle_sla_alert(request):
 
     except Exception as e:
         logger.error("[Webhook] SLA alert error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_stuck_order(request):
     """Handle stuck order alert webhook - DM booster and post to admin channel."""
     try:
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -2120,11 +2154,11 @@ async def handle_stuck_order(request):
             embed.add_field(name="Booster", value=booster_name, inline=True)
 
         # Post to admin SLA alert channel
-        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
         try:
-            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            channel = bot.get_channel(sla_channel_id)
             if not channel:
-                channel = await bot.fetch_channel(SLA_ALERT_CHANNEL_ID)
+                channel = await bot.fetch_channel(sla_channel_id)
             if channel:
                 await channel.send(embed=embed)
         except discord.HTTPException as e:
@@ -2154,14 +2188,14 @@ async def handle_stuck_order(request):
 
     except Exception as e:
         logger.error("[Webhook] Stuck order alert error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_recovery_scan(request):
     """Handle recovery scan webhook - post summary to admin channel."""
     try:
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
@@ -2185,11 +2219,11 @@ async def handle_recovery_scan(request):
                 embed.add_field(name=status_name.replace("_", " ").title(), value=str(count), inline=True)
         embed.set_footer(text="Review flagged orders in the admin dashboard")
 
-        SLA_ALERT_CHANNEL_ID = 1319349196163383356
+        sla_channel_id = Config.SLA_ALERT_CHANNEL_ID
         try:
-            channel = bot.get_channel(SLA_ALERT_CHANNEL_ID)
+            channel = bot.get_channel(sla_channel_id)
             if not channel:
-                channel = await bot.fetch_channel(SLA_ALERT_CHANNEL_ID)
+                channel = await bot.fetch_channel(sla_channel_id)
             if channel:
                 await channel.send(embed=embed)
         except discord.HTTPException as e:
@@ -2199,21 +2233,20 @@ async def handle_recovery_scan(request):
 
     except Exception as e:
         logger.error("[Webhook] Recovery scan error: %s", e, exc_info=True)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
 
 
 async def handle_review_reminder(request):
     """Handle review reminder webhook — send follow-up DM to customer."""
     try:
         api_key = request.headers.get("X-Bot-Key")
-        if api_key != Config.BOT_API_KEY:
+        if not _verify_api_key(api_key):
             return web.json_response({"error": "Unauthorized"}, status=401)
 
         data = await request.json()
         customer_discord_id = data.get("customer_discord_id")
         order_number = data.get("order_number")
         service_name = data.get("service_name", "N/A")
-        frontend_url = data.get("frontend_url", "http://localhost:3000")
 
         if customer_discord_id:
             try:
@@ -2232,7 +2265,7 @@ async def handle_review_reminder(request):
                     )
                     embed.set_footer(text="This is a one-time reminder. No further messages will be sent about this order.")
 
-                    view = FeedbackView(order_number, frontend_url)
+                    view = FeedbackView(order_number)
                     await customer.send(embed=embed, view=view)
                     logger.info("[Webhook] Sent review reminder to customer %s for order %s", customer_discord_id, order_number)
             except ValueError:
@@ -2245,12 +2278,21 @@ async def handle_review_reminder(request):
         return web.json_response({"success": True})
     except Exception as e:
         logger.error("[Webhook] Review reminder error: %s", e)
-        return web.json_response({"error": str(e)}, status=500)
+        return web.json_response({"error": "Internal server error"}, status=500)
+
+
+@web.middleware
+async def rate_limit_middleware(request: web.Request, handler):
+    """Enforce per-IP rate limiting on all webhook requests."""
+    client_ip = request.remote or "unknown"
+    if not _webhook_rate_limiter.is_allowed(client_ip):
+        return web.json_response({"error": "Rate limit exceeded"}, status=429)
+    return await handler(request)
 
 
 async def start_webhook_server():
     """Start the webhook server."""
-    app = web.Application()
+    app = web.Application(middlewares=[rate_limit_middleware])
     app.router.add_post("/webhook/order-complete", handle_order_complete)
     app.router.add_post("/webhook/order-created", handle_order_created)
     app.router.add_post("/webhook/booster-payout", handle_booster_payout)
@@ -2281,6 +2323,8 @@ async def start_webhook_server():
 
     runner = web.AppRunner(app)
     await runner.setup()
+    # Binds to 0.0.0.0 intentionally: required for Docker inter-container networking.
+    # Access is restricted via BOT_API_KEY authentication on every handler.
     site = web.TCPSite(runner, "0.0.0.0", 8080)
     await site.start()
     logger.info("[Webhook] Server started on port 8080")
@@ -2362,6 +2406,8 @@ async def help_command(interaction: discord.Interaction):
 
 async def main():
     """Main entry point - starts both bot and webhook server."""
+    Config.validate()
+
     # Start webhook server
     await start_webhook_server()
 

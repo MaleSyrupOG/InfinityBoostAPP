@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
 import InfinityLoader from '../components/InfinityLoader'
+import { buildOAuthState } from '../utils/security'
 
 const affiliateSEO = (
   <SEO
@@ -92,6 +93,7 @@ function Affiliate() {
                     redirect_uri: import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`,
                     response_type: 'code',
                     scope: 'identify email',
+                    state: buildOAuthState('/affiliate'),
                   })
                   window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
                 }}

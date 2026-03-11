@@ -7,6 +7,7 @@ import { InstallPrompt } from './InstallPrompt'
 import { NotificationPrompt } from './NotificationPrompt'
 import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
+import { buildOAuthState } from '../utils/security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -36,6 +37,7 @@ function Layout() {
       redirect_uri: getDiscordRedirectUri(),
       response_type: 'code',
       scope: 'identify email',
+      state: buildOAuthState('/dashboard'),
     })
     window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
   }

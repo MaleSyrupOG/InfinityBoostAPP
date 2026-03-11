@@ -157,8 +157,10 @@ class TestCancelOrder:
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 
         assert resp.status_code == 200
-        data = resp.json()
-        assert data["verification_code"] == original_code
+        # verification_code is excluded from OrderResponse for security (not
+        # exposed to boosters).  Verify it persists in the DB instead.
+        await db_session.refresh(order)
+        assert order.verification_code == original_code
 
     async def test_transition_history_records_cancellation(
         self, db_session, customer_user, test_service, customer_client

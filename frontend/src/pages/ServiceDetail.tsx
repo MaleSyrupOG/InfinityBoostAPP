@@ -11,6 +11,7 @@ import CountdownTimer from '../components/CountdownTimer'
 import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
+import { buildOAuthState } from '../utils/security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -90,7 +91,7 @@ function ServiceDetail() {
         redirect_uri: getDiscordRedirectUri(),
         response_type: 'code',
         scope: 'identify email',
-        state: returnPath,
+        state: buildOAuthState(returnPath),
       })
       window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
       return

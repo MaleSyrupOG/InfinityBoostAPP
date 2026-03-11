@@ -52,7 +52,6 @@ logger = logging.getLogger("app")
 # Uptime tracking for health endpoint
 _start_time = time.monotonic()
 
-from app.database import init_db
 from app.routers import auth_router, services_router, orders_router, admin_router, bot_router, transactions_router, notifications_router
 from app.routers.games import router as games_router
 from app.routers.customer import router as customer_router
@@ -740,8 +739,11 @@ async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
     logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter())
 
-    # Startup
-    await init_db()
+    # Startup — verify DB connectivity without running create_all.
+    # Schema management is handled exclusively by Alembic migrations.
+    from app.database import engine as _db_engine
+    async with _db_engine.connect() as _conn:
+        await _conn.execute(text("SELECT 1"))
     logger.info("DB connected")
 
     # Recovery scan: identify orders in transitional states after startup
@@ -868,13 +870,16 @@ app = FastAPI(
 # Register global exception handlers (structured JSON error responses)
 register_exception_handlers(app)
 
-# Build allowed origins list
+# Build allowed origins list — localhost origins only in debug mode
 allowed_origins = [
-    settings.frontend_url,
     # Production domains
     "https://infinityboost.me",
     "https://www.infinityboost.me",
 ]
+
+# Include frontend_url if it is not a localhost origin, or if debug is on
+if settings.debug or "localhost" not in settings.frontend_url:
+    allowed_origins.append(settings.frontend_url)
 
 # Only allow localhost/ngrok origins in debug mode
 if settings.debug:
@@ -1016,22 +1021,30 @@ async def health_check(request: Request, detail: bool = Query(False)):
 
 @app.websocket("/ws/orders")
 async def websocket_orders(websocket: WebSocket, token: str | None = None):
-    """WebSocket endpoint for real-time order updates."""
-    user_id = None
+    """WebSocket endpoint for real-time order updates.
 
-    if token:
-        try:
-            payload = decode_token(token)
-            user_id = payload.get("sub")
-        except Exception:
-            pass
+    Requires a valid JWT token. Connections without a token or with an
+    invalid token are rejected with close code 4001.
+    """
+    if not token:
+        await websocket.close(code=4001)
+        return
+
+    try:
+        payload = decode_token(token)
+        user_id = payload.get("sub")
+    except Exception:
+        await websocket.close(code=4001)
+        return
+
+    if not user_id:
+        await websocket.close(code=4001)
+        return
 
     await manager.connect(websocket, user_id)
     try:
         while True:
-            # Keep connection alive, handle incoming messages if needed
             data = await websocket.receive_text()
-            # Could handle ping/pong or other messages here
     except WebSocketDisconnect:
         manager.disconnect(websocket, user_id)
 
