@@ -52,7 +52,7 @@ class OrderCreate(OrderBase):
 
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
-    affiliate_balance_amount: int | None = None  # Specific amount to use (optional, defaults to max available)
+    affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # Specific amount to use
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
 
     @field_validator('referral_code')
@@ -70,7 +70,7 @@ class AdminOrderCreate(OrderBase):
 
     service_id: UUID  # Required for admin orders (override Optional from OrderBase)
     customer_discord_id: str = Field(..., description="Customer's Discord ID (snowflake)")
-    total_gold: int = Field(..., ge=1, description="Total gold price set by admin")
+    total_gold: int = Field(..., ge=1, le=999_999_999, description="Total gold price set by admin")
     required_boosters: int = Field(default=1, ge=1, le=20)
     role_template_override: dict[str, int] | None = None
 

@@ -50,7 +50,7 @@ class InitiatePaymentRequest(BaseModel):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-UUID coercion in strict mode
 
     booster_id: UUID
-    amount: int
+    amount: int = Field(..., gt=0, le=999_999_999)
     notes: str | None = None
     order_ids: list[str] | None = None  # Optional list of order IDs this covers
 

@@ -47,17 +47,17 @@ class ServiceBase(BaseModel):
     category: ServiceCategory
     description: str = Field(..., max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
-    price_eu: int = Field(0, ge=0)
-    price_us: int = Field(0, ge=0)
-    price_kr: int = Field(0, ge=0)
-    price_tw: int = Field(0, ge=0)
+    price_eu: int = Field(0, ge=0, le=999_999_999)
+    price_us: int = Field(0, ge=0, le=999_999_999)
+    price_kr: int = Field(0, ge=0, le=999_999_999)
+    price_tw: int = Field(0, ge=0, le=999_999_999)
     is_active: bool = True
     image_url: str | None = Field(None, max_length=500)
     sort_order: int = Field(0, ge=0, le=9999)
-    estimated_minutes: int | None = Field(None, ge=1)
-    default_boosters_required: int = 1
+    estimated_minutes: int | None = Field(None, ge=1, le=43200)
+    default_boosters_required: int = Field(1, ge=1, le=20)
     role_template: dict | None = None
-    invitation_timeout_minutes: int | None = None
+    invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     game_id: UUID | None = None
 
     @field_validator('role_template')
@@ -81,17 +81,17 @@ class ServiceUpdate(BaseModel):
     category: ServiceCategory | None = None
     description: str | None = Field(None, max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
-    price_eu: int | None = Field(None, ge=0)
-    price_us: int | None = Field(None, ge=0)
-    price_kr: int | None = Field(None, ge=0)
-    price_tw: int | None = Field(None, ge=0)
+    price_eu: int | None = Field(None, ge=0, le=999_999_999)
+    price_us: int | None = Field(None, ge=0, le=999_999_999)
+    price_kr: int | None = Field(None, ge=0, le=999_999_999)
+    price_tw: int | None = Field(None, ge=0, le=999_999_999)
     is_active: bool | None = None
     image_url: str | None = Field(None, max_length=500)
     sort_order: int | None = Field(None, ge=0, le=9999)
-    estimated_minutes: int | None = Field(None, ge=1)
-    default_boosters_required: int | None = None
+    estimated_minutes: int | None = Field(None, ge=1, le=43200)
+    default_boosters_required: int | None = Field(None, ge=1, le=20)
     role_template: dict | None = None
-    invitation_timeout_minutes: int | None = None
+    invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     game_id: UUID | None = None
 
     @field_validator('role_template')

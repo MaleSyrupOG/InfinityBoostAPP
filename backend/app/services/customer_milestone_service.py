@@ -5,10 +5,14 @@ Milestones are based on lifetime completed order count thresholds.
 Each milestone can only be achieved once per customer.
 """
 
+import logging
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 from app.models.marketing import (
     CustomerMilestone,
@@ -82,7 +86,13 @@ async def check_and_award_milestones(
             achieved_at=_utc_now_naive(),
         )
         db.add(achievement)
-        await db.flush()
+        try:
+            await db.flush()
+        except IntegrityError:
+            # Concurrent request already awarded this milestone (uq_user_milestone)
+            await db.rollback()
+            logger.info("Milestone %s already awarded to user %s (concurrent)", milestone.value, user_id)
+            continue
 
         await log_audit_event(
             db=db,

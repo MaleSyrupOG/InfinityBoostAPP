@@ -60,8 +60,8 @@ async def list_services(
     game_id: UUID | None = None,
     active_only: bool = True,
     search: str | None = None,
-    price_min: int | None = None,
-    price_max: int | None = None,
+    price_min: int | None = Query(None, ge=0, le=999_999_999),
+    price_max: int | None = Query(None, ge=0, le=999_999_999),
     region: str | None = None,
     db: AsyncSession = Depends(get_db)
 ):

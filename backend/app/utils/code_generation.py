@@ -11,5 +11,5 @@ def generate_payment_code() -> str:
     """
     chars = string.ascii_uppercase + string.digits
     chars = chars.replace('O', '').replace('0', '').replace('I', '').replace('1', '').replace('L', '')
-    code = ''.join(secrets.choice(chars) for _ in range(6))
+    code = ''.join(secrets.choice(chars) for _ in range(8))
     return f"PAY-{code}"

@@ -88,9 +88,9 @@ async def update_user(
 
     _ADMIN_USER_ALLOWED_FIELDS = {
         "battle_tag", "email", "role", "is_available", "is_banned",
-        "ban_reason", "advertiser_tier", "email_order_updates",
+        "ban_reason", "email_order_updates",
         "email_marketing", "wow_roles",
-    }
+    }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         if field in _ADMIN_USER_ALLOWED_FIELDS:

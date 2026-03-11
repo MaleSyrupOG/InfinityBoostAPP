@@ -37,6 +37,16 @@ ALLOWED_STEP_TRANSITIONS: dict[BoostStep | None, list[BoostStep]] = {
     BoostStep.COMPLETED: [],
 }
 
+# Admin overrides: still restricted to safe transitions (no resurrecting cancelled orders)
+ALLOWED_OVERRIDE_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
+    OrderStatus.PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
+    OrderStatus.CONFIRMED: [OrderStatus.ROLLING, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED, OrderStatus.PENDING],
+    OrderStatus.ROLLING: [OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED],
+    OrderStatus.IN_PROGRESS: [OrderStatus.COMPLETED, OrderStatus.CANCELLED, OrderStatus.CONFIRMED],
+    OrderStatus.COMPLETED: [],  # Cannot undo a completed order
+    OrderStatus.CANCELLED: [],  # Cannot resurrect a cancelled order
+}
+
 
 def validate_status_transition(
     from_status: OrderStatus,
@@ -45,9 +55,17 @@ def validate_status_transition(
 ) -> None:
     """Raise HTTPException(400) if the status transition is invalid.
 
-    Admin overrides bypass validation entirely.
+    Admin overrides use a wider but still restricted set of allowed transitions.
+    COMPLETED and CANCELLED are terminal states even for admins.
     """
     if is_override:
+        allowed = ALLOWED_OVERRIDE_TRANSITIONS.get(from_status, [])
+        if to_status not in allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Override not allowed: {from_status.value} → {to_status.value}. "
+                       f"Terminal states (completed, cancelled) cannot be reversed.",
+            )
         return
 
     allowed = ALLOWED_STATUS_TRANSITIONS.get(from_status, [])
@@ -65,9 +83,20 @@ def validate_step_transition(
 ) -> None:
     """Raise HTTPException(400) if the step transition is invalid.
 
-    Admin overrides bypass validation entirely.
+    Admin overrides allow jumping to any later step (forward only).
     """
     if is_override:
+        # Allow forward jumps only (or same-to-same for idempotency)
+        step_order = [None, BoostStep.WAITING, BoostStep.PREPARING, BoostStep.IN_PROGRESS,
+                      BoostStep.FINAL_STAGE, BoostStep.WRAPPING_UP, BoostStep.WAITING_COMPLETION,
+                      BoostStep.COMPLETED]
+        from_idx = step_order.index(from_step) if from_step in step_order else 0
+        to_idx = step_order.index(to_step) if to_step in step_order else 0
+        if to_idx < from_idx:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Override step transition must go forward: {from_step} → {to_step.value}",
+            )
         return
 
     allowed = ALLOWED_STEP_TRANSITIONS.get(from_step, [])
