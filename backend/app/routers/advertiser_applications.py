@@ -146,8 +146,7 @@ async def check_application_status(
     if not application:
         return AdvertiserApplicationStatusCheck(
             has_applied=False,
-            can_reapply=not is_advertiser,
-            is_advertiser=is_advertiser
+            can_reapply=not is_advertiser
         )
 
     # Check if there's a pending/reviewing application
@@ -163,8 +162,7 @@ async def check_application_status(
         has_applied=True,
         status=application.status,
         applied_at=application.created_at,
-        can_reapply=can_reapply,
-        is_advertiser=is_advertiser
+        can_reapply=can_reapply
     )
 
 

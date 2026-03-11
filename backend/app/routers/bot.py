@@ -15,7 +15,7 @@ from app.middleware import rate_limit_bot
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.services.state_machine import execute_step_transition
+from app.services.state_machine import execute_step_transition, execute_status_transition
 from app.services.assembly_service import (
     AssemblyService,
     InvalidStateError,
@@ -33,6 +33,8 @@ from app.models.customer import OrderProgress
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
+from app.services.audit_service import log_order_event
+from app.models.audit import AuditAction
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -472,9 +474,16 @@ async def update_bot_order(
     old_booster_id = order.booster_id
 
     if data.status:
-        order.status = validate_enum(data.status.lower(), OrderStatus, "status")
-        if order.status == OrderStatus.COMPLETED:
-                order.completed_at = _utc_now_naive()
+        new_status = validate_enum(data.status.lower(), OrderStatus, "status")
+        if new_status != order.status:
+            await execute_status_transition(
+                db=db,
+                order=order,
+                new_status=new_status,
+                actor_type=ActorType.SYSTEM,
+                actor_id=None,
+                reason="Bot order update",
+            )
 
     booster_name = None
     if data.booster_discord_id:
@@ -511,7 +520,25 @@ async def update_bot_order(
         order.gold_paid = data.gold_paid
 
     if data.total_gold is not None:
-        order.total_gold = data.total_gold
+        gold_paid = order.gold_paid or 0
+        if data.total_gold < gold_paid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot lower total_gold ({data.total_gold}) below gold_paid ({gold_paid})",
+            )
+        if data.total_gold != order.total_gold:
+            old_total = order.total_gold
+            order.total_gold = data.total_gold
+            await log_order_event(
+                db=db,
+                action=AuditAction.ORDER_PRICE_SET,
+                order=order,
+                details={
+                    "old_total_gold": old_total,
+                    "new_total_gold": data.total_gold,
+                    "source": "bot_order_update",
+                },
+            )
 
     if data.discord_channel_id is not None:
         order.discord_channel_id = data.discord_channel_id
@@ -751,16 +778,43 @@ async def create_bot_transaction(
     # Track old status for notification
     old_status = order.status
 
-    # Update total_gold if provided (price negotiation)
+    # Update total_gold if provided (price negotiation) with strict validation
     if data.total_gold is not None:
-        order.total_gold = data.total_gold
+        gold_paid = order.gold_paid or 0
+        if data.total_gold < gold_paid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot set total_gold ({data.total_gold}) below gold_paid ({gold_paid})",
+            )
+        if data.total_gold != order.total_gold:
+            old_total = order.total_gold
+            order.total_gold = data.total_gold
+            await log_order_event(
+                db=db,
+                action=AuditAction.ORDER_PRICE_SET,
+                order=order,
+                details={
+                    "old_total_gold": old_total,
+                    "new_total_gold": data.total_gold,
+                    "source": "bot_transaction",
+                    "transaction_type": transaction_type.value,
+                    "confirmed_by_discord_id": data.confirmed_by_discord_id,
+                },
+            )
 
     # Only update order gold_paid for payment transactions
     if transaction_type == TransactionType.PAYMENT:
         order.gold_paid = (order.gold_paid or 0) + data.gold_amount
-        # If fully paid, confirm the order
+        # If fully paid, confirm the order via state machine
         if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            order.status = OrderStatus.CONFIRMED
+            await execute_status_transition(
+                db=db,
+                order=order,
+                new_status=OrderStatus.CONFIRMED,
+                actor_type=ActorType.SYSTEM,
+                actor_id=admin.id if admin else None,
+                reason="Auto-confirmed: fully paid via bot transaction",
+            )
     elif transaction_type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
     # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
@@ -1158,7 +1212,7 @@ async def bot_start_roll(
             service_name = service.name
 
     # Set roll end time and change status
-    order.status = OrderStatus.ROLLING
+    execute_status_transition(order, OrderStatus.ROLLING, actor_type=ActorType.SYSTEM)
     order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
@@ -1333,7 +1387,7 @@ async def bot_end_roll(
 
     if not all_rolls:
         # No rolls - revert to confirmed
-        order.status = OrderStatus.CONFIRMED
+        execute_status_transition(order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM)
         order.roll_ends_at = None
         await db.commit()
         return {
@@ -1366,10 +1420,10 @@ async def bot_end_roll(
     # Multi-booster orders enter assembly instead of starting immediately
     if order.required_boosters > 1:
         await AssemblyService().begin_assembly(db, order)
-        order.status = OrderStatus.CONFIRMED  # Stay confirmed until group assembled
+        execute_status_transition(order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM)  # Stay confirmed until group assembled
         # Do NOT set started_at -- order hasn't started yet
     else:
-        order.status = OrderStatus.IN_PROGRESS
+        execute_status_transition(order, OrderStatus.IN_PROGRESS, actor_type=ActorType.SYSTEM)
         order.started_at = _utc_now_naive()
 
     await db.commit()

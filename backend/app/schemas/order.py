@@ -6,7 +6,7 @@ from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
 from app.schemas.user import UserResponse
 from app.schemas.service import ServiceResponse
-from app.validation import sanitize_string, validate_wow_name, validate_dict_size
+from app.validation import sanitize_string, validate_wow_name, validate_dict_size, validate_discord_id
 
 
 class OrderBase(BaseModel):
@@ -112,6 +112,13 @@ class OrderUpdate(BaseModel):
     advertiser_id: UUID | None = None
     notes: str | None = None
     discord_channel_id: str | None = None
+
+    @field_validator('notes')
+    @classmethod
+    def validate_notes(cls, v):
+        if v is None:
+            return v
+        return sanitize_string(v, max_length=2000)
 
 
 class RejectPaymentRequest(BaseModel):
@@ -395,7 +402,7 @@ class InviteBoostersRequest(BaseModel):
     def validate_booster_ids(cls, v):
         if len(v) > 50:
             raise ValueError("Cannot invite more than 50 boosters at once")
-        return v
+        return [validate_discord_id(discord_id) for discord_id in v]
 
 
 class InviteBoostersResponse(BaseModel):

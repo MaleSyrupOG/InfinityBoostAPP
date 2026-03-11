@@ -824,8 +824,13 @@ async def check_service_capacity(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db)
 ):
-    """Check if a service has capacity available (public)."""
-    return await operations_service.check_service_capacity(db, service_id)
+    """Check if a service has capacity available (public).
+
+    Returns only availability boolean and reason — internal metrics are stripped
+    to prevent leaking capacity details to unauthenticated callers.
+    """
+    result = await operations_service.check_service_capacity(db, service_id)
+    return {"available": result["available"], "reason": result.get("reason")}
 
 
 @router.get("/capacity/booster/{booster_id}")

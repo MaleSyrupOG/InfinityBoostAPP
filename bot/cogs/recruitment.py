@@ -216,17 +216,19 @@ class APIClient:
 
 class InvitationButton(
     discord.ui.DynamicItem[discord.ui.Button],
-    template=r"invite:(?P<action>accept|decline):(?P<ob_id>[a-f0-9\-]+)",
+    template=r"invite:(?P<action>accept|decline):(?P<ob_id>[a-f0-9\-]+):(?P<uid>\d+)",
 ):
     """Accept / Decline button for booster invitation DMs.
 
     Uses the DynamicItem pattern so button callbacks survive bot restarts.
-    The custom_id encodes the action and OrderBooster UUID.
+    The custom_id encodes the action, OrderBooster UUID, and the target
+    booster's Discord user ID for identity verification.
     """
 
-    def __init__(self, action: str, order_booster_id: str) -> None:
+    def __init__(self, action: str, order_booster_id: str, target_user_id: str) -> None:
         self.action = action
         self.order_booster_id = order_booster_id
+        self.target_user_id = target_user_id
         if action == "accept":
             style = discord.ButtonStyle.success
             label = "Accept"
@@ -237,7 +239,7 @@ class InvitationButton(
             discord.ui.Button(
                 label=label,
                 style=style,
-                custom_id=f"invite:{action}:{order_booster_id}",
+                custom_id=f"invite:{action}:{order_booster_id}:{target_user_id}",
             )
         )
 
@@ -248,10 +250,17 @@ class InvitationButton(
         item: discord.ui.Button,
         match: re.Match,
     ):
-        return cls(match.group("action"), match.group("ob_id"))
+        return cls(match.group("action"), match.group("ob_id"), match.group("uid"))
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
+
+        # Verify the interacting user is the intended recipient
+        if str(interaction.user.id) != self.target_user_id:
+            await interaction.followup.send(
+                "This invitation is not for you.", ephemeral=True,
+            )
+            return
 
         cog: RecruitmentCog | None = interaction.client.get_cog("RecruitmentCog")
         if not cog:
@@ -442,10 +451,10 @@ class InvitationButton(
 class InvitationView(discord.ui.View):
     """View wrapping Accept + Decline DynamicItem buttons for DM delivery."""
 
-    def __init__(self, order_booster_id: str) -> None:
+    def __init__(self, order_booster_id: str, target_user_id: str) -> None:
         super().__init__(timeout=None)
-        self.add_item(InvitationButton("accept", order_booster_id))
-        self.add_item(InvitationButton("decline", order_booster_id))
+        self.add_item(InvitationButton("accept", order_booster_id, target_user_id))
+        self.add_item(InvitationButton("decline", order_booster_id, target_user_id))
 
 
 # ---------------------------------------------------------------------------
@@ -1196,7 +1205,7 @@ class RecruitmentCog(commands.Cog):
                 continue
 
             embed = _build_invite_embed(order_number, inv, order_context)
-            view = InvitationView(order_booster_id)
+            view = InvitationView(order_booster_id, booster_discord_id)
 
             try:
                 await booster_member.send(embed=embed, view=view)

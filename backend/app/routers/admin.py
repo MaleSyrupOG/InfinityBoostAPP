@@ -24,6 +24,7 @@ from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse, ExtendTimeoutRequest
+from app.middleware import rate_limit_admin_mutations
 from app.services.auth import get_admin_user
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -39,7 +40,11 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 
-router = APIRouter(prefix="/admin", tags=["Admin"])
+router = APIRouter(
+    prefix="/admin",
+    tags=["Admin"],
+    dependencies=[Depends(rate_limit_admin_mutations)],
+)
 
 
 @router.get("/stats")

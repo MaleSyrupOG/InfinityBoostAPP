@@ -4,6 +4,7 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 from config import Config
+from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -330,13 +331,18 @@ class AdminCog(commands.Cog):
     ):
         await interaction.response.defer()
 
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
         # Update order with booster
-        success = await self.api.update_order(order_number.upper(), {
+        success = await self.api.update_order(order_number, {
             "booster_discord_id": str(booster.id),
             "status": "in_progress" if order["status"] == "confirmed" else order["status"]
         })
@@ -355,7 +361,7 @@ class AdminCog(commands.Cog):
 
         # Update order with ticket channel ID
         if ticket_channel:
-            await self.api.update_order(order_number.upper(), {
+            await self.api.update_order(order_number, {
                 "discord_channel_id": str(ticket_channel.id)
             })
 
@@ -431,14 +437,18 @@ class AdminCog(commands.Cog):
         payment_method: str = "trade",
         total_gold: int = None
     ):
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.response.send_message("Order not found.", ephemeral=True)
             return
 
         # Create transaction record
         transaction_data = {
-            "order_number": order_number.upper(),
+            "order_number": order_number,
             "gold_amount": gold_amount,
             "paid_by_discord_id": order.get("customer_discord_id"),
             "character_received": character_received,
@@ -468,7 +478,7 @@ class AdminCog(commands.Cog):
             description=status_msg,
             color=discord.Color.green()
         )
-        embed.add_field(name="Order", value=order_number.upper(), inline=True)
+        embed.add_field(name="Order", value=order_number, inline=True)
         embed.add_field(name="Received", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Total Paid", value=f"{result['gold_paid']:,}g / {result['total_gold']:,}g", inline=True)
         embed.add_field(name="Received By", value=f"{character_received}-{realm_received}", inline=True)
@@ -487,7 +497,7 @@ class AdminCog(commands.Cog):
             if customer:
                 customer_embed = discord.Embed(
                     title="Payment Confirmed!",
-                    description=f"Your payment for order **{order_number.upper()}** has been confirmed.",
+                    description=f"Your payment for order **{order_number}** has been confirmed.",
                     color=discord.Color.green()
                 )
                 customer_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)
@@ -507,13 +517,17 @@ class AdminCog(commands.Cog):
         interaction: discord.Interaction,
         order_number: str
     ):
-        result = await self.api.get_transactions(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+        result = await self.api.get_transactions(order_number)
         if not result:
             await interaction.response.send_message("Order not found or no transactions.", ephemeral=True)
             return
 
         embed = discord.Embed(
-            title=f"Payment History: {order_number.upper()}",
+            title=f"Payment History: {order_number}",
             description=f"Total: {result['gold_paid']:,}g / {result['total_gold']:,}g",
             color=discord.Color.gold()
         )
@@ -588,12 +602,17 @@ class AdminCog(commands.Cog):
     ):
         await interaction.response.defer()
 
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        success = await self.api.update_order(order_number.upper(), {
+        success = await self.api.update_order(order_number, {
             "status": "cancelled",
             "notes": f"Cancelled: {reason}" if reason else "Cancelled"
         })
@@ -620,7 +639,7 @@ class AdminCog(commands.Cog):
                     # Send cancellation message to the ticket
                     cancel_embed = discord.Embed(
                         title="Order Cancelled",
-                        description=f"Order **{order_number.upper()}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
+                        description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
                         color=discord.Color.red()
                     )
                     if reason:
@@ -631,7 +650,7 @@ class AdminCog(commands.Cog):
                     import asyncio
                     await asyncio.sleep(60)
                     try:
-                        await ticket_channel.delete(reason=f"Order {order_number.upper()} cancelled")
+                        await ticket_channel.delete(reason=f"Order {order_number} cancelled")
                     except (discord.NotFound, discord.Forbidden):
                         pass
             except Exception as e:
@@ -686,7 +705,12 @@ class AdminCog(commands.Cog):
     ):
         await interaction.response.defer()
 
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
@@ -698,7 +722,7 @@ class AdminCog(commands.Cog):
             )
             return
 
-        success = await self.api.update_order(order_number.upper(), {
+        success = await self.api.update_order(order_number, {
             "status": "completed"
         })
 
@@ -708,7 +732,7 @@ class AdminCog(commands.Cog):
 
         embed = discord.Embed(
             title="Order Completed!",
-            description=f"Order **{order_number.upper()}** has been marked as completed.",
+            description=f"Order **{order_number}** has been marked as completed.",
             color=discord.Color.gold()
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -723,7 +747,7 @@ class AdminCog(commands.Cog):
             if customer:
                 customer_embed = discord.Embed(
                     title="Order Completed!",
-                    description=f"Your order **{order_number.upper()}** has been completed!",
+                    description=f"Your order **{order_number}** has been completed!",
                     color=discord.Color.gold()
                 )
                 customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -745,7 +769,7 @@ class AdminCog(commands.Cog):
                 if ticket_channel:
                     completion_embed = discord.Embed(
                         title="Order Completed!",
-                        description=f"Order **{order_number.upper()}** has been completed successfully.\n\nThis ticket will be deleted in 60 seconds.",
+                        description=f"Order **{order_number}** has been completed successfully.\n\nThis ticket will be deleted in 60 seconds.",
                         color=discord.Color.gold()
                     )
                     completion_embed.set_footer(text="Thank you for using Infinity Boost!")
@@ -754,7 +778,7 @@ class AdminCog(commands.Cog):
                     import asyncio
                     await asyncio.sleep(60)
                     try:
-                        await ticket_channel.delete(reason=f"Order {order_number.upper()} completed")
+                        await ticket_channel.delete(reason=f"Order {order_number} completed")
                     except (discord.NotFound, discord.Forbidden):
                         pass
             except Exception as e:
@@ -774,7 +798,11 @@ class AdminCog(commands.Cog):
         gold_amount: int
     ):
         """Set the price for a custom order after negotiation."""
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.response.send_message("Order not found.", ephemeral=True)
             return
@@ -787,7 +815,7 @@ class AdminCog(commands.Cog):
             return
 
         # Update order with new price
-        success = await self.api.update_order(order_number.upper(), {
+        success = await self.api.update_order(order_number, {
             "total_gold": gold_amount
         })
 
@@ -797,7 +825,7 @@ class AdminCog(commands.Cog):
 
         embed = discord.Embed(
             title="Price Set",
-            description=f"Price for order **{order_number.upper()}** has been set.",
+            description=f"Price for order **{order_number}** has been set.",
             color=discord.Color.green()
         )
         embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -842,7 +870,7 @@ class AdminCog(commands.Cog):
             if customer:
                 customer_embed = discord.Embed(
                     title="Price Set for Your Order!",
-                    description=f"The price for order **{order_number.upper()}** has been confirmed.",
+                    description=f"The price for order **{order_number}** has been confirmed.",
                     color=discord.Color.gold()
                 )
                 customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -875,7 +903,11 @@ class AdminCog(commands.Cog):
         booster_character: str,
         booster_realm: str
     ):
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.response.send_message("Order not found.", ephemeral=True)
             return
@@ -889,13 +921,13 @@ class AdminCog(commands.Cog):
 
         # Create payout transaction record
         transaction_data = {
-            "order_number": order_number.upper(),
+            "order_number": order_number,
             "gold_amount": gold_amount,
             "type": "payout",
             "character_received": booster_character,
             "realm_received": booster_realm,
             "confirmed_by_discord_id": str(interaction.user.id),
-            "notes": f"Payout to booster for order {order_number.upper()}"
+            "notes": f"Payout to booster for order {order_number}"
         }
 
         result = await self.api.create_transaction(transaction_data)
@@ -905,7 +937,7 @@ class AdminCog(commands.Cog):
 
         embed = discord.Embed(
             title="Booster Payout Recorded",
-            description=f"Payout recorded for order **{order_number.upper()}**",
+            description=f"Payout recorded for order **{order_number}**",
             color=discord.Color.green()
         )
         embed.add_field(name="Amount Paid", value=f"{gold_amount:,}g", inline=True)
@@ -921,7 +953,7 @@ class AdminCog(commands.Cog):
             if booster:
                 booster_embed = discord.Embed(
                     title="Payout Received!",
-                    description=f"You've been paid for order **{order_number.upper()}**",
+                    description=f"You've been paid for order **{order_number}**",
                     color=discord.Color.gold()
                 )
                 booster_embed.add_field(name="Amount", value=f"{gold_amount:,}g", inline=True)

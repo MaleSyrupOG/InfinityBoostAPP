@@ -132,10 +132,15 @@ class MarketingService:
         return bundle
 
     async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
-        """Record a bundle purchase (increment counter)."""
+        """Record a bundle purchase with atomic counter increment."""
+        from sqlalchemy import update as sa_update
         bundle = await self.get_bundle_by_id(db, bundle_id)
         if bundle and bundle.is_available():
-            bundle.times_purchased += 1
+            await db.execute(
+                sa_update(Bundle).where(Bundle.id == bundle_id).values(
+                    times_purchased=Bundle.times_purchased + 1
+                )
+            )
             await db.commit()
             return True
         return False
@@ -413,11 +418,18 @@ class MarketingService:
         return sale
 
     async def use_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> bool:
-        """Record usage of a flash sale."""
-        result = await db.execute(select(FlashSale).where(FlashSale.id == sale_id))
+        """Record usage of a flash sale with atomic counter increment."""
+        from sqlalchemy import update as sa_update
+        result = await db.execute(
+            select(FlashSale).where(FlashSale.id == sale_id).with_for_update()
+        )
         sale = result.scalar_one_or_none()
         if sale and sale.is_available():
-            sale.times_used += 1
+            await db.execute(
+                sa_update(FlashSale).where(FlashSale.id == sale_id).values(
+                    times_used=FlashSale.times_used + 1
+                )
+            )
             await db.commit()
             return True
         return False

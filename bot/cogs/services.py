@@ -11,6 +11,21 @@ logger = logging.getLogger(__name__)
 class ServicesCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        # Backend uses uppercase enum values
+        self.category_emojis = {
+            "MYTHIC_PLUS": "\U0001f511",
+            "RAID": "\u2694\ufe0f",
+            "PVP": "\U0001f3c6",
+            "LEVELING": "\U0001f4c8",
+            "BUNDLES": "\U0001f4e6",
+        }
+        self.category_names = {
+            "MYTHIC_PLUS": "Mythic+ Dungeons",
+            "RAID": "Raid Boosts",
+            "PVP": "PvP Services",
+            "LEVELING": "Leveling",
+            "BUNDLES": "Bundles & Deals",
+        }
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
@@ -20,21 +35,6 @@ class ServicesCog(commands.Cog):
             )
         else:
             raise error
-        # Backend uses uppercase enum values
-        self.category_emojis = {
-            "MYTHIC_PLUS": "🔑",
-            "RAID": "⚔️",
-            "PVP": "🏆",
-            "LEVELING": "📈",
-            "BUNDLES": "📦",
-        }
-        self.category_names = {
-            "MYTHIC_PLUS": "Mythic+ Dungeons",
-            "RAID": "Raid Boosts",
-            "PVP": "PvP Services",
-            "LEVELING": "Leveling",
-            "BUNDLES": "Bundles & Deals",
-        }
 
     async def fetch_games(self) -> list:
         """Fetch active games from the API."""

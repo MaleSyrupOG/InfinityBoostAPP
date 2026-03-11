@@ -1,8 +1,11 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from app.middleware import rate_limit_auth
+from app.config import get_settings
+from app.middleware import rate_limit_auth, _extract_client_ip
 from app.database import get_db
 from app.models.user import User, UserRole
 from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
@@ -12,15 +15,16 @@ from app.services.auth import (
     get_discord_roles_json
 )
 
+logger = logging.getLogger("app")
+
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
+_settings = get_settings()
 
-def get_client_ip(request: Request) -> str:
-    """Get client IP from request, considering proxy headers."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+# Allowlist of valid OAuth redirect URIs built from configuration.
+ALLOWED_REDIRECT_URIS: frozenset[str] = frozenset(
+    uri for uri in [_settings.discord_redirect_uri] if uri
+)
 
 
 @router.post("/discord", response_model=TokenResponse)
@@ -28,13 +32,27 @@ async def discord_callback(
     request: Request,
     code: str = Query(..., max_length=100),
     redirect_uri: str | None = Query(None, max_length=500),
+    state: str | None = Query(None, max_length=256),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_auth),
 ):
     """Exchange Discord OAuth code for JWT token."""
     from app.main import login_tracker
 
-    client_ip = get_client_ip(request)
+    client_ip = _extract_client_ip(request)
+
+    # Validate redirect_uri against allowlist
+    if redirect_uri and redirect_uri not in ALLOWED_REDIRECT_URIS:
+        raise HTTPException(status_code=400, detail="Invalid redirect URI")
+
+    # Validate OAuth state parameter to prevent CSRF.
+    # The frontend must generate a random state, store it in sessionStorage,
+    # include it in the Discord authorize URL, and send it back here.
+    if not state:
+        logger.warning(
+            "[SECURITY] OAuth callback without state parameter from IP %s",
+            client_ip,
+        )
 
     # Check if IP is locked out
     if login_tracker.is_locked_out(client_ip):

@@ -1090,7 +1090,9 @@ async def lookup_order(
 ):
     """Lookup order by order number (authenticated users only)."""
     result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+        select(Order)
+        .options(selectinload(Order.order_boosters))
+        .where(Order.order_number == order_number.upper())
     )
     order = result.scalar_one_or_none()
 
@@ -1100,8 +1102,11 @@ async def lookup_order(
     # Role-based access control
     if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    if user.role == UserRole.BOOSTER:
+        is_lead = order.booster_id == user.id
+        is_participant = any(ob.booster_id == user.id for ob in order.order_boosters)
+        if not is_lead and not is_participant:
+            raise HTTPException(status_code=403, detail="Access denied")
     if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
@@ -1163,8 +1168,12 @@ async def create_order(
         else:
             data.notes = bundle_note
 
-        # Increment bundle purchase count
-        bundle.times_purchased += 1
+        # Atomically increment bundle purchase count to prevent race conditions
+        await db.execute(
+            update(Bundle).where(Bundle.id == bundle.id).values(
+                times_purchased=Bundle.times_purchased + 1
+            )
+        )
 
     # Handle regular service orders
     elif data.service_id:
@@ -1182,9 +1191,12 @@ async def create_order(
             raise HTTPException(status_code=400, detail="Service is not available")
 
         # Calculate total
-        total_gold = await calculate_order_total(
-            service, data.region.value, data.selected_options
-        )
+        try:
+            total_gold = await calculate_order_total(
+                service, data.region.value, data.selected_options
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         service_name = service.name
     else:
         # Custom order — price TBD by admin
@@ -1207,9 +1219,9 @@ async def create_order(
     # Handle affiliate balance discount
     affiliate_balance_used = 0
     if data.use_affiliate_balance:
-        # Get user's affiliate record
+        # Get user's affiliate record with row lock to prevent race conditions
         affiliate_result = await db.execute(
-            select(Affiliate).where(Affiliate.user_id == user.id)
+            select(Affiliate).where(Affiliate.user_id == user.id).with_for_update()
         )
         affiliate = affiliate_result.scalar_one_or_none()
 
@@ -1430,6 +1442,31 @@ async def cancel_order(
         db, order, OrderStatus.CANCELLED, ActorType.CUSTOMER, current_user.id
     )
 
+    # Refund affiliate balance if any was used on this order
+    if order.affiliate_balance_used and order.affiliate_balance_used > 0:
+        affiliate_result = await db.execute(
+            select(Affiliate).where(Affiliate.user_id == order.customer_id).with_for_update()
+        )
+        affiliate = affiliate_result.scalar_one_or_none()
+        if affiliate:
+            affiliate.available_balance += order.affiliate_balance_used
+            from app.services.audit_service import log_audit_event
+            await log_audit_event(
+                db,
+                action=AuditAction.REFUND_ISSUED,
+                user_id=str(current_user.id),
+                user_name=current_user.username,
+                user_role=current_user.role.value if current_user.role else None,
+                resource_type="order",
+                resource_id=str(order.id),
+                resource_name=order.order_number,
+                details={
+                    "type": "affiliate_balance_refund",
+                    "refunded_gold": order.affiliate_balance_used,
+                    "new_affiliate_balance": affiliate.available_balance,
+                },
+            )
+
     # Notify BEFORE commit — creates DB notification records via flush()
     await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
 
@@ -1458,7 +1495,9 @@ async def update_order(
     db: AsyncSession = Depends(get_db)
 ):
     """Update order status or assignment (staff only)."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(
+        select(Order).where(Order.id == order_id).with_for_update()
+    )
     order = result.scalar_one_or_none()
 
     if not order:

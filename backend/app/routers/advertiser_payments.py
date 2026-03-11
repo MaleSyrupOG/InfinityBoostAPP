@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
 from app.models.user import User, UserRole
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
@@ -25,7 +26,11 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 
-router = APIRouter(prefix="/advertiser-payments", tags=["Advertiser Payments"])
+router = APIRouter(
+    prefix="/advertiser-payments",
+    tags=["Advertiser Payments"],
+    dependencies=[Depends(rate_limit_payment_mutations)],
+)
 
 
 # === Schemas ===

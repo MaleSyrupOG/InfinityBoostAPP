@@ -261,7 +261,7 @@ async def delete_game_image(
     if game.image_url and game.image_url.startswith("/uploads/"):
         filename = game.image_url.split("/")[-1]
         filepath = UPLOAD_DIR / filename
-        if filepath.exists():
+        if filepath.resolve().is_relative_to(UPLOAD_DIR.resolve()) and filepath.exists():
             filepath.unlink()
 
     game.image_url = None

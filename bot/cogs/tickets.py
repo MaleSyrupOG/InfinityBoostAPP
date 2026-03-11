@@ -4,6 +4,7 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from config import Config
+from validation import validate_order_number
 import asyncio
 import random
 
@@ -1442,7 +1443,12 @@ class BoosterCog(commands.Cog):
         """Update the tracking step for an order."""
         await interaction.response.defer(ephemeral=True)
 
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
@@ -1463,7 +1469,7 @@ class BoosterCog(commands.Cog):
         # Update tracking via API
         try:
             async with self.bot.api_client.session.patch(
-                f"/bot/orders/{order_number.upper()}/tracking",
+                f"/bot/orders/{order_number}/tracking",
                 json={"step": step.value},
             ) as resp:
                 if resp.status != 200:
@@ -1498,7 +1504,7 @@ class BoosterCog(commands.Cog):
                         description=f"Order status has been updated!",
                         color=discord.Color.blue()
                     )
-                    track_embed.add_field(name="Order", value=order_number.upper(), inline=True)
+                    track_embed.add_field(name="Order", value=order_number, inline=True)
                     track_embed.add_field(name="Current Step", value=step_display, inline=True)
                     track_embed.set_footer(text=f"Updated by {interaction.user.display_name}")
                     await ticket_channel.send(embed=track_embed)
@@ -1506,7 +1512,7 @@ class BoosterCog(commands.Cog):
                 logger.error("Error sending to ticket channel: %s", e)
 
         await interaction.followup.send(
-            f"✅ Tracking updated for order **{order_number.upper()}**\n"
+            f"✅ Tracking updated for order **{order_number}**\n"
             f"Current step: **{step_display}**",
             ephemeral=True
         )
@@ -1529,7 +1535,12 @@ class BoosterCog(commands.Cog):
         """Post a progress update for an order."""
         await interaction.response.defer(ephemeral=True)
 
-        order = await self.api.get_order(order_number.upper())
+        order_number = validate_order_number(order_number)
+        if not order_number:
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            return
+
+        order = await self.api.get_order(order_number)
         if not order:
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
@@ -1551,7 +1562,7 @@ class BoosterCog(commands.Cog):
         # Post progress via API
         try:
             async with self.bot.api_client.session.post(
-                f"/bot/orders/{order_number.upper()}/progress",
+                f"/bot/orders/{order_number}/progress",
                 json={
                     "booster_discord_id": str(interaction.user.id),
                     "message": message,
@@ -1576,7 +1587,7 @@ class BoosterCog(commands.Cog):
                         description=message,
                         color=discord.Color.blue()
                     )
-                    progress_embed.add_field(name="Order", value=order_number.upper(), inline=True)
+                    progress_embed.add_field(name="Order", value=order_number, inline=True)
                     if percent is not None:
                         progress_bar = "█" * (percent // 10) + "░" * (10 - percent // 10)
                         progress_embed.add_field(name="Progress", value=f"{progress_bar} {percent}%", inline=True)
@@ -1591,7 +1602,7 @@ class BoosterCog(commands.Cog):
             if customer:
                 dm_embed = discord.Embed(
                     title="📊 Order Progress Update",
-                    description=f"Your order **{order_number.upper()}** has a new update!",
+                    description=f"Your order **{order_number}** has a new update!",
                     color=discord.Color.blue()
                 )
                 dm_embed.add_field(name="Update", value=message, inline=False)
@@ -1603,7 +1614,7 @@ class BoosterCog(commands.Cog):
         except Exception:
             pass
 
-        await interaction.followup.send(f"Progress update posted for order {order_number.upper()}!", ephemeral=True)
+        await interaction.followup.send(f"Progress update posted for order {order_number}!", ephemeral=True)
 
     @booster_group.command(name="earnings", description="View your earnings statistics")
     @app_commands.checks.cooldown(2, 15.0)

@@ -110,6 +110,11 @@ class WebhookRateLimiter:
         self._requests[client_ip] = timestamps = [
             t for t in timestamps if t > cutoff
         ]
+        if not timestamps:
+            del self._requests[client_ip]
+            # Empty after pruning — allow the request and re-insert
+            self._requests[client_ip] = [now]
+            return True
         if len(timestamps) >= self.max_requests:
             return False
         timestamps.append(now)

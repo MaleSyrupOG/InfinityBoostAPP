@@ -41,7 +41,6 @@ export interface BoosterApplicationStatusCheck {
   status: 'pending' | 'reviewing' | 'approved' | 'rejected' | null
   applied_at: string | null
   can_reapply: boolean
-  is_booster: boolean
 }
 
 export interface BoosterApplicationReview {
@@ -115,7 +114,6 @@ export interface AdvertiserApplicationStatusCheck {
   status: 'pending' | 'reviewing' | 'approved' | 'rejected' | null
   applied_at: string | null
   can_reapply: boolean
-  is_advertiser: boolean
 }
 
 export interface AdvertiserApplicationReview {

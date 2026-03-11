@@ -697,7 +697,7 @@ async def delete_bundle_image(
     if bundle.image_url and bundle.image_url.startswith("/uploads/"):
         filename = bundle.image_url.split("/")[-1]
         filepath = BUNDLE_UPLOAD_DIR / filename
-        if filepath.exists():
+        if filepath.resolve().is_relative_to(BUNDLE_UPLOAD_DIR.resolve()) and filepath.exists():
             filepath.unlink()
 
     bundle.image_url = None

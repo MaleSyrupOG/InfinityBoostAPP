@@ -5,6 +5,7 @@ from discord.ext import commands
 from discord import app_commands
 from datetime import datetime
 from config import Config
+from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
 
@@ -436,7 +437,13 @@ class OrdersCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
 
         if order_number:
-            order = await self.api.get_order(order_number.upper())
+            order_number = validate_order_number(order_number)
+            if not order_number:
+                await interaction.followup.send(
+                    "Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True,
+                )
+                return
+            order = await self.api.get_order(order_number)
             if not order:
                 await interaction.followup.send("Order not found.", ephemeral=True)
                 return

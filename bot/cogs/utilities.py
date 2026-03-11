@@ -136,6 +136,14 @@ class UtilitiesCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot = bot
+        self.api = APIClient(bot)
+        self.audit_logger = AuditLogger(bot)
+        self.order_status_message_id = None
+
+        # Start background tasks
+        self.update_order_status_channel.start()
+        self.check_inactive_tickets.start()
+        self.check_payment_deadlines.start()
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
@@ -145,14 +153,6 @@ class UtilitiesCog(commands.Cog):
             )
         else:
             raise error
-        self.api = APIClient(bot)
-        self.audit_logger = AuditLogger(bot)
-        self.order_status_message_id = None
-
-        # Start background tasks
-        self.update_order_status_channel.start()
-        self.check_inactive_tickets.start()
-        self.check_payment_deadlines.start()
 
     def cog_unload(self):
         self.update_order_status_channel.cancel()

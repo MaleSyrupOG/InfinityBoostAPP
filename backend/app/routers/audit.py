@@ -1,9 +1,11 @@
 """API endpoints for audit logs and webhooks management."""
 
 import logging
+import re
+from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, ConfigDict, HttpUrl
+from pydantic import BaseModel, ConfigDict, HttpUrl, field_validator
 from typing import Optional
 from datetime import datetime, timezone
 from uuid import UUID
@@ -41,6 +43,60 @@ class AuditLogResponse(BaseModel):
     created_at: datetime
 
 
+# Patterns that indicate internal/private hostnames or IP addresses.
+# Used by WebhookCreate and WebhookUpdate to prevent SSRF.
+_PRIVATE_IP_PATTERNS = [
+    re.compile(r"^127\."),               # 127.0.0.0/8 loopback
+    re.compile(r"^10\."),                # 10.0.0.0/8 private
+    re.compile(r"^172\.(1[6-9]|2\d|3[01])\."),  # 172.16.0.0/12 private
+    re.compile(r"^192\.168\."),          # 192.168.0.0/16 private
+    re.compile(r"^169\.254\."),          # 169.254.0.0/16 link-local
+    re.compile(r"^0\."),                 # 0.0.0.0/8
+    re.compile(r"^\[?::1\]?$"),          # IPv6 loopback
+    re.compile(r"^\[?fe80:"),            # IPv6 link-local
+    re.compile(r"^\[?fc"),               # IPv6 unique-local (fc00::/7)
+    re.compile(r"^\[?fd"),               # IPv6 unique-local (fc00::/7)
+]
+_BLOCKED_HOSTNAMES = frozenset({
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata.internal",
+})
+_BLOCKED_HOSTNAME_SUFFIXES = (
+    ".internal",
+    ".local",
+    ".localhost",
+)
+
+
+def _validate_webhook_url(url: str) -> str:
+    """Validate a webhook URL is HTTPS and does not point to internal addresses."""
+    parsed = urlparse(url)
+
+    if parsed.scheme != "https":
+        raise ValueError("Webhook URL must use HTTPS")
+
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise ValueError("Webhook URL must contain a valid hostname")
+
+    # Block known internal hostnames
+    if hostname in _BLOCKED_HOSTNAMES:
+        raise ValueError("Webhook URL must not point to internal hosts")
+
+    # Block internal hostname suffixes
+    if any(hostname.endswith(suffix) for suffix in _BLOCKED_HOSTNAME_SUFFIXES):
+        raise ValueError("Webhook URL must not point to internal hosts")
+
+    # Block private/loopback IP addresses embedded in the hostname
+    for pattern in _PRIVATE_IP_PATTERNS:
+        if pattern.search(hostname):
+            raise ValueError("Webhook URL must not point to private or loopback IP addresses")
+
+    return url
+
+
 class WebhookCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -49,6 +105,11 @@ class WebhookCreate(BaseModel):
     events: list[str]
     secret: Optional[str] = None
     description: Optional[str] = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_url_not_internal(cls, v: str) -> str:
+        return _validate_webhook_url(v)
 
 
 class WebhookUpdate(BaseModel):
@@ -60,6 +121,13 @@ class WebhookUpdate(BaseModel):
     secret: Optional[str] = None
     description: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("url")
+    @classmethod
+    def validate_url_not_internal(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        return _validate_webhook_url(v)
 
 
 class WebhookResponse(BaseModel):

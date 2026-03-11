@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
-from app.services.auth import get_current_user, get_advertiser_or_admin
+from app.services.auth import get_advertiser_or_admin
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.service import Service
@@ -485,7 +485,7 @@ async def get_my_earnings(
 
 @router.get("/tier", response_model=TierProgressResponse)
 async def get_tier_progress(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Get current tier, progress toward next tier, and tier benefits."""
@@ -587,7 +587,7 @@ async def get_tier_progress(
 async def get_tier_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=50),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_advertiser_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Get tier change history for the current advertiser."""

@@ -148,8 +148,7 @@ async def check_application_status(
     if not application:
         return BoosterApplicationStatusCheck(
             has_applied=False,
-            can_reapply=not is_booster,
-            is_booster=is_booster
+            can_reapply=not is_booster
         )
 
     # Check if there's a pending/reviewing application
@@ -165,8 +164,7 @@ async def check_application_status(
         has_applied=True,
         status=application.status,
         applied_at=application.created_at,
-        can_reapply=can_reapply,
-        is_booster=is_booster
+        can_reapply=can_reapply
     )
 
 

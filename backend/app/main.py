@@ -20,7 +20,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.logging_config import setup_logging
 from app.errors import register_exception_handlers
-from app.middleware import BoundedRateLimiter, BoundedLoginTracker
+from app.middleware import BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip
 
 settings = get_settings()
 
@@ -174,8 +174,16 @@ _INTERNAL_HOSTS = frozenset({"localhost", "127.0.0.1", "backend", "0.0.0.0"})
 
 class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # Check X-Forwarded-Proto header (set by reverse proxy like nginx)
-        forwarded_proto = request.headers.get("X-Forwarded-Proto", "http")
+        from app.middleware import _is_trusted_proxy
+
+        # Only trust X-Forwarded-Proto when the direct peer is a known proxy.
+        # External clients can set this header to spoof the protocol, so we
+        # fall back to the connection scheme when the peer is untrusted.
+        peer_ip = request.client.host if request.client else "unknown"
+        if _is_trusted_proxy(peer_ip):
+            forwarded_proto = request.headers.get("X-Forwarded-Proto", "http")
+        else:
+            forwarded_proto = request.url.scheme
 
         # Only enforce in production (when not debug mode and not localhost)
         settings = get_settings()
@@ -191,11 +199,8 @@ class HTTPSRedirectMiddleware(BaseHTTPMiddleware):
 # Request logging/auditing middleware
 class AuditLogMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # Get client info
-        client_ip = request.client.host if request.client else "unknown"
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            client_ip = forwarded.split(",")[0].strip()
+        # Get client info (only trust X-Forwarded-For from known proxies)
+        client_ip = _extract_client_ip(request)
 
         # Get user from Authorization header (if present)
         user_id = "anonymous"
@@ -1025,13 +1030,14 @@ async def websocket_orders(websocket: WebSocket):
 
     Authentication flow: the client connects, then sends a JSON message
     ``{"type": "auth", "token": "<JWT>"}`` as the first frame.  The
-    server validates the token and either keeps the connection or closes
-    it with code 4001.  This avoids exposing the JWT in the URL (which
-    would be logged by proxies, Cloudflare, and browser history).
+    server validates the token, queries the DB to verify the user exists
+    and is not banned, and either accepts the connection or closes it
+    with code 4001 (auth failure) or 4003 (banned).  ``accept()`` is
+    called only after successful authentication so that unauthenticated
+    clients never receive WebSocket frames.
     """
-    await websocket.accept()
-
-    # Wait for the auth message (first frame)
+    # Wait for the auth message BEFORE accepting the connection.
+    # WebSocket protocol allows receiving the initial frame before accept.
     import json as _json
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
@@ -1055,6 +1061,30 @@ async def websocket_orders(websocket: WebSocket):
     if not user_id:
         await websocket.close(code=4001)
         return
+
+    # Query DB to verify user exists and is not banned
+    from app.database import async_session
+    from app.models.user import User
+    try:
+        async with async_session() as session:
+            result = await session.execute(
+                select(User).where(User.id == user_id)
+            )
+            user = result.scalar_one_or_none()
+    except Exception:
+        await websocket.close(code=4001)
+        return
+
+    if user is None:
+        await websocket.close(code=4001)
+        return
+
+    if getattr(user, "is_banned", False):
+        await websocket.close(code=4003)
+        return
+
+    # Authentication and authorization passed — accept the connection
+    await websocket.accept()
 
     await manager.connect(websocket, user_id)
     try:

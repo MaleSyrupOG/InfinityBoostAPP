@@ -53,16 +53,33 @@ async def calculate_order_total(
                 for choice in choices:
                     if choice.get("value") == opt_value:
                         modifier = choice.get("price_modifier", 1.0)
+                        if modifier <= 0:
+                            raise ValueError(
+                                f"Invalid price modifier {modifier} for option '{option.name}': must be positive"
+                            )
                         total = int(total * modifier)
                         break
 
             elif option.option_type.value == "number" and option.price_per_unit:
-                # Add price per unit
-                total += int(opt_value) * option.price_per_unit
+                # Validate number is within allowed bounds
+                num_value = int(opt_value)
+                if option.min_value is not None and num_value < option.min_value:
+                    raise ValueError(
+                        f"Value {num_value} for option '{option.name}' is below minimum {option.min_value}"
+                    )
+                if option.max_value is not None and num_value > option.max_value:
+                    raise ValueError(
+                        f"Value {num_value} for option '{option.name}' exceeds maximum {option.max_value}"
+                    )
+                total += num_value * option.price_per_unit
 
             elif option.option_type.value == "boolean" and opt_value and option.boolean_price:
                 # Add boolean addon price
                 total += option.boolean_price
+
+    # Ensure total never goes negative (e.g. from misconfigured modifiers)
+    if total < 0:
+        raise ValueError(f"Calculated order total is negative ({total}): check service pricing configuration")
 
     return total
 

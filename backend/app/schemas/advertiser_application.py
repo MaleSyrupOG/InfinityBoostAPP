@@ -134,4 +134,3 @@ class AdvertiserApplicationStatusCheck(BaseModel):
     status: AdvertiserApplicationStatus | None = None
     applied_at: datetime | None = None
     can_reapply: bool = True
-    is_advertiser: bool = False

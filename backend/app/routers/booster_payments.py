@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user
 from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
@@ -27,7 +28,11 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 
-router = APIRouter(prefix="/booster-payments", tags=["Booster Payments"])
+router = APIRouter(
+    prefix="/booster-payments",
+    tags=["Booster Payments"],
+    dependencies=[Depends(rate_limit_payment_mutations)],
+)
 
 
 def _verify_bot_key(request: Request):
