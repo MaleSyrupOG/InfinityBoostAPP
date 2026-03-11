@@ -10,7 +10,7 @@ Create Date: 2026-03-11
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, ENUM as PG_ENUM
 from uuid import uuid4
 from datetime import datetime, timezone
 
@@ -35,14 +35,15 @@ def upgrade() -> None:
     customermilestone_enum.create(op.get_bind(), checkfirst=True)
 
     # 2. Create customer_milestone_configs table
+    milestone_col_type = PG_ENUM(
+        "first_order", "fifth_order", "tenth_order",
+        "twenty_fifth_order", "fiftieth_order", "hundredth_order",
+        name="customermilestone", create_type=False,
+    )
     op.create_table(
         "customer_milestone_configs",
         sa.Column("id", UUID(as_uuid=True), primary_key=True),
-        sa.Column("milestone", sa.Enum(
-            "first_order", "fifth_order", "tenth_order",
-            "twenty_fifth_order", "fiftieth_order", "hundredth_order",
-            name="customermilestone", create_type=False,
-        ), unique=True, nullable=False),
+        sa.Column("milestone", milestone_col_type, unique=True, nullable=False),
         sa.Column("label", sa.String(50), nullable=False),
         sa.Column("order_threshold", sa.Integer(), nullable=False),
         sa.Column("reward_type", sa.String(20), nullable=False),
@@ -65,11 +66,7 @@ def upgrade() -> None:
         "customer_milestone_achievements",
         sa.Column("id", UUID(as_uuid=True), primary_key=True),
         sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False, index=True),
-        sa.Column("milestone", sa.Enum(
-            "first_order", "fifth_order", "tenth_order",
-            "twenty_fifth_order", "fiftieth_order", "hundredth_order",
-            name="customermilestone", create_type=False,
-        ), nullable=False),
+        sa.Column("milestone", milestone_col_type, nullable=False),
         sa.Column("order_id", UUID(as_uuid=True), sa.ForeignKey("orders.id"), nullable=True),
         sa.Column("reward_type", sa.String(20), nullable=True),
         sa.Column("reward_value", sa.Integer(), nullable=True),
