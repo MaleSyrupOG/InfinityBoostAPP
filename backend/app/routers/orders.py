@@ -31,10 +31,12 @@ from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger,
     ADVERTISER_TIERS, TIER_ORDER, get_advertiser_rate,
     CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CUSTOMER_TIER_ORDER, normalize_customer_tier,
+    CUSTOMER_MILESTONES, CustomerMilestone, normalize_milestone,
 )
 from app.services.tier_service import evaluate_advertiser, assign_tier
 from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier, get_customer_completed_count
 from app.services.customer_milestone_service import check_and_award_milestones, apply_milestone_reward
+from app.services.push_service import send_push_notification
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
     OrderRollResponse, OrderRollResult, StartRollRequest, RollWinnerResponse,
@@ -211,10 +213,10 @@ async def _process_customer_milestones(
             db, order.customer_id, completed_count, order_id=order.id,
         )
 
+        milestone_data = []
         for achievement in new_achievements:
             await apply_milestone_reward(db, achievement)
 
-            from app.models.marketing import CUSTOMER_MILESTONES, CustomerMilestone, normalize_milestone
             milestone_val = normalize_milestone(achievement.milestone)
             milestone_enum = CustomerMilestone(milestone_val)
             milestone_info = CUSTOMER_MILESTONES.get(milestone_enum, {})
@@ -277,6 +279,51 @@ async def _process_customer_milestones(
                 "Customer %s achieved milestone %s on order %s",
                 customer.discord_username, milestone_val, order.order_number,
             )
+
+            milestone_data.append({
+                "val": milestone_val,
+                "label": milestone_info.get("label", milestone_val),
+                "icon": milestone_info.get("icon", ""),
+                "description": milestone_info.get("description", f"You achieved the {milestone_val} milestone!"),
+                "reward_type": achievement.reward_type or "recognition",
+                "reward_value": achievement.reward_value or 0,
+            })
+
+        # Push notification — batched for multiple milestones, single for one
+        if milestone_data:
+            try:
+                if len(milestone_data) == 1:
+                    md = milestone_data[0]
+                    push_title = f"{md['icon']} {md['label']}"
+                    push_body = md["description"]
+                    push_tag = f"milestone-{md['val']}"
+                    push_data = {"type": "milestone", "milestone": md["val"]}
+                else:
+                    labels = [md["label"] for md in milestone_data]
+                    vals = [md["val"] for md in milestone_data]
+                    total_bonus = sum(
+                        md["reward_value"] for md in milestone_data
+                        if md["reward_type"] == "bonus_gold" and md["reward_value"]
+                    )
+                    push_title = f"\U0001f389 {len(milestone_data)} Milestones Achieved!"
+                    body_parts = ", ".join(labels)
+                    push_body = f"{body_parts} \u2014 {total_bonus} gold bonus credited!" if total_bonus > 0 else body_parts
+                    push_tag = "milestone-batch"
+                    push_data = {"type": "milestone_batch", "milestones": vals}
+
+                await send_push_notification(
+                    db=db,
+                    user_id=order.customer_id,
+                    title=push_title,
+                    body=push_body,
+                    url="/dashboard?section=milestones",
+                    tag=push_tag,
+                    data=push_data,
+                    require_promotions=True,
+                )
+            except Exception as e:
+                logger.warning("Push notification failed for milestone user %s: %s", order.customer_id, e)
+
     except Exception:
         logger.exception("Customer milestone processing failed for customer_id=%s", order.customer_id)
 

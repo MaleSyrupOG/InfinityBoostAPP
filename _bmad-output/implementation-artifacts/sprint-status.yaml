@@ -122,7 +122,7 @@ development_status:
   7-4-customer-loyalty-tiers: done
   7-5-automatic-discounts-for-returning-customers: done
   7-6-milestone-tracking-with-reward-triggers: done
-  7-7-push-notifications-for-milestones-and-rewards: backlog
+  7-7-push-notifications-for-milestones-and-rewards: done
   epic-7-retrospective: optional
 
   # Epic 8: SLA Monitoring & Dispute Resolution

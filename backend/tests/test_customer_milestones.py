@@ -1,4 +1,4 @@
-"""Tests for customer milestone system (Story 7.6).
+"""Tests for customer milestone system (Stories 7.6 & 7.7).
 
 Covers:
 - Service layer: check_and_award_milestones, apply_milestone_reward,
@@ -7,10 +7,12 @@ Covers:
   PUT /admin/milestone-configs/{milestone}
 - Auth: unauthenticated access returns 401
 - Resilience: milestone processing doesn't break order completion
+- Push notifications: single/batched milestone push, failure resilience (7.7)
 """
 
 import uuid
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
@@ -446,3 +448,303 @@ class TestAdminMilestoneConfigEndpoints:
             "/admin/milestone-configs/fifth_order",
             json={"retroactive": False},
         )
+
+
+# ---------------------------------------------------------------------------
+# Push notification tests (Story 7.7)
+# ---------------------------------------------------------------------------
+
+class TestMilestonePushNotifications:
+    """Tests for push notification integration in _process_customer_milestones."""
+
+    @pytest_asyncio.fixture(loop_scope="session")
+    async def push_customer(self, db_session: AsyncSession):
+        """A dedicated customer for push notification tests."""
+        user = User(
+            id=uuid.uuid4(),
+            discord_id=f"push_customer_{uuid.uuid4().hex[:8]}",
+            discord_username="PushTestCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(user)
+        await db_session.commit()
+        return user
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_single_milestone_sends_push(
+        self, db_session: AsyncSession, push_customer: User,
+        test_service, seed_milestone_configs,
+    ):
+        """Single milestone achievement triggers push with correct payload."""
+        from app.routers.orders import _process_customer_milestones
+
+        order = Order(
+            id=uuid.uuid4(), order_number=f"WOW-PUSH-{uuid.uuid4().hex[:6]}",
+            verification_code=generate_payment_code(),
+            customer_id=push_customer.id, service_id=test_service.id,
+            status=OrderStatus.COMPLETED, total_gold=10000,
+            character_name="TestChar", character_realm="Ravencrest",
+            faction="alliance", region="eu", created_at=_utc_now_naive(),
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
+        with patch("app.routers.orders.send_push_notification", mock_push), \
+             patch("app.routers.orders.manager") as mock_ws, \
+             patch("httpx.AsyncClient") as mock_httpx:
+            mock_ws.send_personal = AsyncMock()
+            mock_httpx_inst = AsyncMock()
+            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
+            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
+            mock_httpx_inst.post = AsyncMock()
+
+            await _process_customer_milestones(db_session, order, completed_count=1)
+
+        await db_session.commit()
+
+        # Push should have been called once (single milestone)
+        assert mock_push.call_count == 1
+        call_kwargs = mock_push.call_args[1]
+        assert call_kwargs["user_id"] == push_customer.id
+        assert call_kwargs["url"] == "/dashboard?section=milestones"
+        assert call_kwargs["tag"].startswith("milestone-")
+        assert call_kwargs["data"]["type"] == "milestone"
+        assert call_kwargs["require_promotions"] is True
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_multiple_milestones_sends_batched_push(
+        self, db_session: AsyncSession, test_service, seed_milestone_configs,
+    ):
+        """Multiple simultaneous milestones trigger a single batched push."""
+        from app.routers.orders import _process_customer_milestones
+
+        batch_user = User(
+            id=uuid.uuid4(),
+            discord_id=f"batch_{uuid.uuid4().hex[:8]}",
+            discord_username="BatchPushCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            affiliate_balance=0,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(batch_user)
+        await db_session.flush()
+
+        order = Order(
+            id=uuid.uuid4(), order_number=f"WOW-BATCH-{uuid.uuid4().hex[:6]}",
+            verification_code=generate_payment_code(),
+            customer_id=batch_user.id, service_id=test_service.id,
+            status=OrderStatus.COMPLETED, total_gold=10000,
+            character_name="TestChar", character_realm="Ravencrest",
+            faction="alliance", region="eu", created_at=_utc_now_naive(),
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
+        with patch("app.routers.orders.send_push_notification", mock_push), \
+             patch("app.routers.orders.manager") as mock_ws, \
+             patch("httpx.AsyncClient") as mock_httpx:
+            mock_ws.send_personal = AsyncMock()
+            mock_httpx_inst = AsyncMock()
+            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
+            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
+            mock_httpx_inst.post = AsyncMock()
+
+            # completed_count=5 should award FIRST_ORDER + FIFTH_ORDER
+            await _process_customer_milestones(db_session, order, completed_count=5)
+
+        await db_session.commit()
+
+        assert mock_push.call_count == 1
+        call_kwargs = mock_push.call_args[1]
+        assert call_kwargs["tag"] == "milestone-batch"
+        assert call_kwargs["data"]["type"] == "milestone_batch"
+        assert len(call_kwargs["data"]["milestones"]) == 2
+        assert "Milestones Achieved" in call_kwargs["title"]
+        assert call_kwargs["url"] == "/dashboard?section=milestones"
+        # Verify body summarizes all achievements (AC #4)
+        assert "First Order!" in call_kwargs["body"]
+        assert "Regular!" in call_kwargs["body"]
+        assert "500 gold bonus credited" in call_kwargs["body"]
+        assert call_kwargs["require_promotions"] is True
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_push_failure_does_not_break_order(
+        self, db_session: AsyncSession, test_service, seed_milestone_configs,
+    ):
+        """Push notification failure must not prevent milestone processing."""
+        from app.routers.orders import _process_customer_milestones
+
+        fail_user = User(
+            id=uuid.uuid4(),
+            discord_id=f"fail_{uuid.uuid4().hex[:8]}",
+            discord_username="FailPushCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(fail_user)
+        await db_session.flush()
+
+        order = Order(
+            id=uuid.uuid4(), order_number=f"WOW-FAIL-{uuid.uuid4().hex[:6]}",
+            verification_code=generate_payment_code(),
+            customer_id=fail_user.id, service_id=test_service.id,
+            status=OrderStatus.COMPLETED, total_gold=10000,
+            character_name="TestChar", character_realm="Ravencrest",
+            faction="alliance", region="eu", created_at=_utc_now_naive(),
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        mock_push = AsyncMock(side_effect=Exception("Push service unavailable"))
+        with patch("app.routers.orders.send_push_notification", mock_push), \
+             patch("app.routers.orders.manager") as mock_ws, \
+             patch("httpx.AsyncClient") as mock_httpx:
+            mock_ws.send_personal = AsyncMock()
+            mock_httpx_inst = AsyncMock()
+            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
+            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
+            mock_httpx_inst.post = AsyncMock()
+
+            # Should not raise despite push failure
+            await _process_customer_milestones(db_session, order, completed_count=1)
+
+        await db_session.commit()
+
+        # Verify milestone was still awarded despite push failure
+        result = await db_session.execute(
+            select(CustomerMilestoneAchievement).where(
+                CustomerMilestoneAchievement.user_id == fail_user.id
+            )
+        )
+        achievements = result.scalars().all()
+        assert len(achievements) >= 1
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_no_push_when_no_new_milestones(
+        self, db_session: AsyncSession, test_service, seed_milestone_configs,
+    ):
+        """No push notification when no new milestones are awarded."""
+        from app.routers.orders import _process_customer_milestones
+        from app.models.marketing import CustomerMilestone as CM
+
+        # Create a user who already has the FIRST_ORDER milestone
+        nopush_user = User(
+            id=uuid.uuid4(),
+            discord_id=f"nopush_{uuid.uuid4().hex[:8]}",
+            discord_username="NoPushCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(nopush_user)
+        await db_session.flush()
+
+        # Pre-seed FIRST_ORDER achievement so no new milestones are awarded at count=1
+        existing = CustomerMilestoneAchievement(
+            user_id=nopush_user.id,
+            milestone=CM.FIRST_ORDER,
+            reward_type="recognition",
+            reward_value=0,
+            reward_applied=True,
+            achieved_at=_utc_now_naive(),
+        )
+        db_session.add(existing)
+        await db_session.flush()
+
+        order = Order(
+            id=uuid.uuid4(), order_number=f"WOW-NOPUSH-{uuid.uuid4().hex[:6]}",
+            verification_code=generate_payment_code(),
+            customer_id=nopush_user.id, service_id=test_service.id,
+            status=OrderStatus.COMPLETED, total_gold=10000,
+            character_name="TestChar", character_realm="Ravencrest",
+            faction="alliance", region="eu", created_at=_utc_now_naive(),
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        mock_push = AsyncMock(return_value={"sent": 0, "failed": 0})
+        with patch("app.routers.orders.send_push_notification", mock_push), \
+             patch("app.routers.orders.manager") as mock_ws, \
+             patch("httpx.AsyncClient") as mock_httpx:
+            mock_ws.send_personal = AsyncMock()
+            mock_httpx_inst = AsyncMock()
+            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
+            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
+            mock_httpx_inst.post = AsyncMock()
+
+            # User already has FIRST_ORDER — count=1 triggers no new milestones
+            await _process_customer_milestones(db_session, order, completed_count=1)
+
+        await db_session.commit()
+
+        # Push should NOT have been called (no new milestones)
+        mock_push.assert_not_called()
+
+    @pytest.mark.asyncio(loop_scope="session")
+    async def test_single_push_payload_format(
+        self, db_session: AsyncSession, test_service, seed_milestone_configs,
+    ):
+        """Verify push notification payload contains icon, label, description, tag, url."""
+        from app.routers.orders import _process_customer_milestones
+
+        fmt_user = User(
+            id=uuid.uuid4(),
+            discord_id=f"fmt_{uuid.uuid4().hex[:8]}",
+            discord_username="FormatPushCustomer",
+            role=UserRole.CUSTOMER,
+            is_guild_member=True,
+            created_at=_utc_now_naive(),
+            updated_at=_utc_now_naive(),
+        )
+        db_session.add(fmt_user)
+        await db_session.flush()
+
+        order = Order(
+            id=uuid.uuid4(), order_number=f"WOW-FMT-{uuid.uuid4().hex[:6]}",
+            verification_code=generate_payment_code(),
+            customer_id=fmt_user.id, service_id=test_service.id,
+            status=OrderStatus.COMPLETED, total_gold=10000,
+            character_name="TestChar", character_realm="Ravencrest",
+            faction="alliance", region="eu", created_at=_utc_now_naive(),
+        )
+        db_session.add(order)
+        await db_session.flush()
+
+        mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
+        with patch("app.routers.orders.send_push_notification", mock_push), \
+             patch("app.routers.orders.manager") as mock_ws, \
+             patch("httpx.AsyncClient") as mock_httpx:
+            mock_ws.send_personal = AsyncMock()
+            mock_httpx_inst = AsyncMock()
+            mock_httpx.return_value.__aenter__ = AsyncMock(return_value=mock_httpx_inst)
+            mock_httpx.return_value.__aexit__ = AsyncMock(return_value=False)
+            mock_httpx_inst.post = AsyncMock()
+
+            await _process_customer_milestones(db_session, order, completed_count=1)
+
+        await db_session.commit()
+
+        assert mock_push.call_count == 1
+        kw = mock_push.call_args[1]
+        # Title should contain milestone icon and label
+        assert "First Order!" in kw["title"] or "first_order" in kw["title"]
+        # Body should contain milestone description
+        assert "body" in kw and len(kw["body"]) > 0
+        # URL targets milestones section
+        assert kw["url"] == "/dashboard?section=milestones"
+        # Tag format: milestone-{value}
+        assert kw["tag"] == "milestone-first_order"
+        # Data contains type and milestone value
+        assert kw["data"]["type"] == "milestone"
+        assert kw["data"]["milestone"] == "first_order"
+        assert kw["require_promotions"] is True

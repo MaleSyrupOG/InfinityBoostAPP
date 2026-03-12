@@ -31,7 +31,8 @@ async def send_push_notification(
     icon: str | None = None,
     badge: str | None = None,
     tag: str | None = None,
-    data: dict | None = None
+    data: dict | None = None,
+    require_promotions: bool = False,
 ) -> dict:
     """
     Send a push notification to all subscribed devices for a user.
@@ -55,9 +56,10 @@ async def send_push_notification(
         return {"sent": 0, "failed": 0, "error": "VAPID keys not configured"}
 
     # Get all push subscriptions for this user
-    result = await db.execute(
-        select(PushSubscription).where(PushSubscription.user_id == user_id)
-    )
+    query = select(PushSubscription).where(PushSubscription.user_id == user_id)
+    if require_promotions:
+        query = query.where(PushSubscription.notify_promotions == True)
+    result = await db.execute(query)
     subscriptions = result.scalars().all()
 
     if not subscriptions:
@@ -119,7 +121,7 @@ async def send_push_notification(
     for sub in subscriptions_to_delete:
         await db.delete(sub)
 
-    await db.commit()
+    await db.flush()
 
     return {
         "sent": sent_count,

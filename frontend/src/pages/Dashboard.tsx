@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi, customerApi, Order } from '../services/api'
-import { Link, Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
@@ -30,6 +30,16 @@ const statusFilterOptions = [
 function Dashboard() {
   const { user, isAuthenticated } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const milestoneRef = useRef<HTMLDivElement>(null)
+
+  const section = searchParams.get('section')
+
+  useEffect(() => {
+    if (section === 'milestones' && milestoneRef.current) {
+      milestoneRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [section])
 
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [dateFrom, setDateFrom] = useState<string>('')
@@ -162,7 +172,9 @@ function Dashboard() {
         {/* Loyalty Tier */}
         <div className="mb-6 sm:mb-8 space-y-4">
           <CustomerTierCard />
-          <CustomerMilestoneCard />
+          <div ref={milestoneRef}>
+            <CustomerMilestoneCard />
+          </div>
         </div>
 
         {/* Orders List */}
