@@ -105,7 +105,10 @@
 - **Status:** [x] FIXED
 
 ### M3: Roles stale until next login
-- **Status:** [x] ACCEPTED RISK (roles refresh on every login, ban check is per-request)
+- **File:** `backend/app/routers/auth.py`
+- **Issue:** User roles only refreshed on login. Discord role changes not reflected until next login.
+- **Fix:** `GET /auth/me` now calls Discord API to sync roles on every page load. Role, guild membership, and discord_roles are updated in DB if changed. Logs role transitions for audit trail.
+- **Status:** [x] FIXED
 
 ### M4: SSRF via admin webhook URL
 - **File:** `backend/app/routers/audit.py`
@@ -209,9 +212,9 @@
 - **Status:** [x] FIXED
 
 ### L11: No hash pinning on dependencies
-- **File:** `backend/requirements.txt`, `bot/requirements.txt`
-- **Fix:** All Python dependencies pinned to exact versions. Created `requirements.in` source files for pip-tools workflow. Hash pinning via `--require-hashes` requires generating hashes on the target platform (Linux/Docker) — deferred to CI/CD pipeline integration. Docker image SHA256 pinning (L12) provides supply chain protection at the image layer.
-- **Status:** [x] ACCEPTED RISK (exact version pins + Docker SHA256 digests; hash pinning deferred to CI/CD)
+- **File:** `backend/requirements.txt`, `bot/requirements.txt`, `backend/Dockerfile`, `bot/Dockerfile`
+- **Fix:** Generated SHA256 hashes for all Python dependencies via `pip-compile --generate-hashes` inside a Linux Docker container (matching the target platform). Created `requirements.in` source files for pip-tools workflow. Dockerfiles use `pip install --require-hashes` to enforce hash verification at build time. To update deps: edit `requirements.in`, then run `docker run --rm -v ./backend:/work -w /work python:3.12-slim bash -c "pip install pip-tools -q && pip-compile --generate-hashes --strip-extras --no-header --allow-unsafe -o requirements.txt requirements.in"`.
+- **Status:** [x] FIXED
 
 ### L12: Docker images not pinned to SHA256
 - **File:** `backend/Dockerfile`, `bot/Dockerfile`, `frontend/Dockerfile`, `postgres/Dockerfile`
@@ -226,17 +229,15 @@
 |----------|-------|-------|---------------|----------|
 | CRITICAL | 4 | 4 | 0 | 0 |
 | HIGH | 8 | 8 | 0 | 0 |
-| MEDIUM | 15 | 12 | 3 | 0 |
-| LOW | 12 | 10 | 2 | 0 |
+| MEDIUM | 15 | 13 | 2 | 0 |
+| LOW | 12 | 11 | 1 | 0 |
 
-**34 of 39 findings fixed. 5 accepted risks. 0 deferred.**
+**36 of 39 findings fixed. 3 accepted risks. 0 deferred.**
 
 ## Accepted Risks
-1. **M3: Roles stale until next login** — Roles refresh on every login, ban check is per-request via DB lookup.
-2. **M9: CSP unsafe-inline for styles** — Required by Tailwind CSS framework.
-3. **M12: Webhook server binds 0.0.0.0:8080** — Docker internal network only, API key required for all requests.
-4. **L5: JWT in localStorage** — Mitigated by strong CSP, 15-minute access token lifetime, and refresh token rotation.
-5. **L11: No hash pinning on dependencies** — Exact version pins + Docker SHA256 digests provide supply chain protection. Full hash pinning requires CI/CD pipeline integration (Linux-side generation).
+1. **M9: CSP unsafe-inline for styles** — Required by Tailwind CSS framework. Removing breaks all frontend styling.
+2. **M12: Webhook server binds 0.0.0.0:8080** — Docker internal network only, API key required for all requests.
+3. **L5: JWT in localStorage** — Mitigated by strong CSP, 15-minute access token lifetime, and refresh token rotation.
 
 ## Dependency Update Workflow
 To update Python dependencies after this audit:

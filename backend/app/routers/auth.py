@@ -150,8 +150,40 @@ async def discord_callback(
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(user: User = Depends(get_current_user)):
-    """Get current authenticated user."""
+async def get_me(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get current authenticated user with live Discord role sync."""
+    # Refresh roles from Discord on every /me call (fires once per page load)
+    # so that role changes in Discord are reflected immediately without re-login.
+    member_data = await get_discord_guild_member(user.discord_id)
+    if member_data is not None:
+        new_role = determine_user_role(member_data)
+        new_roles_json = get_discord_roles_json(member_data)
+        changed = False
+        if user.role != new_role:
+            logger.info(
+                "[ROLE_SYNC] User %s role changed: %s -> %s",
+                user.discord_id, user.role.value, new_role.value,
+            )
+            user.role = new_role
+            changed = True
+        if user.discord_roles != new_roles_json:
+            user.discord_roles = new_roles_json
+            changed = True
+        if not user.is_guild_member:
+            user.is_guild_member = True
+            changed = True
+        if changed:
+            await db.commit()
+            await db.refresh(user)
+    elif user.is_guild_member:
+        # User left the guild
+        user.is_guild_member = False
+        await db.commit()
+        await db.refresh(user)
+
     return UserResponse.model_validate(user)
 
 
