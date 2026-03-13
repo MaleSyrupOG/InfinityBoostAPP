@@ -16,8 +16,8 @@ ENV VITE_DISCORD_CLIENT_ID=$VITE_DISCORD_CLIENT_ID
 ENV VITE_DISCORD_REDIRECT_URI=$VITE_DISCORD_REDIRECT_URI
 ENV VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY
 
-# Install dependencies
-COPY package*.json ./
+# Install dependencies (delete lock file to resolve platform-specific optional deps for Alpine/musl)
+COPY package.json ./
 RUN npm install
 
 # Copy application code
