@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
     | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
-    | 'milestone'
+    | 'milestone' | 'sla_alert'
   data: {
     order_id?: string
     order_number?: string
@@ -29,6 +29,11 @@ interface WebSocketMessage {
     reward_type?: string
     reward_value?: number
     description?: string
+    // SLA alert fields
+    breach_type?: string
+    alert_status?: string
+    percentage?: number
+    minutes_over?: number
   }
 }
 
@@ -183,6 +188,31 @@ export function useOrderWebSocket() {
               },
               duration: 6000,
             })
+            break
+          }
+
+          case 'sla_alert': {
+            queryClient.invalidateQueries({ queryKey: ['sla-active'] })
+            const alertLevel = message.data.alert_status === 'breached' ? 'error' :
+              message.data.alert_status === 'critical' ? 'error' : 'warning'
+            const pct = message.data.percentage ? ` at ${message.data.percentage.toFixed(0)}%` : ''
+            const over = message.data.minutes_over ? ` (${message.data.minutes_over} min over)` : ''
+            if (alertLevel === 'error') {
+              toast.error(`SLA ${message.data.alert_status?.toUpperCase()}: Order #${message.data.order_number}`, {
+                description: `${message.data.breach_type}${pct}${over}`,
+                duration: 8000,
+              })
+            } else {
+              toast.warning(`SLA Warning: Order #${message.data.order_number}`, {
+                description: `${message.data.breach_type}${pct}`,
+                duration: 6000,
+              })
+            }
+            addNotification(
+              'warning',
+              `SLA ${message.data.alert_status?.toUpperCase() || 'Alert'}`,
+              `Order #${message.data.order_number}: ${message.data.breach_type}${pct}${over}`
+            )
             break
           }
 

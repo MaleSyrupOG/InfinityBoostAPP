@@ -20,6 +20,8 @@ class NotificationType(str, enum.Enum):
     GIFT_CARD_DELIVERED = "gift_card_delivered"  # Gift card code sent to customer
     ORDER_READY_FOR_COMPLETION = "order_ready_for_completion"  # Booster marked order ready
     MILESTONE_ACHIEVED = "milestone_achieved"
+    SLA_WARNING = "sla_warning"
+    SLA_BREACH = "sla_breach"
 
 
 class Notification(Base):

@@ -690,3 +690,209 @@ class TestBatchSLAEndpoint:
         """Booster cannot access batch SLA endpoint."""
         resp = await booster_client.get("/operations/sla/active")
         assert resp.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Story 8.2: Threshold warning tests
+# ---------------------------------------------------------------------------
+
+
+class TestThresholdWarnings:
+    """Verify threshold-based warning and critical detection with custom configs."""
+
+    async def test_order_at_76_pct_returns_warning(
+        self, db_session, customer_user, test_service
+    ):
+        """Order at 76% of assignment time with default 75% warning → warning status."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=100, warning_threshold=75, critical_threshold=90
+        )
+
+        # 76 minutes of 100 = 76% → above 75% warning, below 90% critical
+        past = _utc_now_naive() - timedelta(minutes=76)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+        assert result["status"] == "warning"
+        assignment_breach = next(b for b in result["breaches"] if b["type"] == "assignment")
+        assert assignment_breach["status"] == "warning"
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_order_at_91_pct_returns_critical(
+        self, db_session, customer_user, test_service
+    ):
+        """Order at 91% of assignment time with default 90% critical → critical status."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=100, warning_threshold=75, critical_threshold=90
+        )
+
+        # 91 minutes of 100 = 91% → above 90% critical, below 100% breach
+        past = _utc_now_naive() - timedelta(minutes=91)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+        assert result["status"] == "critical"
+        assignment_breach = next(b for b in result["breaches"] if b["type"] == "assignment")
+        assert assignment_breach["status"] == "critical"
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_order_at_60_pct_returns_ok(
+        self, db_session, customer_user, test_service
+    ):
+        """Order at 60% of assignment time is below the warning threshold → ok."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=100, warning_threshold=75, critical_threshold=90
+        )
+
+        # 60 minutes of 100 = 60% → below 75% warning threshold
+        past = _utc_now_naive() - timedelta(minutes=60)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+        assert result["status"] == "ok"
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_custom_thresholds_60_80(
+        self, db_session, customer_user, test_service
+    ):
+        """Custom thresholds (60%, 80%) — warning at 61%, critical at 81%."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=100, warning_threshold=60, critical_threshold=80
+        )
+
+        # 61 minutes → 61% → above 60% warning, below 80% critical
+        past_warn = _utc_now_naive() - timedelta(minutes=61)
+        order_warn = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past_warn,
+        )
+        result_q = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order_warn.id)
+        )
+        order_warn = result_q.scalar_one()
+
+        svc = OperationsService()
+        result_warn = await svc.check_order_sla(db_session, order_warn)
+        assert result_warn["status"] == "warning"
+
+        # 81 minutes → 81% → above 80% critical
+        past_crit = _utc_now_naive() - timedelta(minutes=81)
+        order_crit = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past_crit,
+        )
+        result_q2 = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order_crit.id)
+        )
+        order_crit = result_q2.scalar_one()
+        result_crit = await svc.check_order_sla(db_session, order_crit)
+        assert result_crit["status"] == "critical"
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_warning_gte_critical_rejected_on_create(self, admin_client):
+        """Creating SLA config with warning >= critical returns 422."""
+        resp = await admin_client.post(
+            "/operations/sla/config",
+            json={
+                "max_assignment_time": 60,
+                "max_start_time": 120,
+                "warning_threshold": 90,
+                "critical_threshold": 85,
+            },
+        )
+        assert resp.status_code == 422
+
+    async def test_warning_equal_critical_rejected_on_create(self, admin_client):
+        """Creating SLA config with warning == critical returns 422."""
+        resp = await admin_client.post(
+            "/operations/sla/config",
+            json={
+                "max_assignment_time": 60,
+                "max_start_time": 120,
+                "warning_threshold": 80,
+                "critical_threshold": 80,
+            },
+        )
+        assert resp.status_code == 422
+
+    async def test_warning_gte_critical_rejected_on_update(
+        self, admin_client, db_session
+    ):
+        """Updating SLA config with warning >= critical returns 422."""
+        # Create a valid config first
+        config = await _ensure_single_global_sla_config(
+            db_session, warning_threshold=70, critical_threshold=90
+        )
+
+        resp = await admin_client.put(
+            f"/operations/sla/config/{config.id}",
+            json={
+                "max_assignment_time": 60,
+                "max_start_time": 120,
+                "warning_threshold": 95,
+                "critical_threshold": 90,
+            },
+        )
+        assert resp.status_code == 422
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_batch_endpoint_filters_warning_only(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Batch endpoint with status_filter=warning returns only warning-level orders."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=100, warning_threshold=75, critical_threshold=90
+        )
+
+        # Create order at 76% → warning
+        past = _utc_now_naive() - timedelta(minutes=76)
+        await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past,
+        )
+
+        resp = await admin_client.get("/operations/sla/active?status_filter=warning")
+        assert resp.status_code == 200
+        body = resp.json()
+        for order in body["orders"]:
+            assert order["sla_status"] == "warning"
+
+        config.is_active = False
+        await db_session.flush()

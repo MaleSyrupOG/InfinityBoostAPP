@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,33 @@ class SLAConfigCreate(BaseModel):
     max_completion_time: Optional[int] = Field(None, ge=30)
     warning_threshold: int = Field(75, ge=50, le=95)
     critical_threshold: int = Field(90, ge=50, le=99)
+    auto_reassign_on_breach: bool = False
+    notify_admin_on_warning: bool = True
+    notify_admin_on_breach: bool = True
+
+    @model_validator(mode="after")
+    def warning_less_than_critical(self) -> "SLAConfigCreate":
+        if self.warning_threshold >= self.critical_threshold:
+            raise ValueError("Warning threshold must be less than critical threshold")
+        return self
+
+
+class SLAConfigUpdate(BaseModel):
+    max_assignment_time: Optional[int] = Field(None, ge=5)
+    max_start_time: Optional[int] = Field(None, ge=5)
+    max_completion_time: Optional[int] = Field(None, ge=30)
+    warning_threshold: Optional[int] = Field(None, ge=50, le=95)
+    critical_threshold: Optional[int] = Field(None, ge=50, le=99)
+    auto_reassign_on_breach: Optional[bool] = None
+    notify_admin_on_warning: Optional[bool] = None
+    notify_admin_on_breach: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def warning_less_than_critical(self) -> "SLAConfigUpdate":
+        if self.warning_threshold is not None and self.critical_threshold is not None:
+            if self.warning_threshold >= self.critical_threshold:
+                raise ValueError("Warning threshold must be less than critical threshold")
+        return self
 
 
 class SLABreachItem(BaseModel):
@@ -988,7 +1015,7 @@ async def create_sla_config(
 @router.put("/sla/config/{config_id}")
 async def update_sla_config(
     config_id: uuid.UUID,
-    data: SLAConfigCreate,
+    data: SLAConfigUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_admin_user)
 ):
@@ -1002,7 +1029,13 @@ async def update_sla_config(
     if not config:
         raise HTTPException(status_code=404, detail="SLA config not found")
 
-    # Update fields
+    # Cross-validate thresholds against existing values when only one is provided
+    new_warning = data.warning_threshold if data.warning_threshold is not None else config.warning_threshold
+    new_critical = data.critical_threshold if data.critical_threshold is not None else config.critical_threshold
+    if new_warning >= new_critical:
+        raise HTTPException(status_code=422, detail="Warning threshold must be less than critical threshold")
+
+    # Update only provided fields
     if data.max_assignment_time is not None:
         config.max_assignment_time = data.max_assignment_time
     if data.max_start_time is not None:

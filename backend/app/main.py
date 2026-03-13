@@ -315,7 +315,7 @@ async def sla_monitoring_task():
         )
         return result.scalars().first() is not None
 
-    async def send_sla_alert(db, order, breach_type: str, alert_status: str, percentage: float = None, minutes_over: int = None):
+    async def send_sla_alert(db, order, breach_type: str, alert_status: str, percentage: float = None, minutes_over: int = None, admins: list = None):
         """Send SLA alert webhook to Discord bot with AuditLog dedup."""
         order_id_str = str(order.id)
 
@@ -358,6 +358,76 @@ async def sla_monitoring_task():
                 "minutes_over": minutes_over,
             },
         )
+
+        # Broadcast SLA alert to admin dashboard via WebSocket
+        try:
+            await manager.broadcast({
+                "type": "sla_alert",
+                "data": {
+                    "order_id": order_id_str,
+                    "order_number": order.order_number,
+                    "service_name": order.service.name if order.service else "Custom Order",
+                    "booster_name": order.booster.discord_username if order.booster else None,
+                    "breach_type": breach_type,
+                    "alert_status": alert_status,
+                    "percentage": percentage,
+                    "minutes_over": minutes_over,
+                },
+            })
+        except Exception as e:
+            audit_logger.error(f"[SLA] Failed to broadcast WebSocket alert: {e}")
+
+        # Create in-app notification records for admin users
+        try:
+            from app.services.notification_service import create_notification
+            from app.models.notification import NotificationType
+
+            if admins is None:
+                from app.models.user import User, UserRole
+                admin_result = await db.execute(select(User).where(User.role == UserRole.ADMIN))
+                admins = admin_result.scalars().all()
+
+            pct_str = f"{percentage:.0f}%" if percentage is not None else ""
+            over_str = f"{minutes_over} min over" if minutes_over is not None else ""
+            detail = pct_str or over_str
+            notif_title = f"SLA {alert_status.title()}: Order #{order.order_number}"
+            notif_message = f"Order #{order.order_number} ({breach_type}): {detail}"
+
+            notif_type_map = {
+                "warning": NotificationType.SLA_WARNING,
+                "critical": NotificationType.SLA_BREACH,
+                "breached": NotificationType.SLA_BREACH,
+            }
+            notif_type = notif_type_map.get(alert_status, NotificationType.SLA_BREACH)
+
+            for admin in admins:
+                notification = await create_notification(
+                    db=db,
+                    user_id=admin.id,
+                    notification_type=notif_type,
+                    title=notif_title,
+                    message=notif_message,
+                    order_id=order.id,
+                )
+                # Send personal WebSocket notification to each admin
+                await manager.send_personal(
+                    {
+                        "type": "notification",
+                        "data": {
+                            "id": str(notification.id),
+                            "notification_type": notif_type.value,
+                            "title": notif_title,
+                            "message": notif_message,
+                            "order_number": order.order_number,
+                            "order_id": order_id_str,
+                            "created_at": notification.created_at.isoformat(),
+                        },
+                    },
+                    str(admin.id),
+                )
+        except Exception as e:
+            audit_logger.error(f"[SLA] Failed to create admin notifications: {e}")
+
         audit_logger.info(f"[SLA] Sent {alert_status} alert for order {order.order_number} ({breach_type})")
 
     while True:
@@ -365,6 +435,10 @@ async def sla_monitoring_task():
             await asyncio.sleep(300)  # Check every 5 minutes
 
             async with async_session() as db:
+                from app.models.user import User, UserRole
+                admin_result = await db.execute(select(User).where(User.role == UserRole.ADMIN))
+                admins = admin_result.scalars().all()
+
                 result = await db.execute(
                     select(Order)
                     .options(
@@ -399,7 +473,8 @@ async def sla_monitoring_task():
                                 )
                                 await send_sla_alert(
                                     db, order, breach_type, "breached",
-                                    minutes_over=breach.get("minutes_over", 0)
+                                    minutes_over=breach.get("minutes_over", 0),
+                                    admins=admins,
                                 )
                                 audit_logger.warning(
                                     f"[SLA] Breach detected for order {order.order_number}: "
@@ -408,7 +483,8 @@ async def sla_monitoring_task():
                             elif status in ("warning", "critical"):
                                 await send_sla_alert(
                                     db, order, breach_type, status,
-                                    percentage=breach.get("percentage")
+                                    percentage=breach.get("percentage"),
+                                    admins=admins,
                                 )
 
                     except Exception as e:

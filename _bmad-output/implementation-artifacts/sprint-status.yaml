@@ -128,7 +128,7 @@ development_status:
   # Epic 8: SLA Monitoring & Dispute Resolution
   epic-8: in-progress
   8-1-monitor-order-progress-against-expected-times: done
-  8-2-automated-sla-threshold-warnings: backlog
+  8-2-automated-sla-threshold-warnings: done
   8-3-discord-notifications-on-sla-breaches: backlog
   8-4-customer-dispute-creation-with-evidence: backlog
   8-5-automatic-dispute-context-capture: backlog

@@ -588,14 +588,22 @@ export default function OperationsTab() {
             <form onSubmit={(e) => {
               e.preventDefault()
               const formData = new FormData(e.currentTarget)
+              const warning = parseInt(formData.get('warning_threshold') as string)
+              const critical = parseInt(formData.get('critical_threshold') as string)
+              if (warning >= critical) {
+                const el = e.currentTarget.querySelector('[name="warning_threshold"]') as HTMLInputElement
+                el?.setCustomValidity('Warning threshold must be less than critical threshold')
+                el?.reportValidity()
+                return
+              }
               updateSLAConfigMutation.mutate({
                 configId: editingSLAConfig.id,
                 data: {
                   max_assignment_time: parseInt(formData.get('max_assignment_time') as string),
                   max_start_time: parseInt(formData.get('max_start_time') as string),
                   max_completion_time: parseInt(formData.get('max_completion_time') as string) || undefined,
-                  warning_threshold: parseInt(formData.get('warning_threshold') as string),
-                  critical_threshold: parseInt(formData.get('critical_threshold') as string),
+                  warning_threshold: warning,
+                  critical_threshold: critical,
                 },
               })
             }} className="space-y-4">
@@ -614,7 +622,7 @@ export default function OperationsTab() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm text-gray-400 mb-1">Warning Threshold (%)</label>
-                  <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required />
+                  <input type="number" name="warning_threshold" defaultValue={editingSLAConfig.warning_threshold} min={50} max={99} className="input w-full" required onChange={(e) => e.currentTarget.setCustomValidity('')} />
                 </div>
                 <div>
                   <label className="block text-sm text-gray-400 mb-1">Critical Threshold (%)</label>
