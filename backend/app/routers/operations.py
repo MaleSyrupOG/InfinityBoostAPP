@@ -98,6 +98,39 @@ class SLAConfigCreate(BaseModel):
     max_completion_time: Optional[int] = Field(None, ge=30)
     warning_threshold: int = Field(75, ge=50, le=95)
     critical_threshold: int = Field(90, ge=50, le=99)
+
+
+class SLABreachItem(BaseModel):
+    type: str
+    status: str
+    expected_by: str
+    percentage: Optional[float] = None
+    minutes_over: Optional[int] = None
+
+
+class SLAConfigSummary(BaseModel):
+    max_assignment_time: Optional[int] = None
+    max_start_time: Optional[int] = None
+    max_completion_time: Optional[int] = None
+
+
+class SLAActiveOrderItem(BaseModel):
+    order_id: str
+    order_number: str
+    service_name: Optional[str] = None
+    status: str
+    booster_name: Optional[str] = None
+    sla_status: str
+    completion_source: Optional[str] = None
+    breaches: list[SLABreachItem] = []
+    config: Optional[SLAConfigSummary] = None
+
+
+class SLAActiveResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    orders: list[SLAActiveOrderItem]
     auto_reassign_on_breach: bool = False
     notify_admin_on_warning: bool = True
     notify_admin_on_breach: bool = True
@@ -1071,3 +1104,72 @@ async def get_sla_stats(
 ):
     """Get SLA statistics."""
     return await operations_service.get_sla_stats(db, days)
+
+
+@router.get("/sla/active", response_model=SLAActiveResponse)
+async def get_active_sla_status(
+    status_filter: Optional[str] = Query(None, description="Comma-separated SLA statuses: warning,critical,breached"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_admin_user)
+):
+    """Batch SLA status for all active orders (admin dashboard).
+
+    Returns SLA check results for every PENDING, CONFIRMED, or IN_PROGRESS order.
+    Optionally filters to only orders whose worst SLA status matches *status_filter*.
+    """
+    from app.models.order import Order, OrderStatus
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    result = await db.execute(
+        select(Order)
+        .options(selectinload(Order.service), selectinload(Order.booster))
+        .where(Order.status.in_([
+            OrderStatus.PENDING,
+            OrderStatus.CONFIRMED,
+            OrderStatus.IN_PROGRESS,
+        ]))
+    )
+    orders = result.scalars().all()
+
+    # Parse optional status filter
+    allowed_statuses = None
+    if status_filter:
+        allowed_statuses = {s.strip().lower() for s in status_filter.split(",")}
+
+    items = []
+    for order in orders:
+        try:
+            sla = await operations_service.check_order_sla(db, order)
+        except Exception:
+            logger.exception("SLA check failed for order %s", order.id)
+            continue
+
+        overall = sla.get("status", "ok")
+
+        if allowed_statuses and overall not in allowed_statuses:
+            continue
+
+        items.append({
+            "order_id": str(order.id),
+            "order_number": order.order_number,
+            "service_name": order.service.name if order.service else None,
+            "status": order.status.value,
+            "booster_name": order.booster.discord_username if order.booster else None,
+            "sla_status": overall,
+            "completion_source": sla.get("completion_source"),
+            "breaches": sla.get("breaches", []),
+            "config": sla.get("config"),
+        })
+
+    total = len(items)
+    paginated = items[offset:offset + limit]
+
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "orders": paginated,
+    }

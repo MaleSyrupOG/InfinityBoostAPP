@@ -92,6 +92,36 @@ export interface SLAStats {
   by_type: Record<string, number>
 }
 
+// Batch SLA dashboard types
+export interface SLAActiveOrder {
+  order_id: string
+  order_number: string
+  service_name: string | null
+  status: string
+  booster_name: string | null
+  sla_status: 'ok' | 'warning' | 'critical' | 'breached' | 'no_sla'
+  completion_source: 'sla_config' | 'service_estimate' | null
+  breaches: Array<{
+    type: string
+    status: string
+    expected_by: string
+    percentage?: number
+    minutes_over?: number
+  }>
+  config: {
+    max_assignment_time: number | null
+    max_start_time: number | null
+    max_completion_time: number | null
+  } | null
+}
+
+export interface SLAActiveResponse {
+  total: number
+  limit: number
+  offset: number
+  orders: SLAActiveOrder[]
+}
+
 export interface AutoAssignConfig {
   is_enabled: boolean
   weights: {
@@ -212,4 +242,6 @@ export const operationsApi = {
     api.get<{ breaches: SLABreach[] }>('/operations/sla/breaches', { params }),
   getSLAStats: (days?: number) =>
     api.get<SLAStats>('/operations/sla/stats', { params: { days } }),
+  getActiveSLA: (params?: { status_filter?: string; limit?: number; offset?: number }) =>
+    api.get<SLAActiveResponse>('/operations/sla/active', { params }),
 }

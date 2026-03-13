@@ -98,6 +98,9 @@ class AuditAction(str, enum.Enum):
     # Review actions
     REVIEW_REMINDER_SENT = "review_reminder_sent"
 
+    # SLA actions
+    SLA_ALERT_SENT = "sla_alert_sent"
+
 
 class AuditLog(Base):
     """Audit log entry for tracking admin actions."""

@@ -767,18 +767,38 @@ class OperationsService:
         db: AsyncSession,
         order: Order
     ) -> dict:
-        """Check SLA status for an order."""
+        """Check SLA status for an order.
+
+        Completion SLA uses a two-level fallback:
+        1. SLAConfig.max_completion_time (if config exists and field is set)
+        2. Service.estimated_minutes (if the order's service has it)
+        If neither is available, the completion check is skipped.
+        """
         category = order.service.category.value if order.service and order.service.category else None
         config = await self.get_sla_config(db, order.service_id, category)
 
-        if not config:
-            return {"status": "no_sla", "breaches": []}
+        # Determine completion time source (Task 1.1 / 1.2)
+        completion_time = None
+        completion_source = None
+        if config and config.max_completion_time:
+            completion_time = config.max_completion_time
+            completion_source = "sla_config"
+        elif order.service and order.service.estimated_minutes:
+            completion_time = order.service.estimated_minutes
+            completion_source = "service_estimate"
+
+        if not config and not completion_time:
+            return {"status": "no_sla", "breaches": [], "completion_source": None}
 
         now = _utc_now_naive()
         breaches = []
 
-        # Check assignment SLA
-        if order.status == OrderStatus.PENDING and not order.booster_id:
+        # Thresholds — fall back to defaults when no config
+        warning_threshold = config.warning_threshold if config else 75
+        critical_threshold = config.critical_threshold if config else 90
+
+        # Check assignment SLA (requires config)
+        if config and order.status == OrderStatus.PENDING and not order.booster_id:
             expected_by = order.created_at + timedelta(minutes=config.max_assignment_time)
             elapsed = (now - order.created_at).total_seconds() / 60
             percentage = (elapsed / config.max_assignment_time) * 100
@@ -790,14 +810,14 @@ class OperationsService:
                     "expected_by": expected_by.isoformat(),
                     "minutes_over": int(elapsed - config.max_assignment_time)
                 })
-            elif percentage >= config.critical_threshold:
+            elif percentage >= critical_threshold:
                 breaches.append({
                     "type": "assignment",
                     "status": "critical",
                     "expected_by": expected_by.isoformat(),
                     "percentage": round(percentage, 1)
                 })
-            elif percentage >= config.warning_threshold:
+            elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "assignment",
                     "status": "warning",
@@ -805,10 +825,9 @@ class OperationsService:
                     "percentage": round(percentage, 1)
                 })
 
-        # Check start SLA
-        if order.status == OrderStatus.CONFIRMED and order.booster_id and not order.started_at:
-            # Booster assigned but hasn't started
-            assigned_at = order.updated_at  # Assuming updated_at reflects assignment
+        # Check start SLA (requires config)
+        if config and order.status == OrderStatus.CONFIRMED and order.booster_id and not order.started_at:
+            assigned_at = order.updated_at
             expected_by = assigned_at + timedelta(minutes=config.max_start_time)
             elapsed = (now - assigned_at).total_seconds() / 60
             percentage = (elapsed / config.max_start_time) * 100
@@ -820,7 +839,7 @@ class OperationsService:
                     "expected_by": expected_by.isoformat(),
                     "minutes_over": int(elapsed - config.max_start_time)
                 })
-            elif percentage >= config.warning_threshold:
+            elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "start",
                     "status": "warning",
@@ -828,20 +847,27 @@ class OperationsService:
                     "percentage": round(percentage, 1)
                 })
 
-        # Check completion SLA
-        if order.status == OrderStatus.IN_PROGRESS and order.started_at and config.max_completion_time:
-            expected_by = order.started_at + timedelta(minutes=config.max_completion_time)
+        # Check completion SLA (config or service estimated_minutes)
+        if order.status == OrderStatus.IN_PROGRESS and order.started_at and completion_time:
+            expected_by = order.started_at + timedelta(minutes=completion_time)
             elapsed = (now - order.started_at).total_seconds() / 60
-            percentage = (elapsed / config.max_completion_time) * 100
+            percentage = (elapsed / completion_time) * 100
 
             if percentage >= 100:
                 breaches.append({
                     "type": "completion",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
-                    "minutes_over": int(elapsed - config.max_completion_time)
+                    "minutes_over": int(elapsed - completion_time)
                 })
-            elif percentage >= config.warning_threshold:
+            elif percentage >= critical_threshold:
+                breaches.append({
+                    "type": "completion",
+                    "status": "critical",
+                    "expected_by": expected_by.isoformat(),
+                    "percentage": round(percentage, 1)
+                })
+            elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "completion",
                     "status": "warning",
@@ -851,12 +877,14 @@ class OperationsService:
 
         return {
             "status": "breached" if any(b["status"] == "breached" for b in breaches) else
+                     "critical" if any(b["status"] == "critical" for b in breaches) else
                      "warning" if breaches else "ok",
             "breaches": breaches,
+            "completion_source": completion_source,
             "config": {
-                "max_assignment_time": config.max_assignment_time,
-                "max_start_time": config.max_start_time,
-                "max_completion_time": config.max_completion_time
+                "max_assignment_time": config.max_assignment_time if config else None,
+                "max_start_time": config.max_start_time if config else None,
+                "max_completion_time": completion_time
             }
         }
 
@@ -879,8 +907,9 @@ class OperationsService:
                 )
             )
         )
-        if existing.scalar_one_or_none():
-            return existing.scalar_one_or_none()
+        existing_breach = existing.scalar_one_or_none()
+        if existing_breach:
+            return existing_breach
 
         breach = SLABreach(
             order_id=order_id,
@@ -891,8 +920,7 @@ class OperationsService:
             time_over_minutes=int((_utc_now_naive() - expected_by).total_seconds() / 60)
         )
         db.add(breach)
-        await db.commit()
-        await db.refresh(breach)
+        await db.flush()
         return breach
 
     async def get_sla_breaches(

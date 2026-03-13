@@ -104,6 +104,8 @@ export type {
   SLAConfig,
   SLABreach,
   SLAStats,
+  SLAActiveOrder,
+  SLAActiveResponse,
   AutoAssignConfig,
   BoosterRecommendation,
   BoosterRecommendationsResponse,

@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.operations import SLAConfig, SLABreach, SLABreachStatus
 from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.service import Service, ServiceCategory
 from app.services.operations_service import OperationsService
 from app.utils.code_generation import generate_payment_code
 
@@ -322,10 +323,10 @@ class TestSLABreachDetection:
         config.is_active = False
         await db_session.flush()
 
-    async def test_no_sla_config_returns_no_sla(
+    async def test_no_sla_config_returns_ok_with_estimated_minutes(
         self, admin_client, db_session, customer_user, test_service
     ):
-        """When no SLA config exists, check returns status 'no_sla'."""
+        """When no SLA config but service has estimated_minutes, PENDING returns 'ok'."""
         # Deactivate all existing configs
         result = await db_session.execute(
             select(SLAConfig).where(SLAConfig.is_active == True)
@@ -341,7 +342,10 @@ class TestSLABreachDetection:
         resp = await admin_client.get(f"/operations/sla/check/{order.id}")
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["status"] == "no_sla"
+        # Service has estimated_minutes so SLA monitoring is available, but
+        # a PENDING order doesn't trigger completion checks → ok
+        assert body["status"] == "ok"
+        assert body["completion_source"] == "service_estimate"
 
     async def test_completed_order_has_no_active_breaches(
         self, admin_client, db_session, customer_user, booster_user, test_service
@@ -442,3 +446,247 @@ class TestSLAStats:
         body = resp.json()
         assert "breaches" in body
         assert isinstance(body["breaches"], list)
+
+
+# ---------------------------------------------------------------------------
+# Story 8.1: Service.estimated_minutes fallback for completion SLA
+# ---------------------------------------------------------------------------
+
+
+class TestCompletionFallback:
+    """Verify completion SLA falls back to Service.estimated_minutes."""
+
+    async def test_fallback_to_estimated_minutes_when_no_config(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """When no SLAConfig exists, completion SLA uses Service.estimated_minutes."""
+        await _deactivate_all_sla_configs(db_session)
+
+        # test_service has estimated_minutes=30; started 60 min ago → breached
+        past = _utc_now_naive() - timedelta(minutes=60)
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            created_at=past,
+            updated_at=past,
+            started_at=past,
+        )
+
+        # Eagerly load the service relationship
+        result = await db_session.execute(
+            select(Order)
+            .options(selectinload(Order.service))
+            .where(Order.id == order.id)
+        )
+        order = result.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+
+        assert result["completion_source"] == "service_estimate"
+        assert result["status"] == "breached"
+        comp = next(b for b in result["breaches"] if b["type"] == "completion")
+        assert comp["status"] == "breached"
+        assert comp["minutes_over"] >= 29  # 60 - 30 = 30, with timing variance
+
+    async def test_config_max_completion_time_preferred_over_estimated(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """SLAConfig.max_completion_time takes precedence over Service.estimated_minutes."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_completion_time=120
+        )
+
+        # Started 90 min ago. Config says 120 min → 75% = warning
+        past = _utc_now_naive() - timedelta(minutes=90)
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            created_at=past,
+            updated_at=past,
+            started_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order)
+            .options(selectinload(Order.service))
+            .where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+
+        assert result["completion_source"] == "sla_config"
+        # 90/120 = 75% — exactly at warning threshold
+        assert result["status"] in ("warning", "ok")
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_completion_source_none_when_neither_exists(
+        self, db_session, customer_user, booster_user
+    ):
+        """When no config and no estimated_minutes, completion check is skipped."""
+        await _deactivate_all_sla_configs(db_session)
+
+        # Create a service WITHOUT estimated_minutes
+        now = _utc_now_naive()
+        bare_service = Service(
+            id=uuid.uuid4(),
+            name="SLA-Test-NoEstimate",
+            category=ServiceCategory.MYTHIC_PLUS,
+            description="Test service with no estimated_minutes",
+            price_eu=1000,
+            price_us=1000,
+            is_active=True,
+            sort_order=99,
+            estimated_minutes=None,
+            created_at=now,
+        )
+        db_session.add(bare_service)
+        await db_session.flush()
+
+        past = _utc_now_naive() - timedelta(minutes=200)
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            bare_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            created_at=past,
+            updated_at=past,
+            started_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order)
+            .options(selectinload(Order.service))
+            .where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+
+        assert result["status"] == "no_sla"
+        assert result["completion_source"] is None
+        assert result["breaches"] == []
+
+    async def test_config_null_completion_time_falls_back_to_estimated(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """Config exists but max_completion_time is NULL → falls back to estimated_minutes."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_completion_time=None
+        )
+
+        # test_service has estimated_minutes=30; started 60 min ago → breached
+        past = _utc_now_naive() - timedelta(minutes=60)
+        order = await _create_order_in_db(
+            db_session,
+            customer_user.id,
+            test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            created_at=past,
+            updated_at=past,
+            started_at=past,
+        )
+
+        result_q = await db_session.execute(
+            select(Order)
+            .options(selectinload(Order.service))
+            .where(Order.id == order.id)
+        )
+        order = result_q.scalar_one()
+
+        svc = OperationsService()
+        result = await svc.check_order_sla(db_session, order)
+
+        assert result["completion_source"] == "service_estimate"
+        assert result["status"] == "breached"
+
+        config.is_active = False
+        await db_session.flush()
+
+
+# ---------------------------------------------------------------------------
+# Story 8.1: Batch SLA dashboard endpoint
+# ---------------------------------------------------------------------------
+
+
+class TestBatchSLAEndpoint:
+    """Verify GET /operations/sla/active batch endpoint."""
+
+    async def test_returns_active_orders_with_sla(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Batch endpoint returns SLA status for active orders."""
+        await _ensure_single_global_sla_config(db_session, max_assignment_time=9999)
+
+        await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING,
+        )
+
+        resp = await admin_client.get("/operations/sla/active")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert "total" in body
+        assert "orders" in body
+        assert isinstance(body["orders"], list)
+        assert body["total"] >= 1
+
+    async def test_status_filter_narrows_results(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Filtering by status_filter=breached returns only breached orders."""
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=10
+        )
+
+        past = _utc_now_naive() - timedelta(minutes=60)
+        await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING,
+            created_at=past,
+        )
+
+        resp = await admin_client.get("/operations/sla/active?status_filter=breached")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        for order in body["orders"]:
+            assert order["sla_status"] == "breached"
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_pagination(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Pagination params limit and offset work correctly."""
+        await _ensure_single_global_sla_config(db_session, max_assignment_time=9999)
+
+        resp = await admin_client.get("/operations/sla/active?limit=1&offset=0")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["limit"] == 1
+        assert body["offset"] == 0
+        assert len(body["orders"]) <= 1
+
+    async def test_requires_admin(self, customer_client):
+        """Customer cannot access batch SLA endpoint."""
+        resp = await customer_client.get("/operations/sla/active")
+        assert resp.status_code == 403
+
+    async def test_booster_denied(self, booster_client):
+        """Booster cannot access batch SLA endpoint."""
+        resp = await booster_client.get("/operations/sla/active")
+        assert resp.status_code == 403

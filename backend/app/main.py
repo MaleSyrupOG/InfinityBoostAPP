@@ -283,23 +283,44 @@ class HealthCheckFilter(logging.Filter):
 
 
 async def sla_monitoring_task():
-    """Background task that periodically checks SLA status for active orders."""
+    """Background task that periodically checks SLA status for active orders.
+
+    Uses AuditLog-based dedup (4-hour window) instead of in-memory sets
+    so that dedup state survives restarts.
+    """
     import aiohttp
     from app.database import async_session
-    from app.services.operations_service import operations_service
+    from app.services.operations_service import operations_service, _utc_now_naive
+    from app.services.audit_service import log_audit_event
     from app.models.order import Order, OrderStatus
     from app.models.operations import SLABreachStatus
+    from app.models.audit import AuditLog, AuditAction
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
-    # Track notified orders to avoid spam (order_id:breach_type:status)
-    notified_alerts: set = set()
+    DEDUP_HOURS = 4
 
-    async def send_sla_alert(order, breach_type: str, alert_status: str, percentage: float = None, minutes_over: int = None):
-        """Send SLA alert webhook to Discord bot."""
-        alert_key = f"{order.id}:{breach_type}:{alert_status}"
-        if alert_key in notified_alerts:
-            return  # Already notified
+    async def _already_notified(db, order_id: str, breach_type: str, alert_status: str) -> bool:
+        """Check if an SLA alert was already sent within the dedup window."""
+        dedup_cutoff = _utc_now_naive() - timedelta(hours=DEDUP_HOURS)
+        result = await db.execute(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.SLA_ALERT_SENT,
+                AuditLog.resource_id == order_id,
+                AuditLog.created_at > dedup_cutoff,
+            ).filter(
+                AuditLog.details["breach_type"].astext == breach_type,
+                AuditLog.details["alert_status"].astext == alert_status,
+            )
+        )
+        return result.scalars().first() is not None
+
+    async def send_sla_alert(db, order, breach_type: str, alert_status: str, percentage: float = None, minutes_over: int = None):
+        """Send SLA alert webhook to Discord bot with AuditLog dedup."""
+        order_id_str = str(order.id)
+
+        if await _already_notified(db, order_id_str, breach_type, alert_status):
+            return
 
         try:
             bot_url = settings.bot_webhook_url or "http://bot:8080"
@@ -307,30 +328,43 @@ async def sla_monitoring_task():
                 await session.post(
                     f"{bot_url}/webhook/sla-alert",
                     json={
-                        "order_id": str(order.id),
+                        "order_id": order_id_str,
                         "order_number": order.order_number,
                         "booster_discord_id": order.booster.discord_id if order.booster else None,
                         "booster_name": order.booster.discord_username if order.booster else None,
                         "service_name": order.service.name if order.service else "Custom Order",
                         "breach_type": breach_type,
-                        "alert_status": alert_status,  # warning, critical, breached
+                        "alert_status": alert_status,
                         "percentage": percentage,
                         "minutes_over": minutes_over,
                     },
                     headers={"X-Bot-Key": settings.bot_api_key},
                     timeout=aiohttp.ClientTimeout(total=10)
                 )
-            notified_alerts.add(alert_key)
-            audit_logger.info(f"[SLA] Sent {alert_status} alert for order {order.order_number} ({breach_type})")
         except Exception as e:
             audit_logger.error(f"[SLA] Failed to send alert webhook: {e}")
+            return
+
+        await log_audit_event(
+            db,
+            action=AuditAction.SLA_ALERT_SENT,
+            resource_type="order",
+            resource_id=order_id_str,
+            resource_name=order.order_number,
+            details={
+                "breach_type": breach_type,
+                "alert_status": alert_status,
+                "percentage": percentage,
+                "minutes_over": minutes_over,
+            },
+        )
+        audit_logger.info(f"[SLA] Sent {alert_status} alert for order {order.order_number} ({breach_type})")
 
     while True:
         try:
             await asyncio.sleep(300)  # Check every 5 minutes
 
             async with async_session() as db:
-                # Get active orders (pending, confirmed, in_progress)
                 result = await db.execute(
                     select(Order)
                     .options(
@@ -349,14 +383,13 @@ async def sla_monitoring_task():
                     try:
                         sla_status = await operations_service.check_order_sla(db, order)
 
-                        # Process alerts
                         for breach in sla_status.get("breaches", []):
                             breach_type = breach.get("type")
                             status = breach.get("status")
 
                             if status == "breached":
-                                from datetime import datetime
-                                expected_by = datetime.fromisoformat(breach["expected_by"])
+                                from datetime import datetime as dt
+                                expected_by = dt.fromisoformat(breach["expected_by"])
                                 await operations_service.record_sla_breach(
                                     db,
                                     order.id,
@@ -365,7 +398,7 @@ async def sla_monitoring_task():
                                     SLABreachStatus.BREACHED
                                 )
                                 await send_sla_alert(
-                                    order, breach_type, "breached",
+                                    db, order, breach_type, "breached",
                                     minutes_over=breach.get("minutes_over", 0)
                                 )
                                 audit_logger.warning(
@@ -374,19 +407,18 @@ async def sla_monitoring_task():
                                 )
                             elif status in ("warning", "critical"):
                                 await send_sla_alert(
-                                    order, breach_type, status,
+                                    db, order, breach_type, status,
                                     percentage=breach.get("percentage")
                                 )
 
                     except Exception as e:
                         audit_logger.error(f"[SLA] Error checking order {order.id}: {e}")
 
-            # Clean up old notifications for completed orders
-            notified_alerts = {k for k in notified_alerts if any(str(o.id) in k for o in orders)}
+                await db.commit()
 
         except Exception as e:
             audit_logger.error(f"[SLA] Background task error: {e}")
-            await asyncio.sleep(60)  # Wait a bit before retrying
+            await asyncio.sleep(60)
 
 
 async def expired_assignment_task():

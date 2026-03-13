@@ -52,13 +52,13 @@ export default function CommandCenter() {
   })
   const pendingAppsCount: number = appStatsData?.data?.pending ?? 0
 
-  const { data: breachesData, isLoading: breachesLoading } = useQuery({
-    queryKey: ['admin-sla-breaches'],
-    queryFn: () => operationsApi.getSLABreaches({ limit: 50 }),
+  const { data: slaActiveData, isLoading: slaLoading } = useQuery({
+    queryKey: ['sla-active', 'warning,critical,breached'],
+    queryFn: () => operationsApi.getActiveSLA({ status_filter: 'warning,critical,breached' }),
     staleTime: 30_000,
   })
-  const openBreachesCount: number = (breachesData?.data?.breaches ?? [])
-    .filter((b: { status: string }) => b.status !== 'resolved').length
+  const slaOrders = slaActiveData?.data?.orders ?? []
+  const slaAtRiskCount: number = slaOrders.length
 
   const actionItems: ActionItem[] = [
     {
@@ -95,15 +95,15 @@ export default function CommandCenter() {
       description: 'Applications pending review',
     },
     {
-      label: 'SLA Breaches',
-      count: openBreachesCount,
-      loading: breachesLoading,
+      label: 'Orders at Risk',
+      count: slaAtRiskCount,
+      loading: slaLoading,
       icon: AlertTriangle,
       color: 'text-orange-400',
       bgColor: 'bg-orange-400/10',
       borderColor: 'border-orange-400/30',
-      link: '/admin/analytics/operations',
-      description: 'Active SLA violations',
+      link: '/admin/orders',
+      description: `${slaOrders.filter(o => o.sla_status === 'warning').length} warning, ${slaOrders.filter(o => o.sla_status === 'critical').length} critical, ${slaOrders.filter(o => o.sla_status === 'breached').length} breached`,
     },
   ]
 

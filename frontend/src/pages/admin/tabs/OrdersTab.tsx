@@ -3,8 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, User } from '../../../services/api'
+import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
-import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
 import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
@@ -161,9 +162,21 @@ export default function OrdersTab() {
     enabled: !!panelOrder && showAssignForm,
   })
 
+  const { data: slaData } = useQuery({
+    queryKey: ['sla-active'],
+    queryFn: () => operationsApi.getActiveSLA(),
+    enabled: isAuthenticated && user?.role === 'admin',
+    refetchInterval: 60_000,
+  })
+
   const orders: Order[] = ordersData?.data?.orders || []
   const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
+  const slaMap = useMemo(() => {
+    const m = new Map<string, SLAActiveOrder>()
+    for (const o of slaData?.data?.orders ?? []) m.set(o.order_id, o)
+    return m
+  }, [slaData])
 
   // -------------------------------------------------------------------------
   // Sync panel order from fresh data after mutations
@@ -303,6 +316,18 @@ export default function OrdersTab() {
         csvValue: (row) => row.status,
       },
       {
+        key: 'sla',
+        header: 'SLA',
+        sortable: false,
+        render: (row) => {
+          const sla = slaMap.get(row.id)
+          if (!sla) return null
+          const worstBreach = sla.breaches.find(b => b.status === sla.sla_status) ?? sla.breaches[0]
+          return <SLABadge status={sla.sla_status} percentage={worstBreach?.percentage} />
+        },
+        csvValue: (row) => slaMap.get(row.id)?.sla_status ?? '',
+      },
+      {
         key: 'booster_id',
         header: 'Booster',
         sortable: false,
@@ -341,7 +366,7 @@ export default function OrdersTab() {
         csvValue: (row) => row.created_at,
       },
     ],
-    [boosterMap],
+    [boosterMap, slaMap],
   )
 
   // -------------------------------------------------------------------------
