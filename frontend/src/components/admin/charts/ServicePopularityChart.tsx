@@ -22,7 +22,7 @@ interface ServicePopularityChartProps {
   services: ServiceData[]
 }
 
-function renderServiceTooltip(props: { active?: boolean; payload?: ReadonlyArray<{ payload: unknown }> }): ReactNode {
+function renderServiceTooltip(props: { active?: boolean; payload?: ReadonlyArray<{ payload?: unknown }> }): ReactNode {
   const { active, payload } = props
   if (!active || !payload || payload.length === 0) return null
 

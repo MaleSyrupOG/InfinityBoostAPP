@@ -2,7 +2,7 @@ import type { PerformanceTrendPoint } from '../../../services/api'
 
 interface ChartTooltipProps {
   active?: boolean
-  payload?: ReadonlyArray<{ payload: unknown }>
+  payload?: ReadonlyArray<{ payload?: unknown }>
   renderValue: (point: PerformanceTrendPoint) => { text: string; color: string }
 }
 
