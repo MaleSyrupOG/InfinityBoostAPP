@@ -7,50 +7,40 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle,
+  Scale,
+  CreditCard,
 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
 import {
   ordersApi,
   adminApi,
   boosterApplicationsApi,
   operationsApi,
+  boosterPaymentsApi,
 } from '../../services/api'
 
-interface ActionItem {
-  label: string
-  count: number
-  loading: boolean
-  icon: LucideIcon
-  color: string
-  bgColor: string
-  borderColor: string
-  link: string
-  description: string
-}
-
 export default function CommandCenter() {
+  // --- Data queries ---
   const { data: pendingOrdersData, isLoading: ordersLoading } = useQuery({
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
     staleTime: 30_000,
   })
-  const pendingOrdersCount: number = pendingOrdersData?.data?.orders?.length ?? 0
+  const pendingOrders = pendingOrdersData?.data?.orders ?? []
 
   const { data: earningsData, isLoading: earningsLoading } = useQuery({
     queryKey: ['admin-booster-earnings'],
     queryFn: () => adminApi.getBoosterEarnings(),
     staleTime: 30_000,
   })
-  const unpaidBoostersCount: number = (
-    earningsData?.data?.booster_totals ?? []
-  ).filter((b: { total_unpaid: number }) => b.total_unpaid > 0).length
+  const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
+    .filter((b: any) => b.total_unpaid > 0)
+    .sort((a: any, b: any) => b.total_unpaid - a.total_unpaid)
 
   const { data: appStatsData, isLoading: appsLoading } = useQuery({
     queryKey: ['admin-application-stats'],
     queryFn: () => boosterApplicationsApi.getStats(),
     staleTime: 30_000,
   })
-  const pendingAppsCount: number = appStatsData?.data?.pending ?? 0
 
   const { data: slaActiveData, isLoading: slaLoading } = useQuery({
     queryKey: ['sla-active', 'warning,critical,breached'],
@@ -58,95 +48,246 @@ export default function CommandCenter() {
     staleTime: 30_000,
   })
   const slaOrders = slaActiveData?.data?.orders ?? []
-  const slaAtRiskCount: number = slaOrders.length
+  const slaWarning = slaOrders.filter((o: any) => o.sla_status === 'warning').length
+  const slaCritical = slaOrders.filter((o: any) => o.sla_status === 'critical').length
+  const slaBreached = slaOrders.filter((o: any) => o.sla_status === 'breached').length
 
-  const actionItems: ActionItem[] = [
-    {
-      label: 'Pending Orders',
-      count: pendingOrdersCount,
-      loading: ordersLoading,
-      icon: Package,
-      color: 'text-yellow-400',
-      bgColor: 'bg-yellow-400/10',
-      borderColor: 'border-yellow-400/30',
-      link: '/admin/orders',
-      description: 'Orders awaiting confirmation',
-    },
-    {
-      label: 'Unpaid Boosters',
-      count: unpaidBoostersCount,
-      loading: earningsLoading,
-      icon: Wallet,
-      color: 'text-red-400',
-      bgColor: 'bg-red-400/10',
-      borderColor: 'border-red-400/30',
-      link: '/admin/payments/booster',
-      description: 'Boosters with outstanding earnings',
-    },
-    {
-      label: 'Open Applications',
-      count: pendingAppsCount,
-      loading: appsLoading,
-      icon: FileText,
-      color: 'text-blue-400',
-      bgColor: 'bg-blue-400/10',
-      borderColor: 'border-blue-400/30',
-      link: '/admin/people/applications',
-      description: 'Applications pending review',
-    },
-    {
-      label: 'Orders at Risk',
-      count: slaAtRiskCount,
-      loading: slaLoading,
-      icon: AlertTriangle,
-      color: 'text-orange-400',
-      bgColor: 'bg-orange-400/10',
-      borderColor: 'border-orange-400/30',
-      link: '/admin/orders',
-      description: `${slaOrders.filter(o => o.sla_status === 'warning').length} warning, ${slaOrders.filter(o => o.sla_status === 'critical').length} critical, ${slaOrders.filter(o => o.sla_status === 'breached').length} breached`,
-    },
-  ]
+  const { data: payoutQueueData, isLoading: payoutLoading } = useQuery({
+    queryKey: ['admin-payout-queue'],
+    queryFn: () => boosterPaymentsApi.getPayoutQueue(),
+    staleTime: 30_000,
+  })
+  const payoutQueue = payoutQueueData?.data?.queue ?? []
+  const totalUnpaidGold = payoutQueue.reduce((sum: number, b: any) => sum + (b.total_unpaid_gold || 0), 0)
+
+  const { data: disputeStatsData, isLoading: disputesLoading } = useQuery({
+    queryKey: ['admin-dispute-stats'],
+    queryFn: () => operationsApi.getDisputeStats(),
+    staleTime: 30_000,
+  })
+  const disputeStats = disputeStatsData?.data ?? { total: 0, open: 0, resolved: 0, resolution_rate: 0 }
+
+  // --- Helper: time since ---
+  const timeSince = (dateStr: string) => {
+    const diff = Date.now() - new Date(dateStr).getTime()
+    const hours = Math.floor(diff / 3600000)
+    if (hours < 1) return 'just now'
+    if (hours < 24) return `${hours}h ago`
+    return `${Math.floor(hours / 24)}d ago`
+  }
 
   return (
-    <div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {actionItems.map((item) => (
-          <Link
-            key={item.label}
-            to={item.link}
-            className={`block ${item.bgColor} border ${item.borderColor} rounded-xl p-5 hover:scale-[1.02] transition-transform`}
-          >
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div className={`p-2 rounded-lg ${item.bgColor}`}>
-                  <item.icon className={item.color} size={24} />
-                </div>
-                <div>
-                  <div className="text-sm text-gray-400">{item.label}</div>
-                  <div
-                    className={`text-3xl font-bold ${item.count > 0 ? item.color : 'text-gray-500'}`}
-                  >
-                    {item.loading ? (
-                      <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" />
-                    ) : (
-                      item.count
-                    )}
-                  </div>
+    <div className="space-y-6">
+      {/* Main action cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+
+        {/* Pending Orders */}
+        <Link
+          to="/admin/orders"
+          className="block bg-yellow-400/10 border border-yellow-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-yellow-400/10">
+                <Package className="text-yellow-400" size={24} />
+              </div>
+              <div>
+                <div className="text-sm text-gray-400">Pending Orders</div>
+                <div className={`text-3xl font-bold ${pendingOrders.length > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
+                  {ordersLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : pendingOrders.length}
                 </div>
               </div>
-              <ArrowRight className="text-gray-600" size={20} />
             </div>
-            <div className="mt-2 text-xs text-gray-500">
-              {item.description}
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          {pendingOrders.length > 0 && (
+            <div className="mt-3 space-y-1">
+              {pendingOrders.slice(0, 3).map((o: any) => (
+                <div key={o.id} className="flex items-center justify-between text-xs">
+                  <span className="text-gray-300 truncate">{o.order_number}</span>
+                  <span className={`text-gray-500 ${
+                    Date.now() - new Date(o.created_at).getTime() > 86400000 ? 'text-amber-400' : ''
+                  }`}>
+                    {timeSince(o.created_at)}
+                  </span>
+                </div>
+              ))}
             </div>
-            {item.count === 0 && !item.loading && (
-              <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-                <CheckCircle size={12} />
-                <span>All clear</span>
+          )}
+          {pendingOrders.length === 0 && !ordersLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
+        {/* Payment Queue */}
+        <Link
+          to="/admin/payments/booster"
+          className="block bg-red-400/10 border border-red-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-red-400/10">
+                <CreditCard className="text-red-400" size={24} />
               </div>
-            )}
-          </Link>
-        ))}
+              <div>
+                <div className="text-sm text-gray-400">Payment Queue</div>
+                <div className={`text-3xl font-bold ${payoutQueue.length > 0 ? 'text-red-400' : 'text-gray-500'}`}>
+                  {payoutLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : payoutQueue.length}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          {payoutQueue.length > 0 && (
+            <div className="mt-3 space-y-1">
+              <div className="text-xs text-gray-500">
+                Total unpaid: <span className="text-red-400 font-medium">{totalUnpaidGold.toLocaleString()}g</span>
+              </div>
+              {unpaidBoosters.slice(0, 3).map((b: any) => (
+                <div key={b.booster_id} className="flex items-center justify-between text-xs">
+                  <span className="text-gray-300 truncate">{b.booster_name || 'Unknown'}</span>
+                  <span className="text-red-400">{(b.total_unpaid || 0).toLocaleString()}g</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {payoutQueue.length === 0 && !payoutLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
+        {/* SLA Alerts */}
+        <Link
+          to="/admin/analytics/operations"
+          className={`block border rounded-xl p-5 hover:scale-[1.02] transition-transform ${
+            slaBreached > 0
+              ? 'bg-red-500/10 border-red-500/40 animate-pulse'
+              : 'bg-orange-400/10 border-orange-400/30'
+          }`}
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg ${slaBreached > 0 ? 'bg-red-500/10' : 'bg-orange-400/10'}`}>
+                <AlertTriangle className={slaBreached > 0 ? 'text-red-400' : 'text-orange-400'} size={24} />
+              </div>
+              <div>
+                <div className="text-sm text-gray-400">SLA Alerts</div>
+                <div className={`text-3xl font-bold ${slaOrders.length > 0 ? (slaBreached > 0 ? 'text-red-400' : 'text-orange-400') : 'text-gray-500'}`}>
+                  {slaLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : slaOrders.length}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          {slaOrders.length > 0 && (
+            <div className="mt-3 flex gap-3 text-xs">
+              {slaWarning > 0 && (
+                <span className="px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-400">{slaWarning} warning</span>
+              )}
+              {slaCritical > 0 && (
+                <span className="px-2 py-0.5 rounded bg-orange-500/20 text-orange-400">{slaCritical} critical</span>
+              )}
+              {slaBreached > 0 && (
+                <span className="px-2 py-0.5 rounded bg-red-500/20 text-red-400">{slaBreached} breached</span>
+              )}
+            </div>
+          )}
+          {slaOrders.length === 0 && !slaLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
+        {/* Active Disputes */}
+        <Link
+          to="/admin/analytics/operations"
+          className="block bg-purple-400/10 border border-purple-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-purple-400/10">
+                <Scale className="text-purple-400" size={24} />
+              </div>
+              <div>
+                <div className="text-sm text-gray-400">Active Disputes</div>
+                <div className={`text-3xl font-bold ${disputeStats.open > 0 ? 'text-purple-400' : 'text-gray-500'}`}>
+                  {disputesLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : disputeStats.open}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          {disputeStats.total > 0 && (
+            <div className="mt-3 text-xs text-gray-500">
+              {disputeStats.resolved} resolved ({disputeStats.resolution_rate}% rate)
+            </div>
+          )}
+          {disputeStats.open === 0 && !disputesLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
+        {/* Unpaid Boosters */}
+        <Link
+          to="/admin/payments/booster"
+          className="block bg-amber-400/10 border border-amber-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-amber-400/10">
+                <Wallet className="text-amber-400" size={24} />
+              </div>
+              <div>
+                <div className="text-sm text-gray-400">Unpaid Boosters</div>
+                <div className={`text-3xl font-bold ${unpaidBoosters.length > 0 ? 'text-amber-400' : 'text-gray-500'}`}>
+                  {earningsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : unpaidBoosters.length}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          <div className="mt-2 text-xs text-gray-500">Boosters with outstanding earnings</div>
+          {unpaidBoosters.length === 0 && !earningsLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
+        {/* Open Applications */}
+        <Link
+          to="/admin/people/applications"
+          className="block bg-blue-400/10 border border-blue-400/30 rounded-xl p-5 hover:scale-[1.02] transition-transform"
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-blue-400/10">
+                <FileText className="text-blue-400" size={24} />
+              </div>
+              <div>
+                <div className="text-sm text-gray-400">Open Applications</div>
+                <div className={`text-3xl font-bold ${(appStatsData?.data?.pending ?? 0) > 0 ? 'text-blue-400' : 'text-gray-500'}`}>
+                  {appsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : (appStatsData?.data?.pending ?? 0)}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="text-gray-600" size={20} />
+          </div>
+          <div className="mt-2 text-xs text-gray-500">Applications pending review</div>
+          {(appStatsData?.data?.pending ?? 0) === 0 && !appsLoading && (
+            <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
+              <CheckCircle size={12} /><span>All clear</span>
+            </div>
+          )}
+        </Link>
+
       </div>
     </div>
   )

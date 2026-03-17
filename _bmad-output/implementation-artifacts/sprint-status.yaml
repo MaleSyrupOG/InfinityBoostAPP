@@ -126,7 +126,7 @@ development_status:
   epic-7-retrospective: done
 
   # Epic 8: SLA Monitoring & Dispute Resolution
-  epic-8: in-progress
+  epic-8: done
   8-1-monitor-order-progress-against-expected-times: done
   8-2-automated-sla-threshold-warnings: done
   8-3-discord-notifications-on-sla-breaches: done
@@ -134,11 +134,11 @@ development_status:
   8-5-automatic-dispute-context-capture: done
   8-6-admin-dispute-review-with-resolution-options: done
   8-7-dispute-resolution-notification-and-consequences: done
-  epic-8-retrospective: optional
+  epic-8-retrospective: done
 
   # Epic 9: Admin Platform Management
-  epic-9: backlog
-  9-1-admin-command-center-dashboard: backlog
+  epic-9: in-progress
+  9-1-admin-command-center-dashboard: done
   9-2-two-click-booster-assignment: backlog
   9-3-audit-log-viewing: backlog
   9-4-user-account-management: backlog
