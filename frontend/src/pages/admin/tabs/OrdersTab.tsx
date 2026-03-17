@@ -773,11 +773,13 @@ export default function OrdersTab() {
                         </div>
                         <button
                           onClick={() => assignBoosterMutation.mutate({ orderId: panelOrder.id, boosterId: rec.booster_id })}
-                          disabled={!rec.is_eligible || assignBoosterMutation.isPending}
+                          disabled={rec.below_min_rating || assignBoosterMutation.isPending}
                           className={`px-3 py-1.5 rounded text-xs font-semibold shrink-0 transition-colors ${
-                            rec.is_eligible
-                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                              : 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                            rec.below_min_rating
+                              ? 'bg-gray-700 text-gray-500 cursor-not-allowed'
+                              : rec.at_capacity
+                                ? 'bg-orange-600 hover:bg-orange-700 text-white'
+                                : 'bg-blue-600 hover:bg-blue-700 text-white'
                           }`}
                         >
                           {assignBoosterMutation.isPending ? '...' : 'Assign'}

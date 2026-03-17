@@ -139,7 +139,7 @@ development_status:
   # Epic 9: Admin Platform Management
   epic-9: in-progress
   9-1-admin-command-center-dashboard: done
-  9-2-two-click-booster-assignment: backlog
+  9-2-two-click-booster-assignment: done
   9-3-audit-log-viewing: backlog
   9-4-user-account-management: backlog
   9-5-booster-recruitment-pipeline: backlog

@@ -270,8 +270,11 @@ async def assign_booster(
     db: AsyncSession = Depends(get_db)
 ):
     """Assign a booster to an order."""
-    # Get order
-    order_result = await db.execute(select(Order).where(Order.id == order_id))
+    # Get order with service eagerly loaded
+    from sqlalchemy.orm import selectinload
+    order_result = await db.execute(
+        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
+    )
     order = order_result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -340,6 +343,26 @@ async def assign_booster(
     ws_order_number = order.order_number
     ws_customer_id = str(order.customer_id)
     ws_booster_id = str(booster_id)
+    booster_discord_id = booster.discord_id
+    booster_name = booster.discord_username
+    service_name = order.service.name if order.service else "Custom Order"
+
+    # Audit log: ORDER_ASSIGNED
+    from app.services.audit_service import log_audit_event
+    from app.models.audit import AuditAction
+    await log_audit_event(
+        db,
+        action=AuditAction.ORDER_ASSIGNED,
+        resource_type="order",
+        resource_id=ws_order_id,
+        resource_name=ws_order_number,
+        user_id=admin.id,
+        user_name=admin.discord_username,
+        details={
+            "booster_id": ws_booster_id,
+            "booster_name": booster_name,
+        },
+    )
 
     await db.commit()
 
@@ -353,7 +376,27 @@ async def assign_booster(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    return {"message": f"Booster {booster.discord_username} assigned to order {order.order_number}"}
+    # Fire-and-forget Discord DM to booster
+    try:
+        import httpx
+        _s = get_settings()
+        async with httpx.AsyncClient() as client:
+            await client.post(
+                f"{_s.bot_webhook_url}/webhook/notification",
+                json={
+                    "discord_id": booster_discord_id,
+                    "title": "New Order Assigned",
+                    "message": f"You've been assigned to order {ws_order_number} ({service_name}). Check your orders panel.",
+                    "order_number": ws_order_number,
+                    "status": "assigned",
+                },
+                headers={"X-Bot-Key": _s.bot_api_key},
+                timeout=10.0,
+            )
+    except Exception:
+        logger.warning("Discord DM notification failed for booster %s", booster_name, exc_info=True)
+
+    return {"message": f"Booster {booster_name} assigned to order {ws_order_number}"}
 
 
 @router.post("/orders/{order_id}/reassign", response_model=OrderDetailResponse)
