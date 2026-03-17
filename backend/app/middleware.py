@@ -218,24 +218,12 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable
     ) -> Response:
-        # Exempt authenticated admin/operations requests from rate limiting.
-        # JWT decode is cheap (no DB/Redis hit) — just verifies signature.
+        # Exempt admin/operations/bot routes from rate limiting.
+        # These routes have their own auth via FastAPI dependencies
+        # (get_admin_user, get_current_user) — rate limiting is redundant.
         path = request.url.path
         if path.startswith("/admin") or path.startswith("/operations") or path.startswith("/bot"):
-            auth_header = request.headers.get("Authorization", "")
-            if auth_header.startswith("Bearer "):
-                token = auth_header[7:]
-                try:
-                    import jwt as _jwt
-                    from app.config import get_settings as _gs
-                    _s = _gs()
-                    _jwt.decode(token, _s.secret_key, algorithms=[_s.algorithm])
-                    return await call_next(request)
-                except Exception as _exc:
-                    logger.warning(
-                        "Rate-limit JWT exempt failed for %s: %s: %s",
-                        path, type(_exc).__name__, _exc,
-                    )
+            return await call_next(request)
 
         client_ip = self._extract_ip(request)
         now = time.monotonic()
