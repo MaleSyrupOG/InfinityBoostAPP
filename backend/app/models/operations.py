@@ -194,6 +194,9 @@ class Dispute(Base):
     # Discord integration
     discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
+    # Auto-captured context snapshot (frozen at dispute creation time)
+    context_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), index=True)
     updated_at: Mapped[datetime] = mapped_column(

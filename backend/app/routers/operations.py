@@ -571,8 +571,64 @@ async def get_dispute(
             for m in dispute.messages
             if is_admin or not m.is_internal  # Hide internal notes from non-admins
         ],
+        "context": _filter_context(dispute.context_snapshot, is_admin),
         "created_at": dispute.created_at.isoformat()
     }
+
+
+def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
+    """Filter context snapshot for non-admin users.
+
+    Admins see full context. Customers/boosters see redacted booster
+    details in reassignment history.
+    """
+    if not context:
+        return None
+
+    if is_admin:
+        return context
+
+    filtered = dict(context)
+
+    # Redact booster IDs and names from reassignment history
+    if filtered.get("reassignment_history"):
+        filtered["reassignment_history"] = [
+            {
+                "reason": r.get("reason"),
+                "created_at": r.get("created_at"),
+            }
+            for r in filtered["reassignment_history"]
+        ]
+
+    # Redact booster details from multi-booster status
+    if filtered.get("multi_booster_status"):
+        filtered["multi_booster_status"] = [
+            {
+                "status": mb.get("status"),
+                "payment_status": mb.get("payment_status"),
+            }
+            for mb in filtered["multi_booster_status"]
+        ]
+
+    # Redact booster info
+    if filtered.get("current_booster"):
+        filtered["current_booster"] = {"booster_name": "Assigned Booster"}
+
+    # Redact actor names from timeline (keep actor_type)
+    if filtered.get("timeline"):
+        filtered["timeline"] = [
+            {
+                "type": t.get("type"),
+                "from_value": t.get("from_value"),
+                "to_value": t.get("to_value"),
+                "actor_type": t.get("actor_type"),
+                "reason": t.get("reason"),
+                "created_at": t.get("created_at"),
+            }
+            for t in filtered["timeline"]
+        ]
+
+    return filtered
 
 
 @router.post("/disputes")

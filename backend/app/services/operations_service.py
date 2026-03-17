@@ -394,7 +394,123 @@ class OperationsService:
         )
         db.add(dispute)
         await db.flush()
+
+        # Capture context snapshot — frozen copy of order state at dispute time
+        dispute.context_snapshot = await self._build_context_snapshot(db, order_id)
+        await db.flush()
+
         return dispute
+
+    async def _build_context_snapshot(
+        self, db: AsyncSession, order_id: uuid.UUID
+    ) -> dict:
+        """Build a context snapshot dict for a dispute.
+
+        Captures: order timeline, SLA breaches, reassignment history,
+        payment status, and multi-booster status at the current moment.
+        """
+        from app.services.state_machine import get_transition_history
+        from app.models.audit import AuditLog, AuditAction
+        from app.models.order import Order, OrderBooster
+
+        # 1. Order timeline (state transitions)
+        transitions = await get_transition_history(db, order_id)
+        timeline = [
+            {
+                "type": t.transition_type.value if hasattr(t.transition_type, "value") else str(t.transition_type),
+                "from_value": t.from_value,
+                "to_value": t.to_value,
+                "actor_type": t.actor_type.value if hasattr(t.actor_type, "value") else str(t.actor_type),
+                "actor_name": t.actor.discord_username if t.actor else None,
+                "reason": t.reason,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t in transitions
+        ]
+
+        # 2. Reassignment history (from AuditLog)
+        reassign_result = await db.execute(
+            select(AuditLog).where(
+                AuditLog.resource_id == str(order_id),
+                AuditLog.action == AuditAction.ORDER_REASSIGNED,
+            ).order_by(AuditLog.created_at.asc())
+        )
+        reassignments = [
+            {
+                "old_booster_id": (r.details or {}).get("old_booster_id"),
+                "old_booster_name": (r.details or {}).get("old_booster_name"),
+                "new_booster_id": (r.details or {}).get("new_booster_id"),
+                "new_booster_name": (r.details or {}).get("new_booster_name"),
+                "reason": (r.details or {}).get("reason"),
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in reassign_result.scalars().all()
+        ]
+
+        # 3. SLA breach records
+        sla_result = await db.execute(
+            select(SLABreach).where(
+                SLABreach.order_id == order_id
+            ).order_by(SLABreach.created_at.asc())
+        )
+        sla_breaches = [
+            {
+                "breach_type": b.breach_type,
+                "status": b.status.value if hasattr(b.status, "value") else str(b.status),
+                "expected_by": b.expected_by.isoformat() if b.expected_by else None,
+                "time_over_minutes": b.time_over_minutes,
+                "created_at": b.created_at.isoformat() if b.created_at else None,
+            }
+            for b in sla_result.scalars().all()
+        ]
+
+        # 4. Payment status from order
+        order_result = await db.execute(
+            select(Order).options(
+                selectinload(Order.booster)
+            ).where(Order.id == order_id)
+        )
+        order = order_result.scalar_one_or_none()
+        payment_status = {}
+        booster_info = None
+        if order:
+            payment_status = {
+                "total_gold": order.total_gold,
+                "gold_paid": order.gold_paid,
+                "is_paid": order.is_paid,
+                "payment_submitted_at": order.payment_submitted_at.isoformat() if order.payment_submitted_at else None,
+            }
+            if order.booster:
+                booster_info = {
+                    "booster_id": str(order.booster.id),
+                    "booster_name": order.booster.discord_username,
+                }
+
+        # 5. Multi-booster status (if applicable)
+        mb_result = await db.execute(
+            select(OrderBooster).where(
+                OrderBooster.order_id == order_id
+            ).order_by(OrderBooster.invited_at.asc())
+        )
+        multi_boosters = [
+            {
+                "booster_id": str(ob.booster_id),
+                "status": ob.status.value if hasattr(ob.status, "value") else str(ob.status),
+                "payment_status": ob.payment_status.value if hasattr(ob.payment_status, "value") else str(ob.payment_status),
+                "payout_amount": ob.payout_amount,
+            }
+            for ob in mb_result.scalars().all()
+        ]
+
+        return {
+            "timeline": timeline,
+            "reassignment_history": reassignments,
+            "sla_breaches": sla_breaches,
+            "payment_status": payment_status,
+            "current_booster": booster_info,
+            "multi_booster_status": multi_boosters if multi_boosters else None,
+            "captured_at": _utc_now_naive().isoformat(),
+        }
 
     async def get_disputes(
         self,

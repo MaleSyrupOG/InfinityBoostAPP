@@ -311,3 +311,129 @@ class TestDuplicatePreventionService:
                 subject="Second dispute",
                 description="Second.",
             )
+
+
+# ---------------------------------------------------------------------------
+# Context Snapshot Tests (Story 8.5)
+# ---------------------------------------------------------------------------
+
+
+class TestContextSnapshot:
+    """Tests for automatic dispute context capture."""
+
+    async def test_context_snapshot_populated_on_creation(
+        self, db_session, customer_user, test_service
+    ):
+        """Creating a dispute populates context_snapshot with expected keys."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+
+        svc = OperationsService()
+        dispute = await svc.create_dispute(
+            db_session,
+            order_id=order.id,
+            customer_id=customer_user.id,
+            category=DisputeCategory.SERVICE_QUALITY,
+            subject="Context test",
+            description="Testing context capture.",
+        )
+        await db_session.flush()
+
+        assert dispute.context_snapshot is not None
+        ctx = dispute.context_snapshot
+        assert "timeline" in ctx
+        assert "reassignment_history" in ctx
+        assert "sla_breaches" in ctx
+        assert "payment_status" in ctx
+        assert "current_booster" in ctx
+        assert "captured_at" in ctx
+
+    async def test_context_includes_payment_status(
+        self, db_session, customer_user, test_service
+    ):
+        """Context snapshot includes correct payment status from order."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+
+        svc = OperationsService()
+        dispute = await svc.create_dispute(
+            db_session,
+            order_id=order.id,
+            customer_id=customer_user.id,
+            category=DisputeCategory.PAYMENT,
+            subject="Payment issue",
+            description="Testing payment context.",
+        )
+        await db_session.flush()
+
+        ctx = dispute.context_snapshot
+        ps = ctx["payment_status"]
+        assert ps["total_gold"] == 50000  # Matches _create_order_in_db helper
+        assert ps["gold_paid"] == 0
+        assert ps["is_paid"] is False
+
+    async def test_context_via_api_admin_sees_full(
+        self, admin_client, db_session, customer_user, test_service
+    ):
+        """Admin sees full context with booster details via API."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        # Create dispute as customer
+        svc = OperationsService()
+        dispute = await svc.create_dispute(
+            db_session,
+            order_id=order.id,
+            customer_id=customer_user.id,
+            category=DisputeCategory.TIMING,
+            subject="Admin view test",
+            description="Testing admin context view.",
+        )
+        await db_session.commit()
+
+        resp = await admin_client.get(f"/operations/disputes/{dispute.id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "context" in body
+        assert body["context"] is not None
+        assert "timeline" in body["context"]
+        assert "payment_status" in body["context"]
+
+    async def test_context_via_api_customer_sees_filtered(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer sees filtered context (no booster IDs in reassignments)."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        svc = OperationsService()
+        dispute = await svc.create_dispute(
+            db_session,
+            order_id=order.id,
+            customer_id=customer_user.id,
+            category=DisputeCategory.TIMING,
+            subject="Customer view test",
+            description="Testing customer context view.",
+        )
+        await db_session.commit()
+
+        resp = await customer_client.get(f"/operations/disputes/{dispute.id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        ctx = body.get("context")
+        assert ctx is not None
+
+        # Timeline should NOT have actor_name (filtered for customers)
+        for t in ctx.get("timeline", []):
+            assert "actor_name" not in t
+
+        # Current booster should be redacted
+        if ctx.get("current_booster"):
+            assert "booster_id" not in ctx["current_booster"]
+            assert ctx["current_booster"]["booster_name"] == "Assigned Booster"

@@ -573,6 +573,109 @@ export default function DisputesPage() {
                 </div>
               </div>
 
+              {/* Context Snapshot */}
+              {(() => {
+                const ctx = (disputeDetailData?.data as any)?.context
+                if (!ctx) return null
+                return (
+                  <div className="space-y-3">
+                    {/* Order Timeline */}
+                    {ctx.timeline && ctx.timeline.length > 0 && (
+                      <div>
+                        <div className="text-sm text-gray-400 mb-2">Order Timeline</div>
+                        <div className="bg-midnight-deep rounded-lg p-3 space-y-2">
+                          {ctx.timeline.map((t: any, i: number) => (
+                            <div key={i} className="flex items-center gap-3 text-sm">
+                              <div className="text-xs text-gray-500 w-28 flex-shrink-0">
+                                {t.created_at ? new Date(t.created_at).toLocaleString() : '—'}
+                              </div>
+                              <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
+                              <div>
+                                <span className="text-gray-300">{t.from_value || '—'}</span>
+                                <span className="text-gray-500 mx-1">→</span>
+                                <span className="text-white font-medium">{t.to_value}</span>
+                                {t.actor_type && (
+                                  <span className="text-gray-500 ml-2 text-xs">by {t.actor_type}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SLA Breaches */}
+                    {ctx.sla_breaches && ctx.sla_breaches.length > 0 && (
+                      <div>
+                        <div className="text-sm text-gray-400 mb-2">SLA Records</div>
+                        <div className="bg-midnight-deep rounded-lg p-3 space-y-2">
+                          {ctx.sla_breaches.map((b: any, i: number) => (
+                            <div key={i} className="flex items-center justify-between text-sm">
+                              <div>
+                                <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
+                                  b.status === 'BREACHED' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'
+                                }`}>
+                                  {b.status}
+                                </span>
+                                <span className="text-gray-300 ml-2">{b.breach_type}</span>
+                              </div>
+                              {b.time_over_minutes != null && (
+                                <span className="text-red-400 text-xs">{b.time_over_minutes} min over</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Payment Status */}
+                    {ctx.payment_status && ctx.payment_status.total_gold != null && (
+                      <div>
+                        <div className="text-sm text-gray-400 mb-2">Payment Status</div>
+                        <div className="bg-midnight-deep rounded-lg p-3">
+                          <div className="flex items-center justify-between text-sm mb-1">
+                            <span className="text-gray-300">
+                              {(ctx.payment_status.gold_paid || 0).toLocaleString()}g / {ctx.payment_status.total_gold.toLocaleString()}g
+                            </span>
+                            <span className={ctx.payment_status.is_paid ? 'text-green-400' : 'text-yellow-400'}>
+                              {ctx.payment_status.is_paid ? 'Paid' : 'Pending'}
+                            </span>
+                          </div>
+                          <div className="w-full bg-gray-700 rounded-full h-1.5">
+                            <div
+                              className={`h-1.5 rounded-full ${ctx.payment_status.is_paid ? 'bg-green-500' : 'bg-yellow-500'}`}
+                              style={{ width: `${Math.min(100, ((ctx.payment_status.gold_paid || 0) / ctx.payment_status.total_gold) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Reassignment History */}
+                    {ctx.reassignment_history && ctx.reassignment_history.length > 0 && (
+                      <div>
+                        <div className="text-sm text-gray-400 mb-2">Reassignment History</div>
+                        <div className="bg-midnight-deep rounded-lg p-3 space-y-2">
+                          {ctx.reassignment_history.map((r: any, i: number) => (
+                            <div key={i} className="text-sm">
+                              <div className="text-xs text-gray-500">
+                                {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}
+                              </div>
+                              {r.old_booster_name && (
+                                <div className="text-gray-300">
+                                  {r.old_booster_name} → {r.new_booster_name}
+                                </div>
+                              )}
+                              {r.reason && <div className="text-gray-500 text-xs">{r.reason}</div>}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+
               {/* Evidence */}
               <div>
                 <div className="flex items-center justify-between mb-2">
