@@ -96,7 +96,7 @@ export default function UsersTab() {
 
   const updateTierMutation = useMutation({
     mutationFn: ({ id, advertiser_tier }: { id: string; advertiser_tier: string }) =>
-      adminApi.updateUser(id, { advertiser_tier }),
+      adminApi.overrideTier(id, advertiser_tier, 'Admin override from user management'),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
       addToast({ type: 'success', title: 'Tier updated', message: `Advertiser tier set to ${variables.advertiser_tier}.` })
@@ -106,8 +106,8 @@ export default function UsersTab() {
         )
       }
     },
-    onError: () => {
-      addToast({ type: 'error', title: 'Update failed', message: 'Could not update advertiser tier. Try again.' })
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Update failed', message: err?.response?.data?.detail || 'Could not update advertiser tier.' })
     },
   })
 

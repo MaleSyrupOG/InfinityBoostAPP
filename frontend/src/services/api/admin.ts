@@ -105,6 +105,8 @@ export const adminApi = {
     api.post(`/admin/users/${id}/ban`, null, { params: { ban, reason } }),
   deleteUser: (id: string) =>
     api.delete(`/admin/users/${id}`),
+  overrideTier: (userId: string, newTier: string, reason?: string) =>
+    api.post(`/admin/tiers/override/${userId}`, { new_tier: newTier, reason }),
   listBoosters: (availableOnly?: boolean) =>
     api.get('/admin/boosters', { params: { available_only: availableOnly } }),
   assignBooster: (orderId: string, boosterId: string, version?: number) =>
