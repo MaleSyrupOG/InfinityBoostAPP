@@ -11,7 +11,12 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      retry: 1,
+      retry: (failureCount, error: any) => {
+        // Never retry on 429 (rate limited) or 4xx client errors
+        const status = error?.response?.status ?? error?.status
+        if (status === 429 || (status >= 400 && status < 500)) return false
+        return failureCount < 1
+      },
       refetchOnWindowFocus: false,
     },
   },
