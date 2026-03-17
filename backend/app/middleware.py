@@ -231,8 +231,11 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
                     _s = _gs()
                     _jwt.decode(token, _s.secret_key, algorithms=[_s.algorithm])
                     return await call_next(request)
-                except Exception:
-                    pass  # Invalid token — fall through to rate limiter
+                except Exception as _exc:
+                    logger.warning(
+                        "Rate-limit JWT exempt failed for %s: %s: %s",
+                        path, type(_exc).__name__, _exc,
+                    )
 
         client_ip = self._extract_ip(request)
         now = time.monotonic()
