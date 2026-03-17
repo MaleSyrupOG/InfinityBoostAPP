@@ -194,13 +194,17 @@ async def list_audit_logs(
     - resource_id: Filter by specific resource ID
     - start_date/end_date: Filter by date range
     """
-    action_enum = None
+    # Pass action as string — column is now varchar, not enum
+    action_filter = None
     if action:
-        action_enum = validate_enum(action, AuditAction, "action")
+        try:
+            action_filter = AuditAction(action)
+        except ValueError:
+            action_filter = action  # Accept raw string for legacy UPPERCASE values
 
     logs, total = await get_audit_logs(
         db=db,
-        action=action_enum,
+        action=action_filter,
         user_id=user_id,
         resource_type=resource_type,
         resource_id=resource_id,
@@ -217,7 +221,7 @@ async def list_audit_logs(
                 user_id=str(log.user_id) if log.user_id else None,
                 user_name=log.user_name,
                 user_role=log.user_role,
-                action=log.action.value,
+                action=log.action.value if hasattr(log.action, 'value') else str(log.action),
                 resource_type=log.resource_type,
                 resource_id=log.resource_id,
                 resource_name=log.resource_name,

@@ -70,7 +70,7 @@ async def log_audit_event(
 
 async def get_audit_logs(
     db: AsyncSession,
-    action: Optional[AuditAction] = None,
+    action = None,  # AuditAction or str
     user_id: Optional[str] = None,
     resource_type: Optional[str] = None,
     resource_id: Optional[str] = None,
