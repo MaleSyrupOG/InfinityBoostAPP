@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
@@ -271,7 +272,6 @@ async def assign_booster(
 ):
     """Assign a booster to an order."""
     # Get order with service eagerly loaded
-    from sqlalchemy.orm import selectinload
     order_result = await db.execute(
         select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
     )
@@ -376,25 +376,27 @@ async def assign_booster(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Fire-and-forget Discord DM to booster
-    try:
-        import httpx
-        _s = get_settings()
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{_s.bot_webhook_url}/webhook/notification",
-                json={
-                    "discord_id": booster_discord_id,
-                    "title": "New Order Assigned",
-                    "message": f"You've been assigned to order {ws_order_number} ({service_name}). Check your orders panel.",
-                    "order_number": ws_order_number,
-                    "status": "assigned",
-                },
-                headers={"X-Bot-Key": _s.bot_api_key},
-                timeout=10.0,
-            )
-    except Exception:
-        logger.warning("Discord DM notification failed for booster %s", booster_name, exc_info=True)
+    # Fire-and-forget Discord DM to booster (non-blocking)
+    async def _send_assign_dm():
+        try:
+            _s = get_settings()
+            async with httpx.AsyncClient() as client:
+                await client.post(
+                    f"{_s.bot_webhook_url}/webhook/notification",
+                    json={
+                        "discord_id": booster_discord_id,
+                        "title": "New Order Assigned",
+                        "message": f"You've been assigned to order {ws_order_number} ({service_name}). Check your orders panel.",
+                        "order_number": ws_order_number,
+                        "status": "assigned",
+                    },
+                    headers={"X-Bot-Key": _s.bot_api_key},
+                    timeout=10.0,
+                )
+        except Exception:
+            logger.warning("Discord DM notification failed for booster %s", booster_name, exc_info=True)
+
+    asyncio.create_task(_send_assign_dm())
 
     return {"message": f"Booster {booster_name} assigned to order {ws_order_number}"}
 
