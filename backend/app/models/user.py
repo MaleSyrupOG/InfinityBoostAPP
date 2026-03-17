@@ -49,6 +49,7 @@ class User(Base):
     is_available: Mapped[bool] = mapped_column(default=False)  # For boosters
     is_banned: Mapped[bool] = mapped_column(default=False)
     ban_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    warning_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
     discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
 

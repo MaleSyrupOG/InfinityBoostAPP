@@ -133,7 +133,7 @@ development_status:
   8-4-customer-dispute-creation-with-evidence: done
   8-5-automatic-dispute-context-capture: done
   8-6-admin-dispute-review-with-resolution-options: done
-  8-7-dispute-resolution-notification-and-consequences: backlog
+  8-7-dispute-resolution-notification-and-consequences: done
   epic-8-retrospective: optional
 
   # Epic 9: Admin Platform Management

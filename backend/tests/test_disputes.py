@@ -13,8 +13,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.models.notification import Notification, NotificationType
 from app.models.operations import Dispute, DisputeStatus, DisputeCategory, DisputeEvidence
 from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.user import User
 from app.services.operations_service import OperationsService
 from app.utils.code_generation import generate_payment_code
 
@@ -570,3 +572,143 @@ class TestDisputeResolution:
         assert "resolution_rate" in body
         assert "by_category" in body
         assert body["total"] >= 1
+
+
+# ---------------------------------------------------------------------------
+# Dispute Resolution Notifications & Consequences (Story 8.7)
+# ---------------------------------------------------------------------------
+
+
+class TestResolutionNotifications:
+    """Tests for notification creation and warning tracking on resolution."""
+
+    async def _create_and_resolve(self, admin_client, customer_client, db_session,
+                                   customer_user, booster_user, test_service,
+                                   resolution_type, refund_amount=None):
+        """Helper: create order + dispute, resolve it, return dispute_id."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            booster_id=booster_user.id,
+        )
+        await db_session.commit()
+
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "service_quality",
+            "subject": "Notification test",
+            "description": "Testing resolution notifications.",
+            "priority": 1,
+        })
+        assert resp.status_code == 200
+        dispute_id = resp.json()["id"]
+
+        resolve_data = {
+            "resolution_type": resolution_type,
+            "resolution_notes": "Resolution for notification test.",
+        }
+        if refund_amount is not None:
+            resolve_data["refund_amount"] = refund_amount
+
+        resp2 = await admin_client.post(f"/operations/disputes/{dispute_id}/resolve", json=resolve_data)
+        assert resp2.status_code == 200
+        return dispute_id
+
+    async def test_customer_notification_on_resolve(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Customer receives in-app notification on dispute resolution."""
+        dispute_id = await self._create_and_resolve(
+            admin_client, customer_client, db_session,
+            customer_user, booster_user, test_service,
+            "full_refund",
+        )
+
+        result = await db_session.execute(
+            select(Notification).where(
+                Notification.user_id == customer_user.id,
+                Notification.type == NotificationType.DISPUTE_RESOLVED,
+            )
+        )
+        notifs = result.scalars().all()
+        assert len(notifs) >= 1
+        latest = notifs[-1]
+        assert "resolved" in latest.title.lower() or "refund" in latest.title.lower()
+
+    async def test_booster_notification_on_warning(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster receives BOOSTER_WARNING_ISSUED notification on warning resolution."""
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session,
+            customer_user, booster_user, test_service,
+            "booster_warning",
+        )
+
+        result = await db_session.execute(
+            select(Notification).where(
+                Notification.user_id == booster_user.id,
+                Notification.type == NotificationType.BOOSTER_WARNING_ISSUED,
+            )
+        )
+        notifs = result.scalars().all()
+        assert len(notifs) >= 1
+
+    async def test_warning_count_incremented(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Booster warning_count is incremented on BOOSTER_WARNING resolution."""
+        # Get initial count
+        bq = await db_session.execute(select(User).where(User.id == booster_user.id))
+        booster = bq.scalar_one()
+        initial_count = booster.warning_count or 0
+
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session,
+            customer_user, booster_user, test_service,
+            "booster_warning",
+        )
+
+        # Refresh and check
+        db_session.expire_all()
+        bq2 = await db_session.execute(select(User).where(User.id == booster_user.id))
+        booster2 = bq2.scalar_one()
+        assert booster2.warning_count == initial_count + 1
+
+    async def test_no_warning_increment_on_no_action(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """NO_ACTION resolution does not increment warning_count."""
+        bq = await db_session.execute(select(User).where(User.id == booster_user.id))
+        booster = bq.scalar_one()
+        initial_count = booster.warning_count or 0
+
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session,
+            customer_user, booster_user, test_service,
+            "no_action",
+        )
+
+        db_session.expire_all()
+        bq2 = await db_session.execute(select(User).where(User.id == booster_user.id))
+        booster2 = bq2.scalar_one()
+        assert booster2.warning_count == initial_count
+
+    async def test_refund_notification_includes_amount(
+        self, admin_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Refund notification message includes the gold amount."""
+        await self._create_and_resolve(
+            admin_client, customer_client, db_session,
+            customer_user, booster_user, test_service,
+            "partial_refund", refund_amount=25000,
+        )
+
+        result = await db_session.execute(
+            select(Notification).where(
+                Notification.user_id == customer_user.id,
+                Notification.type == NotificationType.DISPUTE_RESOLVED,
+            ).order_by(Notification.created_at.desc())
+        )
+        notif = result.scalars().first()
+        assert notif is not None
+        assert "25,000" in notif.message

@@ -869,7 +869,64 @@ async def resolve_dispute(
     except httpx.HTTPError as e:
         logger.warning("Error sending dispute resolution webhook: %s", e)
 
-    # Always commit — resolution + audit must persist regardless of webhook outcome
+    # --- In-app notifications for customer and booster ---
+    from app.services.notification_service import create_notification
+    from app.models.notification import NotificationType
+
+    # Customer notification
+    refund_text = f" Refund: {dispute.refund_amount:,}g." if dispute.refund_amount is not None and dispute.refund_amount > 0 else ""
+    await create_notification(
+        db,
+        user_id=dispute.customer_id,
+        notification_type=NotificationType.DISPUTE_RESOLVED,
+        title=f"Dispute Resolved: {data.resolution_type.value.replace('_', ' ').title()}",
+        message=f"Your dispute for order #{cached_order_number} has been resolved.{refund_text}",
+        order_id=dispute.order_id,
+    )
+
+    # Booster notification (if booster is assigned)
+    if dispute.booster_id:
+        is_penalty = data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED)
+        booster_title = "Warning Issued" if is_penalty else "Dispute Resolved"
+        await create_notification(
+            db,
+            user_id=dispute.booster_id,
+            notification_type=NotificationType.BOOSTER_WARNING_ISSUED if is_penalty else NotificationType.DISPUTE_RESOLVED,
+            title=booster_title,
+            message=f"Dispute for order #{cached_order_number} resolved: {data.resolution_type.value.replace('_', ' ')}.",
+            order_id=dispute.order_id,
+        )
+
+    # --- Booster warning tracking ---
+    if data.resolution_type in (DisputeResolution.BOOSTER_WARNING, DisputeResolution.BOOSTER_SUSPENDED) and dispute.booster_id:
+        # Atomic SQL increment to prevent lost updates under concurrency
+        from sqlalchemy import update as sa_update
+        await db.execute(
+            sa_update(User)
+            .where(User.id == dispute.booster_id)
+            .values(warning_count=User.warning_count + 1)
+        )
+        await db.flush()
+
+        # Re-read the updated count
+        booster_q = await db.execute(select(User).where(User.id == dispute.booster_id))
+        booster_user = booster_q.scalar_one_or_none()
+
+        # Threshold alert: notify admins exactly when threshold is reached (not every time after)
+        WARNING_THRESHOLD = 3
+        if booster_user and booster_user.warning_count == WARNING_THRESHOLD:
+            from app.models.user import UserRole
+            admin_q = await db.execute(select(User).where(User.role == UserRole.ADMIN))
+            for admin in admin_q.scalars().all():
+                await create_notification(
+                    db,
+                    user_id=admin.id,
+                    notification_type=NotificationType.BOOSTER_WARNING_ISSUED,
+                    title=f"Booster Warning Threshold: {booster_user.discord_username}",
+                    message=f"Booster {booster_user.discord_username} has {booster_user.warning_count} warnings. Review for potential deactivation.",
+                )
+
+    # Always commit — resolution + audit + notifications must persist
     await db.commit()
 
     return {

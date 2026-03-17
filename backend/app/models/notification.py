@@ -22,6 +22,8 @@ class NotificationType(str, enum.Enum):
     MILESTONE_ACHIEVED = "milestone_achieved"
     SLA_WARNING = "sla_warning"
     SLA_BREACH = "sla_breach"
+    DISPUTE_RESOLVED = "dispute_resolved"
+    BOOSTER_WARNING_ISSUED = "booster_warning_issued"
 
 
 class Notification(Base):
