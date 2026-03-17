@@ -142,6 +142,20 @@ async def discord_callback(
     # Record successful login
     login_tracker.record_attempt(client_ip, success=True)
 
+    # Audit log: user login
+    from app.services.audit_service import log_audit_event
+    from app.models.audit import AuditAction
+    await log_audit_event(
+        db,
+        action=AuditAction.USER_LOGIN,
+        user=user,
+        resource_type="user",
+        resource_id=str(user.id),
+        resource_name=user.discord_username,
+        ip_address=client_ip,
+    )
+    await db.commit()
+
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
