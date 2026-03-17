@@ -14,6 +14,7 @@ interface AuditLogEntry {
   resource_id: string | null
   resource_name: string | null
   details: Record<string, unknown>
+  ip_address: string | null
   created_at: string
 }
 
@@ -22,6 +23,8 @@ function getActionColor(action: string): string {
   if (action.includes('deleted') || action.includes('cancelled') || action.includes('rejected')) return 'text-red-400'
   if (action.includes('updated') || action.includes('assigned')) return 'text-blue-400'
   if (action.includes('payment') || action.includes('payout')) return 'text-wow-gold'
+  if (action.includes('sla') || action.includes('breach')) return 'text-orange-400'
+  if (action.includes('dispute')) return 'text-purple-400'
   return 'text-gray-300'
 }
 
@@ -30,6 +33,8 @@ function getActionBg(action: string): string {
   if (action.includes('deleted') || action.includes('cancelled') || action.includes('rejected')) return 'bg-red-400/10'
   if (action.includes('updated') || action.includes('assigned')) return 'bg-blue-400/10'
   if (action.includes('payment') || action.includes('payout')) return 'bg-wow-gold/10'
+  if (action.includes('sla') || action.includes('breach')) return 'bg-orange-400/10'
+  if (action.includes('dispute')) return 'bg-purple-400/10'
   return 'bg-gray-400/10'
 }
 
@@ -97,16 +102,23 @@ const columns: Column<AuditLogEntry>[] = [
 export default function AuditLogTab() {
   const [actionFilter, setActionFilter] = useState('')
   const [resourceTypeFilter, setResourceTypeFilter] = useState('')
+  const [userFilter, setUserFilter] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null)
 
   const { data: auditData, isLoading } = useQuery({
-    queryKey: ['audit-logs', actionFilter, resourceTypeFilter],
+    queryKey: ['audit-logs', actionFilter, resourceTypeFilter, userFilter, startDate, endDate],
     queryFn: () => adminApi.getAuditLogs({
       action: actionFilter || undefined,
       resource_type: resourceTypeFilter || undefined,
+      user_id: userFilter || undefined,
+      start_date: startDate || undefined,
+      end_date: endDate || undefined,
       limit: 500,
       offset: 0,
     }),
+    staleTime: 30_000,
   })
 
   const { data: actionsData } = useQuery({
@@ -123,34 +135,86 @@ export default function AuditLogTab() {
   const actions: Array<{ value: string; label: string }> = actionsData?.data?.actions ?? []
   const resourceTypes: string[] = resourceTypesData?.data?.resource_types ?? []
 
+  // Extract distinct users from current logs for filter dropdown
+  const distinctUsers = Array.from(
+    new Map(
+      logs
+        .filter((l) => l.user_id && l.user_name)
+        .map((l) => [l.user_id!, { id: l.user_id!, name: l.user_name! }])
+    ).values()
+  ).sort((a, b) => a.name.localeCompare(b.name))
+
+  const hasActiveFilters = actionFilter || resourceTypeFilter || userFilter || startDate || endDate
+
   return (
     <div className="space-y-4 sm:space-y-6">
       <div className="card p-4 sm:p-6">
-        {/* Header with filter dropdowns */}
+        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <h2 className="text-lg sm:text-xl font-bold">Audit Log</h2>
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="select text-sm"
+          {hasActiveFilters && (
+            <button
+              onClick={() => { setActionFilter(''); setResourceTypeFilter(''); setUserFilter(''); setStartDate(''); setEndDate('') }}
+              className="text-xs text-gray-400 hover:text-white"
             >
-              <option value="">All Actions</option>
-              {actions.map((a) => (
-                <option key={a.value} value={a.value}>{a.label}</option>
-              ))}
-            </select>
-            <select
-              value={resourceTypeFilter}
-              onChange={(e) => setResourceTypeFilter(e.target.value)}
-              className="select text-sm"
-            >
-              <option value="">All Resources</option>
-              {resourceTypes.map((t) => (
-                <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
-              ))}
-            </select>
-          </div>
+              Clear all filters
+            </button>
+          )}
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap gap-2 mb-4">
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            className="select text-sm"
+          >
+            <option value="">All Actions</option>
+            {actions.map((a) => (
+              <option key={a.value} value={a.value}>{a.label}</option>
+            ))}
+          </select>
+
+          <select
+            value={resourceTypeFilter}
+            onChange={(e) => setResourceTypeFilter(e.target.value)}
+            className="select text-sm"
+          >
+            <option value="">All Resources</option>
+            {resourceTypes.map((t) => (
+              <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
+            ))}
+          </select>
+
+          <select
+            value={userFilter}
+            onChange={(e) => setUserFilter(e.target.value)}
+            className="select text-sm"
+          >
+            <option value="">All Users</option>
+            {distinctUsers.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="input text-sm"
+            placeholder="Start date"
+            title="Start date"
+          />
+
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            min={startDate || undefined}
+            className="input text-sm"
+            placeholder="End date"
+            title="End date"
+          />
         </div>
 
         <DataTable
@@ -190,6 +254,7 @@ function AuditLogDetail({ entry }: { entry: AuditLogEntry }) {
     { label: 'Resource Type', value: entry.resource_type },
     { label: 'Resource Name', value: entry.resource_name },
     { label: 'Resource ID', value: entry.resource_id },
+    { label: 'IP Address', value: entry.ip_address },
   ]
 
   return (
@@ -204,7 +269,7 @@ function AuditLogDetail({ entry }: { entry: AuditLogEntry }) {
         {fields.map(({ label, value }) => (
           <div key={label} className="flex justify-between items-start gap-4">
             <span className="text-gray-400 text-sm shrink-0">{label}</span>
-            <span className="text-white text-sm text-right">{value ?? '-'}</span>
+            <span className="text-white text-sm text-right break-all">{value ?? '-'}</span>
           </div>
         ))}
       </div>

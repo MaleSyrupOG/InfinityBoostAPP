@@ -135,7 +135,7 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/review-partial-completion`, { decision, reason, version }),
 
   // Audit Logs
-  getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; limit?: number; offset?: number }) =>
+  getAuditLogs: (params?: { action?: string; user_id?: string; resource_type?: string; resource_id?: string; start_date?: string; end_date?: string; limit?: number; offset?: number }) =>
     api.get('/admin/audit-logs', { params }),
   getAuditActions: () =>
     api.get('/admin/audit-logs/actions'),
