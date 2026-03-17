@@ -16,7 +16,7 @@ export default function StatsTab() {
   const { data: statsData, isLoading } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
-    staleTime: 5_000,
+    staleTime: 60_000,
   })
 
   const stats = statsData?.data || {

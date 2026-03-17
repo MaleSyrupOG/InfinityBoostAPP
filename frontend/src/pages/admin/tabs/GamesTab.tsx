@@ -40,10 +40,7 @@ export default function GamesTab() {
     queryKey: ['admin-games'],
     queryFn: () => gamesApi.listAll(),
     enabled: isAuthenticated && user?.role === 'admin',
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
   })
 
   const createMutation = useMutation({

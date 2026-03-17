@@ -70,30 +70,21 @@ export default function ServicesTab() {
     queryKey: ['admin-services'],
     queryFn: () => servicesApi.listAll(),
     enabled: isAuthenticated && user?.role === 'admin',
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
   })
 
   const { data: bundlesData, isLoading: bundlesLoading, refetch: refetchBundles } = useQuery({
     queryKey: ['admin-bundles'],
     queryFn: () => marketingApi.getAllBundles(),
     enabled: isAuthenticated && user?.role === 'admin',
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
   })
 
   const { data: flashSalesData, isLoading: flashSalesLoading, refetch: refetchFlashSales } = useQuery({
     queryKey: ['admin-flash-sales'],
     queryFn: () => marketingApi.getAllFlashSales(),
     enabled: isAuthenticated && user?.role === 'admin',
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
   })
 
   const createServiceMutation = useMutation({
