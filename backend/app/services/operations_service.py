@@ -365,7 +365,24 @@ class OperationsService:
         booster_id: Optional[uuid.UUID] = None,
         priority: int = 1
     ) -> Dispute:
-        """Create a new dispute."""
+        """Create a new dispute.
+
+        Raises ValueError if a non-closed dispute already exists for the
+        same order, preventing duplicate disputes.
+        """
+        existing = await db.execute(
+            select(Dispute).where(
+                Dispute.order_id == order_id,
+                Dispute.status.notin_([DisputeStatus.CLOSED, DisputeStatus.RESOLVED]),
+            )
+        )
+        existing_dispute = existing.scalars().first()
+        if existing_dispute is not None:
+            raise ValueError(
+                f"An open dispute already exists for this order (ID: {existing_dispute.id}). "
+                "Please update the existing dispute instead of creating a new one."
+            )
+
         dispute = Dispute(
             order_id=order_id,
             customer_id=customer_id,
@@ -376,8 +393,7 @@ class OperationsService:
             priority=priority
         )
         db.add(dispute)
-        await db.commit()
-        await db.refresh(dispute)
+        await db.flush()
         return dispute
 
     async def get_disputes(
@@ -485,8 +501,7 @@ class OperationsService:
             is_internal=is_internal
         )
         db.add(msg)
-        await db.commit()
-        await db.refresh(msg)
+        await db.flush()
         return msg
 
     async def add_dispute_evidence(
@@ -507,8 +522,7 @@ class OperationsService:
             description=description
         )
         db.add(evidence)
-        await db.commit()
-        await db.refresh(evidence)
+        await db.flush()
         return evidence
 
     async def get_dispute_stats(self, db: AsyncSession) -> dict:

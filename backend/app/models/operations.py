@@ -130,6 +130,7 @@ class DisputeStatus(str, enum.Enum):
 
 class DisputeCategory(str, enum.Enum):
     SERVICE_QUALITY = "service_quality"    # Boost wasn't done properly
+    WRONG_SERVICE = "wrong_service"        # Wrong service was delivered
     COMMUNICATION = "communication"        # Booster was unresponsive
     TIMING = "timing"                      # Took too long
     PAYMENT = "payment"                    # Payment issues

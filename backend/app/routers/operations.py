@@ -599,16 +599,29 @@ async def create_dispute(
     if order.customer_id != current_user.id and current_user.role.value != "admin":
         raise HTTPException(status_code=403, detail="Not your order")
 
-    dispute = await operations_service.create_dispute(
-        db,
-        order_id=data.order_id,
-        customer_id=current_user.id,
-        category=data.category,
-        subject=data.subject,
-        description=data.description,
-        booster_id=order.booster_id,
-        priority=data.priority
-    )
+    # Only allow disputes on confirmed, in-progress, or completed orders
+    from app.models.order import OrderStatus
+    allowed_statuses = {OrderStatus.CONFIRMED, OrderStatus.ROLLING,
+                        OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED}
+    if order.status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot create dispute for an order with status '{order.status.value}'"
+        )
+
+    try:
+        dispute = await operations_service.create_dispute(
+            db,
+            order_id=data.order_id,
+            customer_id=current_user.id,
+            category=data.category,
+            subject=data.subject,
+            description=data.description,
+            booster_id=order.booster_id,
+            priority=data.priority
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
     # Trigger Discord webhook to create dispute ticket
     try:
@@ -654,10 +667,13 @@ async def create_dispute(
                 if channel_id:
                     # Update dispute with discord channel ID
                     dispute.discord_channel_id = channel_id
-                    await db.commit()
     except httpx.HTTPError as e:
         logger.warning("Failed to create Discord dispute ticket: %s", e)
         # Don't fail the request if Discord webhook fails
+
+    # Always commit — dispute must persist regardless of webhook outcome
+    await db.commit()
+    await db.refresh(dispute)
 
     return {
         "message": "Dispute created",
@@ -784,6 +800,7 @@ async def add_dispute_message(
     message = await operations_service.add_dispute_message(
         db, dispute_id, current_user.id, data.message, data.is_internal
     )
+    await db.commit()
 
     return {
         "message": "Message added",
@@ -808,6 +825,9 @@ async def add_dispute_evidence(
     is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
     if not is_admin and not is_participant:
         raise HTTPException(status_code=403, detail="Access denied")
+    # Block evidence uploads on resolved/closed disputes
+    if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
+        raise HTTPException(status_code=400, detail="Cannot add evidence to a resolved or closed dispute")
     # Read file content in chunks with a 10 MB hard limit (evidence files)
     max_size = 10 * 1024 * 1024  # 10 MB
     chunk_size = 1024 * 1024     # 1 MB
@@ -846,6 +866,7 @@ async def add_dispute_evidence(
     evidence = await operations_service.add_dispute_evidence(
         db, dispute_id, current_user.id, file_url, file_type, description
     )
+    await db.commit()
 
     return {
         "message": "Evidence uploaded",

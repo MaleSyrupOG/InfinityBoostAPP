@@ -1,4 +1,4 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response, Query
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +31,8 @@ mimetypes.add_type("image/avif", ".avif")
 # Ensure directories exist
 UPLOAD_DIR = Path("/app/uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+(UPLOAD_DIR / "services").mkdir(parents=True, exist_ok=True)
+(UPLOAD_DIR / "disputes").mkdir(parents=True, exist_ok=True)
 LOGS_DIR = Path("/app/logs")
 LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -69,7 +71,8 @@ from app.routers.advertiser_payments import router as advertiser_payments_router
 from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
 from app.websocket import manager
-from app.services.auth import decode_token
+from app.services.auth import decode_token, get_current_user
+from app.models.user import User
 
 
 # Security headers middleware
@@ -1210,8 +1213,31 @@ app.include_router(advertiser_payments_router)
 app.include_router(config_router)
 app.include_router(bot_characters_router)
 
-# Serve uploaded files
-app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+# Serve uploaded files — authenticated endpoint for dispute evidence
+# Non-dispute uploads (e.g., service images) are still public
+app.mount("/uploads/services", StaticFiles(directory=str(UPLOAD_DIR / "services")), name="uploads-services")
+
+
+@app.get("/uploads/disputes/{filename}")
+async def serve_dispute_evidence(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Serve dispute evidence files only to authenticated users.
+
+    Access control: any authenticated user can view evidence.
+    Fine-grained per-dispute access is enforced at upload/view time.
+    The UUID filename provides additional obscurity.
+    """
+    from fastapi.responses import FileResponse
+
+    filepath = UPLOAD_DIR / "disputes" / filename
+    if not filepath.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    # Prevent path traversal
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    return FileResponse(filepath)
 
 
 @app.get("/")

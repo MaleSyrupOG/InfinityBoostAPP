@@ -130,7 +130,7 @@ development_status:
   8-1-monitor-order-progress-against-expected-times: done
   8-2-automated-sla-threshold-warnings: done
   8-3-discord-notifications-on-sla-breaches: done
-  8-4-customer-dispute-creation-with-evidence: backlog
+  8-4-customer-dispute-creation-with-evidence: done
   8-5-automatic-dispute-context-capture: backlog
   8-6-admin-dispute-review-with-resolution-options: backlog
   8-7-dispute-resolution-notification-and-consequences: backlog

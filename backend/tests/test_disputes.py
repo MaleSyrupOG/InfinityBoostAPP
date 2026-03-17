@@ -1,0 +1,313 @@
+"""Dispute creation, duplicate prevention, evidence upload, and access control tests.
+
+Story 8.4: Customer Dispute Creation with Evidence.
+"""
+
+from __future__ import annotations
+
+import io
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from app.models.operations import Dispute, DisputeStatus, DisputeCategory, DisputeEvidence
+from app.models.order import Order, OrderStatus, Faction, Region
+from app.services.operations_service import OperationsService
+from app.utils.code_generation import generate_payment_code
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+def _utc_now_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+async def _create_order_in_db(
+    db_session,
+    customer_id: uuid.UUID,
+    service_id: uuid.UUID,
+    *,
+    status: OrderStatus = OrderStatus.IN_PROGRESS,
+    booster_id: uuid.UUID | None = None,
+) -> Order:
+    """Insert an order for dispute test setup."""
+    now = _utc_now_naive()
+    order = Order(
+        id=uuid.uuid4(),
+        order_number=f"WOW-D{uuid.uuid4().hex[:6].upper()}",
+        customer_id=customer_id,
+        service_id=service_id,
+        booster_id=booster_id,
+        status=status,
+        total_gold=50000,
+        gold_paid=0,
+        character_name="DisputeChar",
+        character_realm="Silvermoon",
+        faction=Faction.HORDE,
+        region=Region.EU,
+        verification_code=generate_payment_code(),
+        created_at=now,
+        updated_at=now,
+        started_at=now if status == OrderStatus.IN_PROGRESS else None,
+    )
+    db_session.add(order)
+    await db_session.flush()
+    return order
+
+
+# Minimal valid PNG: 1x1 pixel
+VALID_PNG = (
+    b"\x89PNG\r\n\x1a\n"
+    b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02"
+    b"\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx"
+    b"\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+# ---------------------------------------------------------------------------
+# Dispute Creation Tests
+# ---------------------------------------------------------------------------
+
+
+class TestDisputeCreation:
+    """Tests for dispute creation and duplicate prevention."""
+
+    async def test_create_dispute_via_api(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer can create a dispute for their order."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "service_quality",
+            "subject": "Boost was incomplete",
+            "description": "The booster only completed half the dungeon runs.",
+            "priority": 2,
+        })
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "open"
+        assert "id" in body
+
+    async def test_duplicate_dispute_returns_409(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Second dispute on the same order with an open dispute returns 409."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        # First dispute succeeds
+        resp1 = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "timing",
+            "subject": "Too slow",
+            "description": "Took way too long.",
+            "priority": 1,
+        })
+        assert resp1.status_code == 200
+
+        # Second dispute on same order fails
+        resp2 = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "communication",
+            "subject": "No response",
+            "description": "Booster ghosted me.",
+            "priority": 1,
+        })
+        assert resp2.status_code == 409
+        assert "already exists" in resp2.json()["detail"].lower()
+
+    async def test_dispute_on_nonexistent_order_returns_404(
+        self, customer_client,
+    ):
+        """Dispute on nonexistent order returns 404."""
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(uuid.uuid4()),
+            "category": "other",
+            "subject": "Test",
+            "description": "Test description.",
+            "priority": 1,
+        })
+        assert resp.status_code == 404
+
+    async def test_booster_cannot_create_dispute_on_others_order(
+        self, booster_client, db_session, customer_user, test_service
+    ):
+        """Booster cannot create dispute on a customer's order (not their own).
+        May return 403 (access denied) or 422 (role validation)."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        resp = await booster_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "other",
+            "subject": "Test",
+            "description": "Test.",
+            "priority": 1,
+        })
+        assert resp.status_code in (403, 422)
+
+
+# ---------------------------------------------------------------------------
+# Evidence Upload Tests
+# ---------------------------------------------------------------------------
+
+
+class TestEvidenceUpload:
+    """Tests for dispute evidence file upload."""
+
+    async def test_upload_valid_image(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer can upload a valid PNG image as evidence."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        # Create dispute first
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "service_quality",
+            "subject": "Evidence test",
+            "description": "Testing evidence upload.",
+            "priority": 1,
+        })
+        assert resp.status_code == 200
+        dispute_id = resp.json()["id"]
+
+        # Upload evidence
+        resp2 = await customer_client.post(
+            f"/operations/disputes/{dispute_id}/evidence",
+            files={"file": ("screenshot.png", VALID_PNG, "image/png")},
+        )
+        assert resp2.status_code == 200
+        body = resp2.json()
+        assert body["file_url"].startswith("/uploads/disputes/")
+        assert body["file_url"].endswith(".png")
+
+    async def test_upload_oversized_file_returns_413(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Files exceeding 10 MB are rejected with 413."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "other",
+            "subject": "Large file test",
+            "description": "Testing oversized file.",
+            "priority": 1,
+        })
+        dispute_id = resp.json()["id"]
+
+        # Create a file > 10 MB (just headers + padding)
+        big_file = VALID_PNG + b"\x00" * (10 * 1024 * 1024 + 1)
+        resp2 = await customer_client.post(
+            f"/operations/disputes/{dispute_id}/evidence",
+            files={"file": ("big.png", big_file, "image/png")},
+        )
+        assert resp2.status_code == 413
+
+    async def test_upload_invalid_type_returns_400(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Files with invalid magic bytes are rejected."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        await db_session.commit()
+
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "other",
+            "subject": "Invalid type test",
+            "description": "Testing invalid file type.",
+            "priority": 1,
+        })
+        dispute_id = resp.json()["id"]
+
+        # Send a text file pretending to be an image
+        resp2 = await customer_client.post(
+            f"/operations/disputes/{dispute_id}/evidence",
+            files={"file": ("malicious.exe", b"MZ\x90\x00" + b"\x00" * 100, "application/octet-stream")},
+        )
+        assert resp2.status_code == 400
+
+    async def test_non_participant_cannot_upload_evidence(
+        self, booster_client, customer_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Non-participant booster cannot upload evidence to customer's dispute."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            # No booster assigned
+        )
+        await db_session.commit()
+
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "other",
+            "subject": "Access test",
+            "description": "Testing access control.",
+            "priority": 1,
+        })
+        dispute_id = resp.json()["id"]
+
+        # Booster (not participant) tries to upload
+        resp2 = await booster_client.post(
+            f"/operations/disputes/{dispute_id}/evidence",
+            files={"file": ("test.png", VALID_PNG, "image/png")},
+        )
+        assert resp2.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Duplicate Prevention Service-Level Test
+# ---------------------------------------------------------------------------
+
+
+class TestDuplicatePreventionService:
+    """Service-level tests for duplicate dispute prevention."""
+
+    async def test_service_raises_on_duplicate(
+        self, db_session, customer_user, test_service
+    ):
+        """OperationsService.create_dispute raises ValueError on duplicate."""
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+
+        svc = OperationsService()
+        await svc.create_dispute(
+            db_session,
+            order_id=order.id,
+            customer_id=customer_user.id,
+            category=DisputeCategory.TIMING,
+            subject="First dispute",
+            description="First.",
+        )
+        await db_session.flush()
+
+        with pytest.raises(ValueError, match="already exists"):
+            await svc.create_dispute(
+                db_session,
+                order_id=order.id,
+                customer_id=customer_user.id,
+                category=DisputeCategory.OTHER,
+                subject="Second dispute",
+                description="Second.",
+            )

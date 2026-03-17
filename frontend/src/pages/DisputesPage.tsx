@@ -1,9 +1,22 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
 import { SEO } from '../components/SEO'
+
+const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
+const ALLOWED_EVIDENCE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']
+
+interface EvidenceFile {
+  id: string
+  file_url: string
+  file_type: string
+  description: string | null
+  uploaded_by: string
+  created_at: string
+}
 
 interface CustomerDispute {
   id: string
@@ -25,6 +38,7 @@ interface CustomerDispute {
 
 const DISPUTE_CATEGORIES = [
   { value: 'service_quality', label: 'Service Quality', description: 'The boost was not done properly' },
+  { value: 'wrong_service', label: 'Wrong Service', description: 'A different service was delivered than ordered' },
   { value: 'communication', label: 'Communication', description: 'Booster was unresponsive or hard to reach' },
   { value: 'timing', label: 'Timing', description: 'Service took too long to complete' },
   { value: 'payment', label: 'Payment', description: 'Issues with payment or pricing' },
@@ -59,6 +73,10 @@ export default function DisputesPage() {
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<number>(1)
   const [viewingDispute, setViewingDispute] = useState<CustomerDispute | null>(null)
+  const [createFiles, setCreateFiles] = useState<File[]>([])
+  const [uploadingEvidence, setUploadingEvidence] = useState(false)
+  const evidenceInputRef = useRef<HTMLInputElement>(null)
+  const createFileInputRef = useRef<HTMLInputElement>(null)
 
   // Check for order query param to auto-open create modal
   useEffect(() => {
@@ -89,7 +107,18 @@ export default function DisputesPage() {
   const createDisputeMutation = useMutation({
     mutationFn: (data: { order_id: string; category: string; subject: string; description: string; priority: number }) =>
       operationsApi.createDispute(data),
-    onSuccess: () => {
+    onSuccess: async (response) => {
+      const disputeId = response?.data?.id
+      // Upload attached files if any
+      if (disputeId && createFiles.length > 0) {
+        for (const file of createFiles) {
+          try {
+            await operationsApi.uploadDisputeEvidence(disputeId, file)
+          } catch {
+            toast.error(`Failed to upload ${file.name}`)
+          }
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ['my-disputes'] })
       setIsCreating(false)
       setSelectedOrderId('')
@@ -97,8 +126,68 @@ export default function DisputesPage() {
       setSubject('')
       setDescription('')
       setPriority(1)
+      setCreateFiles([])
+      toast.success('Dispute created')
+    },
+    onError: (error: any) => {
+      const detail = error?.response?.data?.detail || 'Failed to create dispute'
+      toast.error(detail)
     },
   })
+
+  // Fetch dispute detail (with evidence) when viewing
+  const { data: disputeDetailData } = useQuery({
+    queryKey: ['dispute-detail', viewingDispute?.id],
+    queryFn: () => operationsApi.getDispute(viewingDispute!.id),
+    enabled: !!viewingDispute,
+  })
+
+  const evidenceList: EvidenceFile[] = (disputeDetailData?.data?.evidence || []) as EvidenceFile[]
+
+  // Evidence upload mutation
+  const uploadEvidenceMutation = useMutation({
+    mutationFn: async ({ disputeId, file, description }: { disputeId: string; file: File; description?: string }) => {
+      return operationsApi.uploadDisputeEvidence(disputeId, file, description)
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['dispute-detail', viewingDispute?.id] })
+      toast.success('Evidence uploaded')
+    },
+    onError: (error: any) => {
+      const detail = error?.response?.data?.detail || 'Upload failed'
+      toast.error(detail)
+    },
+  })
+
+  const handleEvidenceUpload = async (files: FileList | null, disputeId: string) => {
+    if (!files || files.length === 0) return
+    setUploadingEvidence(true)
+    for (const file of Array.from(files)) {
+      if (file.size > MAX_EVIDENCE_SIZE) {
+        toast.error(`${file.name} exceeds 10 MB limit`)
+        continue
+      }
+      // Allow empty MIME (backend validates via magic bytes)
+      if (file.type && !ALLOWED_EVIDENCE_TYPES.includes(file.type)) {
+        toast.error(`${file.name}: unsupported file type`)
+        continue
+      }
+      try {
+        await uploadEvidenceMutation.mutateAsync({ disputeId, file })
+      } catch {
+        // onError handler already shows toast; continue to next file
+      }
+    }
+    setUploadingEvidence(false)
+    if (evidenceInputRef.current) evidenceInputRef.current.value = ''
+  }
+
+  const validateCreateFile = (file: File): string | null => {
+    if (file.size > MAX_EVIDENCE_SIZE) return `${file.name} exceeds 10 MB limit`
+    // Allow empty MIME — backend validates via magic bytes
+    if (file.type && !ALLOWED_EVIDENCE_TYPES.includes(file.type)) return `${file.name}: unsupported file type`
+    return null
+  }
 
   const disputes = (disputesData?.data?.disputes || []) as unknown as CustomerDispute[]
   const orders = ordersData?.data?.orders || []
@@ -347,6 +436,50 @@ export default function DisputesPage() {
                 />
               </div>
 
+              {/* Evidence Attachments */}
+              <div>
+                <label className="block text-sm font-medium mb-2">Evidence (optional)</label>
+                <div
+                  className="border-2 border-dashed border-gray-600 rounded-lg p-4 text-center cursor-pointer hover:border-gray-500 transition-colors"
+                  onClick={() => createFileInputRef.current?.click()}
+                >
+                  <input
+                    ref={createFileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || [])
+                      const valid: File[] = []
+                      for (const f of files) {
+                        const err = validateCreateFile(f)
+                        if (err) { toast.error(err) } else { valid.push(f) }
+                      }
+                      setCreateFiles(prev => [...prev, ...valid])
+                      e.target.value = ''
+                    }}
+                  />
+                  <p className="text-gray-400 text-sm">Click to attach screenshots or PDFs (max 10 MB each)</p>
+                </div>
+                {createFiles.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {createFiles.map((f, i) => (
+                      <div key={i} className="flex items-center justify-between text-sm bg-midnight-deep rounded px-3 py-1.5">
+                        <span className="truncate">{f.name} ({(f.size / 1024 / 1024).toFixed(1)} MB)</span>
+                        <button
+                          type="button"
+                          onClick={() => setCreateFiles(prev => prev.filter((_, idx) => idx !== i))}
+                          className="text-red-400 hover:text-red-300 ml-2"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Info Box */}
               <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4 text-sm">
                 <div className="flex items-start gap-3">
@@ -438,6 +571,62 @@ export default function DisputesPage() {
                 <div className="bg-midnight-deep rounded-lg p-4 whitespace-pre-wrap">
                   {viewingDispute.description}
                 </div>
+              </div>
+
+              {/* Evidence */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-sm text-gray-400">Evidence ({evidenceList.length})</div>
+                  {viewingDispute.status !== 'resolved' && viewingDispute.status !== 'closed' && (
+                    <button
+                      type="button"
+                      onClick={() => evidenceInputRef.current?.click()}
+                      disabled={uploadingEvidence}
+                      className="text-sm text-blue-400 hover:text-blue-300"
+                    >
+                      {uploadingEvidence ? 'Uploading...' : '+ Add Evidence'}
+                    </button>
+                  )}
+                  <input
+                    ref={evidenceInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf"
+                    className="hidden"
+                    onChange={(e) => handleEvidenceUpload(e.target.files, viewingDispute.id)}
+                  />
+                </div>
+                {evidenceList.length > 0 ? (
+                  <div className="space-y-2">
+                    {evidenceList.map((ev: EvidenceFile) => (
+                      <div key={ev.id} className="flex items-center gap-3 bg-midnight-deep rounded-lg p-3">
+                        <div className="flex-shrink-0 w-8 h-8 rounded bg-gray-700 flex items-center justify-center text-xs">
+                          {ev.file_type === 'image' ? '🖼' : ev.file_type === 'video' ? '🎬' : '📄'}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <a
+                            href={ev.file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sm text-blue-400 hover:underline truncate block"
+                          >
+                            {ev.file_url.split('/').pop()}
+                          </a>
+                          {ev.description && (
+                            <p className="text-xs text-gray-500 truncate">{ev.description}</p>
+                          )}
+                        </div>
+                        <div className="text-xs text-gray-500 flex-shrink-0">
+                          {new Date(ev.created_at).toLocaleDateString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-sm text-gray-500 bg-midnight-deep rounded-lg p-3 text-center">
+                    No evidence uploaded yet
+                  </div>
+                )}
               </div>
 
               {/* Resolution (if resolved) */}

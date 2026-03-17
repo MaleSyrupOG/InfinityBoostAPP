@@ -45,8 +45,6 @@ ALLOWED_EVIDENCE_TYPES: dict[str, str] = {
     "image/gif": "gif",
     "image/webp": "webp",
     "application/pdf": "pdf",
-    "video/mp4": "mp4",
-    "video/webm": "webm",
 }
 
 MAX_EVIDENCE_SIZE: int = 10 * 1024 * 1024  # 10 MB
@@ -91,8 +89,8 @@ def validate_image_upload(content: bytes) -> str:
 def validate_evidence_upload(content: bytes) -> tuple[str, str]:
     """Validate a dispute evidence upload by inspecting magic bytes.
 
-    Accepts a broader set of types than image-only uploads: images, PDF
-    documents, and video files.
+    Accepts a broader set of types than image-only uploads: images and PDF
+    documents.
 
     Parameters
     ----------
@@ -104,7 +102,7 @@ def validate_evidence_upload(content: bytes) -> tuple[str, str]:
     tuple[str, str]
         A ``(extension, file_type)`` pair where *extension* is the canonical
         file extension (e.g. ``"pdf"``) and *file_type* is a category string:
-        ``"image"``, ``"video"``, or ``"document"``.
+        ``"image"`` or ``"document"``.
 
     Raises
     ------
@@ -123,8 +121,6 @@ def validate_evidence_upload(content: bytes) -> tuple[str, str]:
 
     if kind.mime.startswith("image/"):
         file_type = "image"
-    elif kind.mime.startswith("video/"):
-        file_type = "video"
     else:
         file_type = "document"
 
