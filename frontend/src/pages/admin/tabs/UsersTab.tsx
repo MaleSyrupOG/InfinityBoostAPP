@@ -223,7 +223,6 @@ export default function UsersTab() {
         <option value="customer">Customer</option>
         <option value="booster">Booster</option>
         <option value="advertiser">Advertiser</option>
-        <option value="admin">Admin</option>
       </select>
 
       <button
