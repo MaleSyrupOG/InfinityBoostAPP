@@ -15,7 +15,7 @@ interface EvidenceFile {
   file_type: string
   description: string | null
   uploaded_by: string
-  created_at: string
+  uploaded_at: string
 }
 
 interface CustomerDispute {
@@ -613,7 +613,7 @@ export default function DisputesPage() {
                             <div key={i} className="flex items-center justify-between text-sm">
                               <div>
                                 <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${
-                                  b.status === 'BREACHED' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'
+                                  b.status?.toLowerCase() === 'breached' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'
                                 }`}>
                                   {b.status}
                                 </span>
@@ -644,7 +644,7 @@ export default function DisputesPage() {
                           <div className="w-full bg-gray-700 rounded-full h-1.5">
                             <div
                               className={`h-1.5 rounded-full ${ctx.payment_status.is_paid ? 'bg-green-500' : 'bg-yellow-500'}`}
-                              style={{ width: `${Math.min(100, ((ctx.payment_status.gold_paid || 0) / ctx.payment_status.total_gold) * 100)}%` }}
+                              style={{ width: `${ctx.payment_status.total_gold > 0 ? Math.min(100, ((ctx.payment_status.gold_paid || 0) / ctx.payment_status.total_gold) * 100) : 0}%` }}
                             />
                           </div>
                         </div>
@@ -720,7 +720,7 @@ export default function DisputesPage() {
                           )}
                         </div>
                         <div className="text-xs text-gray-500 flex-shrink-0">
-                          {new Date(ev.created_at).toLocaleDateString()}
+                          {new Date(ev.uploaded_at).toLocaleDateString()}
                         </div>
                       </div>
                     ))}
