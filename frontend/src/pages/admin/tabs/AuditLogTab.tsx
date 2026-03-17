@@ -115,7 +115,7 @@ export default function AuditLogTab() {
       user_id: userFilter || undefined,
       start_date: startDate || undefined,
       end_date: endDate || undefined,
-      limit: 500,
+      limit: 200,
       offset: 0,
     }),
     staleTime: 30_000,
