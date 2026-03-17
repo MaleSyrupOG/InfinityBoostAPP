@@ -4,6 +4,7 @@ import logging
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
+import sqlalchemy as sa
 from sqlalchemy import select, or_, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -26,7 +27,7 @@ from app.models.audit import AuditLog, AuditAction
 from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse, ExtendTimeoutRequest
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS, MANAGE_PAYMENTS, MANAGE_USERS, MANAGE_TIERS, MANAGE_SYSTEM
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -68,7 +69,7 @@ async def list_users(
     """List all users."""
     query = select(User)
     if role:
-        query = query.where(User.role == role)
+        query = query.where(User.roles.cast(sa.Text).contains(f'"{role}"'))
     query = query.order_by(User.created_at.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
 
@@ -93,23 +94,33 @@ async def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     _ADMIN_USER_ALLOWED_FIELDS = {
-        "battle_tag", "email", "role", "is_available", "is_banned",
+        "battle_tag", "email", "is_available", "is_banned",
         "ban_reason", "email_order_updates",
         "email_marketing", "wow_roles",
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
 
-    old_role = user.role
+    old_roles = list(user.roles or [])
     for field, value in update_data.items():
         if field in _ADMIN_USER_ALLOWED_FIELDS:
             setattr(user, field, value)
 
+    # Handle roles update: accept `roles` array (preferred) or legacy `role` string
+    from app.models.user import compute_primary_role, build_roles_from_single
+    if "roles" in update_data:
+        user.roles = update_data["roles"]
+        user.role = compute_primary_role(user.roles)
+    elif "role" in update_data:
+        user.roles = build_roles_from_single(update_data["role"])
+        user.role = compute_primary_role(user.roles)
+
     await db.commit()
     await db.refresh(user)
 
-    # Discord role sync when role changes
-    if "role" in update_data and update_data["role"] != old_role.value:
-        async def _sync_discord_role():
+    # Discord role sync when roles change
+    new_roles = list(user.roles or [])
+    if set(new_roles) != set(old_roles):
+        async def _sync_discord_roles():
             try:
                 _s = get_settings()
                 async with httpx.AsyncClient() as client:
@@ -117,8 +128,8 @@ async def update_user(
                         f"{_s.bot_webhook_url}/webhook/role-change",
                         json={
                             "discord_id": user.discord_id,
-                            "old_role": old_role.value,
-                            "new_role": update_data["role"],
+                            "old_roles": old_roles,
+                            "new_roles": new_roles,
                         },
                         headers={"X-Bot-Key": _s.bot_api_key},
                         timeout=10.0,
@@ -126,7 +137,7 @@ async def update_user(
             except Exception:
                 logger.warning("Discord role sync failed for user %s", user.discord_username, exc_info=True)
 
-        asyncio.create_task(_sync_discord_role())
+        asyncio.create_task(_sync_discord_roles())
 
     return UserResponse.model_validate(user)
 
@@ -154,7 +165,7 @@ async def update_admin_permissions(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.role != UserRole.ADMIN:
+    if not has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="User is not an admin")
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot modify your own permissions")
@@ -181,7 +192,10 @@ async def list_boosters(
 ):
     """List all boosters and admins (who can also be assigned to orders)."""
     query = select(User).where(
-        or_(User.role == UserRole.BOOSTER, User.role == UserRole.ADMIN)
+        or_(
+            User.roles.cast(sa.Text).contains('"booster"'),
+            User.roles.cast(sa.Text).contains('"admin"'),
+        )
     )
     if available_only:
         query = query.where(User.is_available == True)
@@ -360,7 +374,7 @@ async def assign_booster(
     booster = booster_result.scalar_one_or_none()
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
-    if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(booster, "booster") or has_role(booster, "admin")):
         raise HTTPException(status_code=400, detail="User is not a booster or admin")
 
     order.booster_id = booster_id
@@ -516,7 +530,7 @@ async def reassign_booster(
         raise HTTPException(status_code=404, detail="Booster not found")
 
     # 5. Validate new booster role
-    if new_booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(new_booster, "booster") or has_role(new_booster, "admin")):
         raise HTTPException(status_code=400, detail="User is not a booster")
 
     # 6. Validate not same booster
@@ -1220,7 +1234,7 @@ async def ban_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role == UserRole.ADMIN:
+    if has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="Cannot ban an admin")
 
     user.is_banned = ban
@@ -1266,7 +1280,7 @@ async def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role == UserRole.ADMIN:
+    if has_role(user, "admin"):
         raise HTTPException(status_code=400, detail="Cannot delete an admin")
 
     # Check if user has orders
@@ -2187,7 +2201,7 @@ async def evaluate_advertiser_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.role.value != "advertiser":
+    if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
     current_tier = user.advertiser_tier
@@ -2226,7 +2240,7 @@ async def override_advertiser_tier(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.role.value != "advertiser":
+    if not has_role(user, "advertiser"):
         raise HTTPException(status_code=400, detail="User is not an advertiser")
 
     old_tier = user.advertiser_tier
@@ -2726,3 +2740,33 @@ async def _retroactive_milestone_award(
             logger.info("Retroactive milestone award complete: %s awarded to %d customers", milestone.value, awarded_count)
     except Exception:
         logger.exception("Retroactive milestone award failed for %s", milestone.value)
+
+
+# ── Walkthrough self-service endpoints ──────────────────────────────
+
+
+class WalkthroughResponse(BaseModel):
+    status: str
+    has_seen_walkthrough: bool
+
+
+@router.patch("/me/walkthrough", response_model=WalkthroughResponse)
+async def mark_walkthrough_seen(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark the admin walkthrough as seen for the current user."""
+    admin.has_seen_walkthrough = True
+    await db.commit()
+    return WalkthroughResponse(status="ok", has_seen_walkthrough=True)
+
+
+@router.post("/me/walkthrough/reset", response_model=WalkthroughResponse)
+async def reset_walkthrough(
+    admin: User = Depends(get_admin_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Reset the walkthrough flag so it triggers again on next dashboard load."""
+    admin.has_seen_walkthrough = False
+    await db.commit()
+    return WalkthroughResponse(status="ok", has_seen_walkthrough=False)

@@ -144,7 +144,7 @@ development_status:
   9-4-user-account-management: done
   9-5-booster-recruitment-pipeline: done
   9-6-role-based-admin-access: done
-  9-7-self-service-admin-onboarding: backlog
+  9-7-self-service-admin-onboarding: review
   epic-9-retrospective: optional
 
   # Epic 10: Discord Bot Operations
@@ -158,6 +158,9 @@ development_status:
   10-7-web-discord-data-synchronization: backlog
   10-8-auto-availability-from-discord-presence: backlog
   epic-10-retrospective: optional
+
+  # Cross-cutting: Multi-Role Support
+  9-8-multi-role-user-support: in-progress
 
   # Epic 11: Affiliate Marketing & SEO
   epic-11: backlog

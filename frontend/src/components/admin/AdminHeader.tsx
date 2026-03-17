@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { Menu } from 'lucide-react'
+import { Menu, BookOpen } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import NotificationBell from '../NotificationBell'
 
@@ -33,9 +33,10 @@ function deriveTitle(pathname: string): string {
 
 interface AdminHeaderProps {
   onOpenMobile: () => void
+  onStartWalkthrough?: () => void
 }
 
-function AdminHeader({ onOpenMobile }: AdminHeaderProps) {
+function AdminHeader({ onOpenMobile, onStartWalkthrough }: AdminHeaderProps) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -92,7 +93,7 @@ function AdminHeader({ onOpenMobile }: AdminHeaderProps) {
         {/* Right: Profile dropdown (desktop) / Hamburger (mobile) */}
         <div className="flex items-center gap-3">
           {/* Desktop profile section */}
-          <div className="hidden md:flex items-center space-x-3">
+          <div className="hidden md:flex items-center space-x-3" data-walkthrough="header-profile">
             <NotificationBell />
             <div className="relative" ref={profileDropdownRef}>
               <button
@@ -142,6 +143,15 @@ function AdminHeader({ onOpenMobile }: AdminHeaderProps) {
                   >
                     <span className="mr-2">⚙️</span> Settings
                   </Link>
+                  <button
+                    onClick={() => {
+                      setIsProfileOpen(false)
+                      onStartWalkthrough?.()
+                    }}
+                    className="flex items-center w-full px-4 py-2 text-sm text-midnight-silver/80 hover:bg-midnight-purple/20 hover:text-wow-gold"
+                  >
+                    <BookOpen size={14} className="mr-2" /> Help & Guide
+                  </button>
                   <div className="border-t border-midnight-purple/30 my-2" />
                   <button
                     onClick={handleLogout}

@@ -1,24 +1,27 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import { ToastProvider } from './shared/ToastProvider'
 import AdminSidebar from './AdminSidebar'
 import AdminHeader from './AdminHeader'
 import AdminStatsBar from './AdminStatsBar'
 import AdminBreadcrumb from './AdminBreadcrumb'
+import AdminWalkthrough from './AdminWalkthrough'
 import PageSkeleton from './PageSkeleton'
 
 function AdminLayout() {
   const { user, isLoading, isAuthenticated } = useAuth()
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [walkthroughTrigger, setWalkthroughTrigger] = useState(0)
 
   if (isLoading) {
     return null
   }
 
-  if (!isAuthenticated || user?.role !== 'admin') {
+  if (!isAuthenticated || !hasRole(user, 'admin')) {
     return <Navigate to="/" replace />
   }
 
@@ -34,7 +37,10 @@ function AdminLayout() {
         />
 
         <div className="flex-1 flex flex-col overflow-hidden">
-          <AdminHeader onOpenMobile={() => setMobileDrawerOpen(true)} />
+          <AdminHeader
+            onOpenMobile={() => setMobileDrawerOpen(true)}
+            onStartWalkthrough={() => setWalkthroughTrigger((n) => n + 1)}
+          />
           <AdminStatsBar />
           <AdminBreadcrumb />
 
@@ -45,6 +51,7 @@ function AdminLayout() {
           </main>
         </div>
       </div>
+      <AdminWalkthrough triggerCount={walkthroughTrigger} />
     </ToastProvider>
     </WebSocketProvider>
   )

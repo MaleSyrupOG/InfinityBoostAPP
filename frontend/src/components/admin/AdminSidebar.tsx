@@ -24,6 +24,7 @@ import {
 import { useActionableCounts } from '../../hooks/useActionableCounts'
 import { useAuth } from '../../context/AuthContext'
 import { hasPermission } from '../../services/api/auth'
+import HelpTooltip from './shared/HelpTooltip'
 
 interface AdminSidebarProps {
   collapsed: boolean
@@ -44,11 +45,13 @@ interface NavSection {
   title: string
   items: NavItem[]
   permission?: string // required permission to see this section
+  helpText?: string
 }
 
 const NAV_SECTIONS: NavSection[] = [
   {
     title: 'DASHBOARD',
+    helpText: 'Overview and key metrics at a glance.',
     items: [
       { label: 'Command Center', to: '/admin', icon: LayoutDashboard, end: true },
       { label: 'Stats Overview', to: '/admin/stats', icon: BarChart3 },
@@ -57,6 +60,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'ORDERS',
     permission: 'MANAGE_ORDERS',
+    helpText: 'View, assign, and manage all customer orders.',
     items: [
       { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
       { label: 'Bulk Import', to: '/admin/orders/import', icon: Upload },
@@ -65,6 +69,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'PAYMENTS',
     permission: 'MANAGE_PAYMENTS',
+    helpText: 'Process booster payouts and advertiser commissions.',
     items: [
       { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
       { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
@@ -74,6 +79,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'PEOPLE',
     permission: 'MANAGE_USERS',
+    helpText: 'Manage users, review applications, and moderate reviews.',
     items: [
       { label: 'Users', to: '/admin/people/users', icon: Users },
       { label: 'Applications', to: '/admin/people/applications', icon: FileText },
@@ -83,6 +89,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'ANALYTICS',
     permission: 'MANAGE_ORDERS',
+    helpText: 'Revenue trends, SLA monitoring, and operational metrics.',
     items: [
       { label: 'Revenue & Trends', to: '/admin/analytics/revenue', icon: TrendingUp },
       { label: 'Operations & SLA', to: '/admin/analytics/operations', icon: Activity },
@@ -91,6 +98,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'CATALOG',
     permission: 'MANAGE_CATALOG',
+    helpText: 'Manage games, services, bundles, and flash sales.',
     items: [
       { label: 'Games', to: '/admin/catalog/games', icon: Gamepad2 },
       { label: 'Services', to: '/admin/catalog/services', icon: Settings },
@@ -99,6 +107,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'SYSTEM',
     permission: 'MANAGE_SYSTEM',
+    helpText: 'Webhooks, audit logs, and system configuration.',
     items: [
       { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
       { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
@@ -146,12 +155,13 @@ function NavContent({
   sections: NavSection[]
 }) {
   return (
-    <nav className="flex-1 overflow-y-auto py-2" data-lenis-prevent="true">
+    <nav className="flex-1 overflow-y-auto py-2" data-lenis-prevent="true" data-walkthrough="sidebar">
       {sections.map((section) => (
         <div key={section.title}>
           {!collapsed && (
-            <div className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-4 mt-4 mb-1">
+            <div className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold px-4 mt-4 mb-1 flex items-center gap-1">
               {section.title}
+              {section.helpText && <HelpTooltip content={section.helpText} size={11} position="right" />}
             </div>
           )}
           {collapsed && <div className="mt-3" />}

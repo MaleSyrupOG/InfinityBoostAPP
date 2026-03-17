@@ -4,6 +4,7 @@ import { Package, Calendar, Clock, Coins, Minus, ArrowUp, ArrowDown } from 'luci
 import { motion, Variants } from 'framer-motion'
 import { adminApi, analyticsApi } from '../../services/api'
 import type { LucideIcon } from 'lucide-react'
+import HelpTooltip from './shared/HelpTooltip'
 
 interface TrendIndicatorProps {
   currentValue: number
@@ -42,13 +43,14 @@ interface StatCardProps {
   icon: LucideIcon
   color: string
   trend?: React.ReactNode
+  helpText?: string
 }
 
 function formatGold(amount: number): string {
   return amount.toLocaleString()
 }
 
-function StatCard({ label, value, icon: Icon, color, trend }: StatCardProps) {
+function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCardProps) {
   return (
     <motion.div 
       whileHover={{ y: -2, scale: 1.01 }}
@@ -59,7 +61,7 @@ function StatCard({ label, value, icon: Icon, color, trend }: StatCardProps) {
         <Icon size={20} />
       </div>
       <div className="min-w-0 flex-1 relative z-10">
-        <div className="text-xs text-midnight-silver/70 uppercase tracking-wider font-semibold mb-0.5">{label}</div>
+        <div className="text-xs text-midnight-silver/70 uppercase tracking-wider font-semibold mb-0.5 flex items-center gap-1">{label}{helpText && <HelpTooltip content={helpText} size={12} />}</div>
         <div className={`text-xl font-bold ${color}`}>{value}</div>
       </div>
       <div className="shrink-0 relative z-10">
@@ -126,7 +128,7 @@ function AdminStatsBar() {
   }
 
   return (
-    <div className="px-6 py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
+    <div data-walkthrough="stats-bar" className="px-6 py-4 border-b border-midnight-purple/20 bg-midnight-deep/30 backdrop-blur-md relative z-10">
       <div className="flex items-center justify-end mb-3">
         <select
           value={trendPeriod}
@@ -149,6 +151,7 @@ function AdminStatsBar() {
             value={stats.total_orders}
             icon={Package}
             color="text-wow-gold"
+            helpText="All-time order count across every status."
             trend={
               <TrendIndicator
                 currentValue={currentOrders}
@@ -163,6 +166,7 @@ function AdminStatsBar() {
             value={stats.orders_today}
             icon={Calendar}
             color="text-blue-400"
+            helpText="Orders created today. Compared to daily average."
             trend={
               <TrendIndicator
                 currentValue={stats.orders_today}
@@ -177,6 +181,7 @@ function AdminStatsBar() {
             value={stats.orders_by_status?.pending || 0}
             icon={Clock}
             color="text-yellow-400"
+            helpText="Orders awaiting payment confirmation. Lower is better."
             trend={
               <TrendIndicator
                 currentValue={currentOrders}
@@ -192,6 +197,7 @@ function AdminStatsBar() {
             value={`${formatGold(stats.total_gold_earned)}g`}
             icon={Coins}
             color="text-green-400"
+            helpText="Total gold earned across all completed orders."
             trend={
               <TrendIndicator
                 currentValue={currentRevenue}

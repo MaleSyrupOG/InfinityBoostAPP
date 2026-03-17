@@ -55,6 +55,7 @@ class AdminUserUpdate(BaseModel):
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
     role: UserRole | None = None
+    roles: list[str] | None = None
     is_available: bool | None = None
     is_banned: bool | None = None
     ban_reason: str | None = Field(None, max_length=500)
@@ -62,6 +63,19 @@ class AdminUserUpdate(BaseModel):
     email_order_updates: bool | None = None
     email_marketing: bool | None = None
     wow_roles: list[str] | None = None
+
+    @field_validator('roles')
+    @classmethod
+    def validate_roles(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        valid_roles = {"customer", "booster", "advertiser", "admin"}
+        for r in v:
+            if r not in valid_roles:
+                raise ValueError(f"Invalid role '{r}'. Must be one of: {', '.join(sorted(valid_roles))}")
+        if "customer" not in v:
+            v = ["customer"] + v
+        return list(dict.fromkeys(v))  # deduplicate preserving order
 
     @field_validator('wow_roles')
     @classmethod
@@ -105,8 +119,10 @@ class UserResponse(UserBase):
     total_advertised_gold: int = 0
     email_order_updates: bool = True
     email_marketing: bool = False
+    roles: list[str] | None = None
     wow_roles: list[str] | None = None
     admin_permissions: list[str] | None = None
+    has_seen_walkthrough: bool = False
     created_at: datetime
     updated_at: datetime
 

@@ -17,6 +17,7 @@ import {
   operationsApi,
   boosterPaymentsApi,
 } from '../../services/api'
+import HelpTooltip from '../../components/admin/shared/HelpTooltip'
 
 export default function CommandCenter() {
   // --- Data queries ---
@@ -79,7 +80,7 @@ export default function CommandCenter() {
   return (
     <div className="space-y-6">
       {/* Main action cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div data-walkthrough="command-center" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
 
         {/* Pending Orders */}
         <Link
@@ -92,7 +93,7 @@ export default function CommandCenter() {
                 <Package className="text-yellow-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">Pending Orders</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Pending Orders <HelpTooltip content="Orders awaiting payment confirmation. Click to view and process them." /></div>
                 <div className={`text-3xl font-bold ${pendingOrders.length > 0 ? 'text-yellow-400' : 'text-gray-500'}`}>
                   {ordersLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : pendingOrders.length}
                 </div>
@@ -132,7 +133,7 @@ export default function CommandCenter() {
                 <CreditCard className="text-red-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">Payment Queue</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Payment Queue <HelpTooltip content="Boosters with completed orders awaiting gold payout. Initiate payouts from this section." /></div>
                 <div className={`text-3xl font-bold ${payoutQueue.length > 0 ? 'text-red-400' : 'text-gray-500'}`}>
                   {payoutLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : payoutQueue.length}
                 </div>
@@ -175,7 +176,7 @@ export default function CommandCenter() {
                 <AlertTriangle className={slaBreached > 0 ? 'text-red-400' : 'text-orange-400'} size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">SLA Alerts</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">SLA Alerts <HelpTooltip content="Orders at risk of missing their expected completion time. Red pulsing = breached SLA." /></div>
                 <div className={`text-3xl font-bold ${slaOrders.length > 0 ? (slaBreached > 0 ? 'text-red-400' : 'text-orange-400') : 'text-gray-500'}`}>
                   {slaLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : slaOrders.length}
                 </div>
@@ -214,7 +215,7 @@ export default function CommandCenter() {
                 <Scale className="text-purple-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">Active Disputes</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Active Disputes <HelpTooltip content="Customer-opened disputes that need admin review and resolution." /></div>
                 <div className={`text-3xl font-bold ${disputeStats.open > 0 ? 'text-purple-400' : 'text-gray-500'}`}>
                   {disputesLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : disputeStats.open}
                 </div>
@@ -245,7 +246,7 @@ export default function CommandCenter() {
                 <Wallet className="text-amber-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">Unpaid Boosters</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Unpaid Boosters <HelpTooltip content="Boosters who have completed work but haven't received gold yet." /></div>
                 <div className={`text-3xl font-bold ${unpaidBoosters.length > 0 ? 'text-amber-400' : 'text-gray-500'}`}>
                   {earningsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : unpaidBoosters.length}
                 </div>
@@ -272,7 +273,7 @@ export default function CommandCenter() {
                 <FileText className="text-blue-400" size={24} />
               </div>
               <div>
-                <div className="text-sm text-gray-400">Open Applications</div>
+                <div className="text-sm text-gray-400 flex items-center gap-1">Open Applications <HelpTooltip content="Booster and advertiser applications pending your review." /></div>
                 <div className={`text-3xl font-bold ${(appStatsData?.data?.pending ?? 0) > 0 ? 'text-blue-400' : 'text-gray-500'}`}>
                   {appsLoading ? <div className="h-9 w-12 bg-wow-accent animate-pulse rounded" /> : (appStatsData?.data?.pending ?? 0)}
                 </div>

@@ -20,6 +20,7 @@ export interface User {
   battle_tag: string | null
   email: string | null
   role: 'customer' | 'booster' | 'advertiser' | 'admin'
+  roles: string[] | null
   is_available: boolean
   is_banned: boolean
   ban_reason: string | null
@@ -34,12 +35,18 @@ export interface User {
   email_marketing?: boolean
   wow_roles?: string[] | null
   admin_permissions?: string[] | null
+  has_seen_walkthrough?: boolean
   created_at: string
   updated_at: string
 }
 
+export function hasRole(user: User | null, role: string): boolean {
+  if (!user) return false
+  return (user.roles || []).includes(role)
+}
+
 export function hasPermission(user: User | null, permission: string): boolean {
-  if (!user || user.role !== 'admin') return false
+  if (!user || !hasRole(user, 'admin')) return false
   const perms = user.admin_permissions || []
   return perms.includes('*') || perms.includes(permission)
 }

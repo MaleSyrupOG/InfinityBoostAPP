@@ -53,6 +53,8 @@ class User(Base):
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
     discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
     admin_permissions: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["MANAGE_ORDERS"] or ["*"] for superadmin
+    roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["customer", "booster", "advertiser"]
+    has_seen_walkthrough: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     # Advertiser tier system
     advertiser_tier: Mapped[AdvertiserTier] = mapped_column(
@@ -126,4 +128,34 @@ class User(Base):
     )
 
     def __repr__(self):
-        return f"<User {self.discord_username} ({self.role.value})>"
+        roles_str = ",".join(self.roles or [])
+        return f"<User {self.discord_username} roles=[{roles_str}]>"
+
+
+# Priority order: admin > advertiser > booster > customer
+_ROLE_PRIORITY: dict[str, int] = {
+    "admin": 4,
+    "advertiser": 3,
+    "booster": 2,
+    "customer": 1,
+}
+
+
+def compute_primary_role(roles: list[str]) -> UserRole:
+    """Return the highest-priority role from a roles array."""
+    best = "customer"
+    best_priority = 0
+    for r in roles:
+        p = _ROLE_PRIORITY.get(r, 0)
+        if p > best_priority:
+            best = r
+            best_priority = p
+    return UserRole(best)
+
+
+def build_roles_from_single(role_value: str) -> list[str]:
+    """Build a roles array from a legacy single role value. Customer is always included."""
+    roles = ["customer"]
+    if role_value and role_value != "customer" and role_value in _ROLE_PRIORITY:
+        roles.append(role_value)
+    return roles
