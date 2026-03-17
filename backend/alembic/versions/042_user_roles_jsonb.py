@@ -23,21 +23,20 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("users", sa.Column("roles", JSONB, nullable=True))
 
-    # Backfill from existing role column
-    conn = op.get_bind()
-    conn.execute(sa.text("""
+    # Backfill from existing role column (using op.execute for async-safe migration)
+    op.execute(sa.text("""
         UPDATE users SET roles = '["customer"]'::jsonb
         WHERE role = 'customer' OR role IS NULL
     """))
-    conn.execute(sa.text("""
+    op.execute(sa.text("""
         UPDATE users SET roles = '["customer","booster"]'::jsonb
         WHERE role = 'booster'
     """))
-    conn.execute(sa.text("""
+    op.execute(sa.text("""
         UPDATE users SET roles = '["customer","advertiser"]'::jsonb
         WHERE role = 'advertiser'
     """))
-    conn.execute(sa.text("""
+    op.execute(sa.text("""
         UPDATE users SET roles = '["customer","admin"]'::jsonb
         WHERE role = 'admin'
     """))

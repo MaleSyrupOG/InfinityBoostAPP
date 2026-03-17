@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
 import { TrendingUp, TrendingDown } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { ordersApi } from '../../services/api'
 import type { RecentCompletion } from '../../services/api'
 import { SEO } from '../../components/SEO'
@@ -129,7 +130,7 @@ export default function PerformancePage() {
   const endDate = searchParams.get('end') || defaults.end
   const granularity = (searchParams.get('granularity') as 'week' | 'month') || 'week'
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['booster-performance'],

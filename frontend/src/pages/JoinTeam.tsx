@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
+import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { buildOAuthState } from '../utils/security'
@@ -117,7 +118,7 @@ function JoinTeam() {
   }
 
   // Already a booster - show message
-  if (isAuthenticated && user && (user.role === 'booster' || user.role === 'admin')) {
+  if (isAuthenticated && user && (hasRole(user, 'booster') || hasRole(user, 'admin'))) {
     return (
       <div className="py-12 sm:py-20">
         <div className="container mx-auto px-4 max-w-2xl text-center">
@@ -133,7 +134,7 @@ function JoinTeam() {
               <div className="text-left">
                 <p className="text-white font-medium text-lg">{user.discord_username}</p>
                 <p className="text-green-400 text-sm flex items-center gap-1">
-                  <span>✓</span> {user.role === 'admin' ? 'Admin' : 'Verified Booster'}
+                  <span>✓</span> {hasRole(user, 'admin') ? 'Admin' : 'Verified Booster'}
                 </p>
               </div>
             </div>

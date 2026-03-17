@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
 import { formatGold, getStatusColor } from './shared/boosterHelpers'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
@@ -16,7 +17,7 @@ export default function RollingPage() {
   const earningsRate = useBoosterEarningsRate()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   // Fetch orders in rolling state
   const { data: rollingOrdersData, isLoading: rollingLoading } = useQuery({

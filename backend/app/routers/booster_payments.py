@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user
+from app.services.auth import get_current_user, get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
@@ -269,7 +269,7 @@ async def initiate_payment(
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
 
-    if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(booster, "booster") or has_role(booster, "admin")):
         raise HTTPException(status_code=400, detail="User is not a booster")
 
     # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the same
@@ -580,7 +580,7 @@ async def initiate_bulk_payments(
                 ))
                 continue
 
-            if booster.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+            if not (has_role(booster, "booster") or has_role(booster, "admin")):
                 results.append(BulkInitiateResult(
                     booster_id=item.booster_id, booster_name=booster.discord_username,
                     success=False, error="User is not a booster"
@@ -697,7 +697,7 @@ async def get_my_payments(
     db: AsyncSession = Depends(get_db)
 ):
     """Get the current booster's payments. Codes are NOT included."""
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters can view their payments")
 
     result = await db.execute(
@@ -766,7 +766,7 @@ async def get_my_history(
     db: AsyncSession = Depends(get_db)
 ):
     """Get paginated payout history with search, date filtering, and summary stats."""
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters can view their payments")
 
     base_filter = [BoosterPayment.booster_id == user.id]

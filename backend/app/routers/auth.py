@@ -15,8 +15,9 @@ from app.schemas.user import UserResponse, TokenResponse, UserSelfUpdate
 from app.services.auth import (
     exchange_discord_code, get_discord_user, create_access_token,
     get_current_user, get_discord_guild_member, determine_user_role,
-    get_discord_roles_json, create_refresh_token, validate_refresh_token,
-    revoke_refresh_token, blacklist_access_token, decode_token,
+    determine_user_roles, get_discord_roles_json, create_refresh_token,
+    validate_refresh_token, revoke_refresh_token, blacklist_access_token,
+    decode_token,
 )
 
 logger = logging.getLogger("app")
@@ -80,6 +81,7 @@ async def discord_callback(
     # Get guild member info to check roles
     member_data = await get_discord_guild_member(discord_user["id"])
     user_role = determine_user_role(member_data)
+    user_roles = determine_user_roles(member_data)
     discord_roles_json = get_discord_roles_json(member_data)
     is_guild_member = member_data is not None
 
@@ -108,6 +110,7 @@ async def discord_callback(
             discord_avatar=avatar_url,
             email=discord_user.get("email"),
             role=user_role,
+            roles=user_roles,
             is_guild_member=is_guild_member,
             discord_roles=discord_roles_json
         )
@@ -125,8 +128,11 @@ async def discord_callback(
         user.discord_username = discord_user["username"]
         if discord_user.get("avatar"):
             user.discord_avatar = f"https://cdn.discordapp.com/avatars/{discord_user['id']}/{discord_user['avatar']}.png"
-        # Always update role based on current Discord roles
-        user.role = user_role
+        # Merge Discord-derived roles with existing DB roles (additive)
+        from app.models.user import compute_primary_role
+        merged_roles = list(dict.fromkeys((user.roles or []) + user_roles))
+        user.roles = merged_roles
+        user.role = compute_primary_role(merged_roles)
         # Update guild membership status
         user.is_guild_member = is_guild_member
         # Store all Discord roles for multi-role dashboard access
@@ -169,11 +175,17 @@ async def get_me(
     db: AsyncSession = Depends(get_db),
 ):
     """Get current authenticated user with live Discord role sync."""
-    # Refresh roles from Discord on every /me call (fires once per page load)
-    # so that role changes in Discord are reflected immediately without re-login.
+    # Skip Discord API call if we synced recently (60s TTL) to avoid rate limits
+    from app.redis import redis_client
+    cache_key = f"role_sync:{user.discord_id}"
+    recently_synced = await redis_client.exists(cache_key)
+    if recently_synced:
+        return UserResponse.model_validate(user)
+
     member_data = await get_discord_guild_member(user.discord_id)
     if member_data is not None:
         new_role = determine_user_role(member_data)
+        new_roles = determine_user_roles(member_data)
         new_roles_json = get_discord_roles_json(member_data)
         changed = False
         if user.role != new_role:
@@ -182,6 +194,18 @@ async def get_me(
                 user.discord_id, user.role.value, new_role.value,
             )
             user.role = new_role
+            changed = True
+        # Merge Discord-derived roles with existing DB roles (additive only)
+        # so admin-granted roles are not stripped by Discord sync
+        merged_roles = list(dict.fromkeys((user.roles or []) + new_roles))
+        if set(merged_roles) != set(user.roles or []):
+            user.roles = merged_roles
+            changed = True
+        # Update primary role from merged set
+        from app.models.user import compute_primary_role
+        new_primary = compute_primary_role(merged_roles)
+        if user.role != new_primary:
+            user.role = new_primary
             changed = True
         if user.discord_roles != new_roles_json:
             user.discord_roles = new_roles_json
@@ -197,6 +221,9 @@ async def get_me(
         user.is_guild_member = False
         await db.commit()
         await db.refresh(user)
+
+    # Cache sync timestamp to avoid hitting Discord API on every /me call
+    await redis_client.setex(cache_key, 60, "1")
 
     return UserResponse.model_validate(user)
 

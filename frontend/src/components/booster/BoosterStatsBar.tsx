@@ -3,6 +3,7 @@ import { Package, Dice6, CheckCircle, LayoutList, ClipboardCheck, Wrench } from 
 import { motion, Variants } from 'framer-motion'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import type { LucideIcon } from 'lucide-react'
 
 interface StatCardProps {
@@ -32,7 +33,7 @@ function StatCard({ label, value, icon: Icon, color }: StatCardProps) {
 
 function BoosterStatsBar() {
   const { isAuthenticated, user } = useAuth()
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   const { data: confirmedData } = useQuery({
     queryKey: ['booster-orders', 'confirmed'],

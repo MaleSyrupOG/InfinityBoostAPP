@@ -21,7 +21,7 @@ from app.schemas.transaction import (
     TransactionWithOrderResponse,
     TransactionListResponse
 )
-from app.services.auth import get_current_user, get_admin_user
+from app.services.auth import get_current_user, get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
 
 _settings = get_settings()
@@ -276,10 +276,10 @@ async def get_order_transactions(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Check access - role-based IDOR prevention
-    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER:
+    # Check access - combined ownership guard
+    if not has_role(user, "admin"):
+        is_customer = order.customer_id == user.id
+        is_advertiser = order.advertiser_id == user.id
         is_lead = order.booster_id == user.id
         ob_result = await db.execute(
             select(OrderBooster.id).where(
@@ -288,10 +288,9 @@ async def get_order_transactions(
             ).limit(1)
         )
         is_participant = ob_result.scalar_one_or_none() is not None
-        if not is_lead and not is_participant:
+        has_access = is_customer or is_advertiser or is_lead or is_participant
+        if not has_access:
             raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
 
     # Get transactions
     result = await db.execute(

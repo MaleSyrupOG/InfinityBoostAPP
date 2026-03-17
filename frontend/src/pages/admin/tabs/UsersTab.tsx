@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, User } from '../../../services/api'
-import { hasPermission } from '../../../services/api/auth'
+import { hasPermission, hasRole } from '../../../services/api/auth'
 
 const ALL_PERMISSIONS = [
   { key: 'MANAGE_ORDERS', label: 'Manage Orders' },
@@ -49,7 +49,7 @@ export default function UsersTab() {
   const { data: usersData, isLoading } = useQuery({
     queryKey: ['admin-users'],
     queryFn: () => adminApi.listUsers(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   const banUserMutation = useMutation({
@@ -89,20 +89,20 @@ export default function UsersTab() {
     },
   })
 
-  const updateUserRoleMutation = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: string }) =>
-      adminApi.updateUser(id, { role }),
+  const updateUserRolesMutation = useMutation({
+    mutationFn: ({ id, roles }: { id: string; roles: string[] }) =>
+      adminApi.updateUser(id, { roles }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      addToast({ type: 'success', title: 'Role updated', message: `User role changed to ${variables.role}.` })
+      addToast({ type: 'success', title: 'Roles updated', message: `User roles updated.` })
       if (selectedUser && selectedUser.id === variables.id) {
         setSelectedUser((prev) =>
-          prev ? { ...prev, role: variables.role as User['role'] } : null,
+          prev ? { ...prev, roles: variables.roles } : null,
         )
       }
     },
     onError: () => {
-      addToast({ type: 'error', title: 'Update failed', message: 'Could not update user role. Try again.' })
+      addToast({ type: 'error', title: 'Update failed', message: 'Could not update user roles. Try again.' })
     },
   })
 
@@ -142,7 +142,7 @@ export default function UsersTab() {
 
   const allUsers: User[] = usersData?.data || []
   const filteredUsers = useMemo(
-    () => (roleFilter ? allUsers.filter((u) => u.role === roleFilter) : allUsers),
+    () => (roleFilter ? allUsers.filter((u) => (u.roles || [u.role]).includes(roleFilter)) : allUsers),
     [allUsers, roleFilter],
   )
 
@@ -177,12 +177,19 @@ export default function UsersTab() {
       },
       {
         key: 'role',
-        header: 'Role',
+        header: 'Roles',
         sortable: true,
         render: (u) => (
-          <span className={`px-2 py-1 rounded text-xs capitalize ${ROLE_BADGE[u.role] || ROLE_BADGE.customer}`}>
-            {u.role}
-          </span>
+          <div className="flex flex-wrap gap-1">
+            {(u.roles || [u.role]).filter(r => r !== 'customer').map(r => (
+              <span key={r} className={`px-2 py-0.5 rounded text-xs capitalize ${ROLE_BADGE[r] || ROLE_BADGE.customer}`}>
+                {r}
+              </span>
+            ))}
+            {(u.roles || [u.role]).every(r => r === 'customer') && (
+              <span className={`px-2 py-0.5 rounded text-xs capitalize ${ROLE_BADGE.customer}`}>customer</span>
+            )}
+          </div>
         ),
       },
       {
@@ -208,22 +215,41 @@ export default function UsersTab() {
 
   // -- Panel footer actions --
   const isSuperadmin = hasPermission(user, '*')
-  const panelFooter = selectedUser && (isSuperadmin || selectedUser.role !== 'admin') && (
+  const selectedUserRoles = selectedUser?.roles || [selectedUser?.role || 'customer']
+
+  const toggleRole = (role: string) => {
+    if (!selectedUser || role === 'customer') return
+    const current = new Set(selectedUserRoles)
+    if (current.has(role)) {
+      current.delete(role)
+    } else {
+      current.add(role)
+    }
+    if (!current.has('customer')) current.add('customer')
+    const newRoles = Array.from(current)
+    updateUserRolesMutation.mutate({ id: selectedUser.id, roles: newRoles })
+  }
+
+  const panelFooter = selectedUser && (isSuperadmin || !selectedUserRoles.includes('admin')) && (
     <div className="flex flex-wrap gap-2 items-center">
-      <select
-        value={selectedUser.role}
-        onChange={(e) => {
-          if (e.target.value !== selectedUser.role) {
-            updateUserRoleMutation.mutate({ id: selectedUser.id, role: e.target.value })
-          }
-        }}
-        disabled={updateUserRoleMutation.isPending}
-        className="select text-sm"
-      >
-        <option value="customer">Customer</option>
-        <option value="booster">Booster</option>
-        <option value="advertiser">Advertiser</option>
-      </select>
+      <div className="flex gap-3 items-center">
+        <label className="flex items-center gap-1.5 text-sm text-gray-500 cursor-not-allowed">
+          <input type="checkbox" checked disabled className="accent-wow-gold" />
+          Customer
+        </label>
+        {['booster', 'advertiser'].map(role => (
+          <label key={role} className="flex items-center gap-1.5 text-sm text-gray-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={selectedUserRoles.includes(role)}
+              onChange={() => toggleRole(role)}
+              disabled={updateUserRolesMutation.isPending}
+              className="accent-wow-gold"
+            />
+            {role.charAt(0).toUpperCase() + role.slice(1)}
+          </label>
+        ))}
+      </div>
 
       <button
         type="button"
@@ -375,7 +401,7 @@ export default function UsersTab() {
             </div>
 
             {/* Advertiser Tier Override */}
-            {selectedUser.role === 'advertiser' && (
+            {hasRole(selectedUser, 'advertiser') && (
               <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-gray-300">Advertiser Tier</span>
@@ -410,7 +436,7 @@ export default function UsersTab() {
             )}
 
             {/* Admin Permissions */}
-            {selectedUser.role === 'admin' && hasPermission(user, '*') && selectedUser.id !== user?.id && (
+            {hasRole(selectedUser, 'admin') && hasPermission(user, '*') && selectedUser.id !== user?.id && (
               <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
                 <div className="text-sm font-semibold text-gray-300">Admin Permissions</div>
                 {selectedUser.admin_permissions?.includes('*') ? (
@@ -473,7 +499,7 @@ export default function UsersTab() {
                 )}
               </div>
             )}
-            {selectedUser.role === 'admin' && selectedUser.id === user?.id && (
+            {hasRole(selectedUser, 'admin') && selectedUser.id === user?.id && (
               <div className="border border-green-500/20 rounded-lg p-4">
                 <div className="text-sm text-green-400">Your Account — Superadmin</div>
                 <div className="text-xs text-gray-500 mt-1">You cannot modify your own permissions</div>

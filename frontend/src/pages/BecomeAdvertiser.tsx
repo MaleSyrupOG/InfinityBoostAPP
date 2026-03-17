@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../services/api'
+import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { buildOAuthState } from '../utils/security'
@@ -110,7 +111,7 @@ function BecomeAdvertiser() {
   }
 
   // Already an advertiser
-  if (user?.role === 'advertiser' || user?.role === 'admin') {
+  if (hasRole(user, 'advertiser') || hasRole(user, 'admin')) {
     return (
       <>
         <SEO
@@ -123,7 +124,7 @@ function BecomeAdvertiser() {
             <div className="text-6xl mb-4">🎉</div>
             <h1 className="text-3xl font-bold mb-4 text-wow-gold">You're Already Part of the Team!</h1>
             <p className="text-gray-400 mb-6">
-              You're already registered as an {user.role}. Head to your dashboard to get started.
+              You're already registered as an {user?.role}. Head to your dashboard to get started.
             </p>
             <a href="/advertiser" className="btn-primary px-8 py-3">
               Go to Dashboard

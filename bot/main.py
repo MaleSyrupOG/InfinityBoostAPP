@@ -2352,10 +2352,12 @@ async def handle_role_change(request):
 
         data = await request.json()
         discord_id = data.get("discord_id")
-        old_role = data.get("old_role")
-        new_role = data.get("new_role")
+        old_roles = data.get("old_roles") or []
+        new_roles = data.get("new_roles") or []
+        if not isinstance(old_roles, list) or not isinstance(new_roles, list):
+            return web.json_response({"error": "old_roles and new_roles must be arrays"}, status=400)
 
-        logger.info("[Webhook] Role change for %s: %s → %s", discord_id, old_role, new_role)
+        logger.info("[Webhook] Role change for %s: %s → %s", discord_id, old_roles, new_roles)
 
         if not discord_id or not _validate_discord_id(discord_id):
             return web.json_response({"error": "Invalid discord_id"}, status=400)
@@ -2379,27 +2381,31 @@ async def handle_role_change(request):
             "admin": Config.ADMIN_ROLE_ID,
         }
 
-        # Remove old role
-        old_role_id = role_map.get(old_role)
-        if old_role_id:
-            old_discord_role = guild.get_role(old_role_id)
-            if old_discord_role and old_discord_role in member.roles:
-                try:
-                    await member.remove_roles(old_discord_role, reason=f"Role changed from {old_role} to {new_role}")
-                except discord.HTTPException as e:
-                    logger.error("[Webhook] Failed to remove role: %s", e)
+        # Compute roles to remove (were in old, not in new) and add (in new, not in old)
+        roles_to_remove = set(old_roles) - set(new_roles) - {"customer"}
+        roles_to_add = set(new_roles) - set(old_roles) - {"customer"}
 
-        # Add new role
-        new_role_id = role_map.get(new_role)
-        if new_role_id:
-            new_discord_role = guild.get_role(new_role_id)
-            if new_discord_role:
-                try:
-                    await member.add_roles(new_discord_role, reason=f"Role changed from {old_role} to {new_role}")
-                except discord.HTTPException as e:
-                    logger.error("[Webhook] Failed to add role: %s", e)
+        for role_name in roles_to_remove:
+            role_id = role_map.get(role_name)
+            if role_id:
+                discord_role = guild.get_role(role_id)
+                if discord_role and discord_role in member.roles:
+                    try:
+                        await member.remove_roles(discord_role, reason=f"Role '{role_name}' removed via admin panel")
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to remove role %s: %s", role_name, e)
 
-        logger.info("[Webhook] Discord roles synced for %s: %s → %s", discord_id, old_role, new_role)
+        for role_name in roles_to_add:
+            role_id = role_map.get(role_name)
+            if role_id:
+                discord_role = guild.get_role(role_id)
+                if discord_role:
+                    try:
+                        await member.add_roles(discord_role, reason=f"Role '{role_name}' added via admin panel")
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to add role %s: %s", role_name, e)
+
+        logger.info("[Webhook] Discord roles synced for %s: %s → %s", discord_id, old_roles, new_roles)
         return web.json_response({"success": True})
 
     except Exception as e:

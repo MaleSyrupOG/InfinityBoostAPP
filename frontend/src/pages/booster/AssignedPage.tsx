@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
 import { formatGold, formatDate } from './shared/boosterHelpers'
 import RollCountdown from './shared/RollCountdown'
@@ -36,7 +37,7 @@ export default function AssignedPage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [showDeclineConfirm, setShowDeclineConfirm] = useState<string | null>(null)
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   const { data: assignedData, isLoading, isError } = useQuery({
     queryKey: ['orders', 'assigned'],

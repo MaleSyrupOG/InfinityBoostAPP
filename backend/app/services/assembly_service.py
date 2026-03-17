@@ -342,6 +342,14 @@ class AssemblyService:
         if role is BoosterRole.LEAD:
             raise ValueError("Cannot invite as LEAD; leads are assigned during assembly start")
 
+        # Self-referral prevention: advertiser cannot be a booster on their own order
+        if order.advertiser_id and order.advertiser_id == booster.id:
+            raise ValueError("Advertiser cannot be a booster on their own order (self-referral)")
+
+        # Prevent customer from boosting their own order
+        if order.customer_id and order.customer_id == booster.id:
+            raise ValueError("Customer cannot be a booster on their own order")
+
         # Check if booster already in this order (any status)
         existing = await db.execute(
             select(OrderBooster).where(

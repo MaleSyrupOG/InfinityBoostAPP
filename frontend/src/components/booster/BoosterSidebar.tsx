@@ -14,6 +14,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { ordersApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 
 interface BoosterSidebarProps {
   collapsed: boolean
@@ -150,7 +151,7 @@ function BoosterSidebar({
   onCloseMobile,
 }: BoosterSidebarProps) {
   const { isAuthenticated, user } = useAuth()
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   const { data: rollingData } = useQuery({
     queryKey: ['rolling-orders'],

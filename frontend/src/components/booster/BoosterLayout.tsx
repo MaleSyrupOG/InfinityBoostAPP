@@ -1,6 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import BoosterSidebar from './BoosterSidebar'
 import BoosterHeader from './BoosterHeader'
@@ -17,7 +18,7 @@ function BoosterLayout() {
     return null
   }
 
-  if (!isAuthenticated || (user?.role !== 'booster' && user?.role !== 'admin')) {
+  if (!isAuthenticated || (!hasRole(user, 'booster') && !hasRole(user, 'admin'))) {
     return <Navigate to="/" replace />
   }
 

@@ -49,7 +49,7 @@ from app.schemas.order import (
     BoosterPercentilesResponse,
     RecommendedOrderResponse,
 )
-from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
+from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.order_service import generate_order_number, calculate_order_total
@@ -408,19 +408,18 @@ async def list_orders(
     elif my_orders:
         query = query.where(Order.customer_id == user.id)
     # Otherwise, filter by role
-    elif user.role == UserRole.CUSTOMER:
-        query = query.where(Order.customer_id == user.id)
-    elif user.role == UserRole.BOOSTER:
-        query = query.where(
-            or_(
+    elif has_role(user, "admin"):
+        pass  # Admins see all
+    else:
+        conditions = [Order.customer_id == user.id]
+        if has_role(user, "booster"):
+            conditions.append(or_(
                 Order.booster_id == user.id,
-                Order.status == OrderStatus.CONFIRMED,
-                Order.status == OrderStatus.ROLLING
-            )
-        )
-    elif user.role == UserRole.ADVERTISER:
-        query = query.where(Order.advertiser_id == user.id)
-    # Admins see all (when no filter params set)
+                and_(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING])),
+            ))
+        if has_role(user, "advertiser"):
+            conditions.append(Order.advertiser_id == user.id)
+        query = query.where(or_(*conditions))
 
     if status:
         query = query.where(Order.status == status)
@@ -436,18 +435,18 @@ async def list_orders(
         count_query = count_query.where(Order.booster_id == user.id)
     elif my_orders:
         count_query = count_query.where(Order.customer_id == user.id)
-    elif user.role == UserRole.CUSTOMER:
-        count_query = count_query.where(Order.customer_id == user.id)
-    elif user.role == UserRole.BOOSTER:
-        count_query = count_query.where(
-            or_(
+    elif has_role(user, "admin"):
+        pass  # Admins see all
+    else:
+        conditions = [Order.customer_id == user.id]
+        if has_role(user, "booster"):
+            conditions.append(or_(
                 Order.booster_id == user.id,
-                Order.status == OrderStatus.CONFIRMED,
-                Order.status == OrderStatus.ROLLING
-            )
-        )
-    elif user.role == UserRole.ADVERTISER:
-        count_query = count_query.where(Order.advertiser_id == user.id)
+                and_(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING])),
+            ))
+        if has_role(user, "advertiser"):
+            conditions.append(Order.advertiser_id == user.id)
+        count_query = count_query.where(or_(*conditions))
     if status:
         count_query = count_query.where(Order.status == status)
     if date_from:
@@ -1115,17 +1114,13 @@ async def get_order(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Check access - role-based IDOR prevention
-    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER:
-        is_lead = order.booster_id == user.id
-        is_participant = any(
-            ob.booster_id == user.id for ob in order.order_boosters
-        )
-        if not is_lead and not is_participant:
+    if not has_role(user, "admin"):
+        is_own_customer = order.customer_id == user.id
+        is_own_booster = order.booster_id == user.id
+        is_own_advertiser = order.advertiser_id == user.id
+        is_participant = any(ob.booster_id == user.id for ob in order.order_boosters)
+        if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
 
     return OrderDetailResponse.model_validate(order)
 
@@ -1148,15 +1143,13 @@ async def lookup_order(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Role-based access control
-    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER:
-        is_lead = order.booster_id == user.id
+    if not has_role(user, "admin"):
+        is_own_customer = order.customer_id == user.id
+        is_own_booster = order.booster_id == user.id
+        is_own_advertiser = order.advertiser_id == user.id
         is_participant = any(ob.booster_id == user.id for ob in order.order_boosters)
-        if not is_lead and not is_participant:
+        if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
 
     return OrderResponse.model_validate(order)
 
@@ -1552,7 +1545,7 @@ async def update_order(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Booster can only update orders assigned to them
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+    if has_role(user, "booster") and not has_role(user, "admin") and order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Update fields
@@ -1561,7 +1554,7 @@ async def update_order(
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Order is already completed")
 
-        actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+        actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
         await execute_status_transition(
             db=db,
             order=order,
@@ -1629,7 +1622,7 @@ async def update_order(
             _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
             await _process_customer_milestones(db, order, completed_count=_completed_count)
 
-    if data.booster_id is not None and user.role == UserRole.ADMIN:
+    if data.booster_id is not None and has_role(user, "admin"):
         order.booster_id = data.booster_id
 
         # Dual-write: create OrderBooster record for lead
@@ -1694,17 +1687,17 @@ async def complete_order(
         raise HTTPException(status_code=400, detail="Order is not in progress")
 
     # Only assigned booster or admin can complete
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
+    if has_role(user, "booster") and not has_role(user, "admin") and order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="Not assigned to this order")
 
     # Boosters must be at WAITING_COMPLETION step; admins bypass for dispute resolution
-    if user.role != UserRole.ADMIN and order.current_step != BoostStep.WAITING_COMPLETION:
+    if not has_role(user, "admin") and order.current_step != BoostStep.WAITING_COMPLETION:
         raise HTTPException(
             status_code=400,
             detail=f"Order must be at {BoostStep.WAITING_COMPLETION.value} step to complete. Current step: {order.current_step.value if order.current_step else 'none'}"
         )
 
-    actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+    actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
     await execute_status_transition(
         db=db,
         order=order,
@@ -1719,7 +1712,7 @@ async def complete_order(
         new_step=BoostStep.COMPLETED,
         actor_type=actor_type,
         actor_id=user.id,
-        is_override=user.role == UserRole.ADMIN,
+        is_override=has_role(user, "admin"),
     )
 
     # Complete all active/accepted OrderBooster records
@@ -2412,7 +2405,7 @@ async def get_order_boosters(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Access check: admin, customer, assigned booster (legacy), or OrderBooster participant
-    is_admin = user.role == UserRole.ADMIN
+    is_admin = has_role(user, "admin")
     is_customer = order.customer_id == user.id
     is_legacy_booster = order.booster_id == user.id
     is_participant = False
@@ -2518,13 +2511,15 @@ async def get_order_history(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Role-based access control
-    if user.role == UserRole.CUSTOMER and order.customer_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.BOOSTER and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-    if user.role == UserRole.ADVERTISER and order.advertiser_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
+    # Multi-role access control: user must have some relationship to the order
+    if not has_role(user, "admin"):
+        has_access = (
+            order.customer_id == user.id
+            or order.booster_id == user.id
+            or order.advertiser_id == user.id
+        )
+        if not has_access:
+            raise HTTPException(status_code=403, detail="Access denied")
 
     from app.models.order import OrderTransitionHistory
     history = await get_transition_history(db, order_id)

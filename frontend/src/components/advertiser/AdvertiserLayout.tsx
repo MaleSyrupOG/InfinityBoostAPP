@@ -2,6 +2,7 @@ import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
+import { hasRole } from '../../services/api/auth'
 import AdvertiserSidebar from './AdvertiserSidebar'
 import AdvertiserHeader from './AdvertiserHeader'
 import AdvertiserStatsBar from './AdvertiserStatsBar'
@@ -22,7 +23,7 @@ function AdvertiserLayout() {
     return <Navigate to="/" replace />
   }
 
-  const hasAdvertiserAccess = user?.role === 'advertiser' || user?.role === 'admin' ||
+  const hasAdvertiserAccess = hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
 
   if (!hasAdvertiserAccess) {

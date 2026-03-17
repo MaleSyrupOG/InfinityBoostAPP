@@ -4,7 +4,6 @@ import logging
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-import sqlalchemy as sa
 from sqlalchemy import select, or_, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -69,7 +68,7 @@ async def list_users(
     """List all users."""
     query = select(User)
     if role:
-        query = query.where(User.roles.cast(sa.Text).contains(f'"{role}"'))
+        query = query.where(User.roles.contains([role]))
     query = query.order_by(User.created_at.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
 
@@ -117,8 +116,10 @@ async def update_user(
     await db.commit()
     await db.refresh(user)
 
-    # Discord role sync when roles change
+    # Discord role sync when roles change — extract vars before task to avoid MissingGreenlet
     new_roles = list(user.roles or [])
+    _discord_id = user.discord_id
+    _discord_username = user.discord_username
     if set(new_roles) != set(old_roles):
         async def _sync_discord_roles():
             try:
@@ -127,7 +128,7 @@ async def update_user(
                     await client.post(
                         f"{_s.bot_webhook_url}/webhook/role-change",
                         json={
-                            "discord_id": user.discord_id,
+                            "discord_id": _discord_id,
                             "old_roles": old_roles,
                             "new_roles": new_roles,
                         },
@@ -135,7 +136,7 @@ async def update_user(
                         timeout=10.0,
                     )
             except Exception:
-                logger.warning("Discord role sync failed for user %s", user.discord_username, exc_info=True)
+                logger.warning("Discord role sync failed for user %s", _discord_username, exc_info=True)
 
         asyncio.create_task(_sync_discord_roles())
 
@@ -193,8 +194,8 @@ async def list_boosters(
     """List all boosters and admins (who can also be assigned to orders)."""
     query = select(User).where(
         or_(
-            User.roles.cast(sa.Text).contains('"booster"'),
-            User.roles.cast(sa.Text).contains('"admin"'),
+            User.roles.contains(["booster"]),
+            User.roles.contains(["admin"]),
         )
     )
     if available_only:
@@ -377,6 +378,20 @@ async def assign_booster(
     if not (has_role(booster, "booster") or has_role(booster, "admin")):
         raise HTTPException(status_code=400, detail="User is not a booster or admin")
 
+    # Self-referral prevention: booster cannot be the advertiser who sourced the order
+    if order.advertiser_id and order.advertiser_id == booster_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot assign booster who is also the advertiser on this order (self-referral)"
+        )
+
+    # Prevent customer from boosting their own order
+    if order.customer_id and order.customer_id == booster_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot assign the customer as booster on their own order"
+        )
+
     order.booster_id = booster_id
 
     # Dual-write: create OrderBooster record for lead booster
@@ -536,6 +551,20 @@ async def reassign_booster(
     # 6. Validate not same booster
     if data.new_booster_id == order.booster_id:
         raise HTTPException(status_code=400, detail="Cannot reassign to the same booster")
+
+    # Self-referral prevention: new booster cannot be the advertiser who sourced the order
+    if order.advertiser_id and order.advertiser_id == data.new_booster_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reassign to the advertiser who sourced this order (self-referral)"
+        )
+
+    # Prevent customer from boosting their own order
+    if order.customer_id and order.customer_id == data.new_booster_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reassign the customer as booster on their own order"
+        )
 
     # 6.5 Optimistic concurrency check
     if data.version is not None and order.version != data.version:

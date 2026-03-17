@@ -23,7 +23,7 @@ from app.schemas.booster_application import (
     BoosterApplicationStatusCheck,
     BoosterApplicationMessageUpdate
 )
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, has_role
 from app.permissions import require_permission, MANAGE_RECRUITMENT
 
 
@@ -57,7 +57,7 @@ async def submit_application(
         select(User).where(User.discord_id == data.discord_id)
     )
     user = user_result.scalar_one_or_none()
-    if user and user.role == UserRole.BOOSTER:
+    if user and has_role(user, "booster"):
         raise HTTPException(
             status_code=400,
             detail="You are already a booster! No need to reapply."
@@ -136,7 +136,7 @@ async def check_application_status(
         select(User).where(User.discord_id == discord_id)
     )
     user = user_result.scalar_one_or_none()
-    is_booster = user and user.role == UserRole.BOOSTER
+    is_booster = user and has_role(user, "booster")
 
     # Get the most recent application
     result = await db.execute(
@@ -311,12 +311,15 @@ async def review_application(
         user = user_result.scalar_one_or_none()
 
         if user:
-            user.role = UserRole.BOOSTER
+            from app.models.user import compute_primary_role
+            user.roles = list(dict.fromkeys((user.roles or ["customer"]) + ["booster"]))
+            user.role = compute_primary_role(user.roles)
         else:
             user = User(
                 discord_id=application.discord_id,
                 discord_username=application.discord_username,
-                role=UserRole.BOOSTER
+                role=UserRole.BOOSTER,
+                roles=["customer", "booster"],
             )
             db.add(user)
 
@@ -361,7 +364,7 @@ async def submit_bot_application(
         select(User).where(User.discord_id == data.discord_id)
     )
     user = user_result.scalar_one_or_none()
-    if user and user.role == UserRole.BOOSTER:
+    if user and has_role(user, "booster"):
         raise HTTPException(
             status_code=400,
             detail="You are already a booster! No need to reapply."
@@ -446,12 +449,15 @@ async def review_bot_application(
         user = user_result.scalar_one_or_none()
 
         if user:
-            user.role = UserRole.BOOSTER
+            from app.models.user import compute_primary_role
+            user.roles = list(dict.fromkeys((user.roles or ["customer"]) + ["booster"]))
+            user.role = compute_primary_role(user.roles)
         else:
             user = User(
                 discord_id=application.discord_id,
                 discord_username=application.discord_username,
-                role=UserRole.BOOSTER
+                role=UserRole.BOOSTER,
+                roles=["customer", "booster"],
             )
             db.add(user)
 

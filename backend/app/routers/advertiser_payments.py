@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
+from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin, has_role
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.models.user import User, UserRole
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
@@ -139,7 +139,7 @@ async def initiate_payment(
         raise HTTPException(status_code=404, detail="Advertiser not found")
 
     # Check if user has advertiser role OR has orders as advertiser (allowing boosters who also advertise)
-    if advertiser.role not in [UserRole.ADVERTISER, UserRole.ADMIN, UserRole.BOOSTER]:
+    if not (has_role(advertiser, "advertiser") or has_role(advertiser, "admin") or has_role(advertiser, "booster")):
         # Check if they have any orders as advertiser
         order_check = await db.execute(
             select(Order.id).where(Order.advertiser_id == advertiser.id).limit(1)

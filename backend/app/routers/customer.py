@@ -25,7 +25,7 @@ from app.models.marketing import (
     CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
-from app.services.auth import get_current_user
+from app.services.auth import get_current_user, has_role
 from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
 )
@@ -1279,8 +1279,7 @@ async def get_order_progress(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Allow customer, assigned booster, or admin
-    from app.models.user import UserRole
-    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     result = await db.execute(
@@ -1315,9 +1314,9 @@ async def get_boosters(
     db: AsyncSession = Depends(get_db)
 ):
     """Get list of booster profiles."""
-    from app.models.user import UserRole
+    import sqlalchemy as sa
 
-    query = select(User).where(User.role == UserRole.BOOSTER)
+    query = select(User).where(User.roles.contains(["booster"]))
     if available_only:
         query = query.where(User.is_available == True)
 
@@ -1348,10 +1347,8 @@ async def get_booster_profile(
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific booster's profile."""
-    from app.models.user import UserRole
-
     result = await db.execute(
-        select(User).where(User.id == booster_id, User.role == UserRole.BOOSTER)
+        select(User).where(User.id == booster_id, User.roles.contains(["booster"]))
     )
     booster = result.scalar_one_or_none()
 
@@ -1384,7 +1381,7 @@ async def get_booster_reviews(
 
     # Verify booster exists
     booster_result = await db.execute(
-        select(User).where(User.id == booster_id, User.role == UserRole.BOOSTER)
+        select(User).where(User.id == booster_id, User.roles.contains(["booster"]))
     )
     booster = booster_result.scalar_one_or_none()
     if not booster:

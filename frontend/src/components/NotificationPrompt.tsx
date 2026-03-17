@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { hasRole } from '../services/api/auth'
 import {
   isPushSupported,
   getPermissionStatus,
@@ -50,7 +51,7 @@ export function NotificationPrompt() {
       }
 
       // Delay showing prompt
-      const delay = user.role === 'booster' || user.role === 'admin' ? 3000 : 10000
+      const delay = hasRole(user, 'booster') || hasRole(user, 'admin') ? 3000 : 10000
       setTimeout(() => setShowPrompt(true), delay)
     }
 

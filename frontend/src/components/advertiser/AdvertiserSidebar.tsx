@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
+import { hasRole } from '../../services/api/auth'
 
 interface AdvertiserSidebarProps {
   collapsed: boolean
@@ -146,7 +147,7 @@ function AdvertiserSidebar({
   const { isAuthenticated, user } = useAuth()
 
   const hasAccess = isAuthenticated && (
-    user?.role === 'advertiser' || user?.role === 'admin' ||
+    hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 

@@ -18,7 +18,7 @@ from app.models.user import User
 from app.models.operations import (
     ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
-from app.services.auth import get_admin_user, get_current_user
+from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.operations_service import operations_service
 
@@ -235,10 +235,9 @@ async def create_shift(
     current_user: User = Depends(get_current_user)
 ):
     """Create a new shift. Boosters create their own, admins can create for anyone."""
-    from app.models.user import UserRole
-    if current_user.role not in (UserRole.BOOSTER, UserRole.ADMIN):
+    if not (has_role(current_user, "booster") or has_role(current_user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters and admins can create shifts")
-    target_booster = booster_id if current_user.role == UserRole.ADMIN and booster_id else current_user.id
+    target_booster = booster_id if has_role(current_user, "admin") and booster_id else current_user.id
 
     shift = await operations_service.create_shift(
         db,
@@ -269,13 +268,12 @@ async def update_shift(
     """Update a shift."""
     from sqlalchemy import select as sa_select
     from app.models.operations import BoosterShift
-    from app.models.user import UserRole
     # Fetch shift first to check ownership
     result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
     shift = result.scalar_one_or_none()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
-    if current_user.role != UserRole.ADMIN and shift.booster_id != current_user.id:
+    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     shift = await operations_service.update_shift(
         db, shift_id, **data.model_dump(exclude_none=True)
@@ -293,12 +291,11 @@ async def delete_shift(
     """Delete a shift."""
     from sqlalchemy import select as sa_select
     from app.models.operations import BoosterShift
-    from app.models.user import UserRole
     result = await db.execute(sa_select(BoosterShift).where(BoosterShift.id == shift_id))
     shift = result.scalar_one_or_none()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
-    if current_user.role != UserRole.ADMIN and shift.booster_id != current_user.id:
+    if not has_role(current_user, "admin") and shift.booster_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     success = await operations_service.delete_shift(db, shift_id)
     if not success:
@@ -515,7 +512,7 @@ async def get_dispute(
         raise HTTPException(status_code=404, detail="Dispute not found")
 
     # Check access
-    is_admin = current_user.role.value == "admin"
+    is_admin = has_role(current_user, "admin")
     is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
 
     if not is_admin and not is_participant:
@@ -653,7 +650,7 @@ async def create_dispute(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.customer_id != current_user.id and current_user.role.value != "admin":
+    if order.customer_id != current_user.id and not has_role(current_user, "admin"):
         raise HTTPException(status_code=403, detail="Not your order")
 
     # Only allow disputes on confirmed, in-progress, or completed orders
@@ -917,7 +914,7 @@ async def resolve_dispute(
         WARNING_THRESHOLD = 3
         if booster_user and booster_user.warning_count == WARNING_THRESHOLD:
             from app.models.user import UserRole
-            admin_q = await db.execute(select(User).where(User.role == UserRole.ADMIN))
+            admin_q = await db.execute(select(User).where(User.roles.contains(["admin"])))
             for admin in admin_q.scalars().all():
                 await create_notification(
                     db,
@@ -949,12 +946,12 @@ async def add_dispute_message(
     dispute = await operations_service.get_dispute(db, dispute_id)
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = current_user.role.value == "admin"
+    is_admin = has_role(current_user, "admin")
     is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
     if not is_admin and not is_participant:
         raise HTTPException(status_code=403, detail="Access denied")
     # Internal notes only for admins
-    if data.is_internal and current_user.role.value != "admin":
+    if data.is_internal and not has_role(current_user, "admin"):
         raise HTTPException(status_code=403, detail="Only admins can add internal notes")
 
     message = await operations_service.add_dispute_message(
@@ -981,7 +978,7 @@ async def add_dispute_evidence(
     dispute = await operations_service.get_dispute(db, dispute_id)
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = current_user.role.value == "admin"
+    is_admin = has_role(current_user, "admin")
     is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
     if not is_admin and not is_participant:
         raise HTTPException(status_code=403, detail="Access denied")

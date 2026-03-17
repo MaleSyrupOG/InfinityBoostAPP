@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import { formatGold } from '../../pages/advertiser/shared/advertiserHelpers'
 import TierBadge from './TierBadge'
 import { parseDiscordRoles } from '../../utils/discord'
+import { hasRole } from '../../services/api/auth'
 import type { LucideIcon } from 'lucide-react'
 
 interface StatCardProps {
@@ -37,7 +38,7 @@ function AdvertiserStatsBar() {
   const { isAuthenticated, user } = useAuth()
 
   const hasAccess = isAuthenticated && (
-    user?.role === 'advertiser' || user?.role === 'admin' ||
+    hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 

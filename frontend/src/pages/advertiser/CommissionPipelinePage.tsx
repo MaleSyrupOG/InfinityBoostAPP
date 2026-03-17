@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { advertiserApi } from '../../services/api'
 import type { CommissionEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
@@ -112,7 +113,7 @@ export default function CommissionPipelinePage() {
   const { isAuthenticated, user } = useAuth()
 
   const hasAccess = isAuthenticated && (
-    user?.role === 'advertiser' || user?.role === 'admin' ||
+    hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 

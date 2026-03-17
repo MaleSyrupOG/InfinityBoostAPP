@@ -22,7 +22,7 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
-from app.services.auth import get_current_user
+from app.services.auth import get_current_user, has_role
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
@@ -352,7 +352,7 @@ async def get_order_tracking(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Get service name
@@ -405,7 +405,7 @@ async def update_order_tracking(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Stale booster guard: reject step updates from reassigned boosters
-    if user.role != UserRole.ADMIN and order.booster_id != user.id:
+    if not has_role(user, "admin") and order.booster_id != user.id:
         raise HTTPException(
             status_code=409,
             detail="This order has been reassigned to another booster. Your update cannot be applied.",
@@ -429,7 +429,7 @@ async def update_order_tracking(
         )
 
     # Update step via state machine (validates + records history + timestamps)
-    actor_type = ActorType.ADMIN if user.role == UserRole.ADMIN else ActorType.BOOSTER
+    actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
     await execute_step_transition(
         db=db,
         order=order,
@@ -528,7 +528,7 @@ async def get_order_eta(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     estimated_minutes = None
@@ -577,7 +577,7 @@ async def list_order_screenshots(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and user.role != UserRole.ADMIN:
+    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Access denied")
 
     result = await db.execute(
@@ -620,7 +620,7 @@ async def upload_order_screenshot(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Only booster or admin can upload
-    if order.booster_id != user.id and user.role != UserRole.ADMIN:
+    if order.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Only assigned booster or admin can upload screenshots")
 
     # Read file content in chunks with a 10 MB hard limit (screenshots)
@@ -742,7 +742,7 @@ async def delete_order_screenshot(
         raise HTTPException(status_code=404, detail="Screenshot not found")
 
     # Only uploader or admin can delete
-    if screenshot.booster_id != user.id and user.role != UserRole.ADMIN:
+    if screenshot.booster_id != user.id and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
 
     # Delete file - validate path stays within upload directory to prevent traversal

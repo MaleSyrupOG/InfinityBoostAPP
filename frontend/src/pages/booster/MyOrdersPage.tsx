@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { toast } from 'sonner'
 import { formatGold, BOOST_STEPS } from './shared/boosterHelpers'
@@ -15,7 +16,7 @@ export default function MyOrdersPage() {
   const earningsRate = useBoosterEarningsRate()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   // Fetch booster's orders by status
   const { data: myOrdersConfirmedData, isLoading: myOrdersConfirmedLoading } = useQuery({

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { authApi } from '../services/api'
+import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 
 export default function Settings() {
@@ -44,7 +45,7 @@ export default function Settings() {
     )
   }
 
-  const isBooster = user.role === 'booster' || user.role === 'admin'
+  const isBooster = hasRole(user, 'booster') || hasRole(user, 'admin')
 
   const WOW_ROLE_OPTIONS = [
     { value: 'tank', label: 'Tank' },

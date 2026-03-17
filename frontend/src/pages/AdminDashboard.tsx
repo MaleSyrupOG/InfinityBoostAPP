@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { adminApi } from '../services/api'
+import { hasRole } from '../services/api/auth'
 import { Navigate } from 'react-router'
 import { SEO } from '../components/SEO'
 
@@ -83,14 +84,14 @@ function AdminDashboard() {
   const { data: statsData } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && hasRole(user, 'admin'),
   })
 
   if (!isAuthenticated) {
     return <Navigate to="/" replace />
   }
 
-  if (user?.role !== 'admin') {
+  if (!hasRole(user, 'admin')) {
     return (
       <div className="py-12">
         <div className="container mx-auto px-4 text-center">

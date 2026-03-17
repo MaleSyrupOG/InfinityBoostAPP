@@ -28,6 +28,7 @@ from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
 import random
 from app.models.user import User, UserRole
+from app.services.auth import has_role
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
@@ -510,8 +511,9 @@ async def update_bot_order(
                 booster.discord_avatar = data.booster_discord_avatar
 
         # Ensure user has booster role
-        if booster.role != UserRole.BOOSTER and booster.role != UserRole.ADMIN:
+        if not (has_role(booster, "booster") or has_role(booster, "admin")):
             booster.role = UserRole.BOOSTER
+            booster.roles = list(dict.fromkeys((booster.roles or ["customer"]) + ["booster"]))
 
         order.booster_id = booster.id
         booster_name = booster.discord_username
@@ -1045,7 +1047,7 @@ async def toggle_booster_availability(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="User is not a booster or admin")
 
     # Toggle availability
@@ -1075,7 +1077,7 @@ async def get_booster_info(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="User is not a booster or admin")
 
     # Count orders
@@ -1123,7 +1125,7 @@ async def get_booster_orders(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="User is not a booster or admin")
 
     query = select(Order).where(Order.booster_id == user.id)
@@ -1245,7 +1247,7 @@ async def bot_roll_on_order(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Only boosters can roll on orders")
 
     # Get order
@@ -1771,7 +1773,7 @@ async def bot_invite_boosters(
             errors.append({"discord_id": discord_id, "error": "User not found"})
             continue
 
-        if booster_user.role not in (UserRole.BOOSTER, UserRole.ADMIN):
+        if not (has_role(booster_user, "booster") or has_role(booster_user, "admin")):
             errors.append({"discord_id": discord_id, "error": "User is not a booster"})
             continue
 

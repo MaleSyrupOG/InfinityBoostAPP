@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { boosterPaymentsApi, ordersApi } from '../../services/api'
 import type { EarningsEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
@@ -25,7 +26,7 @@ export default function EarningsPage() {
   const [historyFromDate, setHistoryFromDate] = useState('')
   const [historyToDate, setHistoryToDate] = useState('')
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   // Debounce search input (300ms)
   useEffect(() => {

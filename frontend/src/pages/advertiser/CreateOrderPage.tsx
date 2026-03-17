@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
+import { hasRole } from '../../services/api/auth'
 import { formatGold } from './shared/advertiserHelpers'
 import type { Service, Bundle } from '../../services/api'
 import { SEO } from '../../components/SEO'
@@ -12,7 +13,7 @@ function CreateOrderPage() {
   const queryClient = useQueryClient()
 
   const hasAccess = isAuthenticated && (
-    user?.role === 'advertiser' || user?.role === 'admin' ||
+    hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 

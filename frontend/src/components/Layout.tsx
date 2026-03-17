@@ -8,6 +8,7 @@ import { NotificationPrompt } from './NotificationPrompt'
 import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
 import { buildOAuthState } from '../utils/security'
+import { hasRole } from '../services/api/auth'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -29,7 +30,7 @@ function Layout() {
   useReferralCapture()
 
   // Admin preview mode for restricted page
-  const isPreviewingRestricted = searchParams.get('preview') === 'restricted' && user?.role === 'admin'
+  const isPreviewingRestricted = searchParams.get('preview') === 'restricted' && hasRole(user, 'admin')
 
   const handleLogin = () => {
     const params = new URLSearchParams({
@@ -97,17 +98,17 @@ function Layout() {
               <Link to="/join-team" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                 Join Team
               </Link>
-              {(user?.role === 'booster' || user?.role === 'admin' || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID)) && (
+              {(hasRole(user, 'booster') || hasRole(user, 'admin') || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID)) && (
                 <Link to="/booster" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                   Booster
                 </Link>
               )}
-              {(user?.role === 'advertiser' || user?.role === 'admin' || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)) && (
+              {(hasRole(user, 'advertiser') || hasRole(user, 'admin') || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)) && (
                 <Link to="/advertiser" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                   Advertiser
                 </Link>
               )}
-              {user?.role === 'admin' && (
+              {hasRole(user, 'admin') && (
                 <Link to="/admin" className="text-midnight-silver/80 hover:text-wow-gold transition-colors">
                   Admin
                 </Link>
@@ -249,22 +250,22 @@ function Layout() {
               )}
 
               {/* Staff Links */}
-              {(user?.role === 'booster' || user?.role === 'advertiser' || user?.role === 'admin') && (
+              {(hasRole(user, 'booster') || hasRole(user, 'advertiser') || hasRole(user, 'admin')) && (
                 <>
                   <div className="pt-2 mt-2 border-t border-midnight-purple/20">
                     <span className="text-xs text-gray-500 uppercase tracking-wider">Staff</span>
                   </div>
-                  {(user?.role === 'booster' || user?.role === 'admin' || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID)) && (
+                  {(hasRole(user, 'booster') || hasRole(user, 'admin') || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_BOOSTER_ROLE_ID)) && (
                     <Link to="/booster" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                       Booster Dashboard
                     </Link>
                   )}
-                  {(user?.role === 'advertiser' || user?.role === 'admin' || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)) && (
+                  {(hasRole(user, 'advertiser') || hasRole(user, 'admin') || parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)) && (
                     <Link to="/advertiser" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                       Advertiser Dashboard
                     </Link>
                   )}
-                  {user?.role === 'admin' && (
+                  {hasRole(user, 'admin') && (
                     <Link to="/admin" onClick={closeMobileMenu} className="block py-2 text-midnight-silver/80 hover:text-wow-gold transition-colors">
                       Admin Panel
                     </Link>
@@ -310,7 +311,7 @@ function Layout() {
       {/* Main Content */}
       <main className="flex-1">
         {/* Show restricted page for authenticated non-guild members (admins bypass, or admin preview) */}
-        {isAuthenticated && user && (isPreviewingRestricted || (!user.is_guild_member && user.role !== 'admin')) ? (
+        {isAuthenticated && user && (isPreviewingRestricted || (!user.is_guild_member && !hasRole(user, 'admin'))) ? (
           <div className="container mx-auto px-4 py-16">
             <div className="max-w-2xl mx-auto text-center">
               <div className="bg-wow-card border border-yellow-500/30 rounded-lg p-8">

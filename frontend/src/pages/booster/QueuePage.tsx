@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
+import { hasRole } from '../../services/api/auth'
 import { ordersApi, QueueOrder, CATEGORY_DISPLAY } from '../../services/api'
 import { formatGold, ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
@@ -42,7 +43,7 @@ export default function QueuePage() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [sortNewestFirst, setSortNewestFirst] = useState(true)
 
-  const enabled = isAuthenticated && (user?.role === 'booster' || user?.role === 'admin')
+  const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
   const { data: queueData, isLoading, isError } = useQuery({
     queryKey: ['orders', 'queue'],
