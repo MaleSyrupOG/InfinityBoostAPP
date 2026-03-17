@@ -176,20 +176,25 @@ async def get_current_user(
     return user
 
 
+def has_role(user: User, role: str) -> bool:
+    """Check if a user has a specific role in their roles array."""
+    return role in (user.roles or [])
+
+
 async def get_admin_user(user: User = Depends(get_current_user)) -> User:
-    if user.role != UserRole.ADMIN:
+    if not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
 
 
 async def get_booster_or_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role not in [UserRole.BOOSTER, UserRole.ADMIN]:
+    if not (has_role(user, "booster") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Booster or admin access required")
     return user
 
 
 async def get_advertiser_or_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role not in [UserRole.ADVERTISER, UserRole.ADMIN]:
+    if not (has_role(user, "advertiser") or has_role(user, "admin")):
         raise HTTPException(status_code=403, detail="Advertiser or admin access required")
     return user
 
@@ -240,30 +245,38 @@ async def get_discord_guild_member(user_id: str) -> dict | None:
         return None
 
 
-def determine_user_role(member_data: dict | None) -> UserRole:
-    """Determine user role based on their Discord server roles.
+def determine_user_roles(member_data: dict | None) -> list[str]:
+    """Build the full roles array based on Discord guild roles.
 
-    Priority: ADMIN > BOOSTER > ADVERTISER > CUSTOMER
-    Note: discord_roles is stored separately to allow multi-role dashboard access.
+    Customer is always present. Additional roles are additive based on
+    which Discord role IDs the member has.
     """
+    roles = ["customer"]
     if not member_data:
-        return UserRole.CUSTOMER
+        return roles
 
     member_roles = member_data.get("roles", [])
 
-    # Check for admin role (highest priority)
-    if settings.admin_role_id and settings.admin_role_id in member_roles:
-        return UserRole.ADMIN
-
-    # Check for booster role
     if settings.booster_role_id and settings.booster_role_id in member_roles:
-        return UserRole.BOOSTER
+        roles.append("booster")
 
-    # Check for advertiser role
     if settings.advertiser_role_id and settings.advertiser_role_id in member_roles:
-        return UserRole.ADVERTISER
+        roles.append("advertiser")
 
-    return UserRole.CUSTOMER
+    if settings.admin_role_id and settings.admin_role_id in member_roles:
+        roles.append("admin")
+
+    return roles
+
+
+def determine_user_role(member_data: dict | None) -> UserRole:
+    """Determine primary user role based on their Discord server roles.
+
+    Priority: ADMIN > ADVERTISER > BOOSTER > CUSTOMER
+    Kept for backward compatibility — use determine_user_roles() for the full list.
+    """
+    from app.models.user import compute_primary_role
+    return compute_primary_role(determine_user_roles(member_data))
 
 
 def get_discord_roles_json(member_data: dict | None) -> str | None:
