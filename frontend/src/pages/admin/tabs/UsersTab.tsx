@@ -2,6 +2,18 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, User } from '../../../services/api'
+import { hasPermission } from '../../../services/api/auth'
+
+const ALL_PERMISSIONS = [
+  { key: 'MANAGE_ORDERS', label: 'Manage Orders' },
+  { key: 'MANAGE_PAYMENTS', label: 'Manage Payments' },
+  { key: 'MANAGE_USERS', label: 'Manage Users' },
+  { key: 'MANAGE_RECRUITMENT', label: 'Manage Recruitment' },
+  { key: 'MANAGE_TIERS', label: 'Manage Tiers' },
+  { key: 'VIEW_AUDIT_LOGS', label: 'View Audit Logs' },
+  { key: 'MANAGE_SYSTEM', label: 'Manage System' },
+  { key: 'MANAGE_CATALOG', label: 'Manage Catalog' },
+]
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { formatDate } from '../../../utils/admin'
 
@@ -108,6 +120,23 @@ export default function UsersTab() {
     },
     onError: (err: any) => {
       addToast({ type: 'error', title: 'Update failed', message: err?.response?.data?.detail || 'Could not update advertiser tier.' })
+    },
+  })
+
+  const updatePermissionsMutation = useMutation({
+    mutationFn: ({ id, permissions }: { id: string; permissions: string[] }) =>
+      adminApi.updatePermissions(id, permissions),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      addToast({ type: 'success', title: 'Permissions updated' })
+      if (selectedUser && selectedUser.id === variables.id) {
+        setSelectedUser((prev) =>
+          prev ? { ...prev, admin_permissions: variables.permissions } : null,
+        )
+      }
+    },
+    onError: (err: any) => {
+      addToast({ type: 'error', title: 'Update failed', message: err?.response?.data?.detail || 'Could not update permissions.' })
     },
   })
 
@@ -375,6 +404,77 @@ export default function UsersTab() {
                   </select>
                   <span className="text-xs text-gray-500">Override</span>
                 </div>
+              </div>
+            )}
+
+            {/* Admin Permissions */}
+            {selectedUser.role === 'admin' && hasPermission(user, '*') && selectedUser.id !== user?.id && (
+              <div className="border border-midnight-purple/20 rounded-lg p-4 space-y-3">
+                <div className="text-sm font-semibold text-gray-300">Admin Permissions</div>
+                {selectedUser.admin_permissions?.includes('*') ? (
+                  <div className="text-xs text-green-400 bg-green-500/10 rounded p-2">
+                    Superadmin — full access to everything
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {ALL_PERMISSIONS.map((perm) => {
+                      const currentPerms = selectedUser.admin_permissions || []
+                      const isChecked = currentPerms.includes(perm.key)
+                      return (
+                        <label key={perm.key} className="flex items-center gap-2 cursor-pointer text-sm">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const newPerms = isChecked
+                                ? currentPerms.filter((p: string) => p !== perm.key)
+                                : [...currentPerms, perm.key]
+                              if (newPerms.length === 0) {
+                                addToast({ type: 'error', title: 'Cannot remove all permissions' })
+                                return
+                              }
+                              updatePermissionsMutation.mutate({
+                                id: selectedUser.id,
+                                permissions: newPerms,
+                              })
+                            }}
+                            disabled={updatePermissionsMutation.isPending}
+                            className="form-checkbox rounded"
+                          />
+                          <span className={isChecked ? 'text-white' : 'text-gray-500'}>{perm.label}</span>
+                        </label>
+                      )
+                    })}
+                    <button
+                      onClick={() => updatePermissionsMutation.mutate({
+                        id: selectedUser.id,
+                        permissions: ['*'],
+                      })}
+                      disabled={updatePermissionsMutation.isPending}
+                      className="text-xs text-purple-400 hover:text-purple-300 mt-1"
+                    >
+                      Grant Superadmin
+                    </button>
+                  </div>
+                )}
+                {selectedUser.admin_permissions?.includes('*') && (
+                  <button
+                    onClick={() => updatePermissionsMutation.mutate({
+                      id: selectedUser.id,
+                      permissions: ALL_PERMISSIONS.map(p => p.key),
+                    })}
+                    disabled={updatePermissionsMutation.isPending}
+                    className="text-xs text-orange-400 hover:text-orange-300"
+                  >
+                    Revoke Superadmin (keep all permissions)
+                  </button>
+                )}
+              </div>
+            )}
+            {selectedUser.role === 'admin' && selectedUser.id === user?.id && (
+              <div className="border border-green-500/20 rounded-lg p-4">
+                <div className="text-sm text-green-400">Your Account — Superadmin</div>
+                <div className="text-xs text-gray-500 mt-1">You cannot modify your own permissions</div>
               </div>
             )}
 

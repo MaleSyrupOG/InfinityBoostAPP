@@ -22,6 +22,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
+import { useAuth } from '../../context/AuthContext'
+import { hasPermission } from '../../services/api/auth'
 
 interface AdminSidebarProps {
   collapsed: boolean
@@ -41,6 +43,7 @@ interface NavItem {
 interface NavSection {
   title: string
   items: NavItem[]
+  permission?: string // required permission to see this section
 }
 
 const NAV_SECTIONS: NavSection[] = [
@@ -53,6 +56,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'ORDERS',
+    permission: 'MANAGE_ORDERS',
     items: [
       { label: 'All Orders', to: '/admin/orders', icon: Package, end: true },
       { label: 'Bulk Import', to: '/admin/orders/import', icon: Upload },
@@ -60,6 +64,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'PAYMENTS',
+    permission: 'MANAGE_PAYMENTS',
     items: [
       { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
       { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
@@ -68,6 +73,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'PEOPLE',
+    permission: 'MANAGE_USERS',
     items: [
       { label: 'Users', to: '/admin/people/users', icon: Users },
       { label: 'Applications', to: '/admin/people/applications', icon: FileText },
@@ -76,6 +82,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'ANALYTICS',
+    permission: 'MANAGE_ORDERS',
     items: [
       { label: 'Revenue & Trends', to: '/admin/analytics/revenue', icon: TrendingUp },
       { label: 'Operations & SLA', to: '/admin/analytics/operations', icon: Activity },
@@ -83,6 +90,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'CATALOG',
+    permission: 'MANAGE_CATALOG',
     items: [
       { label: 'Games', to: '/admin/catalog/games', icon: Gamepad2 },
       { label: 'Services', to: '/admin/catalog/services', icon: Settings },
@@ -90,6 +98,7 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: 'SYSTEM',
+    permission: 'MANAGE_SYSTEM',
     items: [
       { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
       { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
@@ -194,14 +203,17 @@ function AdminSidebar({
   onCloseMobile,
 }: AdminSidebarProps) {
   const counts = useActionableCounts()
+  const { user } = useAuth()
 
-  const sections: NavSection[] = NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.map((item) => {
-      const countKey = BADGE_ROUTE_MAP[item.to]
-      return countKey ? { ...item, badge: counts[countKey] } : item
-    }),
-  }))
+  const sections: NavSection[] = NAV_SECTIONS
+    .filter((section) => !section.permission || hasPermission(user, section.permission))
+    .map((section) => ({
+      ...section,
+      items: section.items.map((item) => {
+        const countKey = BADGE_ROUTE_MAP[item.to]
+        return countKey ? { ...item, badge: counts[countKey] } : item
+      }),
+    }))
 
   return (
     <>
