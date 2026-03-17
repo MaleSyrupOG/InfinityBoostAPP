@@ -208,20 +208,22 @@ export default function UsersTab() {
 
   // -- Panel footer actions --
   const panelFooter = selectedUser && selectedUser.role !== 'admin' && (
-    <div className="flex flex-wrap gap-2">
-      <button
-        type="button"
-        onClick={() =>
-          updateUserRoleMutation.mutate({
-            id: selectedUser.id,
-            role: selectedUser.role === 'booster' ? 'customer' : 'booster',
-          })
-        }
+    <div className="flex flex-wrap gap-2 items-center">
+      <select
+        value={selectedUser.role}
+        onChange={(e) => {
+          if (e.target.value !== selectedUser.role) {
+            updateUserRoleMutation.mutate({ id: selectedUser.id, role: e.target.value })
+          }
+        }}
         disabled={updateUserRoleMutation.isPending}
-        className="text-sm px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+        className="select text-sm"
       >
-        {selectedUser.role === 'booster' ? 'Demote to Customer' : 'Promote to Booster'}
-      </button>
+        <option value="customer">Customer</option>
+        <option value="booster">Booster</option>
+        <option value="advertiser">Advertiser</option>
+        <option value="admin">Admin</option>
+      </select>
 
       <button
         type="button"
