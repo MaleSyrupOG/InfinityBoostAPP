@@ -437,3 +437,136 @@ class TestContextSnapshot:
         if ctx.get("current_booster"):
             assert "booster_id" not in ctx["current_booster"]
             assert ctx["current_booster"]["booster_name"] == "Assigned Booster"
+
+
+# ---------------------------------------------------------------------------
+# Dispute Resolution Tests (Story 8.6)
+# ---------------------------------------------------------------------------
+
+
+class TestDisputeResolution:
+    """Tests for admin dispute resolution workflow."""
+
+    async def _create_dispute(self, customer_client, db_session, customer_user, test_service):
+        """Helper: create an order + dispute, return dispute_id."""
+        order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+        await db_session.commit()
+        resp = await customer_client.post("/operations/disputes", json={
+            "order_id": str(order.id),
+            "category": "service_quality",
+            "subject": "Resolution test",
+            "description": "Testing resolution workflow.",
+            "priority": 2,
+        })
+        assert resp.status_code == 200
+        return resp.json()["id"], order
+
+    async def test_resolve_full_refund(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Admin can resolve with FULL_REFUND — refund_amount auto-set to order total."""
+        dispute_id, order = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await admin_client.post(f"/operations/disputes/{dispute_id}/resolve", json={
+            "resolution_type": "full_refund",
+            "resolution_notes": "Customer is right, issuing full refund.",
+        })
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["resolution_type"] == "full_refund"
+        assert body["refund_amount"] == 50000  # order.total_gold from helper
+
+    async def test_resolve_partial_refund(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Admin can resolve with PARTIAL_REFUND + explicit amount."""
+        dispute_id, _ = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await admin_client.post(f"/operations/disputes/{dispute_id}/resolve", json={
+            "resolution_type": "partial_refund",
+            "resolution_notes": "Partial compensation for the inconvenience.",
+            "refund_amount": 20000,
+        })
+        assert resp.status_code == 200
+        assert resp.json()["refund_amount"] == 20000
+
+    async def test_resolve_no_action(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Admin can resolve with NO_ACTION — no refund."""
+        dispute_id, _ = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await admin_client.post(f"/operations/disputes/{dispute_id}/resolve", json={
+            "resolution_type": "no_action",
+            "resolution_notes": "Investigated and found no issue with the service.",
+        })
+        assert resp.status_code == 200
+        assert resp.json()["resolution_type"] == "no_action"
+        assert resp.json()["refund_amount"] is None
+
+    async def test_resolve_booster_warning(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Admin can resolve with BOOSTER_WARNING."""
+        dispute_id, _ = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await admin_client.post(f"/operations/disputes/{dispute_id}/resolve", json={
+            "resolution_type": "booster_warning",
+            "resolution_notes": "Warning issued to the booster for slow performance.",
+        })
+        assert resp.status_code == 200
+        assert resp.json()["resolution_type"] == "booster_warning"
+
+    async def test_resolve_requires_admin(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """Customer cannot resolve disputes."""
+        dispute_id, _ = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await customer_client.post(f"/operations/disputes/{dispute_id}/resolve", json={
+            "resolution_type": "no_action",
+            "resolution_notes": "Trying to resolve my own dispute.",
+        })
+        assert resp.status_code in (403, 422)
+
+    async def test_resolve_nonexistent_dispute(self, admin_client):
+        """Resolving a nonexistent dispute returns 404."""
+        resp = await admin_client.post(f"/operations/disputes/{uuid.uuid4()}/resolve", json={
+            "resolution_type": "no_action",
+            "resolution_notes": "This dispute does not exist.",
+        })
+        assert resp.status_code == 404
+
+    async def test_update_status_to_under_review(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Admin can update dispute status to UNDER_REVIEW."""
+        dispute_id, _ = await self._create_dispute(
+            customer_client, db_session, customer_user, test_service
+        )
+        resp = await admin_client.patch(f"/operations/disputes/{dispute_id}/status", json={
+            "status": "under_review",
+        })
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "under_review"
+
+    async def test_dispute_stats(
+        self, admin_client, customer_client, db_session, customer_user, test_service
+    ):
+        """Dispute stats endpoint returns correct structure."""
+        # Create a dispute first to ensure non-zero counts
+        await self._create_dispute(customer_client, db_session, customer_user, test_service)
+        resp = await admin_client.get("/operations/disputes/stats")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "total" in body
+        assert "open" in body
+        assert "resolved" in body
+        assert "resolution_rate" in body
+        assert "by_category" in body
+        assert body["total"] >= 1

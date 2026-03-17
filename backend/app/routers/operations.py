@@ -753,6 +753,7 @@ async def update_dispute_status(
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
 
+    await db.commit()
     return {"message": "Status updated", "status": dispute.status.value}
 
 
@@ -768,14 +769,53 @@ async def resolve_dispute(
     from sqlalchemy import select
     import httpx
 
-    dispute = await operations_service.resolve_dispute(
-        db, dispute_id,
-        resolution_type=data.resolution_type,
-        resolution_notes=data.resolution_notes,
-        refund_amount=data.refund_amount
-    )
+    try:
+        dispute = await operations_service.resolve_dispute(
+            db, dispute_id,
+            resolution_type=data.resolution_type,
+            resolution_notes=data.resolution_notes,
+            refund_amount=data.refund_amount
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
+
+    # Audit log: dispute resolution
+    from app.services.audit_service import log_audit_event
+    from app.models.audit import AuditAction
+    await log_audit_event(
+        db,
+        action=AuditAction.DISPUTE_RESOLVED,
+        resource_type="dispute",
+        resource_id=str(dispute.id),
+        resource_name=f"Dispute for order {dispute.order.order_number if dispute.order else dispute.order_id}",
+        user_id=current_user.id,
+        user_name=current_user.discord_username,
+        details={
+            "resolution_type": data.resolution_type.value,
+            "resolution_notes": data.resolution_notes,
+            "refund_amount": dispute.refund_amount,
+            "admin_id": str(current_user.id),
+        },
+    )
+
+    # Audit log: refund if applicable
+    if dispute.refund_amount and dispute.refund_amount > 0:
+        await log_audit_event(
+            db,
+            action=AuditAction.REFUND_ISSUED,
+            resource_type="order",
+            resource_id=str(dispute.order_id),
+            resource_name=dispute.order.order_number if dispute.order else "Unknown",
+            user_id=current_user.id,
+            user_name=current_user.discord_username,
+            details={
+                "dispute_id": str(dispute.id),
+                "refund_amount": dispute.refund_amount,
+                "resolution_type": data.resolution_type.value,
+            },
+        )
 
     # Get order and user information for webhook
     try:
@@ -825,6 +865,9 @@ async def resolve_dispute(
             )
     except httpx.HTTPError as e:
         logger.warning("Error sending dispute resolution webhook: %s", e)
+
+    # Always commit — resolution + audit must persist regardless of webhook outcome
+    await db.commit()
 
     return {
         "message": "Dispute resolved",

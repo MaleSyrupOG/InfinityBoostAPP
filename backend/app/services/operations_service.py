@@ -574,8 +574,7 @@ class OperationsService:
         if assigned_to:
             dispute.assigned_to = assigned_to
 
-        await db.commit()
-        await db.refresh(dispute)
+        await db.flush()
         return dispute
 
     async def resolve_dispute(
@@ -586,10 +585,29 @@ class OperationsService:
         resolution_notes: str,
         refund_amount: Optional[int] = None
     ) -> Optional[Dispute]:
-        """Resolve a dispute."""
+        """Resolve a dispute.
+
+        For FULL_REFUND: auto-sets refund_amount to order.total_gold if
+        not explicitly provided.  For PARTIAL_REFUND: refund_amount is
+        required and must be > 0.
+        """
         dispute = await self.get_dispute(db, dispute_id)
         if not dispute:
             return None
+
+        # Auto-calculate refund for full refunds
+        if resolution_type == DisputeResolution.FULL_REFUND and refund_amount is None:
+            from app.models.order import Order
+            order_result = await db.execute(
+                select(Order).where(Order.id == dispute.order_id)
+            )
+            order = order_result.scalar_one_or_none()
+            if order:
+                refund_amount = order.total_gold
+
+        # Validate partial refund has amount
+        if resolution_type == DisputeResolution.PARTIAL_REFUND and (refund_amount is None or refund_amount <= 0):
+            raise ValueError("Partial refund requires a refund_amount > 0")
 
         dispute.status = DisputeStatus.RESOLVED
         dispute.resolution_type = resolution_type
@@ -597,8 +615,7 @@ class OperationsService:
         dispute.refund_amount = refund_amount
         dispute.resolved_at = _utc_now_naive()
 
-        await db.commit()
-        await db.refresh(dispute)
+        await db.flush()
         return dispute
 
     async def add_dispute_message(
