@@ -106,6 +106,7 @@ class UserResponse(UserBase):
     email_order_updates: bool = True
     email_marketing: bool = False
     wow_roles: list[str] | None = None
+    admin_permissions: list[str] | None = None
     created_at: datetime
     updated_at: datetime
 

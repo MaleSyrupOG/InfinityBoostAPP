@@ -15,6 +15,7 @@ from app.models.game import Game
 from app.models.service import Service
 from app.schemas.game import GameCreate, GameUpdate, GameResponse
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -83,7 +84,7 @@ async def list_games(db: AsyncSession = Depends(get_db)):
 
 @router.get("/all", response_model=list[GameResponse])
 async def list_all_games(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """List all games including inactive (admin only)."""
@@ -120,7 +121,7 @@ async def get_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
 @router.post("", response_model=GameResponse)
 async def create_game(
     data: GameCreate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new game (admin only)."""
@@ -149,7 +150,7 @@ async def create_game(
 async def update_game(
     game_id: UUID,
     data: GameUpdate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Update a game (admin only)."""
@@ -189,7 +190,7 @@ async def update_game(
 @router.delete("/{game_id}")
 async def delete_game(
     game_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a game (admin only). Fails if services are assigned to it."""
@@ -219,7 +220,7 @@ async def delete_game(
 async def upload_game_image(
     game_id: UUID,
     file: UploadFile = File(...),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Upload an image for a game (admin only)."""
@@ -266,7 +267,7 @@ async def upload_game_image(
 @router.delete("/{game_id}/image")
 async def delete_game_image(
     game_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete the image for a game (admin only)."""

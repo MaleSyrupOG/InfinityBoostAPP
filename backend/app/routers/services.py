@@ -32,6 +32,7 @@ from app.schemas.service import (
     ServiceOptionCreate, ServiceOptionResponse
 )
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
 
 router = APIRouter(prefix="/services", tags=["Services"])
@@ -217,7 +218,7 @@ async def get_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
 @router.post("", response_model=ServiceResponse)
 async def create_service(
     data: ServiceCreate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new service (admin only)."""
@@ -293,7 +294,7 @@ async def create_service(
 async def update_service(
     service_id: UUID,
     data: ServiceUpdate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a service (admin only)."""
@@ -388,7 +389,7 @@ async def update_service(
 @router.delete("/{service_id}")
 async def delete_service(
     service_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a service (admin only). Will fail only if there are active (non-completed) orders."""
@@ -447,7 +448,7 @@ async def delete_service(
 async def add_service_option(
     service_id: UUID,
     data: ServiceOptionCreate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Add an option to a service (admin only)."""
@@ -481,7 +482,7 @@ async def add_service_option(
 async def upload_service_image(
     service_id: UUID,
     file: UploadFile = File(...),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Upload an image for a service (admin only)."""
@@ -534,7 +535,7 @@ async def upload_service_image(
 @router.delete("/{service_id}/image")
 async def delete_service_image(
     service_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete the image for a service (admin only)."""
@@ -596,7 +597,7 @@ class ServiceImportResult(BaseModel):
 async def export_services(
     category: ServiceCategory | None = None,
     include_inactive: bool = True,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -668,7 +669,7 @@ async def export_services(
 async def import_services(
     file: UploadFile = File(...),
     update_existing: bool = Query(False, description="Update existing services with matching names"),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -861,7 +862,7 @@ async def import_services(
 
 @router.get("/import/template")
 async def get_import_template(
-    admin: User = Depends(get_admin_user)
+    admin: User = require_permission(MANAGE_CATALOG)
 ):
     """Get JSON template for service import."""
     template = {

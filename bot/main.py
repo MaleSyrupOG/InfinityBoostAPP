@@ -2343,6 +2343,70 @@ async def handle_review_reminder(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
+async def handle_role_change(request):
+    """Handle user role change webhook — sync Discord roles."""
+    try:
+        api_key = request.headers.get("X-Bot-Key")
+        if not _verify_api_key(api_key):
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        discord_id = data.get("discord_id")
+        old_role = data.get("old_role")
+        new_role = data.get("new_role")
+
+        logger.info("[Webhook] Role change for %s: %s → %s", discord_id, old_role, new_role)
+
+        if not discord_id or not _validate_discord_id(discord_id):
+            return web.json_response({"error": "Invalid discord_id"}, status=400)
+
+        guild = bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            return web.json_response({"error": "Guild not found"}, status=500)
+
+        try:
+            member = guild.get_member(int(discord_id))
+            if not member:
+                member = await guild.fetch_member(int(discord_id))
+        except discord.HTTPException:
+            logger.warning("[Webhook] Could not find member %s", discord_id)
+            return web.json_response({"success": False, "reason": "member not found"})
+
+        # Role ID mapping
+        role_map = {
+            "booster": Config.BOOSTER_ROLE_ID,
+            "advertiser": Config.ADVERTISER_ROLE_ID,
+            "admin": Config.ADMIN_ROLE_ID,
+        }
+
+        # Remove old role
+        old_role_id = role_map.get(old_role)
+        if old_role_id:
+            old_discord_role = guild.get_role(old_role_id)
+            if old_discord_role and old_discord_role in member.roles:
+                try:
+                    await member.remove_roles(old_discord_role, reason=f"Role changed from {old_role} to {new_role}")
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to remove role: %s", e)
+
+        # Add new role
+        new_role_id = role_map.get(new_role)
+        if new_role_id:
+            new_discord_role = guild.get_role(new_role_id)
+            if new_discord_role:
+                try:
+                    await member.add_roles(new_discord_role, reason=f"Role changed from {old_role} to {new_role}")
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to add role: %s", e)
+
+        logger.info("[Webhook] Discord roles synced for %s: %s → %s", discord_id, old_role, new_role)
+        return web.json_response({"success": True})
+
+    except Exception as e:
+        logger.error("[Webhook] Role change error: %s", e, exc_info=True)
+        return web.json_response({"error": "Internal server error"}, status=500)
+
+
 @web.middleware
 async def rate_limit_middleware(request: web.Request, handler):
     """Enforce per-IP rate limiting on all webhook requests."""
@@ -2382,6 +2446,7 @@ async def start_webhook_server():
     app.router.add_post("/webhook/stuck-order", handle_stuck_order)
     app.router.add_post("/webhook/recovery-scan", handle_recovery_scan)
     app.router.add_post("/webhook/review-reminder", handle_review_reminder)
+    app.router.add_post("/webhook/role-change", handle_role_change)
 
     runner = web.AppRunner(app)
     await runner.setup()

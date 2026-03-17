@@ -24,6 +24,7 @@ from app.schemas.booster_application import (
     BoosterApplicationMessageUpdate
 )
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, MANAGE_RECRUITMENT
 
 
 router = APIRouter(tags=["Booster Applications"])
@@ -177,7 +178,7 @@ async def list_applications(
     status: BoosterApplicationStatus | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """List all booster applications (admin only)."""
@@ -196,7 +197,7 @@ async def list_applications(
 
 @router.get("/admin/booster-applications/stats")
 async def get_application_stats(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Get application statistics (admin only)."""
@@ -241,7 +242,7 @@ async def get_application_stats(
 @router.get("/admin/booster-applications/{app_id}", response_model=BoosterApplicationResponse)
 async def get_application(
     app_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific application (admin only)."""
@@ -259,7 +260,7 @@ async def get_application(
 @router.delete("/admin/booster-applications/{app_id}")
 async def delete_application(
     app_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a booster application (admin only). For cleanup purposes."""
@@ -281,7 +282,7 @@ async def delete_application(
 async def review_application(
     app_id: UUID,
     data: BoosterApplicationReview,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Review (approve/reject) an application (admin only)."""

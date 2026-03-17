@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, func, update
@@ -26,6 +27,7 @@ from app.schemas.user import UserResponse, AdminUserUpdate
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.schemas.order import OrderBoosterListResponse, OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse, RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest, PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse, ExtendTimeoutRequest
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, MANAGE_ORDERS, MANAGE_PAYMENTS, MANAGE_USERS, MANAGE_TIERS, MANAGE_SYSTEM
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.order_service import get_order_stats, generate_order_number
@@ -48,7 +50,7 @@ router = APIRouter(
 
 @router.get("/stats")
 async def get_stats(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get dashboard statistics."""
@@ -60,7 +62,7 @@ async def list_users(
     role: UserRole | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all users."""
@@ -80,7 +82,7 @@ async def list_users(
 async def update_user(
     user_id: UUID,
     data: AdminUserUpdate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Update user role or details (admin only)."""
@@ -96,6 +98,8 @@ async def update_user(
         "email_marketing", "wow_roles",
     }  # advertiser_tier excluded: use /admin/tiers/override/{user_id} for audited tier changes
     update_data = data.model_dump(exclude_unset=True)
+
+    old_role = user.role
     for field, value in update_data.items():
         if field in _ADMIN_USER_ALLOWED_FIELDS:
             setattr(user, field, value)
@@ -103,7 +107,68 @@ async def update_user(
     await db.commit()
     await db.refresh(user)
 
+    # Discord role sync when role changes
+    if "role" in update_data and update_data["role"] != old_role.value:
+        async def _sync_discord_role():
+            try:
+                _s = get_settings()
+                async with httpx.AsyncClient() as client:
+                    await client.post(
+                        f"{_s.bot_webhook_url}/webhook/role-change",
+                        json={
+                            "discord_id": user.discord_id,
+                            "old_role": old_role.value,
+                            "new_role": update_data["role"],
+                        },
+                        headers={"X-Bot-Key": _s.bot_api_key},
+                        timeout=10.0,
+                    )
+            except Exception:
+                logger.warning("Discord role sync failed for user %s", user.discord_username, exc_info=True)
+
+        asyncio.create_task(_sync_discord_role())
+
     return UserResponse.model_validate(user)
+
+
+class UpdatePermissionsRequest(BaseModel):
+    permissions: list[str] = Field(..., min_length=1)
+
+
+@router.patch("/users/{user_id}/permissions")
+async def update_admin_permissions(
+    user_id: UUID,
+    data: UpdatePermissionsRequest,
+    admin: User = require_permission(MANAGE_USERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update an admin user's granular permissions. Only superadmins can do this."""
+    from app.permissions import SUPERADMIN, ALL_PERMISSIONS
+
+    # Only superadmins can modify permissions
+    admin_perms = admin.admin_permissions or []
+    if SUPERADMIN not in admin_perms:
+        raise HTTPException(status_code=403, detail="Only superadmins can modify permissions")
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=400, detail="User is not an admin")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="Cannot modify your own permissions")
+
+    # Validate all permissions are known
+    valid = set(ALL_PERMISSIONS + [SUPERADMIN])
+    for p in data.permissions:
+        if p not in valid:
+            raise HTTPException(status_code=400, detail=f"Unknown permission: {p}")
+
+    user.admin_permissions = data.permissions
+    await db.commit()
+
+    return {"message": "Permissions updated", "permissions": data.permissions}
 
 
 @router.get("/boosters", response_model=list[UserResponse])
@@ -111,7 +176,7 @@ async def list_boosters(
     available_only: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all boosters and admins (who can also be assigned to orders)."""
@@ -134,7 +199,7 @@ async def create_admin_order(
     data: AdminOrderCreate,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new order as admin. Admin-created orders start in CONFIRMED status."""
@@ -267,7 +332,7 @@ async def assign_booster(
     order_id: UUID,
     booster_id: UUID,
     version: int | None = Query(None, description="Order version for optimistic concurrency control"),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Assign a booster to an order."""
@@ -407,7 +472,7 @@ async def reassign_booster(
     data: ReassignBoosterRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
 ):
     """Reassign an order to a different booster.
 
@@ -611,7 +676,7 @@ async def reassign_booster(
 @router.post("/transactions", response_model=TransactionResponse)
 async def record_transaction(
     data: TransactionCreate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Record a gold payment/transaction."""
@@ -713,7 +778,7 @@ async def list_transactions(
     order_id: UUID | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """List transactions."""
@@ -731,7 +796,7 @@ async def list_transactions(
 
 @router.get("/booster-earnings")
 async def get_booster_earnings(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get booster earnings for in_progress and completed orders.
@@ -906,7 +971,7 @@ async def get_booster_earnings(
 async def update_booster_payment_status(
     order_booster_id: UUID,
     payment_status: str = Body(..., embed=True, max_length=20),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark an individual order booster as PAID or UNPAID."""
@@ -932,7 +997,7 @@ async def update_booster_payment_status(
 @router.post("/orders/{order_id}/pay-all")
 async def pay_all_boosters(
     order_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark all active/completed boosters in an order as PAID."""
@@ -965,7 +1030,7 @@ async def pay_all_boosters(
 
 @router.get("/advertiser-earnings")
 async def get_advertiser_earnings(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get advertiser earnings for orders with advertisers assigned."""
@@ -1066,7 +1131,7 @@ async def get_advertiser_earnings(
 async def list_all_reviews(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all customer reviews with detailed ratings (admin only)."""
@@ -1142,7 +1207,7 @@ async def ban_user(
     user_id: UUID,
     ban: bool = True,
     reason: str | None = Query(None, max_length=500),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Ban or unban a user. Also bans/unbans from Discord server."""
@@ -1188,7 +1253,7 @@ async def ban_user(
 @router.delete("/users/{user_id}")
 async def delete_user(
     user_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a user (admin only). Cannot delete admins or users with orders. Also kicks from Discord."""
@@ -1246,7 +1311,7 @@ async def delete_user(
 @router.post("/orders/{order_id}/assembly/approve")
 async def approve_assembly(
     order_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Approve an assembled group and start the multi-booster order."""
@@ -1318,7 +1383,7 @@ async def approve_assembly(
 async def admin_remove_booster(
     order_id: UUID,
     booster_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Remove a booster from a multi-booster order during assembly."""
@@ -1371,7 +1436,7 @@ async def admin_remove_booster(
 @router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)
 async def get_order_boosters(
     order_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all boosters assigned to a multi-booster order with role breakdown."""
@@ -1481,7 +1546,7 @@ async def confirm_order_payment(
     order_id: UUID,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Admin confirms gold payment receipt, advancing PENDING -> CONFIRMED.
@@ -1581,7 +1646,7 @@ async def reject_order_payment(
     data: RejectPaymentRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Admin rejects customer's payment claim, requiring resubmission.
@@ -1660,7 +1725,7 @@ async def override_order_status(
     order_id: UUID,
     data: OverrideStatusRequest,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Admin override: force any status transition with mandatory reason.
@@ -1740,7 +1805,7 @@ async def review_partial_completion(
     data: PartialCompletionReviewRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
 ):
     """Admin reviews a partially-completed order and decides next action.
 
@@ -1846,7 +1911,7 @@ async def extend_assembly_timeout(
     order_id: UUID,
     data: ExtendTimeoutRequest,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Extend the assembly timeout for a multi-booster order."""
@@ -1900,7 +1965,7 @@ async def extend_assembly_timeout(
 async def partial_approve_assembly(
     order_id: UUID,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Approve assembly with fewer boosters than originally required."""
@@ -2035,7 +2100,7 @@ class TierOverrideRequest(BaseModel):
 
 @router.get("/tiers", response_model=list[TierConfigResponse])
 async def get_tier_configs(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Return all active tier configurations ordered by sort_order."""
@@ -2048,7 +2113,7 @@ async def update_tier_config(
     tier_level: AdvertiserTier,
     data: TierConfigUpdateRequest,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Update thresholds and rates for a specific tier."""
@@ -2114,7 +2179,7 @@ async def update_tier_config(
 @router.post("/tiers/evaluate/{user_id}")
 async def evaluate_advertiser_tier(
     user_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Manually evaluate an advertiser's tier based on 30-day metrics."""
@@ -2153,7 +2218,7 @@ async def evaluate_advertiser_tier(
 async def override_advertiser_tier(
     user_id: UUID,
     data: TierOverrideRequest,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Override an advertiser's tier to a specific value."""
@@ -2205,7 +2270,7 @@ async def get_tier_history(
     user_id: UUID | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Paginated list of tier changes. Optionally filter by user_id."""
@@ -2294,7 +2359,7 @@ class LoyaltyTierOverrideRequest(BaseModel):
 
 @router.get("/loyalty-tiers", response_model=list[LoyaltyTierConfigResponse])
 async def get_loyalty_tier_configs(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Return all active customer loyalty tier configurations ordered by sort_order."""
@@ -2307,7 +2372,7 @@ async def update_loyalty_tier_config(
     tier_level: CustomerLoyaltyTier,
     data: LoyaltyTierConfigUpdateRequest,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Update thresholds and discounts for a specific customer loyalty tier."""
@@ -2368,7 +2433,7 @@ async def update_loyalty_tier_config(
 @router.post("/loyalty-tiers/evaluate/{user_id}")
 async def evaluate_customer_loyalty_tier(
     user_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Manually evaluate a customer's loyalty tier (promote only, no demotion)."""
@@ -2405,7 +2470,7 @@ async def evaluate_customer_loyalty_tier(
 async def override_customer_loyalty_tier(
     user_id: UUID,
     data: LoyaltyTierOverrideRequest,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Override a customer's loyalty tier to a specific value."""
@@ -2482,7 +2547,7 @@ class MilestoneConfigUpdateRequest(BaseModel):
 
 @router.get("/milestone-configs", response_model=list[MilestoneConfigResponse])
 async def get_milestone_configs(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Return all customer milestone configurations (active and inactive)."""
@@ -2512,7 +2577,7 @@ async def update_milestone_config(
     data: MilestoneConfigUpdateRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Update a milestone config. If retroactive=True, retroactively awards to qualifying customers."""

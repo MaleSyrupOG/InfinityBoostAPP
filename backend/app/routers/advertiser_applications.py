@@ -24,6 +24,7 @@ from app.schemas.advertiser_application import (
     AdvertiserApplicationMessageUpdate
 )
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, MANAGE_RECRUITMENT
 
 
 router = APIRouter(tags=["Advertiser Applications"])
@@ -175,7 +176,7 @@ async def list_applications(
     status: AdvertiserApplicationStatus | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser applications (admin only)."""
@@ -194,7 +195,7 @@ async def list_applications(
 
 @router.get("/admin/advertiser-applications/stats")
 async def get_application_stats(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Get advertiser application statistics (admin only)."""
@@ -238,7 +239,7 @@ async def get_application_stats(
 @router.get("/admin/advertiser-applications/{app_id}", response_model=AdvertiserApplicationResponse)
 async def get_application(
     app_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific advertiser application (admin only)."""
@@ -256,7 +257,7 @@ async def get_application(
 @router.delete("/admin/advertiser-applications/{app_id}")
 async def delete_application(
     app_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete an advertiser application (admin only)."""
@@ -278,7 +279,7 @@ async def delete_application(
 async def review_application(
     app_id: UUID,
     data: AdvertiserApplicationReview,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_RECRUITMENT),
     db: AsyncSession = Depends(get_db)
 ):
     """Review (approve/reject) an advertiser application (admin only)."""

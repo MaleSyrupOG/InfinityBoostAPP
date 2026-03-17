@@ -22,6 +22,7 @@ from app.schemas.transaction import (
     TransactionListResponse
 )
 from app.services.auth import get_current_user, get_admin_user
+from app.permissions import require_permission, MANAGE_PAYMENTS
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -36,7 +37,7 @@ async def list_transactions(
     type: TransactionType | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all transactions (admin only)."""
@@ -124,7 +125,7 @@ async def list_transactions(
 @router.get("/{transaction_id}", response_model=TransactionWithOrderResponse)
 async def get_transaction(
     transaction_id: UUID,
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific transaction."""
@@ -166,7 +167,7 @@ async def get_transaction(
 @router.post("", response_model=TransactionResponse)
 async def create_transaction(
     data: TransactionCreate,
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new transaction (admin only)."""
@@ -305,7 +306,7 @@ async def get_order_transactions(
 
 @router.get("/stats/summary")
 async def get_transaction_stats(
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get transaction statistics."""

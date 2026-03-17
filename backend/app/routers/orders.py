@@ -50,6 +50,7 @@ from app.schemas.order import (
     RecommendedOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, get_admin_user
+from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services.assembly_service import assembly_service as _assembly_svc, calculate_payout_per_booster, estimate_payout_per_booster, INVITATION_TIMEOUT_MINUTES
@@ -1849,7 +1850,7 @@ async def start_roll(
     order_id: UUID,
     data: StartRollRequest,
     background_tasks: BackgroundTasks,
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """Start roll period for an order (admin only). Order must be confirmed."""
@@ -2015,7 +2016,7 @@ async def get_order_rolls(
 async def end_roll(
     order_id: UUID,
     background_tasks: BackgroundTasks,
-    user: User = Depends(get_admin_user),
+    user: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """End roll period and determine winner (admin only). Highest roll wins."""

@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user
+from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
@@ -204,7 +205,7 @@ class BulkInitiateResponse(BaseModel):
 
 @router.get("/queue", response_model=PayoutQueueResponse)
 async def get_payout_queue(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get payout queue: unpaid completed OrderBoosters aggregated per booster."""
@@ -254,7 +255,7 @@ async def initiate_payment(
     data: InitiatePaymentRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -378,7 +379,7 @@ async def initiate_payment(
 async def mark_payment_sent(
     payment_id: UUID,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark a payment as sent. Booster must now confirm with the code."""
@@ -427,7 +428,7 @@ async def mark_payment_sent(
 @router.get("/{payment_id}/code")
 async def get_payment_code(
     payment_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -459,7 +460,7 @@ async def get_payment_code(
 async def cancel_payment(
     payment_id: UUID,
     request: Request,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Cancel a pending payment."""
@@ -503,7 +504,7 @@ async def list_payments(
     booster_id: UUID | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all payments (admin only). Codes are NOT included."""
@@ -561,7 +562,7 @@ async def initiate_bulk_payments(
     data: BulkInitiateRequest,
     request: Request,
     background_tasks: BackgroundTasks,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Initiate multiple booster payments at once. Each item succeeds or fails independently."""

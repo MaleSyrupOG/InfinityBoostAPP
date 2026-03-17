@@ -134,3 +134,38 @@ class TestBoosterAssignment:
             params={"booster_id": str(booster_user.id)},
         )
         assert resp.status_code in (403, 422)
+
+
+# ---------------------------------------------------------------------------
+# Permission Tests (Story 9.6)
+# ---------------------------------------------------------------------------
+
+
+class TestAdminPermissions:
+    """Tests for granular admin permission system."""
+
+    async def test_superadmin_can_access_orders(
+        self, admin_client, db_session, customer_user, booster_user, test_service
+    ):
+        """Admin with ["*"] (superadmin) can access order endpoints."""
+        # admin_client fixture user has ["*"] from migration backfill
+        resp = await admin_client.get("/admin/stats")
+        assert resp.status_code == 200
+
+    async def test_superadmin_cannot_modify_own_permissions(
+        self, admin_client, db_session, admin_user
+    ):
+        """Superadmin cannot modify their own permissions (safety guard)."""
+        resp = await admin_client.patch(
+            f"/admin/users/{admin_user.id}/permissions",
+            json={"permissions": ["MANAGE_ORDERS"]},
+        )
+        assert resp.status_code == 400
+        assert "own permissions" in resp.json()["detail"].lower()
+
+    async def test_customer_cannot_access_admin_endpoints(
+        self, customer_client
+    ):
+        """Non-admin users get 403 on admin endpoints."""
+        resp = await customer_client.get("/admin/stats")
+        assert resp.status_code in (403, 422)

@@ -33,6 +33,13 @@ export interface User {
   email_order_updates?: boolean
   email_marketing?: boolean
   wow_roles?: string[] | null
+  admin_permissions?: string[] | null
   created_at: string
   updated_at: string
+}
+
+export function hasPermission(user: User | null, permission: string): boolean {
+  if (!user || user.role !== 'admin') return false
+  const perms = user.admin_permissions || []
+  return perms.includes('*') || perms.includes(permission)
 }

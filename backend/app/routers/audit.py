@@ -17,6 +17,7 @@ from app.errors import validate_enum
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
 from app.services.auth import get_admin_user
+from app.permissions import require_permission, VIEW_AUDIT_LOGS
 from app.services.audit_service import get_audit_logs, log_audit_event
 from app.services import webhook_service
 
@@ -181,7 +182,7 @@ async def list_audit_logs(
     end_date: Optional[datetime] = None,
     limit: int = Query(default=50, le=200),
     offset: int = Query(default=0, ge=0),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -239,7 +240,7 @@ async def list_audit_logs(
 
 @router.get("/audit-logs/actions")
 async def get_audit_actions(
-    admin: User = Depends(get_admin_user)
+    admin: User = require_permission(VIEW_AUDIT_LOGS)
 ):
     """Get all available audit action types."""
     return {
@@ -252,7 +253,7 @@ async def get_audit_actions(
 
 @router.get("/audit-logs/resource-types")
 async def get_resource_types(
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get all resource types that have audit entries."""
@@ -271,7 +272,7 @@ async def get_resource_types(
 @router.get("/webhooks", response_model=list[WebhookResponse])
 async def list_webhooks(
     active_only: bool = False,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all webhook configurations."""
@@ -299,7 +300,7 @@ async def list_webhooks(
 @router.post("/webhooks", response_model=WebhookResponse)
 async def create_webhook(
     data: WebhookCreate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new webhook configuration."""
@@ -351,7 +352,7 @@ async def create_webhook(
 
 @router.get("/webhooks/event-types")
 async def get_webhook_event_types(
-    admin: User = Depends(get_admin_user)
+    admin: User = require_permission(VIEW_AUDIT_LOGS)
 ):
     """Get all available webhook event types."""
     return {
@@ -365,7 +366,7 @@ async def get_webhook_event_types(
 @router.get("/webhooks/{webhook_id}", response_model=WebhookResponse)
 async def get_webhook(
     webhook_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get a specific webhook configuration."""
@@ -393,7 +394,7 @@ async def get_webhook(
 async def update_webhook(
     webhook_id: UUID,
     data: WebhookUpdate,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Update a webhook configuration."""
@@ -432,7 +433,7 @@ async def update_webhook(
 @router.delete("/webhooks/{webhook_id}")
 async def delete_webhook(
     webhook_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a webhook configuration."""
@@ -463,7 +464,7 @@ async def get_webhook_deliveries(
     status: Optional[str] = None,
     limit: int = Query(default=50, le=100),
     offset: int = Query(default=0, ge=0),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get delivery logs for a specific webhook."""
@@ -504,7 +505,7 @@ async def get_webhook_deliveries(
 @router.post("/webhooks/{webhook_id}/test")
 async def test_webhook(
     webhook_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """Send a test event to a webhook."""
@@ -548,7 +549,7 @@ async def test_webhook(
 @router.post("/bulk-import/orders", response_model=BulkImportResult)
 async def bulk_import_orders(
     file: UploadFile = File(...),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(VIEW_AUDIT_LOGS),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -712,7 +713,7 @@ async def bulk_import_orders(
 
 @router.get("/bulk-import/template")
 async def get_import_template(
-    admin: User = Depends(get_admin_user)
+    admin: User = require_permission(VIEW_AUDIT_LOGS)
 ):
     """Get CSV template for bulk order import."""
     return {

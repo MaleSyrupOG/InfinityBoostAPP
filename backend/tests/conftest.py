@@ -159,6 +159,7 @@ async def _seed_data(session_factory):
         discord_username="TestAdmin",
         role=UserRole.ADMIN,
         is_guild_member=True,
+        admin_permissions=["*"],
         created_at=now,
         updated_at=now,
     )

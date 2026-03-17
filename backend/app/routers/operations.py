@@ -19,6 +19,7 @@ from app.models.operations import (
     ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
 from app.services.auth import get_admin_user, get_current_user
+from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.operations_service import operations_service
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
@@ -172,7 +173,7 @@ async def list_shifts(
     end_date: Optional[datetime] = None,
     status: Optional[ShiftStatus] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List shifts with optional filters (admin only)."""
     shifts = await operations_service.get_shifts(
@@ -311,7 +312,7 @@ async def get_available_boosters(
     start_time: datetime,
     specialty: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get boosters available at a specific time."""
     boosters = await operations_service.get_available_boosters_for_shift(
@@ -325,7 +326,7 @@ async def get_available_boosters(
 @router.get("/auto-assign/config")
 async def get_auto_assign_config(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get auto-assign configuration."""
     config = await operations_service.get_auto_assign_config(db)
@@ -349,7 +350,7 @@ async def get_auto_assign_config(
 async def update_auto_assign_config(
     data: AutoAssignConfigUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Update auto-assign configuration."""
     # Validate weights sum to 100 if all provided
@@ -373,7 +374,7 @@ async def get_booster_recommendations(
     order_id: uuid.UUID,
     limit: int = Query(10, ge=1, le=20),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get ranked booster recommendations for an order (admin only)."""
     from app.models.order import Order
@@ -409,7 +410,7 @@ async def list_disputes(
     assigned_to: Optional[uuid.UUID] = None,
     limit: int = Query(50, le=100),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List disputes (admin only)."""
     disputes = await operations_service.get_disputes(
@@ -496,7 +497,7 @@ async def get_my_disputes(
 @router.get("/disputes/stats")
 async def get_dispute_stats(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get dispute statistics."""
     return await operations_service.get_dispute_stats(db)
@@ -744,7 +745,7 @@ async def update_dispute_status(
     dispute_id: uuid.UUID,
     data: DisputeStatusUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Update dispute status (admin only)."""
     dispute = await operations_service.update_dispute_status(
@@ -762,7 +763,7 @@ async def resolve_dispute(
     dispute_id: uuid.UUID,
     data: DisputeResolve,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Resolve a dispute (admin only)."""
     from app.models.order import Order
@@ -1040,7 +1041,7 @@ async def add_dispute_evidence(
 async def get_service_capacity(
     service_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get service capacity settings."""
     capacity = await operations_service.get_service_capacity(db, service_id)
@@ -1063,7 +1064,7 @@ async def set_service_capacity(
     service_id: uuid.UUID,
     data: ServiceCapacityUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Set service capacity limits."""
     capacity = await operations_service.set_service_capacity(
@@ -1094,7 +1095,7 @@ async def check_service_capacity(
 async def get_booster_capacity(
     booster_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get booster capacity settings."""
     return await operations_service.check_booster_capacity(db, booster_id)
@@ -1105,7 +1106,7 @@ async def set_booster_capacity(
     booster_id: uuid.UUID,
     data: BoosterCapacityUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Set booster capacity limits."""
     from app.models.operations import BoosterCapacity
@@ -1138,7 +1139,7 @@ async def set_booster_capacity(
 @router.get("/sla/config")
 async def list_sla_configs(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List all SLA configurations."""
     from app.models.operations import SLAConfig
@@ -1172,7 +1173,7 @@ async def list_sla_configs(
 async def create_sla_config(
     data: SLAConfigCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Create or update SLA configuration."""
     config = await operations_service.create_or_update_sla_config(
@@ -1197,7 +1198,7 @@ async def update_sla_config(
     config_id: uuid.UUID,
     data: SLAConfigUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Update an existing SLA configuration."""
     from app.models.operations import SLAConfig
@@ -1241,7 +1242,7 @@ async def update_sla_config(
 async def delete_sla_config(
     config_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Delete an SLA configuration (soft delete by setting is_active=False)."""
     from app.models.operations import SLAConfig
@@ -1262,7 +1263,7 @@ async def delete_sla_config(
 async def check_order_sla(
     order_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Check SLA status for an order."""
     from app.models.order import Order
@@ -1285,7 +1286,7 @@ async def list_sla_breaches(
     status: Optional[SLABreachStatus] = None,
     limit: int = Query(50, le=100),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """List SLA breaches."""
     breaches = await operations_service.get_sla_breaches(db, status=status, limit=limit)
@@ -1313,7 +1314,7 @@ async def list_sla_breaches(
 async def get_sla_stats(
     days: int = Query(30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Get SLA statistics."""
     return await operations_service.get_sla_stats(db, days)
@@ -1325,7 +1326,7 @@ async def get_active_sla_status(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_ORDERS)
 ):
     """Batch SLA status for all active orders (admin dashboard).
 

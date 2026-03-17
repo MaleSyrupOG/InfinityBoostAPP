@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user, get_advertiser_or_admin
+from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.models.user import User, UserRole
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus, generate_payment_code
 from app.models.order import Order
@@ -127,7 +128,7 @@ class BulkInitiateResponse(BaseModel):
 @router.post("/initiate", response_model=InitiatePaymentResponse)
 async def initiate_payment(
     data: InitiatePaymentRequest,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Initiate a payment to an advertiser. Generates a secure payment code."""
@@ -184,7 +185,7 @@ async def initiate_payment(
 @router.post("/{payment_id}/mark-sent")
 async def mark_payment_sent(
     payment_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Mark a payment as sent."""
@@ -219,7 +220,7 @@ async def mark_payment_sent(
 @router.get("/{payment_id}/code")
 async def get_payment_code(
     payment_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Get the payment code. Only the initiating admin can view it."""
@@ -246,7 +247,7 @@ async def get_payment_code(
 @router.post("/{payment_id}/cancel")
 async def cancel_payment(
     payment_id: UUID,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Cancel a pending payment."""
@@ -273,7 +274,7 @@ async def list_payments(
     advertiser_id: UUID | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """List all advertiser payments (admin only)."""
@@ -327,7 +328,7 @@ async def list_payments(
 @router.post("/initiate-bulk", response_model=BulkInitiateResponse)
 async def initiate_bulk_payments(
     data: BulkInitiateRequest,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""

@@ -52,6 +52,7 @@ class User(Base):
     warning_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_guild_member: Mapped[bool] = mapped_column(default=False)  # Discord server member
     discord_roles: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON array of Discord role IDs
+    admin_permissions: Mapped[list | None] = mapped_column(JSONB, nullable=True)  # e.g. ["MANAGE_ORDERS"] or ["*"] for superadmin
 
     # Advertiser tier system
     advertiser_tier: Mapped[AdvertiserTier] = mapped_column(

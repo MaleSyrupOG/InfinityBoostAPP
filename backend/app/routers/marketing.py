@@ -15,6 +15,7 @@ from app.upload_validation import validate_image_upload
 from app.models.audit import AuditLog, AuditAction
 from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
+from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
@@ -369,7 +370,7 @@ async def get_bundles(
 async def get_all_bundles(
     game_id: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Get all bundles including inactive (admin only), optionally filtered by game."""
     bundles = await marketing_service.get_all_bundles(db)
@@ -451,7 +452,7 @@ async def get_bundle(
 async def create_bundle(
     data: BundleCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new bundle (admin only)."""
     # Check price validation (warning, not blocking)
@@ -500,7 +501,7 @@ async def update_bundle(
     bundle_id: str,
     data: BundleUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing bundle (admin only)."""
     # Capture before-state for audit
@@ -601,7 +602,7 @@ async def update_bundle(
 async def delete_bundle(
     bundle_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a bundle (admin only)."""
     # Fetch bundle name before deletion for audit log
@@ -639,7 +640,7 @@ BUNDLE_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 async def upload_bundle_image(
     bundle_id: str,
     file: UploadFile = File(...),
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Upload an image for a bundle (admin only)."""
@@ -685,7 +686,7 @@ async def upload_bundle_image(
 @router.delete("/bundles/{bundle_id}/image")
 async def delete_bundle_image(
     bundle_id: str,
-    admin: User = Depends(get_admin_user),
+    admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete the image for a bundle (admin only)."""
@@ -815,7 +816,7 @@ async def get_flash_sales(
 @router.get("/flash-sales/all", response_model=dict)
 async def get_all_flash_sales(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Get all flash sales including inactive/expired (admin only)."""
     sales = await marketing_service.get_all_flash_sales(db)
@@ -854,7 +855,7 @@ async def get_flash_sale_for_service(
 async def create_flash_sale(
     data: FlashSaleCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new flash sale (admin only)."""
     # Overlap check (AC #4)
@@ -922,7 +923,7 @@ async def update_flash_sale(
     sale_id: str,
     data: FlashSaleUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Update an existing flash sale (admin only)."""
     # Load existing sale for before-state
@@ -1010,7 +1011,7 @@ async def update_flash_sale(
 async def delete_flash_sale(
     sale_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a flash sale (admin only)."""
     sale = await marketing_service.delete_flash_sale(db, uuid.UUID(sale_id))
@@ -1278,7 +1279,7 @@ async def get_event(
 async def create_event(
     data: EventCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new seasonal event (admin only)."""
     event = await marketing_service.create_seasonal_event(
@@ -1302,7 +1303,7 @@ async def add_event_reward(
     event_id: str,
     data: EventRewardCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_admin_user)
+    current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Add a reward to an event (admin only)."""
     reward = await marketing_service.add_event_reward(
