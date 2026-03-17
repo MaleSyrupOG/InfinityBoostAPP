@@ -589,11 +589,23 @@ class OperationsService:
 
         For FULL_REFUND: auto-sets refund_amount to order.total_gold if
         not explicitly provided.  For PARTIAL_REFUND: refund_amount is
-        required and must be > 0.
+        required, > 0, and <= order.total_gold.
+
+        Raises ValueError if the dispute is already resolved/closed,
+        if refund validation fails, or if the order cannot be found
+        for auto-refund calculation.
         """
         dispute = await self.get_dispute(db, dispute_id)
         if not dispute:
             return None
+
+        # Guard: prevent double resolution
+        if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
+            raise ValueError("Dispute is already resolved or closed")
+
+        # Reject negative refund_amount regardless of resolution type
+        if refund_amount is not None and refund_amount < 0:
+            raise ValueError("Refund amount cannot be negative")
 
         # Auto-calculate refund for full refunds
         if resolution_type == DisputeResolution.FULL_REFUND and refund_amount is None:
@@ -602,12 +614,29 @@ class OperationsService:
                 select(Order).where(Order.id == dispute.order_id)
             )
             order = order_result.scalar_one_or_none()
-            if order:
-                refund_amount = order.total_gold
+            if not order:
+                raise ValueError("Cannot auto-calculate refund: order not found")
+            if order.total_gold <= 0:
+                raise ValueError("Cannot issue full refund: order has zero total gold")
+            refund_amount = order.total_gold
 
-        # Validate partial refund has amount
-        if resolution_type == DisputeResolution.PARTIAL_REFUND and (refund_amount is None or refund_amount <= 0):
-            raise ValueError("Partial refund requires a refund_amount > 0")
+        # Validate partial refund
+        if resolution_type == DisputeResolution.PARTIAL_REFUND:
+            if refund_amount is None or refund_amount <= 0:
+                raise ValueError("Partial refund requires a refund_amount > 0")
+            # Prevent over-refund
+            from app.models.order import Order
+            order_result = await db.execute(
+                select(Order).where(Order.id == dispute.order_id)
+            )
+            order = order_result.scalar_one_or_none()
+            if order and refund_amount > order.total_gold:
+                raise ValueError(
+                    f"Refund amount ({refund_amount}) exceeds order total ({order.total_gold})"
+                )
+
+        # Save order_number before flush (prevents MissingGreenlet on lazy-load)
+        order_number = dispute.order.order_number if dispute.order else None
 
         dispute.status = DisputeStatus.RESOLVED
         dispute.resolution_type = resolution_type
@@ -616,6 +645,8 @@ class OperationsService:
         dispute.resolved_at = _utc_now_naive()
 
         await db.flush()
+        # Attach order_number for router audit log (avoids lazy-load after flush)
+        dispute._cached_order_number = order_number
         return dispute
 
     async def add_dispute_message(

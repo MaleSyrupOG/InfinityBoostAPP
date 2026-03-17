@@ -782,6 +782,9 @@ async def resolve_dispute(
         raise HTTPException(status_code=404, detail="Dispute not found")
 
     # Audit log: dispute resolution
+    # Use cached order_number to avoid MissingGreenlet after flush
+    cached_order_number = getattr(dispute, "_cached_order_number", None) or str(dispute.order_id)
+
     from app.services.audit_service import log_audit_event
     from app.models.audit import AuditAction
     await log_audit_event(
@@ -789,7 +792,7 @@ async def resolve_dispute(
         action=AuditAction.DISPUTE_RESOLVED,
         resource_type="dispute",
         resource_id=str(dispute.id),
-        resource_name=f"Dispute for order {dispute.order.order_number if dispute.order else dispute.order_id}",
+        resource_name=f"Dispute for order {cached_order_number}",
         user_id=current_user.id,
         user_name=current_user.discord_username,
         details={
@@ -801,13 +804,13 @@ async def resolve_dispute(
     )
 
     # Audit log: refund if applicable
-    if dispute.refund_amount and dispute.refund_amount > 0:
+    if dispute.refund_amount is not None and dispute.refund_amount > 0:
         await log_audit_event(
             db,
             action=AuditAction.REFUND_ISSUED,
             resource_type="order",
             resource_id=str(dispute.order_id),
-            resource_name=dispute.order.order_number if dispute.order else "Unknown",
+            resource_name=cached_order_number,
             user_id=current_user.id,
             user_name=current_user.discord_username,
             details={
