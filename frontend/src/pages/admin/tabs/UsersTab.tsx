@@ -207,7 +207,8 @@ export default function UsersTab() {
   )
 
   // -- Panel footer actions --
-  const panelFooter = selectedUser && selectedUser.role !== 'admin' && (
+  const isSuperadmin = hasPermission(user, '*')
+  const panelFooter = selectedUser && (isSuperadmin || selectedUser.role !== 'admin') && (
     <div className="flex flex-wrap gap-2 items-center">
       <select
         value={selectedUser.role}
