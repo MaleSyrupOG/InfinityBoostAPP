@@ -218,12 +218,6 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable
     ) -> Response:
-        # Exempt admin/operations/bot routes from rate limiting.
-        # These routes have their own auth via FastAPI dependencies
-        # (get_admin_user, get_current_user) — rate limiting is redundant.
-        path = request.url.path
-        if path.startswith("/admin") or path.startswith("/operations") or path.startswith("/bot"):
-            return await call_next(request)
 
         client_ip = self._extract_ip(request)
         now = time.monotonic()
