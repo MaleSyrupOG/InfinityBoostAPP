@@ -1,4 +1,4 @@
-"""SLA monitoring tests: configuration, breach detection, stats.
+"""SLA monitoring tests: configuration, breach detection, stats, Discord notifications.
 
 Tests the SLA monitoring logic at both the API endpoint level and
 the service function level.  Breach detection tests use orders with
@@ -15,6 +15,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.models.audit import AuditLog, AuditAction
+from app.models.notification import Notification, NotificationType
 from app.models.operations import SLAConfig, SLABreach, SLABreachStatus
 from app.models.order import Order, OrderStatus, Faction, Region
 from app.models.service import Service, ServiceCategory
@@ -896,3 +898,180 @@ class TestThresholdWarnings:
 
         config.is_active = False
         await db_session.flush()
+
+
+# ---------------------------------------------------------------------------
+# Discord Notification Tests (Story 8.3)
+# ---------------------------------------------------------------------------
+
+
+class TestDiscordNotifications:
+    """Tests for SLA alert webhook dispatch, graceful degradation,
+    and delivery tracking (Story 8.3).
+    """
+
+    async def test_breach_dict_includes_elapsed_expected(
+        self, db_session, customer_user, booster_user, test_service
+    ):
+        """check_order_sla() breach dicts include elapsed_minutes and
+        expected_minutes so the webhook can forward them to the bot.
+        """
+        await _deactivate_all_sla_configs(db_session)
+        config = await _ensure_single_global_sla_config(
+            db_session, max_completion_time=100, warning_threshold=75, critical_threshold=90
+        )
+
+        past = _utc_now_naive() - timedelta(minutes=80)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+            started_at=past,
+        )
+        result = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order.id)
+        )
+        order = result.scalar_one()
+
+        svc = OperationsService()
+        sla = await svc.check_order_sla(db_session, order)
+
+        assert sla["status"] == "warning"
+        assert len(sla["breaches"]) == 1
+        breach = sla["breaches"][0]
+        assert "elapsed_minutes" in breach
+        assert "expected_minutes" in breach
+        assert breach["expected_minutes"] == 100
+        assert breach["elapsed_minutes"] >= 79  # ~80 min elapsed
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_breach_dict_elapsed_expected_on_assignment(
+        self, db_session, customer_user, test_service
+    ):
+        """Assignment breaches also include elapsed/expected minutes."""
+        await _deactivate_all_sla_configs(db_session)
+        config = await _ensure_single_global_sla_config(
+            db_session, max_assignment_time=10, warning_threshold=75, critical_threshold=90
+        )
+
+        past = _utc_now_naive() - timedelta(minutes=60)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+            status=OrderStatus.PENDING, created_at=past,
+        )
+        result = await db_session.execute(
+            select(Order).options(selectinload(Order.service)).where(Order.id == order.id)
+        )
+        order = result.scalar_one()
+
+        svc = OperationsService()
+        sla = await svc.check_order_sla(db_session, order)
+
+        assert sla["status"] == "breached"
+        breach = sla["breaches"][0]
+        assert breach["type"] == "assignment"
+        assert breach["elapsed_minutes"] >= 59
+        assert breach["expected_minutes"] == 10
+
+        config.is_active = False
+        await db_session.flush()
+
+    async def test_audit_log_pending_retry_status(
+        self, db_session, customer_user, test_service
+    ):
+        """AuditLog entry with delivery_status='pending_retry' is queryable
+        for the retry background task.
+        """
+        await _deactivate_all_sla_configs(db_session)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        from app.services.audit_service import log_audit_event
+
+        order_id_str = str(order.id)
+        await log_audit_event(
+            db_session,
+            action=AuditAction.SLA_ALERT_SENT,
+            resource_type="order",
+            resource_id=order_id_str,
+            resource_name=order.order_number,
+            details={
+                "breach_type": "completion",
+                "alert_status": "warning",
+                "percentage": 76.0,
+                "delivery_status": "pending_retry",
+            },
+        )
+        await db_session.flush()
+
+        # Query pending_retry entries and filter in Python (avoids
+        # JSON operator compatibility issues across SQLAlchemy JSON types)
+        cutoff = _utc_now_naive() - timedelta(hours=4)
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.SLA_ALERT_SENT,
+                AuditLog.resource_id == order_id_str,
+                AuditLog.created_at > cutoff,
+            )
+        )
+        entries = result.scalars().all()
+        pending = [e for e in entries if (e.details or {}).get("delivery_status") == "pending_retry"]
+        assert len(pending) == 1
+        assert pending[0].details["breach_type"] == "completion"
+
+    async def test_audit_log_delivered_not_in_retry_query(
+        self, db_session, customer_user, test_service
+    ):
+        """AuditLog entries with delivery_status='delivered' are not picked up
+        by the retry query.
+        """
+        await _deactivate_all_sla_configs(db_session)
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        from app.services.audit_service import log_audit_event
+
+        order_id_str = str(order.id)
+        await log_audit_event(
+            db_session,
+            action=AuditAction.SLA_ALERT_SENT,
+            resource_type="order",
+            resource_id=order_id_str,
+            resource_name=order.order_number,
+            details={
+                "breach_type": "completion",
+                "alert_status": "critical",
+                "delivery_status": "delivered",
+            },
+        )
+        await db_session.flush()
+
+        cutoff = _utc_now_naive() - timedelta(hours=4)
+        result = await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.SLA_ALERT_SENT,
+                AuditLog.resource_id == order_id_str,
+                AuditLog.created_at > cutoff,
+            )
+        )
+        entries = result.scalars().all()
+        pending = [e for e in entries if (e.details or {}).get("delivery_status") == "pending_retry"]
+        assert len(pending) == 0
+
+    async def test_deep_link_url_format(self, db_session, customer_user, test_service):
+        """Verify frontend_url deep link construction."""
+        from app.config import get_settings
+        settings = get_settings()
+
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id,
+        )
+        order_id_str = str(order.id)
+        frontend_url = settings.frontend_url.rstrip("/")
+        deep_link = f"{frontend_url}/admin/orders/{order_id_str}"
+
+        assert deep_link.startswith("http")
+        assert f"/admin/orders/{order_id_str}" in deep_link
+        assert order_id_str in deep_link

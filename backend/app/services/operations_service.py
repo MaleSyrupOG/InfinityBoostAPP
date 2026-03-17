@@ -808,21 +808,27 @@ class OperationsService:
                     "type": "assignment",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
-                    "minutes_over": int(elapsed - config.max_assignment_time)
+                    "minutes_over": int(elapsed - config.max_assignment_time),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": config.max_assignment_time,
                 })
             elif percentage >= critical_threshold:
                 breaches.append({
                     "type": "assignment",
                     "status": "critical",
                     "expected_by": expected_by.isoformat(),
-                    "percentage": round(percentage, 1)
+                    "percentage": round(percentage, 1),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": config.max_assignment_time,
                 })
             elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "assignment",
                     "status": "warning",
                     "expected_by": expected_by.isoformat(),
-                    "percentage": round(percentage, 1)
+                    "percentage": round(percentage, 1),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": config.max_assignment_time,
                 })
 
         # Check start SLA (requires config)
@@ -837,14 +843,18 @@ class OperationsService:
                     "type": "start",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
-                    "minutes_over": int(elapsed - config.max_start_time)
+                    "minutes_over": int(elapsed - config.max_start_time),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": config.max_start_time,
                 })
             elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "start",
                     "status": "warning",
                     "expected_by": expected_by.isoformat(),
-                    "percentage": round(percentage, 1)
+                    "percentage": round(percentage, 1),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": config.max_start_time,
                 })
 
         # Check completion SLA (config or service estimated_minutes)
@@ -858,21 +868,27 @@ class OperationsService:
                     "type": "completion",
                     "status": "breached",
                     "expected_by": expected_by.isoformat(),
-                    "minutes_over": int(elapsed - completion_time)
+                    "minutes_over": int(elapsed - completion_time),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": completion_time,
                 })
             elif percentage >= critical_threshold:
                 breaches.append({
                     "type": "completion",
                     "status": "critical",
                     "expected_by": expected_by.isoformat(),
-                    "percentage": round(percentage, 1)
+                    "percentage": round(percentage, 1),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": completion_time,
                 })
             elif percentage >= warning_threshold:
                 breaches.append({
                     "type": "completion",
                     "status": "warning",
                     "expected_by": expected_by.isoformat(),
-                    "percentage": round(percentage, 1)
+                    "percentage": round(percentage, 1),
+                    "elapsed_minutes": int(elapsed),
+                    "expected_minutes": completion_time,
                 })
 
         return {
