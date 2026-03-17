@@ -218,11 +218,21 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable
     ) -> Response:
-        # Exempt authenticated admin requests from rate limiting.
+        # Exempt authenticated admin/operations requests from rate limiting.
         # JWT decode is cheap (no DB/Redis hit) — just verifies signature.
-        if request.url.path.startswith("/admin") or request.url.path.startswith("/operations"):
-            if self._is_authenticated(request):
-                return await call_next(request)
+        path = request.url.path
+        if path.startswith("/admin") or path.startswith("/operations") or path.startswith("/bot"):
+            auth_header = request.headers.get("Authorization", "")
+            if auth_header.startswith("Bearer "):
+                token = auth_header[7:]
+                try:
+                    import jwt as _jwt
+                    from app.config import get_settings as _gs
+                    _s = _gs()
+                    _jwt.decode(token, _s.secret_key, algorithms=[_s.algorithm])
+                    return await call_next(request)
+                except Exception:
+                    pass  # Invalid token — fall through to rate limiter
 
         client_ip = self._extract_ip(request)
         now = time.monotonic()
@@ -263,27 +273,6 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
         return await call_next(request)
 
     # -- helpers -------------------------------------------------------------
-
-    @staticmethod
-    def _is_authenticated(request: Request) -> bool:
-        """Check if the request carries a valid JWT (cheap, no DB/Redis).
-
-        Returns True if the Authorization header contains a Bearer token
-        that decodes successfully.  Used only for rate-limit exemption,
-        not for actual auth (that happens in the route dependency).
-        """
-        auth = request.headers.get("Authorization", "")
-        if not auth.startswith("Bearer "):
-            return False
-        token = auth[7:]
-        try:
-            import jwt
-            from app.config import get_settings
-            s = get_settings()
-            jwt.decode(token, s.secret_key, algorithms=[s.algorithm])
-            return True
-        except Exception:
-            return False
 
     @staticmethod
     def _extract_ip(request: Request) -> str:
