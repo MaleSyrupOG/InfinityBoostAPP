@@ -30,6 +30,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+# Disable bot webhook in test environment to prevent background tasks from failing
+os.environ["BOT_WEBHOOK_URL"] = ""
+os.environ["BOT_API_KEY"] = ""
+
+from app.config import get_settings
+get_settings.cache_clear()
+_test_settings = get_settings()
+_test_settings.bot_webhook_url = ""
+_test_settings.bot_api_key = ""
+
 from app.database import Base, get_db
 from app.models import User, UserRole, Service, ServiceCategory  # noqa: F401
 from app.services.auth import create_access_token

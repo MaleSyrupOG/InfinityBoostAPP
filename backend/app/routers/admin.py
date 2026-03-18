@@ -82,6 +82,7 @@ async def list_users(
 async def update_user(
     user_id: UUID,
     data: AdminUserUpdate,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_USERS),
     db: AsyncSession = Depends(get_db)
 ):
@@ -120,7 +121,8 @@ async def update_user(
     new_roles = list(user.roles or [])
     _discord_id = user.discord_id
     _discord_username = user.discord_username
-    if set(new_roles) != set(old_roles):
+    _bot_url = get_settings().bot_webhook_url
+    if set(new_roles) != set(old_roles) and _bot_url:
         async def _sync_discord_roles():
             try:
                 _s = get_settings()
@@ -138,7 +140,7 @@ async def update_user(
             except Exception:
                 logger.warning("Discord role sync failed for user %s", _discord_username, exc_info=True)
 
-        asyncio.create_task(_sync_discord_roles())
+        background_tasks.add_task(_sync_discord_roles)
 
     return UserResponse.model_validate(user)
 
