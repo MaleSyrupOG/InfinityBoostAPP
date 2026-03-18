@@ -1213,8 +1213,11 @@ app.include_router(config_router)
 app.include_router(bot_characters_router)
 
 # Serve uploaded files — authenticated endpoint for dispute evidence
-# Non-dispute uploads (e.g., service images) are still public
-app.mount("/uploads/services", StaticFiles(directory=str(UPLOAD_DIR / "services")), name="uploads-services")
+# Public static file mounts for uploaded assets (disputes are authenticated separately below)
+for _subdir in ("services", "games", "bundles", "screenshots"):
+    _path = UPLOAD_DIR / _subdir
+    _path.mkdir(parents=True, exist_ok=True)
+    app.mount(f"/uploads/{_subdir}", StaticFiles(directory=str(_path)), name=f"uploads-{_subdir}")
 
 
 @app.get("/uploads/disputes/{filename}")
