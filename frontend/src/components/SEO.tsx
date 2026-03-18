@@ -5,10 +5,16 @@ interface SEOProps {
   canonical?: string;
   ogImage?: string;
   noIndex?: boolean;
+  jsonLd?: Record<string, unknown>;
 }
 
 const BASE_URL = 'https://infinityboost.me';
 const DEFAULT_IMAGE = `${BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png`;
+
+/** Escape < to prevent </script> injection in inline JSON-LD blocks */
+function safeJsonLd(data: Record<string, unknown>): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
+}
 
 export function SEO({
   title,
@@ -16,7 +22,8 @@ export function SEO({
   keywords,
   canonical,
   ogImage = DEFAULT_IMAGE,
-  noIndex = false
+  noIndex = false,
+  jsonLd
 }: SEOProps) {
   const fullTitle = title.includes('Infinity Boost') ? title : `${title} | Infinity Boost`;
   const canonicalUrl = canonical || `${BASE_URL}${window.location.pathname}`;
@@ -49,9 +56,9 @@ export function SEO({
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={ogImage} />
 
-      {/* Structured Data (JSON-LD) */}
+      {/* Structured Data (JSON-LD) — Site-wide */}
       <script type="application/ld+json">
-        {JSON.stringify({
+        {safeJsonLd({
           "@context": "https://schema.org",
           "@type": "WebSite",
           "name": "Infinity Boost",
@@ -63,6 +70,13 @@ export function SEO({
           }
         })}
       </script>
+
+      {/* Page-specific JSON-LD */}
+      {jsonLd && (
+        <script type="application/ld+json">
+          {safeJsonLd(jsonLd)}
+        </script>
+      )}
     </>
   );
 }

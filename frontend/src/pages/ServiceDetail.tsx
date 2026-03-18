@@ -239,12 +239,31 @@ function ServiceDetail() {
   const categoryName = CATEGORY_DISPLAY[service.category] || service.category
   const duration = formatDuration(service.estimated_minutes)
 
+  const serviceJsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": service.name,
+    "description": service.plain_description || service.description?.slice(0, 300) || `${service.name} boost service from Infinity Boost.`,
+    "category": categoryName,
+    "brand": { "@type": "Organization", "name": "Infinity Boost" },
+    "offers": {
+      "@type": "Offer",
+      "price": String(discountedPrice),
+      "priceCurrency": "XAU",
+      "availability": "https://schema.org/InStock",
+    },
+    ...(service.image_url ? { "image": `${API_URL}${service.image_url}` } : {}),
+  }
+
   return (
     <main className="py-8 sm:py-12">
       <SEO
         title={`${service.name} | Infinity Boost`}
-        description={service.plain_description || service.description?.slice(0, 160)}
+        description={service.plain_description || service.description?.slice(0, 160) || `${service.name} boost service from Infinity Boost.`}
         keywords={`WoW boost, ${categoryName}, World of Warcraft, ${service.name}`}
+        canonical={`https://infinityboost.me/service/${service.id}`}
+        ogImage={service.image_url ? `${API_URL}${service.image_url}` : undefined}
+        jsonLd={serviceJsonLd}
       />
       <div className="container mx-auto px-4">
         <nav className="mb-6" aria-label="Breadcrumb">

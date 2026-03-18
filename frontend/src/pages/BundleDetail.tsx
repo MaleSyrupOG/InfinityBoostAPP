@@ -132,12 +132,36 @@ function BundleDetail() {
   const originalPrice = getOriginalPrice()
   const savings = originalPrice - bundle.price
 
+  const bundleJsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": bundle.name,
+    "description": bundle.description || `Save gold with the ${bundle.name} bundle deal.`,
+    "brand": { "@type": "Organization", "name": "Infinity Boost" },
+    "offers": {
+      "@type": "Offer",
+      "price": String(bundle.price),
+      "priceCurrency": "XAU",
+      "availability": bundle.is_available ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+    },
+    ...(bundle.items.length > 0 ? {
+      "isRelatedTo": bundle.items.map((item) => ({
+        "@type": "Product",
+        "name": item.service_name,
+      })),
+    } : {}),
+    ...(bundle.image_url ? { "image": resolveImageUrl(bundle.image_url) } : {}),
+  }
+
   return (
     <div className="py-8 sm:py-12">
       <SEO
         title={`${bundle.name} | Bundle Deal`}
         description={bundle.description || 'Save gold with this bundle deal from Infinity Boost.'}
         keywords="WoW bundle, WoW boost deal, discount boost, World of Warcraft"
+        canonical={`https://infinityboost.me/bundle/${bundle.id}`}
+        ogImage={bundle.image_url ? resolveImageUrl(bundle.image_url) || undefined : undefined}
+        jsonLd={bundleJsonLd}
       />
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}

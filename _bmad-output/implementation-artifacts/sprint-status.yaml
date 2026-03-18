@@ -163,11 +163,11 @@ development_status:
   9-8-multi-role-user-support: done
 
   # Epic 11: Affiliate Marketing & SEO
-  epic-11: backlog
+  epic-11: in-progress
   11-1-affiliate-tracking-link-generation: done
   11-2-referral-conversion-tracking: done
   11-3-affiliate-referral-dashboard: done
-  11-4-seo-meta-tags-and-structured-data: backlog
+  11-4-seo-meta-tags-and-structured-data: review
   11-5-sitemap-xml-generation: backlog
   11-6-discord-optimized-link-previews: backlog
   epic-11-retrospective: optional

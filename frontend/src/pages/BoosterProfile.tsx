@@ -191,6 +191,24 @@ function BoosterProfile() {
 
   const isNewBooster = booster.total_completed === 0
 
+  const boosterJsonLd: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": booster.discord_username,
+    ...(booster.booster_specialties.length > 0 ? { "knowsAbout": booster.booster_specialties } : {}),
+    ...(booster.average_rating !== null && reviewsResponse && reviewsResponse.total > 0
+      ? {
+          "aggregateRating": {
+            "@type": "AggregateRating",
+            "ratingValue": String(booster.average_rating.toFixed(1)),
+            "reviewCount": String(reviewsResponse.total),
+            "bestRating": "5",
+            "worstRating": "1",
+          },
+        }
+      : {}),
+  }
+
   return (
     <main className="py-8 sm:py-12">
       <SEO
@@ -201,6 +219,8 @@ function BoosterProfile() {
             : `View ${booster.discord_username}'s booster profile, ratings, and reviews on Infinity Boost.`
         }
         keywords={`WoW boost, ${booster.discord_username}, booster profile, reviews`}
+        canonical={`https://infinityboost.me/boosters/${booster.id}`}
+        jsonLd={boosterJsonLd}
       />
       <div className="container mx-auto px-4">
         {/* Breadcrumb */}
