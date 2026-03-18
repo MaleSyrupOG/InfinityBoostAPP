@@ -1285,6 +1285,20 @@ async def create_order(
                 # Reduce order total
                 total_gold -= affiliate_balance_used
 
+    # Handle loyalty balance discount (milestone gold bonuses)
+    loyalty_balance_used = 0
+    if data.use_loyalty_balance and total_gold > 0:
+        # Re-read user with row lock to prevent race conditions
+        user_result = await db.execute(
+            select(User).where(User.id == user.id).with_for_update()
+        )
+        fresh_user = user_result.scalar_one()
+        if fresh_user.loyalty_balance and fresh_user.loyalty_balance > 0:
+            loyalty_balance_used = min(fresh_user.loyalty_balance, total_gold)
+            if loyalty_balance_used > 0:
+                fresh_user.loyalty_balance -= loyalty_balance_used
+                total_gold -= loyalty_balance_used
+
     # Apply loyalty tier discount (after affiliate balance, on remaining amount)
     loyalty_discount_percentage = 0
     loyalty_tier_at_creation = None
@@ -1334,6 +1348,7 @@ async def create_order(
         service_id=data.service_id,
         total_gold=total_gold,
         affiliate_balance_used=affiliate_balance_used,
+        loyalty_balance_used=loyalty_balance_used,
         loyalty_discount_percentage=loyalty_discount_percentage if loyalty_discount_percentage > 0 else None,
         loyalty_tier_at_creation=loyalty_tier_at_creation,
         loyalty_discount_gold=loyalty_discount_gold,
@@ -1380,6 +1395,7 @@ async def create_order(
             "region": data.region.value,
             "total_gold": total_gold,
             **({"affiliate_balance_used": affiliate_balance_used} if affiliate_balance_used > 0 else {}),
+            **({"loyalty_balance_used": loyalty_balance_used} if loyalty_balance_used > 0 else {}),
             **({"loyalty_discount_percentage": loyalty_discount_percentage, "loyalty_tier": loyalty_tier_at_creation, "loyalty_discount_gold": loyalty_discount_gold} if loyalty_discount_gold else {}),
             **({"reorder_from": str(data.reorder_from_id)} if data.reorder_from_id else {}),
         },

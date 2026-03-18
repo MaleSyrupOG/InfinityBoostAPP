@@ -80,6 +80,7 @@ class User(Base):
         default=CustomerLoyaltyTier.BRONZE.value,
         server_default="bronze",
     )
+    loyalty_balance: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
     # Email preferences
     email_order_updates: Mapped[bool] = mapped_column(Boolean, default=True)

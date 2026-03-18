@@ -246,6 +246,7 @@ export interface CreateOrderData {
   referral_code?: string
   use_affiliate_balance?: boolean  // Apply affiliate balance as discount
   affiliate_balance_amount?: number  // Specific amount to use (optional)
+  use_loyalty_balance?: boolean  // Apply milestone loyalty balance as discount
   reorder_from_id?: string  // Original order ID for one-click reorder tracking
 }
 

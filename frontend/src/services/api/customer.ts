@@ -89,6 +89,13 @@ export interface OrderProgress {
   created_at: string
 }
 
+export interface BoosterBadge {
+  key: string
+  name: string
+  icon: string
+  description: string
+}
+
 export interface BoosterProfile {
   id: string
   discord_username: string
@@ -98,6 +105,8 @@ export interface BoosterProfile {
   total_completed: number
   average_rating: number | null
   is_available: boolean
+  badges: BoosterBadge[]
+  trust_score: number | null
 }
 
 export interface BoosterReviewsResponse {
@@ -199,6 +208,7 @@ export const customerApi = {
   getTierProgress: () => api.get<CustomerTierProgress>('/customer/tier'),
   getTierHistory: (page?: number) => api.get<CustomerTierHistoryPage>('/customer/tier/history', { params: { page } }),
   getDiscountPreview: () => api.get<CustomerDiscountPreview>('/customer/discount-preview'),
+  getLoyaltyBalance: () => api.get<{ has_balance: boolean; balance: number }>('/customer/loyalty-balance'),
   getMilestones: () => api.get<CustomerMilestonesResponse>('/customer/milestones'),
 
   // Saved Characters

@@ -283,6 +283,12 @@ class OrderProgressResponse(BaseModel):
     created_at: datetime
 
 
+class BadgeResponse(BaseModel):
+    key: str
+    name: str
+    icon: str
+    description: str
+
 class BoosterProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -294,6 +300,8 @@ class BoosterProfileResponse(BaseModel):
     total_completed: int
     average_rating: float | None
     is_available: bool
+    badges: list[BadgeResponse] = []
+    trust_score: int | None = None
 
     @field_validator('discord_avatar', mode='before')
     @classmethod
@@ -570,6 +578,15 @@ async def get_customer_discount_preview(
         discount_percentage=0,
         color="#CD7F32",
     )
+
+
+@router.get("/loyalty-balance")
+async def get_customer_loyalty_balance(
+    user: User = Depends(get_current_user),
+):
+    """Return the customer's loyalty balance from milestone gold bonuses."""
+    balance = user.loyalty_balance or 0
+    return {"has_balance": balance > 0, "balance": balance}
 
 
 # ==================== MILESTONES ====================
@@ -1350,19 +1367,28 @@ async def get_boosters(
     result = await db.execute(query)
     boosters = result.scalars().all()
 
-    return [
-        BoosterProfileResponse(
-            id=b.id,
-            discord_username=b.discord_username,
-            discord_avatar=b.discord_avatar,
-            booster_bio=b.booster_bio,
-            booster_specialties=b.booster_specialties.split(",") if b.booster_specialties else [],
-            total_completed=b.total_completed,
-            average_rating=b.average_rating,
-            is_available=b.is_available
+    from app.services.badge_service import compute_badges, compute_trust_score
+
+    responses = []
+    for b in boosters:
+        # Lightweight badge computation for list view (no DB query for categories — use total only)
+        badges = compute_badges(b.total_completed, {})
+        trust = compute_trust_score(b.total_completed, b.average_rating, None, None)
+        responses.append(
+            BoosterProfileResponse(
+                id=b.id,
+                discord_username=b.discord_username,
+                discord_avatar=b.discord_avatar,
+                booster_bio=b.booster_bio,
+                booster_specialties=b.booster_specialties.split(",") if b.booster_specialties else [],
+                total_completed=b.total_completed,
+                average_rating=b.average_rating,
+                is_available=b.is_available,
+                badges=[BadgeResponse(**bg) for bg in badges[:3]],
+                trust_score=trust,
+            )
         )
-        for b in boosters
-    ]
+    return responses
 
 
 @router.get("/boosters/{booster_id}", response_model=BoosterProfileResponse)
@@ -1379,6 +1405,16 @@ async def get_booster_profile(
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
 
+    from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
+
+    category_counts = await get_category_counts(db, booster.id)
+    ob_stats = await get_booster_ob_stats(db, booster.id)
+    badges = compute_badges(booster.total_completed, category_counts)
+    trust = compute_trust_score(
+        booster.total_completed, booster.average_rating,
+        ob_stats["avg_response_minutes"], ob_stats["acceptance_rate"],
+    )
+
     return BoosterProfileResponse(
         id=booster.id,
         discord_username=booster.discord_username,
@@ -1387,7 +1423,9 @@ async def get_booster_profile(
         booster_specialties=booster.booster_specialties.split(",") if booster.booster_specialties else [],
         total_completed=booster.total_completed,
         average_rating=booster.average_rating,
-        is_available=booster.is_available
+        is_available=booster.is_available,
+        badges=[BadgeResponse(**bg) for bg in badges],
+        trust_score=trust,
     )
 
 

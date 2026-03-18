@@ -116,14 +116,20 @@ async def apply_milestone_reward(
 ) -> None:
     """Apply the reward for a milestone achievement.
 
-    For bonus_gold: records the reward as applied. The gold amount is tracked
-    on the achievement record for admin-side payout via the existing gold
-    payment infrastructure (mail sender / payout export).
+    For bonus_gold: credits reward_value to User.loyalty_balance.
     For recognition/discount_code: marks as applied with no gold change.
     Uses db.flush() only.
     """
     if achievement.reward_applied:
         return
+
+    if achievement.reward_type == "bonus_gold" and achievement.reward_value:
+        result = await db.execute(
+            select(User).where(User.id == achievement.user_id)
+        )
+        user = result.scalar_one_or_none()
+        if user:
+            user.loyalty_balance = (user.loyalty_balance or 0) + achievement.reward_value
 
     achievement.reward_applied = True
     await db.flush()

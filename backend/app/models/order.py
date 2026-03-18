@@ -195,6 +195,7 @@ class Order(Base):
 
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
+    loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance
 
     # Loyalty discount snapshot (captured at order creation time)
     loyalty_discount_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)

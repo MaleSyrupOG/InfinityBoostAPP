@@ -53,6 +53,7 @@ class OrderCreate(OrderBase):
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
     affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # Specific amount to use
+    use_loyalty_balance: bool = False  # Apply milestone loyalty balance as discount
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
 
     @field_validator('referral_code')

@@ -70,6 +70,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     loyalty_discount_display?: string | null
   } | null>(null)
   const [useAffiliateBalance, setUseAffiliateBalance] = useState(false)
+  const [useLoyaltyBalance, setUseLoyaltyBalance] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [selectedCharacterSnapshot, setSelectedCharacterSnapshot] = useState<SavedCharacter | null>(null)
@@ -92,6 +93,15 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
 
   const affiliateBalance = affiliateBalanceData?.data?.balance || 0
   const hasAffiliateBalance = affiliateBalanceData?.data?.has_balance || false
+
+  const { data: loyaltyBalanceData } = useQuery({
+    queryKey: ['loyalty-balance'],
+    queryFn: () => customerApi.getLoyaltyBalance(),
+    enabled: isAuthenticated && isOpen,
+  })
+
+  const loyaltyBalance = loyaltyBalanceData?.data?.balance || 0
+  const hasLoyaltyBalance = loyaltyBalanceData?.data?.has_balance || false
 
   const { data: discountPreviewData } = useQuery({
     queryKey: ['customer-discount-preview'],
@@ -131,6 +141,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         selected_options: {},
       })
       setUseAffiliateBalance(false)
+      setUseLoyaltyBalance(false)
       setErrors({})
       setApiError(null)
       setSelectedCharacterId(null)
@@ -298,6 +309,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       notes: formData.notes || undefined,
       referral_code: formData.referral_code || undefined,
       use_affiliate_balance: useAffiliateBalance,
+      use_loyalty_balance: useLoyaltyBalance,
       reorder_from_id: reorderData?.reorder_from_id,
     })
   }
@@ -406,8 +418,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   const basePrice = getRegionPrice(service, region)
   const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
   const afterAffiliatePrice = basePrice - discountAmount
-  const loyaltyDiscountGold = loyaltyDiscount > 0 ? Math.floor(afterAffiliatePrice * loyaltyDiscount / 100) : 0
-  const finalPrice = Math.max(0, afterAffiliatePrice - loyaltyDiscountGold)
+  const loyaltyBalanceDiscount = useLoyaltyBalance ? Math.min(loyaltyBalance, afterAffiliatePrice) : 0
+  const afterLoyaltyBalance = afterAffiliatePrice - loyaltyBalanceDiscount
+  const loyaltyDiscountGold = loyaltyDiscount > 0 ? Math.floor(afterLoyaltyBalance * loyaltyDiscount / 100) : 0
+  const finalPrice = Math.max(0, afterLoyaltyBalance - loyaltyDiscountGold)
 
   if (!isOpen) return null
 
@@ -621,7 +635,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 <h3 className="font-bold text-sm sm:text-base">{service.name}</h3>
                 <p className="text-xs sm:text-sm text-gray-400">{service.description}</p>
                 <div className="mt-2">
-                  {(discountAmount > 0 || loyaltyDiscountGold > 0) ? (
+                  {(discountAmount > 0 || loyaltyBalanceDiscount > 0 || loyaltyDiscountGold > 0) ? (
                     <div className="flex items-center gap-2">
                       <span className="text-gray-500 line-through text-sm">{formatGold(basePrice)}g</span>
                       <span className="text-wow-gold text-lg sm:text-xl font-bold">{formatGold(finalPrice)}g</span>
@@ -676,6 +690,12 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                         <span>Affiliate credit:</span>
                         <span>-{formatGold(discountAmount)}g</span>
                       </div>
+                      {loyaltyBalanceDiscount > 0 && (
+                        <div className="flex justify-between text-purple-400">
+                          <span>Milestone balance:</span>
+                          <span>-{formatGold(loyaltyBalanceDiscount)}g</span>
+                        </div>
+                      )}
                       {loyaltyDiscountGold > 0 && (
                         <div className="flex justify-between text-green-400">
                           <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
@@ -691,17 +711,60 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 </div>
               )}
 
-              {/* Loyalty Discount Info (shown when discount exists) */}
-              {loyaltyDiscountGold > 0 && !useAffiliateBalance && (
+              {/* Loyalty Balance (Milestone Bonus Gold) */}
+              {hasLoyaltyBalance && isAuthenticated && (
+                <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-3 sm:p-4 mb-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-purple-400 font-medium text-sm sm:text-base">Use Milestone Balance</span>
+                        <span className="text-xs bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded">
+                          {formatGold(loyaltyBalance)}g available
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Apply your milestone gold bonuses as a discount
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUseLoyaltyBalance(!useLoyaltyBalance)}
+                      role="switch"
+                      aria-checked={useLoyaltyBalance}
+                      aria-label="Toggle milestone balance discount"
+                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
+                        useLoyaltyBalance ? 'bg-purple-500' : 'bg-gray-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none absolute top-1 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
+                          useLoyaltyBalance ? 'translate-x-7' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Price Breakdown (shown when any discount is active and affiliate toggle is off) */}
+              {(loyaltyBalanceDiscount > 0 || loyaltyDiscountGold > 0) && !useAffiliateBalance && (
                 <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 mb-4 text-sm">
                   <div className="flex justify-between text-gray-400">
                     <span>Service price:</span>
                     <span>{formatGold(basePrice)}g</span>
                   </div>
-                  <div className="flex justify-between text-green-400">
-                    <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
-                    <span>-{formatGold(loyaltyDiscountGold)}g</span>
-                  </div>
+                  {loyaltyBalanceDiscount > 0 && (
+                    <div className="flex justify-between text-purple-400">
+                      <span>Milestone balance:</span>
+                      <span>-{formatGold(loyaltyBalanceDiscount)}g</span>
+                    </div>
+                  )}
+                  {loyaltyDiscountGold > 0 && (
+                    <div className="flex justify-between text-green-400">
+                      <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+                      <span>-{formatGold(loyaltyDiscountGold)}g</span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-bold text-wow-gold mt-1">
                     <span>You pay:</span>
                     <span>{formatGold(finalPrice)}g</span>
