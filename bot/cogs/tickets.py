@@ -1359,6 +1359,11 @@ class BoosterCog(commands.Cog):
 
         result = await self.api.toggle_booster_availability(str(interaction.user.id))
 
+        # Record manual override so auto-presence doesn't immediately undo this
+        presence_cog = self.bot.get_cog("PresenceCog")
+        if presence_cog:
+            presence_cog.record_manual_toggle(str(interaction.user.id))
+
         if not result:
             await interaction.followup.send(
                 "❌ Could not toggle availability. Make sure you have the booster role in the system.",

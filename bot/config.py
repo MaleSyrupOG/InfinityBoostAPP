@@ -44,6 +44,8 @@ class Config:
     # Settings
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))
     PAYMENT_DEADLINE_HOURS = int(os.getenv("PAYMENT_DEADLINE_HOURS", "24"))
+    PRESENCE_GRACE_MINUTES = int(os.getenv("PRESENCE_GRACE_MINUTES", "5"))
+    PRESENCE_MANUAL_OVERRIDE_MINUTES = int(os.getenv("PRESENCE_MANUAL_OVERRIDE_MINUTES", "60"))
 
     @classmethod
     def validate(cls) -> None:

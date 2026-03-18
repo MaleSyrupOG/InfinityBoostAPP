@@ -1089,6 +1089,34 @@ async def toggle_booster_availability(
     }
 
 
+@router.put("/boosters/{discord_id}/availability")
+async def set_booster_availability(
+    discord_id: str,
+    available: bool = Query(...),
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """Set booster availability to a specific value (for auto-presence sync)."""
+    result = await db.execute(
+        select(User).where(User.discord_id == discord_id)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if not (has_role(user, "booster") or has_role(user, "admin")):
+        raise HTTPException(status_code=403, detail="User is not a booster or admin")
+
+    if user.is_available == available:
+        return {"success": True, "discord_id": discord_id, "is_available": available, "changed": False}
+
+    user.is_available = available
+    await db.commit()
+
+    return {"success": True, "discord_id": discord_id, "is_available": available, "changed": True}
+
+
 @router.get("/boosters/{discord_id}")
 async def get_booster_info(
     discord_id: str,

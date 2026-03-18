@@ -22,6 +22,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 intents.guilds = True
+intents.presences = True
 
 
 class WoWBoostBot(commands.Bot):
@@ -53,7 +54,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports"]
+        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
