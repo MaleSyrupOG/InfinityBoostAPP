@@ -93,34 +93,68 @@ class ConnectionManager:
                 dead_connections.add(connection)
         self.broadcast_connections -= dead_connections
 
-    async def notify_order_update(self, order_data: dict, customer_id: str, booster_id: str | None = None):
-        """Notify relevant users about order update."""
+    async def _resolve_discord_id(self, user_id: str | None) -> str | None:
+        """Resolve a user identifier to discord_id for WebSocket delivery.
+
+        Accepts either a discord_id (numeric string) or an internal UUID.
+        If the ID looks like a UUID, queries the DB for the discord_id.
+        Returns None if the user cannot be resolved.
+        """
+        if not user_id:
+            return None
+        # discord_ids are numeric strings (snowflakes), UUIDs contain hyphens
+        if "-" not in user_id and user_id.isdigit():
+            return user_id  # Already a discord_id
+        # Looks like a UUID — resolve from DB
+        try:
+            from app.database import async_session
+            from app.models.user import User
+            from sqlalchemy import select
+            async with async_session() as session:
+                result = await session.execute(
+                    select(User.discord_id).where(User.id == user_id)
+                )
+                discord_id = result.scalar_one_or_none()
+                return discord_id
+        except Exception:
+            return None
+
+    async def notify_order_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
+        """Notify relevant users about order update.
+
+        Accepts both discord_id and internal UUID for customer_id/booster_id.
+        UUIDs are automatically resolved to discord_ids for personal delivery.
+        """
         message = {
             "type": "order_update",
             "data": order_data
         }
 
-        # Notify customer
-        await self.send_personal(message, customer_id)
+        # Resolve IDs and notify customer
+        resolved_customer = await self._resolve_discord_id(customer_id)
+        if resolved_customer:
+            await self.send_personal(message, resolved_customer)
 
         # Notify booster if assigned
-        if booster_id:
-            await self.send_personal(message, booster_id)
+        resolved_booster = await self._resolve_discord_id(booster_id)
+        if resolved_booster:
+            await self.send_personal(message, resolved_booster)
 
         # Broadcast to admins
         await self.broadcast(message)
 
-    async def notify_step_update(self, order_data: dict, customer_id: str, booster_id: str | None = None):
+    async def notify_step_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
         """Notify relevant users about boost step progress update."""
         message = {
             "type": "step_update",
             "data": order_data
         }
-        # Notify customer
-        await self.send_personal(message, customer_id)
-        # Notify booster if assigned
-        if booster_id:
-            await self.send_personal(message, booster_id)
+        resolved_customer = await self._resolve_discord_id(customer_id)
+        if resolved_customer:
+            await self.send_personal(message, resolved_customer)
+        resolved_booster = await self._resolve_discord_id(booster_id)
+        if resolved_booster:
+            await self.send_personal(message, resolved_booster)
         # Broadcast to admins
         await self.broadcast(message)
 

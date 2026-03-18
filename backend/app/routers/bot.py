@@ -577,18 +577,10 @@ async def update_bot_order(
 
     await db.commit()
 
-    # Broadcast order update to web clients (use discord_id for personal delivery)
+    # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
     try:
         order_data = {"id": str(order.id), "order_number": order.order_number, "status": order.status.value}
-        cust_did = None
-        boost_did = None
-        if order.customer_id:
-            u = (await db.execute(select(User.discord_id).where(User.id == order.customer_id))).scalar_one_or_none()
-            cust_did = u
-        if order.booster_id:
-            u = (await db.execute(select(User.discord_id).where(User.id == order.booster_id))).scalar_one_or_none()
-            boost_did = u
-        await manager.notify_order_update(order_data, cust_did, boost_did)
+        await manager.notify_order_update(order_data, str(order.customer_id) if order.customer_id else None, str(order.booster_id) if order.booster_id else None)
     except Exception:
         pass
 
@@ -1275,14 +1267,11 @@ async def bot_start_roll(
     await db.commit()
     await db.refresh(order)
 
-    # Broadcast rolling status to web clients (use discord_id for personal delivery)
+    # Broadcast rolling status to web clients (manager auto-resolves UUID → discord_id)
     try:
-        cust_did = None
-        if order.customer_id:
-            cust_did = (await db.execute(select(User.discord_id).where(User.id == order.customer_id))).scalar_one_or_none()
         await manager.notify_order_update(
             {"id": str(order.id), "order_number": order.order_number, "status": "rolling"},
-            cust_did, None,
+            str(order.customer_id) if order.customer_id else None, None,
         )
     except Exception:
         pass
@@ -1508,15 +1497,12 @@ async def bot_end_roll(
             "roll_value": roll.roll_value
         })
 
-    # Broadcast assignment to web clients (use discord_id for personal delivery)
+    # Broadcast assignment to web clients (manager auto-resolves UUID → discord_id)
     try:
-        cust_did = None
-        if order.customer_id:
-            cust_did = (await db.execute(select(User.discord_id).where(User.id == order.customer_id))).scalar_one_or_none()
         await manager.notify_order_update(
             {"id": str(order.id), "order_number": order.order_number, "status": order.status.value},
-            cust_did,
-            winner.discord_id,
+            str(order.customer_id) if order.customer_id else None,
+            str(order.booster_id) if order.booster_id else None,
         )
     except Exception:
         pass
