@@ -290,6 +290,18 @@ class BadgeResponse(BaseModel):
     icon: str
     description: str
 
+class TrustBreakdownFactor(BaseModel):
+    score: int
+    weight: int
+    label: str
+
+class TrustBreakdownResponse(BaseModel):
+    completions: TrustBreakdownFactor
+    rating: TrustBreakdownFactor
+    response_time: TrustBreakdownFactor
+    acceptance_rate: TrustBreakdownFactor
+    account_age: TrustBreakdownFactor
+
 class BoosterProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -303,6 +315,7 @@ class BoosterProfileResponse(BaseModel):
     is_available: bool
     badges: list[BadgeResponse] = []
     trust_score: int | None = None
+    trust_breakdown: TrustBreakdownResponse | None = None
 
     @field_validator('discord_avatar', mode='before')
     @classmethod
@@ -1406,9 +1419,13 @@ async def get_booster_profile(
     category_counts = await get_category_counts(db, booster.id)
     ob_stats = await get_booster_ob_stats(db, booster.id)
     badges = compute_badges(booster.total_completed, category_counts)
-    trust = compute_trust_score(
+
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    account_age_days = (now_naive - booster.created_at).days if booster.created_at else 0
+    trust_result = compute_trust_score(
         booster.total_completed, booster.average_rating,
         ob_stats["avg_response_minutes"], ob_stats["acceptance_rate"],
+        account_age_days,
     )
 
     return BoosterProfileResponse(
@@ -1421,7 +1438,8 @@ async def get_booster_profile(
         average_rating=booster.average_rating,
         is_available=booster.is_available,
         badges=[BadgeResponse(**bg) for bg in badges],
-        trust_score=trust,
+        trust_score=trust_result["total"] if trust_result else None,
+        trust_breakdown=trust_result["breakdown"] if trust_result else None,
     )
 
 

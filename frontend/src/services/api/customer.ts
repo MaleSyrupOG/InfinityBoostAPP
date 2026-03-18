@@ -96,6 +96,20 @@ export interface BoosterBadge {
   description: string
 }
 
+export interface TrustBreakdownFactor {
+  score: number
+  weight: number
+  label: string
+}
+
+export interface TrustBreakdown {
+  completions: TrustBreakdownFactor
+  rating: TrustBreakdownFactor
+  response_time: TrustBreakdownFactor
+  acceptance_rate: TrustBreakdownFactor
+  account_age: TrustBreakdownFactor
+}
+
 export interface BoosterProfile {
   id: string
   discord_username: string
@@ -107,6 +121,7 @@ export interface BoosterProfile {
   is_available: boolean
   badges: BoosterBadge[]
   trust_score: number | null
+  trust_breakdown: TrustBreakdown | null
 }
 
 export interface BoosterReviewsResponse {

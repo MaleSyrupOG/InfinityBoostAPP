@@ -59,36 +59,45 @@ def compute_trust_score(
     average_rating: float | None,
     avg_response_minutes: float | None,
     acceptance_rate: float | None,
-) -> int | None:
-    """Compute trust score (0-100) from booster metrics.
+    account_age_days: int = 0,
+) -> dict | None:
+    """Compute trust score (0-100) with per-factor breakdown.
 
     Returns None for boosters with < 5 completions (too little data).
+    Returns dict with 'total' score and 'breakdown' per factor.
     """
     if total_completed < 5:
         return None
 
-    # Completion score: ramps up to 100 at 100 completions
-    completion_score = min(total_completed / 100.0, 1.0) * 100
-
-    # Rating score: 0-5 → 0-100
-    rating_score = (average_rating / 5.0) * 100 if average_rating is not None else 50.0
-
-    # Response time score: lower is better, 0 min = 100, 120+ min = 0
+    # Per-factor scores (each 0-100)
+    completion_score = round(min(total_completed / 100.0, 1.0) * 100)
+    rating_score = round((average_rating / 5.0) * 100) if average_rating is not None else 50
     if avg_response_minutes is not None:
-        response_score = max(0.0, 100.0 - (avg_response_minutes / 1.2))
+        response_score = round(max(0.0, 100.0 - (avg_response_minutes / 1.2)))
     else:
-        response_score = 50.0
+        response_score = 50
+    acceptance_score = round(acceptance_rate * 100) if acceptance_rate is not None else 50
+    age_score = round(min(account_age_days / 180.0, 1.0) * 100)
 
-    # Acceptance rate: 0.0-1.0 → 0-100
-    acceptance_score = (acceptance_rate * 100) if acceptance_rate is not None else 50.0
-
-    score = (
-        completion_score * 0.30
-        + rating_score * 0.30
+    # Weighted total
+    total = (
+        completion_score * 0.25
+        + rating_score * 0.25
         + response_score * 0.20
         + acceptance_score * 0.20
+        + age_score * 0.10
     )
-    return max(0, min(100, round(score)))
+
+    return {
+        "total": max(0, min(100, round(total))),
+        "breakdown": {
+            "completions": {"score": completion_score, "weight": 25, "label": "Completions"},
+            "rating": {"score": rating_score, "weight": 25, "label": "Rating"},
+            "response_time": {"score": response_score, "weight": 20, "label": "Response Time"},
+            "acceptance_rate": {"score": acceptance_score, "weight": 20, "label": "Acceptance Rate"},
+            "account_age": {"score": age_score, "weight": 10, "label": "Account Age"},
+        },
+    }
 
 
 async def get_category_counts(db: AsyncSession, booster_id) -> dict[str, int]:

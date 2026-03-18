@@ -5,6 +5,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
 import BoosterBadge from '../components/BoosterBadge'
+import TrustScoreBreakdown from '../components/TrustScoreBreakdown'
 
 interface ReviewCardProps {
   review: Review
@@ -342,15 +343,11 @@ function BoosterProfile() {
               {booster.trust_score !== null && (
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-gray-400">Trust Score</span>
-                  <span className={`text-lg font-bold px-3 py-1 rounded-full ${
-                    booster.trust_score >= 80 ? 'bg-green-500/20 text-green-400' :
-                    booster.trust_score >= 60 ? 'bg-yellow-500/20 text-yellow-400' :
-                    booster.trust_score >= 40 ? 'bg-orange-500/20 text-orange-400' :
-                    'bg-red-500/20 text-red-400'
-                  }`}>
-                    {booster.trust_score}
-                  </span>
+                  <TrustScoreBreakdown score={booster.trust_score} breakdown={booster.trust_breakdown} />
                 </div>
+              )}
+              {booster.trust_score === null && booster.total_completed < 5 && (
+                <span className="text-sm text-gray-500 italic">New Booster — score builds after 5 completions</span>
               )}
             </div>
             {booster.badges?.length > 0 && (
