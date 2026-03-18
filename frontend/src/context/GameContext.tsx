@@ -24,16 +24,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return localStorage.getItem('selectedGameId')
   })
 
-  const { data, isLoading } = useQuery({
+  const { data: gamesResponse, isLoading } = useQuery({
     queryKey: ['games'],
-    queryFn: async () => {
-      const res = await gamesApi.list()
-      return res.data as Game[]
-    },
+    queryFn: () => gamesApi.list(),
     staleTime: 60 * 60 * 1000, // 1 hour
   })
 
-  const games = data ?? []
+  const games: Game[] = gamesResponse?.data ?? []
 
   // Auto-select first game if none selected or if stored ID is stale
   useEffect(() => {
