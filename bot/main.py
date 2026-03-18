@@ -44,10 +44,13 @@ class WoWBoostBot(commands.Bot):
         # Register global tree error handler (responds to every interaction)
         setup_error_handler(self)
 
-        # Register DynamicItem for invitation buttons and payout confirm buttons
+        # Register DynamicItem for persistent buttons (survive bot restarts)
         from cogs.recruitment import InvitationButton
+        from cogs.applications import AppReviewButton, AdvAppReviewButton
         self.add_dynamic_items(InvitationButton)
         self.add_dynamic_items(PayoutConfirmButton)
+        self.add_dynamic_items(AppReviewButton)
+        self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
         cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports"]

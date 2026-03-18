@@ -270,41 +270,51 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             logger.error("[Applications] Error posting to channel: %s", e)
 
 
-class ApplicationReviewView(ui.View):
-    """View with Approve/Reject buttons for application review."""
+class AppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
+                      template=r"app:review:(?P<action>approve|deny):(?P<app_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"):
+    """Persistent approve/deny button for booster applications. Survives bot restarts."""
 
-    def __init__(self, application_id: str, api: APIClient):
-        super().__init__(timeout=None)
+    def __init__(self, action: str, application_id: str):
+        style = discord.ButtonStyle.success if action == "approve" else discord.ButtonStyle.danger
+        label = "Approve" if action == "approve" else "Reject"
+        super().__init__(discord.ui.Button(
+            label=label,
+            style=style,
+            custom_id=f"app:review:{action}:{application_id}",
+        ))
+        self.action = action
         self.application_id = application_id
-        self.api = api
 
-    @ui.button(label="Approve", style=discord.ButtonStyle.success, custom_id="app_approve")
-    async def approve_button(self, interaction: discord.Interaction, button: ui.Button):
-        # Check admin permission
-        if not interaction.user.guild_permissions.administrator:
-            if Config.ADMIN_ROLE_ID:
-                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-                if not has_admin:
-                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
-                    return
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: __import__('re').Match):
+        return cls(action=match.group("action"), application_id=match.group("app_id"))
 
-        # Show notes modal
-        modal = ReviewNotesModal(self.application_id, self.api, approved=True)
+    async def callback(self, interaction: discord.Interaction):
+        # Check admin permission — deny by default if neither condition met
+        is_admin = interaction.user.guild_permissions.administrator
+        if not is_admin and Config.ADMIN_ROLE_ID:
+            is_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
+        if not is_admin:
+            await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+            return
+
+        cog = interaction.client.get_cog("ApplicationsCog")
+        if not cog:
+            await interaction.response.send_message("Application system unavailable. Try again later.", ephemeral=True)
+            return
+
+        approved = self.action == "approve"
+        modal = ReviewNotesModal(self.application_id, cog.api, approved=approved)
         await interaction.response.send_modal(modal)
 
-    @ui.button(label="Reject", style=discord.ButtonStyle.danger, custom_id="app_reject")
-    async def reject_button(self, interaction: discord.Interaction, button: ui.Button):
-        # Check admin permission
-        if not interaction.user.guild_permissions.administrator:
-            if Config.ADMIN_ROLE_ID:
-                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-                if not has_admin:
-                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
-                    return
 
-        # Show notes modal
-        modal = ReviewNotesModal(self.application_id, self.api, approved=False)
-        await interaction.response.send_modal(modal)
+class ApplicationReviewView(ui.View):
+    """Wrapper view for booster application review DynamicItem buttons."""
+
+    def __init__(self, application_id: str, **_kwargs):
+        super().__init__(timeout=None)
+        self.add_item(AppReviewButton("approve", application_id))
+        self.add_item(AppReviewButton("deny", application_id))
 
 
 class ReviewNotesModal(ui.Modal, title="Review Application"):
@@ -845,37 +855,50 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
             logger.error("[AdvertiserApplications] Error posting to channel: %s", e)
 
 
-class AdvertiserApplicationReviewView(ui.View):
-    """View with Approve/Reject buttons for advertiser application review."""
+class AdvAppReviewButton(discord.ui.DynamicItem[discord.ui.Button],
+                         template=r"advapp:review:(?P<action>approve|deny):(?P<app_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"):
+    """Persistent approve/deny button for advertiser applications. Survives bot restarts."""
 
-    def __init__(self, application_id: str, api: AdvertiserAPIClient):
-        super().__init__(timeout=None)
+    def __init__(self, action: str, application_id: str):
+        style = discord.ButtonStyle.success if action == "approve" else discord.ButtonStyle.danger
+        label = "Approve" if action == "approve" else "Reject"
+        super().__init__(discord.ui.Button(
+            label=label,
+            style=style,
+            custom_id=f"advapp:review:{action}:{application_id}",
+        ))
+        self.action = action
         self.application_id = application_id
-        self.api = api
 
-    @ui.button(label="Approve", style=discord.ButtonStyle.success, custom_id="adv_app_approve")
-    async def approve_button(self, interaction: discord.Interaction, button: ui.Button):
-        if not interaction.user.guild_permissions.administrator:
-            if Config.ADMIN_ROLE_ID:
-                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-                if not has_admin:
-                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
-                    return
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: __import__('re').Match):
+        return cls(action=match.group("action"), application_id=match.group("app_id"))
 
-        modal = AdvertiserReviewNotesModal(self.application_id, self.api, approved=True)
+    async def callback(self, interaction: discord.Interaction):
+        is_admin = interaction.user.guild_permissions.administrator
+        if not is_admin and Config.ADMIN_ROLE_ID:
+            is_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
+        if not is_admin:
+            await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
+            return
+
+        cog = interaction.client.get_cog("AdvertiserApplicationsCog")
+        if not cog:
+            await interaction.response.send_message("Application system unavailable. Try again later.", ephemeral=True)
+            return
+
+        approved = self.action == "approve"
+        modal = AdvertiserReviewNotesModal(self.application_id, cog.api, approved=approved)
         await interaction.response.send_modal(modal)
 
-    @ui.button(label="Reject", style=discord.ButtonStyle.danger, custom_id="adv_app_reject")
-    async def reject_button(self, interaction: discord.Interaction, button: ui.Button):
-        if not interaction.user.guild_permissions.administrator:
-            if Config.ADMIN_ROLE_ID:
-                has_admin = any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles)
-                if not has_admin:
-                    await interaction.response.send_message("You don't have permission to review applications.", ephemeral=True)
-                    return
 
-        modal = AdvertiserReviewNotesModal(self.application_id, self.api, approved=False)
-        await interaction.response.send_modal(modal)
+class AdvertiserApplicationReviewView(ui.View):
+    """Wrapper view for advertiser application review DynamicItem buttons."""
+
+    def __init__(self, application_id: str, **_kwargs):
+        super().__init__(timeout=None)
+        self.add_item(AdvAppReviewButton("approve", application_id))
+        self.add_item(AdvAppReviewButton("deny", application_id))
 
 
 class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"):
