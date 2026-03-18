@@ -151,7 +151,7 @@ development_status:
   epic-10: in-progress
   10-1-discord-oauth-authentication: done
   10-2-slash-commands-for-platform-operations: done
-  10-3-discord-ticket-channels-for-payment-coordination: backlog
+  10-3-discord-ticket-channels-for-payment-coordination: in-progress
   10-4-dm-notifications-for-status-changes: backlog
   10-5-persistent-dm-buttons-for-multi-booster-workflows: backlog
   10-6-background-tasks-for-sla-monitoring-and-cleanup: backlog

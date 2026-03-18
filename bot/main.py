@@ -5,6 +5,7 @@ import logging
 import os
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from aiohttp import web
 from config import Config
 from api_client import BackendAPIClient
@@ -43,9 +44,10 @@ class WoWBoostBot(commands.Bot):
         # Register global tree error handler (responds to every interaction)
         setup_error_handler(self)
 
-        # Register DynamicItem for invitation buttons (must be before cog load)
+        # Register DynamicItem for invitation buttons and payout confirm buttons
         from cogs.recruitment import InvitationButton
         self.add_dynamic_items(InvitationButton)
+        self.add_dynamic_items(PayoutConfirmButton)
 
         # Load cogs
         cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports"]
@@ -74,6 +76,37 @@ class WoWBoostBot(commands.Bot):
                 name="for /services"
             )
         )
+        # Cleanup archived order tickets older than 24h (survives bot restarts)
+        asyncio.create_task(self._cleanup_archived_tickets())
+
+    async def _cleanup_archived_tickets(self):
+        """Scan for read-only order tickets older than 24h and delete them."""
+        await asyncio.sleep(10)  # Wait for caches to populate
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        for guild in self.guilds:
+            if Config.TICKET_CATEGORY_ID:
+                category = guild.get_channel(Config.TICKET_CATEGORY_ID)
+                if not category:
+                    continue
+                for channel in category.text_channels:
+                    if not channel.name.startswith("order-"):
+                        continue
+                    # Check if channel is archived (all overwrites have send_messages=False)
+                    is_archived = all(
+                        ov.send_messages is False
+                        for target, ov in channel.overwrites.items()
+                        if isinstance(target, (discord.Member, discord.Role)) and target != guild.default_role
+                    )
+                    if not is_archived:
+                        continue
+                    # Check last message time
+                    try:
+                        last_msg = [msg async for msg in channel.history(limit=1)]
+                        if last_msg and last_msg[0].created_at < cutoff:
+                            await channel.delete(reason="Archived order ticket — 24h cleanup")
+                            logger.info("[Ticket] Cleaned up archived ticket %s", channel.name)
+                    except (discord.Forbidden, discord.HTTPException) as e:
+                        logger.warning("[Ticket] Cannot cleanup %s: %s", channel.name, e)
 
     async def close(self):
         if self.api_client is not None:
@@ -146,6 +179,75 @@ class FeedbackView(discord.ui.View):
         ))
 
 
+# Payout confirmation button for order tickets (DynamicItem survives restarts)
+class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
+                          template=r"payout:confirm:(?P<payment_code>[A-Z0-9\-]+):(?P<uid>\d+)"):
+    """Persistent button for boosters to confirm payout receipt in ticket channels."""
+
+    def __init__(self, payment_code: str, booster_discord_id: str = "0"):
+        super().__init__(discord.ui.Button(
+            label="Confirm Payment Received",
+            style=discord.ButtonStyle.success,
+            emoji="✅",
+            custom_id=f"payout:confirm:{payment_code}:{booster_discord_id}",
+        ))
+        self.payment_code = payment_code
+        self.booster_discord_id = booster_discord_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: __import__('re').Match):
+        return cls(payment_code=match.group("payment_code"), booster_discord_id=match.group("uid"))
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        discord_id = str(interaction.user.id)
+
+        # Client-side auth: only the target booster can confirm
+        if discord_id != self.booster_discord_id:
+            await interaction.followup.send("This confirmation button is not for you.", ephemeral=True)
+            return
+
+        try:
+            async with bot.api_client.session.post(
+                "/booster-payments/bot/confirm",
+                params={"discord_id": discord_id, "payment_code": self.payment_code},
+            ) as resp:
+                if resp.status == 200:
+                    result = await resp.json()
+                    amount = result.get("amount", 0)
+
+                    # Post confirmation embed in ticket
+                    confirmed_embed = discord.Embed(
+                        title="✅ Payout Confirmed",
+                        description=f"<@{discord_id}> confirmed receipt of **{amount:,}g** (code: `{self.payment_code}`).",
+                        color=discord.Color.green(),
+                    )
+                    await interaction.channel.send(embed=confirmed_embed)
+
+                    # Disable the button
+                    self.item.disabled = True
+                    self.item.label = "Payment Confirmed"
+                    self.item.emoji = None
+                    await interaction.message.edit(view=self.item.view)
+
+                    await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
+                    logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
+                else:
+                    error_data = await resp.json()
+                    error_msg = error_data.get("detail", "Unknown error")
+                    await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)
+        except Exception as e:
+            logger.error("[Payout] Confirm button error: %s", e, exc_info=True)
+            await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
+
+
+class PayoutConfirmView(discord.ui.View):
+    """Wrapper view to attach the DynamicItem PayoutConfirmButton."""
+    def __init__(self, payment_code: str, booster_discord_id: str = "0"):
+        super().__init__(timeout=None)
+        self.add_item(PayoutConfirmButton(payment_code, booster_discord_id))
+
+
 # Webhook server for backend notifications
 async def handle_order_complete(request):
     """Handle order completion webhook from backend."""
@@ -197,32 +299,33 @@ async def handle_order_complete(request):
             except discord.HTTPException as e:
                 logger.error("[Webhook] Failed to DM customer: %s", e)
 
-        # Delete ticket channel after 60 seconds
+        # Transition ticket to payout phase: remove customer, keep channel for booster + admin
         if discord_channel_id:
             for guild in bot.guilds:
                 channel = guild.get_channel(int(discord_channel_id))
                 if channel:
                     try:
-                        # Send completion message to the ticket
-                        complete_embed = discord.Embed(
-                            title="✅ Order Completed",
-                            description=f"Order **{order_number}** has been marked as completed.\n\nThis ticket will be deleted in 60 seconds.",
+                        # Remove customer access (payout details are admin + booster only)
+                        if customer_discord_id and _validate_discord_id(customer_discord_id):
+                            member = guild.get_member(int(customer_discord_id))
+                            if member:
+                                await channel.set_permissions(member, overwrite=None, reason="Order completed — customer access removed for payout phase")
+                                logger.info("[Webhook] Removed customer %s from ticket %s", customer_discord_id, order_number)
+
+                        # Post phase transition embed
+                        phase_embed = discord.Embed(
+                            title="✅ Order Completed — Payout Phase",
+                            description=(
+                                f"Order **{order_number}** has been completed.\n\n"
+                                "Customer access has been removed. This ticket will remain open "
+                                "for payout coordination between admin and booster(s).\n\n"
+                                "The ticket will be archived once all payouts are confirmed."
+                            ),
                             color=discord.Color.green()
                         )
-                        await channel.send(embed=complete_embed)
-
-                        # Schedule channel deletion
-                        async def delete_channel():
-                            await asyncio.sleep(60)
-                            try:
-                                await channel.delete(reason=f"Order {order_number} completed")
-                                logger.info("[Webhook] Deleted ticket channel for %s", order_number)
-                            except (discord.NotFound, discord.Forbidden) as e:
-                                logger.warning("[Webhook] Failed to delete channel: %s", e)
-
-                        asyncio.create_task(delete_channel())
+                        await channel.send(embed=phase_embed)
                     except discord.HTTPException as e:
-                        logger.error("[Webhook] Error handling ticket channel: %s", e)
+                        logger.error("[Webhook] Error transitioning ticket to payout phase: %s", e)
                     break
 
         return web.json_response({"success": True})
@@ -1519,7 +1622,7 @@ async def handle_dispute_resolved(request):
 
 
 async def handle_payment_initiated(request):
-    """Handle payment initiation webhook from backend - sends DM to booster with payout details and verification code."""
+    """Handle payment initiation webhook from backend - posts in ticket + sends DM to booster."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
         if not _verify_api_key(api_key):
@@ -1541,26 +1644,54 @@ async def handle_payment_initiated(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
+        # Build payout embed (shared between DM and ticket)
+        embed = discord.Embed(
+            title="💰 Payout Initiated",
+            description="An admin has initiated a gold payout.",
+            color=0xFFD700,
+        )
+        embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+        embed.add_field(name="Verification Code", value=f"`{payment_code}`", inline=True)
+        if order_numbers:
+            orders_display = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
+            embed.add_field(name="Orders", value=orders_display, inline=False)
+        embed.add_field(name="Admin", value=admin_name, inline=True)
+
+        # Post in order ticket channel(s) with confirm button
+        for order_num in order_numbers:
+            for guild in bot.guilds:
+                channel = discord.utils.get(
+                    guild.text_channels,
+                    name=f"order-{order_num.lower()}",
+                )
+                if channel:
+                    try:
+                        ticket_embed = embed.copy()
+                        ticket_embed.add_field(
+                            name="Confirm Receipt",
+                            value=f"<@{booster_discord_id}> — Click the button below or use `/confirm-payout {payment_code}` after receiving gold.",
+                            inline=False,
+                        )
+                        view = PayoutConfirmView(payment_code, booster_discord_id)
+                        await channel.send(embed=ticket_embed, view=view)
+                        logger.info("[Webhook] Posted payout info in ticket %s", order_num)
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
+                    break
+            else:
+                logger.warning("[Webhook] No ticket channel found for order %s", order_num)
+
+        # Also send DM to booster
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
             if booster:
-                embed = discord.Embed(
-                    title="Payout Initiated",
-                    description="An admin has initiated a gold payout for you.",
-                    color=0xFFD700,
-                )
-                embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
-                embed.add_field(name="Verification Code", value=f"`{payment_code}`", inline=True)
-                if order_numbers:
-                    orders_display = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
-                    embed.add_field(name="Orders", value=orders_display, inline=False)
-                embed.add_field(name="Admin", value=admin_name, inline=True)
-                embed.add_field(
+                dm_embed = embed.copy()
+                dm_embed.add_field(
                     name="Confirm Receipt",
                     value="Confirm receipt via `/confirm-payout` in Discord or on your Earnings page at infinityboost.me",
                     inline=False,
                 )
-                await booster.send(embed=embed)
+                await booster.send(embed=dm_embed)
                 logger.info("[Webhook] Sent payment initiated DM to booster %s", booster_discord_id)
         except discord.Forbidden:
             logger.warning("[Webhook] Cannot DM booster %s - DMs disabled", booster_discord_id)
@@ -1575,7 +1706,7 @@ async def handle_payment_initiated(request):
 
 
 async def handle_payment_confirmed(request):
-    """Handle payment confirmation webhook from backend - notifies booster of confirmed payment."""
+    """Handle payment confirmation webhook from backend - updates ticket + notifies booster."""
     try:
         api_key = request.headers.get("X-Bot-Key", "")
         if not _verify_api_key(api_key):
@@ -1586,6 +1717,7 @@ async def handle_payment_confirmed(request):
         amount = data.get("amount", 0)
         order_numbers = data.get("order_numbers", [])
         payment_code = data.get("payment_code")
+        all_payouts_complete = data.get("all_payouts_complete", False)
 
         logger.info("[Webhook] Payment confirmed: %s - %sg for booster %s", payment_code, amount, booster_discord_id)
 
@@ -1596,13 +1728,58 @@ async def handle_payment_confirmed(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
+        # Update order ticket(s) with confirmation embed
+        for order_num in order_numbers:
+            for guild in bot.guilds:
+                channel = discord.utils.get(
+                    guild.text_channels,
+                    name=f"order-{order_num.lower()}",
+                )
+                if channel:
+                    try:
+                        confirmed_embed = discord.Embed(
+                            title="✅ Payout Confirmed",
+                            description=f"<@{booster_discord_id}> confirmed receipt of **{amount:,}g** (code: `{payment_code}`).",
+                            color=discord.Color.green(),
+                        )
+                        await channel.send(embed=confirmed_embed)
+
+                        # If all payouts for this order are complete, archive the ticket
+                        if all_payouts_complete:
+                            archive_embed = discord.Embed(
+                                title="🔒 Ticket Archived — All Payouts Complete",
+                                description=(
+                                    f"All payouts for order **{order_num}** have been confirmed.\n"
+                                    "This channel is now read-only and will be cleaned up automatically."
+                                ),
+                                color=discord.Color.dark_grey(),
+                            )
+                            await channel.send(embed=archive_embed)
+
+                            # Set channel to read-only (continue on per-target failures)
+                            overwrites = channel.overwrites
+                            for target, perms in overwrites.items():
+                                if isinstance(target, (discord.Member, discord.Role)):
+                                    perms.send_messages = False
+                                    try:
+                                        await channel.set_permissions(target, overwrite=perms)
+                                    except discord.Forbidden:
+                                        logger.warning("[Ticket] Cannot set permissions for %s on %s", target, order_num)
+
+                        logger.info("[Webhook] Updated ticket %s with payment confirmation", order_num)
+                    except discord.HTTPException as e:
+                        logger.error("[Webhook] Failed to update ticket %s: %s", order_num, e)
+                    break
+            else:
+                logger.warning("[Webhook] No ticket channel found for order %s (confirmation)", order_num)
+
         # Send DM to booster
         try:
             booster = await bot.fetch_user(int(booster_discord_id))
             if booster:
                 embed = discord.Embed(
                     title="✅ Payment Confirmed!",
-                    description=f"Your payment has been verified and recorded.",
+                    description="Your payment has been verified and recorded.",
                     color=discord.Color.green()
                 )
                 embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
