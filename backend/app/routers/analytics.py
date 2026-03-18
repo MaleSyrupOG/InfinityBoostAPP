@@ -20,6 +20,16 @@ async def get_analytics_summary(
     return await analytics_service.get_dashboard_summary(db)
 
 
+@router.get("/orders")
+async def get_order_volume(
+    days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS)
+):
+    """Get order volume, completion rate, and cancellation rate analytics."""
+    return await analytics_service.get_order_volume_analytics(db, days)
+
+
 @router.get("/revenue")
 async def get_revenue_analytics(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),

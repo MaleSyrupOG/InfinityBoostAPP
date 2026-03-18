@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
 import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
+import { OrderVolumeChart } from '../../../components/admin/charts/OrderVolumeChart'
 import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
 import { PeakHoursHeatmap } from '../../../components/admin/charts/PeakHoursHeatmap'
 
@@ -70,6 +71,12 @@ export default function AnalyticsTab() {
   const { user, isAuthenticated } = useAuth()
   const [analyticsDays, setAnalyticsDays] = useState(30)
 
+  const { data: orderVolumeData, isLoading: volumeLoading, isError: volumeError } = useQuery({
+    queryKey: ['analytics-orders', analyticsDays],
+    queryFn: () => analyticsApi.getOrderVolume(analyticsDays),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
   const { data: revenueData, isLoading: revenueLoading } = useQuery({
     queryKey: ['analytics-revenue', analyticsDays],
     queryFn: () => analyticsApi.getRevenue(analyticsDays),
@@ -111,6 +118,54 @@ export default function AnalyticsTab() {
           <option value={365}>Last year</option>
         </select>
       </div>
+
+      {/* Order Volume */}
+      {volumeLoading ? (
+        <ChartSkeleton height="h-40" />
+      ) : volumeError ? (
+        <div className="card p-6 text-center text-red-400">Failed to load order volume data</div>
+      ) : orderVolumeData?.data ? (
+        <div className="card p-6">
+          <h3 className="text-lg font-bold mb-4">Order Volume</h3>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-blue-400">
+                {orderVolumeData.data.total_orders}
+              </div>
+              <div className="text-xs text-gray-400">Total Orders</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-green-400">
+                {orderVolumeData.data.completion_rate}%
+              </div>
+              <div className="text-xs text-gray-400">Completion Rate</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-red-400">
+                {orderVolumeData.data.cancellation_rate}%
+              </div>
+              <div className="text-xs text-gray-400">Cancellation Rate</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className={`text-2xl font-bold ${orderVolumeData.data.orders_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                {orderVolumeData.data.orders_change_percent >= 0 ? '+' : ''}{orderVolumeData.data.orders_change_percent}%
+              </div>
+              <div className="text-xs text-gray-400">vs Previous Period</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className={`text-2xl font-bold ${orderVolumeData.data.completion_rate_change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                {orderVolumeData.data.completion_rate_change >= 0 ? '+' : ''}{orderVolumeData.data.completion_rate_change}%
+              </div>
+              <div className="text-xs text-gray-400">Completion Rate Change</div>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <h4 className="text-sm text-gray-400 mb-2">Daily Order Volume</h4>
+            <OrderVolumeChart data={orderVolumeData.data.daily} />
+          </div>
+        </div>
+      ) : null}
 
       {/* Revenue Overview */}
       {revenueLoading ? (

@@ -89,6 +89,7 @@ export type {
 export { analyticsApi } from './api/analytics'
 export type {
   AnalyticsSummary,
+  OrderVolumeAnalytics,
   RevenueAnalytics,
   ServicePopularity,
   PeakHoursAnalysis,

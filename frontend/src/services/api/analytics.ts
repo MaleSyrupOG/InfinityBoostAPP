@@ -16,6 +16,19 @@ export interface AnalyticsSummary {
   active_orders: number
 }
 
+export interface OrderVolumeAnalytics {
+  period_days: number
+  total_orders: number
+  completed_orders: number
+  cancelled_orders: number
+  in_progress_orders: number
+  completion_rate: number
+  cancellation_rate: number
+  orders_change_percent: number
+  completion_rate_change: number
+  daily: Array<{ date: string; total: number; completed: number; cancelled: number }>
+}
+
 export interface RevenueAnalytics {
   period_days: number
   total_revenue: number
@@ -103,6 +116,8 @@ export interface CustomerRetention {
 export const analyticsApi = {
   getSummary: () =>
     api.get<AnalyticsSummary>('/analytics/summary'),
+  getOrderVolume: (days: number = 30) =>
+    api.get<OrderVolumeAnalytics>('/analytics/orders', { params: { days } }),
   getRevenue: (days: number = 30) =>
     api.get<RevenueAnalytics>('/analytics/revenue', { params: { days } }),
   getServicePopularity: (days: number = 30) =>

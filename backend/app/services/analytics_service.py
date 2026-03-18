@@ -13,6 +13,116 @@ from app.models.user import User
 class AnalyticsService:
     """Service for generating analytics and reports."""
 
+    async def get_order_volume_analytics(
+        self, db: AsyncSession, days: int = 30
+    ) -> dict:
+        """Get order volume, completion rate, and cancellation rate analytics."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        start_date = now - timedelta(days=days)
+        prev_start = start_date - timedelta(days=days)
+
+        # Current period counts
+        total_result = await db.execute(
+            select(func.count(Order.id)).where(Order.created_at >= start_date)
+        )
+        total_orders = total_result.scalar() or 0
+
+        # Count by created_at (consistent with daily breakdown which groups by creation date)
+        completed_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(Order.status == OrderStatus.COMPLETED, Order.created_at >= start_date)
+            )
+        )
+        completed_orders = completed_result.scalar() or 0
+
+        cancelled_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(Order.status == OrderStatus.CANCELLED, Order.created_at >= start_date)
+            )
+        )
+        cancelled_orders = cancelled_result.scalar() or 0
+
+        resolved = completed_orders + cancelled_orders
+        completion_rate = round(completed_orders / resolved * 100, 1) if resolved > 0 else 0.0
+        cancellation_rate = round(cancelled_orders / total_orders * 100, 1) if total_orders > 0 else 0.0
+
+        # Previous period counts (for comparison)
+        prev_total_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(Order.created_at >= prev_start, Order.created_at < start_date)
+            )
+        )
+        prev_total = prev_total_result.scalar() or 0
+
+        prev_completed_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(
+                    Order.status == OrderStatus.COMPLETED,
+                    Order.created_at >= prev_start,
+                    Order.created_at < start_date,
+                )
+            )
+        )
+        prev_completed = prev_completed_result.scalar() or 0
+
+        prev_cancelled_result = await db.execute(
+            select(func.count(Order.id)).where(
+                and_(
+                    Order.status == OrderStatus.CANCELLED,
+                    Order.created_at >= prev_start,
+                    Order.created_at < start_date,
+                )
+            )
+        )
+        prev_cancelled = prev_cancelled_result.scalar() or 0
+
+        prev_resolved = prev_completed + prev_cancelled
+        prev_completion_rate = round(prev_completed / prev_resolved * 100, 1) if prev_resolved > 0 else 0.0
+
+        orders_change = round((total_orders - prev_total) / prev_total * 100, 1) if prev_total > 0 else 0.0
+        completion_rate_change = round(completion_rate - prev_completion_rate, 1)
+
+        # Daily breakdown via SQL aggregation
+        daily_result = await db.execute(
+            select(
+                func.date_trunc('day', Order.created_at).label('day'),
+                func.count(Order.id).label('total'),
+                func.count(case((Order.status == OrderStatus.COMPLETED, 1))).label('completed'),
+                func.count(case((Order.status == OrderStatus.CANCELLED, 1))).label('cancelled'),
+            )
+            .where(Order.created_at >= start_date)
+            .group_by(func.date_trunc('day', Order.created_at))
+            .order_by(func.date_trunc('day', Order.created_at))
+        )
+        daily_rows = {row.day.strftime('%Y-%m-%d'): row for row in daily_result.all()}
+
+        # Fill missing days
+        daily_data = []
+        current = start_date
+        while current <= now:
+            day_key = current.strftime('%Y-%m-%d')
+            row = daily_rows.get(day_key)
+            daily_data.append({
+                'date': day_key,
+                'total': row.total if row else 0,
+                'completed': row.completed if row else 0,
+                'cancelled': row.cancelled if row else 0,
+            })
+            current += timedelta(days=1)
+
+        return {
+            'period_days': days,
+            'total_orders': total_orders,
+            'completed_orders': completed_orders,
+            'cancelled_orders': cancelled_orders,
+            'in_progress_orders': max(0, total_orders - resolved),
+            'completion_rate': completion_rate,
+            'cancellation_rate': cancellation_rate,
+            'orders_change_percent': orders_change,
+            'completion_rate_change': completion_rate_change,
+            'daily': daily_data[-days:],
+        }
+
     async def get_revenue_analytics(
         self, db: AsyncSession, days: int = 30
     ) -> dict:
