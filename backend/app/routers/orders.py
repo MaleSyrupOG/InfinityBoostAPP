@@ -65,6 +65,42 @@ BOT_API_KEY = _settings.bot_api_key
 FRONTEND_URL = _settings.frontend_url
 
 
+@router.get("/recent-purchases", response_model=list[dict])
+async def get_recent_purchases(
+    db: AsyncSession = Depends(get_db),
+):
+    """Public endpoint: return recent completed orders with anonymized customer names.
+
+    Returns up to 20 recent completed orders for social proof display.
+    Customer names are truncated to first 3 chars + '***' for privacy.
+    """
+    result = await db.execute(
+        select(
+            Order.id,
+            Order.completed_at,
+            Service.name.label("service_name"),
+            User.discord_username,
+        )
+        .join(Service, Order.service_id == Service.id)
+        .join(User, Order.customer_id == User.id)
+        .where(Order.status == OrderStatus.COMPLETED)
+        .where(Order.service_id.isnot(None))
+        .order_by(Order.completed_at.desc().nullslast())
+        .limit(20)
+    )
+    rows = result.all()
+
+    purchases = []
+    for row in rows:
+        username = row.discord_username or "User"
+        anonymized = username[:3] + "***" if len(username) > 3 else username[0] + "***"
+        purchases.append({
+            "name": anonymized,
+            "service": row.service_name,
+        })
+    return purchases
+
+
 async def _process_advertiser_tier(
     db: AsyncSession, order: Order,
 ) -> None:
