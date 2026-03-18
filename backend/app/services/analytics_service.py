@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 from collections import defaultdict
 
 from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
+from app.models.marketing import AdvertiserTier, ADVERTISER_TIERS
 from app.models.service import Service
 from app.models.user import User
 
@@ -224,7 +225,7 @@ class AnalyticsService:
                                 Order.status == OrderStatus.COMPLETED,
                                 Order.advertiser_commission_rate_bp.isnot(None),
                             ),
-                            Order.gold_paid * Order.advertiser_commission_rate_bp / 10000,
+                            func.floor(Order.gold_paid * Order.advertiser_commission_rate_bp / 10000),
                         ),
                         else_=0,
                     )
@@ -304,17 +305,18 @@ class AnalyticsService:
             tier_groups[t]["orders"] += adv["orders_sourced"]
             tier_groups[t]["commission"] += adv["total_commission"]
 
-        tier_rates = {
-            "bronze": "25.00%", "silver": "30.00%", "gold": "35.00%",
-            "platinum": "38.00%", "diamond": "40.00%",
-        }
+        # Derive tier rates from ADVERTISER_TIERS (source of truth)
+        tier_rate_display = {}
+        for tier_enum, tier_info in ADVERTISER_TIERS.items():
+            tier_rate_display[tier_enum.value] = f"{tier_info['rate'] * 100:.2f}%"
+
         tier_summary = [
             {
                 "tier": tier,
                 "count": data["count"],
                 "orders": data["orders"],
                 "commission": data["commission"],
-                "rate_display": tier_rates.get(tier, "N/A"),
+                "rate_display": tier_rate_display.get(tier, "N/A"),
             }
             for tier, data in sorted(tier_groups.items())
             if data["count"] > 0
