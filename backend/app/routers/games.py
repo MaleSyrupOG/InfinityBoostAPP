@@ -260,6 +260,7 @@ async def upload_game_image(
 
     game.image_url = f"/uploads/games/{filename}"
     await db.commit()
+    await redis_client.delete("games:list:active")
 
     return {"image_url": game.image_url}
 
@@ -284,5 +285,6 @@ async def delete_game_image(
 
     game.image_url = None
     await db.commit()
+    await redis_client.delete("games:list:active")
 
     return {"message": "Image deleted"}
