@@ -30,7 +30,9 @@ from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
     evaluate_customer_loyalty, assign_customer_tier,
 )
-from app.services.customer_milestone_service import get_customer_achievements
+from app.services.customer_milestone_service import (
+    get_customer_achievements, check_and_award_milestones, apply_milestone_reward,
+)
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -609,6 +611,13 @@ async def get_customer_milestones(
 ):
     """Get the authenticated customer's milestone progress and achievements."""
     completed_count = await get_customer_completed_count(db, user.id)
+
+    # Self-healing: award any milestones missed during prior order completions
+    new_achievements = await check_and_award_milestones(db, user.id, completed_count)
+    for achievement in new_achievements:
+        await apply_milestone_reward(db, achievement)
+    if new_achievements:
+        await db.commit()
 
     # Single query: left join configs with achievements for this user
     result = await db.execute(
