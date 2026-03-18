@@ -148,7 +148,7 @@ development_status:
   epic-9-retrospective: done
 
   # Epic 10: Discord Bot Operations
-  epic-10: in-progress
+  epic-10: done
   10-1-discord-oauth-authentication: done
   10-2-slash-commands-for-platform-operations: done
   10-3-discord-ticket-channels-for-payment-coordination: done
@@ -157,7 +157,7 @@ development_status:
   10-6-background-tasks-for-sla-monitoring-and-cleanup: done
   10-7-web-discord-data-synchronization: done
   10-8-auto-availability-from-discord-presence: done
-  epic-10-retrospective: optional
+  epic-10-retrospective: done
 
   # Cross-cutting: Multi-Role Support
   9-8-multi-role-user-support: done
