@@ -181,10 +181,10 @@ development_status:
   epic-12-retrospective: done
 
   # Epic 13: Reputation & Trust System
-  epic-13: in-progress
+  epic-13: done
   13-1-public-trust-indicators-and-badges: done
   13-2-community-reputation-scores: done
-  epic-13-retrospective: optional
+  epic-13-retrospective: done
 
   # Epic 14: Multi-Game & Partner Ecosystem
   epic-14: backlog
