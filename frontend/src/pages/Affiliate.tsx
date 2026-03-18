@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { marketingApi, AffiliateProfile } from '../services/api'
+import { marketingApi, AffiliateProfile, AffiliateReferral } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
 import { Users, Link2, ShoppingCart, Coins, Wallet, Hash, BarChart3, CircleDollarSign } from 'lucide-react'
@@ -253,19 +253,26 @@ function Affiliate() {
           <h1 className="text-3xl font-bold mb-8">Affiliate Dashboard</h1>
 
         {/* Stats Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <div className="card p-6 text-center">
-            <p className="text-gray-500 text-sm mb-1">Successful Referrals</p>
-            <p className="text-4xl font-bold text-wow-gold">{affiliate?.successful_referrals || 0}</p>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+          <div className="card p-4 text-center">
+            <p className="text-gray-500 text-xs mb-1">Referrals</p>
+            <p className="text-2xl font-bold text-wow-gold">{affiliate?.successful_referrals || 0}<span className="text-gray-500 text-sm">/{affiliate?.total_referrals || 0}</span></p>
           </div>
-          <div className="card p-6 text-center">
-            <p className="text-gray-500 text-sm mb-1">Total Earnings</p>
-            <p className="text-4xl font-bold text-green-400">{formatGold(affiliate?.total_earnings || 0)}g</p>
+          <div className="card p-4 text-center">
+            <p className="text-gray-500 text-xs mb-1">Conversion Rate</p>
+            <p className="text-2xl font-bold text-purple-400">{affiliateData?.data?.conversion_rate || 0}%</p>
           </div>
-          <div className="card p-6 text-center">
-            <p className="text-gray-500 text-sm mb-1">Available for Discounts</p>
-            <p className="text-4xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}g</p>
-            <p className="text-gray-500 text-xs mt-1">Use at checkout</p>
+          <div className="card p-4 text-center">
+            <p className="text-gray-500 text-xs mb-1">Pending Earnings</p>
+            <p className="text-2xl font-bold text-yellow-400">{formatGold(affiliateData?.data?.pending_earnings || 0)}g</p>
+          </div>
+          <div className="card p-4 text-center">
+            <p className="text-gray-500 text-xs mb-1">Confirmed Earnings</p>
+            <p className="text-2xl font-bold text-green-400">{formatGold(affiliateData?.data?.confirmed_earnings || 0)}g</p>
+          </div>
+          <div className="card p-4 text-center">
+            <p className="text-gray-500 text-xs mb-1">Available Balance</p>
+            <p className="text-2xl font-bold text-blue-400">{formatGold(affiliate?.available_balance || 0)}g</p>
           </div>
         </div>
 
@@ -318,6 +325,43 @@ function Affiliate() {
               <p className="text-red-400 text-sm mt-1">Code is already taken</p>
             )}
           </div>
+        </div>
+
+        {/* Referral History */}
+        <div className="card p-6 mb-8">
+          <h2 className="text-xl font-bold mb-4">Referral History</h2>
+          {(affiliateData?.data?.referrals || []).length === 0 ? (
+            <div className="text-center py-8">
+              <div className="text-4xl mb-3">🔗</div>
+              <p className="text-gray-400 mb-2">No referrals yet</p>
+              <p className="text-gray-500 text-sm">Share your referral link above to start earning commissions!</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-gray-700 text-gray-400">
+                    <th className="text-left py-2 px-3">Date</th>
+                    <th className="text-left py-2 px-3">Customer</th>
+                    <th className="text-center py-2 px-3">Purchased</th>
+                    <th className="text-right py-2 px-3">Orders</th>
+                    <th className="text-right py-2 px-3">Gold Spent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(affiliateData?.data?.referrals || []).map((ref: AffiliateReferral) => (
+                    <tr key={ref.id} className="border-b border-gray-800 hover:bg-gray-800/50">
+                      <td className="py-2 px-3 text-gray-400">{ref.created_at ? new Date(ref.created_at).toLocaleDateString() : '—'}</td>
+                      <td className="py-2 px-3 font-mono text-xs">{ref.customer_name}</td>
+                      <td className="py-2 px-3 text-center">{ref.has_purchased ? <span className="text-green-400">Yes</span> : <span className="text-gray-500">No</span>}</td>
+                      <td className="py-2 px-3 text-right">{ref.total_purchases}</td>
+                      <td className="py-2 px-3 text-right text-wow-gold">{ref.total_gold_spent > 0 ? `${formatGold(ref.total_gold_spent)}g` : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Info Card */}

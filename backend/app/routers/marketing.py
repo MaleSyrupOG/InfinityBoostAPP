@@ -1,6 +1,6 @@
 """Marketing router for bundles, flash sales, affiliates, and seasonal events."""
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 import uuid
 from pathlib import Path
@@ -1053,11 +1053,16 @@ async def get_affiliate_tiers():
 
 @router.get("/affiliate/me")
 async def get_my_affiliate(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    """Get current user's affiliate profile."""
-    dashboard = await marketing_service.get_affiliate_dashboard(db, current_user.id)
+    """Get current user's affiliate profile with dashboard stats."""
+    df = datetime.combine(date_from, datetime.min.time()) if date_from else None
+    dt_to = datetime.combine(date_to, datetime.min.time()) if date_to else None
+
+    dashboard = await marketing_service.get_affiliate_dashboard(db, current_user.id, df, dt_to)
     if not dashboard:
         return {"enrolled": False}
 
@@ -1080,7 +1085,7 @@ async def get_my_affiliate(
             "lifetime_payouts": affiliate.lifetime_payouts,
             "is_active": affiliate.is_active,
             "is_verified": affiliate.is_verified,
-            "referral_link": dashboard["referral_link"]
+            "referral_link": dashboard["referral_link"],
         },
         "recent_earnings": [
             {
@@ -1089,10 +1094,14 @@ async def get_my_affiliate(
                 "commission_rate": e.commission_rate,
                 "commission_gold": e.commission_gold,
                 "status": e.status,
-                "created_at": e.created_at
+                "created_at": e.created_at,
             }
             for e in dashboard["recent_earnings"]
-        ]
+        ],
+        "referrals": dashboard["referrals"],
+        "pending_earnings": dashboard["pending_earnings"],
+        "confirmed_earnings": dashboard["confirmed_earnings"],
+        "conversion_rate": dashboard["conversion_rate"],
     }
 
 

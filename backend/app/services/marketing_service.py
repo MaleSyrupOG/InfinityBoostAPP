@@ -575,20 +575,80 @@ class MarketingService:
                     affiliate.tier_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 break
 
-    async def get_affiliate_dashboard(self, db: AsyncSession, user_id: uuid.UUID) -> dict:
-        """Get affiliate dashboard data."""
+    async def get_affiliate_dashboard(
+        self, db: AsyncSession, user_id: uuid.UUID,
+        date_from: datetime | None = None, date_to: datetime | None = None,
+    ) -> dict | None:
+        """Get affiliate dashboard data with optional date filtering."""
         affiliate = await self.get_affiliate(db, user_id)
         if not affiliate:
             return None
 
-        # Get recent earnings
-        result = await db.execute(
+        # Build date filter
+        date_filters = []
+        if date_from:
+            date_filters.append(AffiliateEarning.created_at >= date_from)
+        if date_to:
+            date_filters.append(AffiliateEarning.created_at < date_to + timedelta(days=1))
+
+        # Get recent earnings (with date filter)
+        earnings_query = (
             select(AffiliateEarning)
-            .where(AffiliateEarning.affiliate_id == affiliate.id)
+            .where(AffiliateEarning.affiliate_id == affiliate.id, *date_filters)
             .order_by(AffiliateEarning.created_at.desc())
-            .limit(20)
+            .limit(50)
         )
+        result = await db.execute(earnings_query)
         recent_earnings = list(result.scalars().all())
+
+        # Earnings breakdown by status
+        pending_result = await db.execute(
+            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
+            .where(AffiliateEarning.affiliate_id == affiliate.id, AffiliateEarning.status == "pending", *date_filters)
+        )
+        pending_earnings = int(pending_result.scalar() or 0)
+
+        confirmed_result = await db.execute(
+            select(func.coalesce(func.sum(AffiliateEarning.commission_gold), 0))
+            .where(
+                AffiliateEarning.affiliate_id == affiliate.id,
+                AffiliateEarning.status.in_(["approved", "paid"]),
+                *date_filters,
+            )
+        )
+        confirmed_earnings = int(confirmed_result.scalar() or 0)
+
+        # Get referrals list with anonymized customer names (date-filtered consistently)
+        from app.models.user import User
+        ref_date_filters = []
+        if date_from:
+            ref_date_filters.append(AffiliateReferral.created_at >= date_from)
+        if date_to:
+            ref_date_filters.append(AffiliateReferral.created_at < date_to + timedelta(days=1))
+        referral_query = (
+            select(AffiliateReferral, User.discord_username)
+            .join(User, User.id == AffiliateReferral.referred_user_id, isouter=True)
+            .where(AffiliateReferral.affiliate_id == affiliate.id, *ref_date_filters)
+            .order_by(AffiliateReferral.created_at.desc())
+            .limit(50)
+        )
+        ref_result = await db.execute(referral_query)
+        referrals = []
+        for referral, username in ref_result.all():
+            anon_name = f"{username[:4]}***" if username else "User***"
+            referrals.append({
+                "id": str(referral.id),
+                "customer_name": anon_name,
+                "created_at": referral.created_at.isoformat() if referral.created_at else None,
+                "has_purchased": referral.has_purchased,
+                "total_purchases": referral.total_purchases,
+                "total_gold_spent": referral.total_gold_spent,
+            })
+
+        # Conversion rate
+        conversion_rate = 0.0
+        if affiliate.total_referrals > 0:
+            conversion_rate = round(affiliate.successful_referrals / affiliate.total_referrals * 100, 1)
 
         tier_info = AFFILIATE_TIERS[affiliate.tier]
         next_tier = None
@@ -603,6 +663,10 @@ class MarketingService:
             "tier_info": tier_info,
             "next_tier": next_tier,
             "recent_earnings": recent_earnings,
+            "referrals": referrals,
+            "pending_earnings": pending_earnings,
+            "confirmed_earnings": confirmed_earnings,
+            "conversion_rate": conversion_rate,
             "referral_link": f"?ref={affiliate.get_active_code()}"
         }
 

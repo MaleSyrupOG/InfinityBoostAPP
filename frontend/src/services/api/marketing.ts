@@ -88,6 +88,15 @@ export interface AffiliateEarning {
   created_at: string
 }
 
+export interface AffiliateReferral {
+  id: string
+  customer_name: string
+  created_at: string | null
+  has_purchased: boolean
+  total_purchases: number
+  total_gold_spent: number
+}
+
 // Seasonal Event types
 export interface EventSpecialService {
   id: string
@@ -221,7 +230,7 @@ export const marketingApi = {
   getAffiliateTiers: () =>
     api.get<{ tiers: AffiliateTier[] }>('/marketing/affiliate/tiers'),
   getMyAffiliate: () =>
-    api.get<{ enrolled: boolean; affiliate?: AffiliateProfile; recent_earnings?: AffiliateEarning[] }>('/marketing/affiliate/me'),
+    api.get<{ enrolled: boolean; affiliate?: AffiliateProfile; recent_earnings?: AffiliateEarning[]; referrals?: AffiliateReferral[]; pending_earnings?: number; confirmed_earnings?: number; conversion_rate?: number }>('/marketing/affiliate/me'),
   getAffiliateBalance: () =>
     api.get<{ has_balance: boolean; balance: number }>('/marketing/affiliate/balance'),
   enrollAsAffiliate: (data?: { website_url?: string; social_media?: Record<string, string> }) =>

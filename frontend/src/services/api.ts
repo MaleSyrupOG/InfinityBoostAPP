@@ -79,6 +79,7 @@ export type {
   AffiliateTier,
   AffiliateProfile,
   AffiliateEarning,
+  AffiliateReferral,
   EventSpecialService,
   EventReward,
   SeasonalEvent,
