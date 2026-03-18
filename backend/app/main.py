@@ -70,6 +70,7 @@ from app.routers.advertiser import router as advertiser_router
 from app.routers.advertiser_payments import router as advertiser_payments_router
 from app.routers.config import router as config_router
 from app.routers.bot_characters import router as bot_characters_router
+from app.routers.seo import router as seo_router
 from app.websocket import manager
 from app.services.auth import decode_token, get_current_user
 from app.models.user import User
@@ -1211,6 +1212,7 @@ app.include_router(advertiser_router)
 app.include_router(advertiser_payments_router)
 app.include_router(config_router)
 app.include_router(bot_characters_router)
+app.include_router(seo_router)
 
 # Serve uploaded files — authenticated endpoint for dispute evidence
 # Public static file mounts for uploaded assets (disputes are authenticated separately below)

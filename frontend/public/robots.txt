@@ -42,5 +42,5 @@ Allow: /
 User-agent: Bingbot
 Allow: /
 
-# Sitemaps
-Sitemap: https://infinityboost.me/sitemap.xml
+# Sitemaps (dynamic from backend API)
+Sitemap: https://api.infinityboost.me/sitemap.xml
