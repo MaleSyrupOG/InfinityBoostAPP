@@ -193,11 +193,11 @@ function AdminStatsBar() {
         </motion.div>
         <motion.div variants={itemVariants}>
           <StatCard
-            label="Revenue"
+            label="Platform Earnings"
             value={`${formatGold(stats.total_gold_earned)}g`}
             icon={Coins}
             color="text-green-400"
-            helpText="Total gold earned across all completed orders."
+            helpText="Platform's net earnings (all-time) after booster and advertiser payouts."
             trend={
               <TrendIndicator
                 currentValue={currentRevenue}
