@@ -173,12 +173,12 @@ development_status:
   epic-11-retrospective: done
 
   # Epic 12: Analytics & Reporting
-  epic-12: in-progress
+  epic-12: done
   12-1-order-volume-and-revenue-analytics: done
   12-2-booster-performance-reports: done
   12-3-advertiser-conversion-analytics: done
   12-4-customer-lifetime-value-reports: done
-  epic-12-retrospective: optional
+  epic-12-retrospective: done
 
   # Epic 13: Reputation & Trust System
   epic-13: backlog
