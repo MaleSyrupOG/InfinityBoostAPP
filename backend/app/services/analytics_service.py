@@ -84,16 +84,17 @@ class AnalyticsService:
         completion_rate_change = round(completion_rate - prev_completion_rate, 1)
 
         # Daily breakdown via SQL aggregation
+        day_col = func.date_trunc('day', Order.created_at)
         daily_result = await db.execute(
             select(
-                func.date_trunc('day', Order.created_at).label('day'),
-                func.count(Order.id).label('total'),
-                func.count(case((Order.status == OrderStatus.COMPLETED, 1))).label('completed'),
-                func.count(case((Order.status == OrderStatus.CANCELLED, 1))).label('cancelled'),
+                day_col.label('day'),
+                func.count().label('total'),
+                func.count().filter(Order.status == OrderStatus.COMPLETED).label('completed'),
+                func.count().filter(Order.status == OrderStatus.CANCELLED).label('cancelled'),
             )
             .where(Order.created_at >= start_date)
-            .group_by(func.date_trunc('day', Order.created_at))
-            .order_by(func.date_trunc('day', Order.created_at))
+            .group_by(day_col)
+            .order_by(day_col)
         )
         daily_rows = {row.day.strftime('%Y-%m-%d'): row for row in daily_result.all()}
 
