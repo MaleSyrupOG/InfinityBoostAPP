@@ -16,7 +16,7 @@ class Config:
     API_URL = os.getenv("API_URL", "http://backend:8000")
     # REQUIRED - must match backend BOT_API_KEY (generate with: openssl rand -hex 32)
     BOT_API_KEY = os.getenv("BOT_API_KEY", "")
-    FRONTEND_URL = os.getenv("FRONTEND_URL", "https://infinityboost.me")
+    FRONTEND_URL = (os.getenv("FRONTEND_URL") or "https://infinityboost.me").rstrip("/")
     SLA_ALERT_CHANNEL_ID = int(os.getenv("SLA_ALERT_CHANNEL_ID", "0"))
 
     # Channel IDs (REQUIRED - set these in your .env)
