@@ -180,7 +180,7 @@ class UtilitiesCog(commands.Cog):
                     "**1.** Browse our services in the server\n"
                     "**2.** Use `/order` or click the **Create Order** button to place an order\n"
                     "**3.** Use `/quickorder` for popular services\n"
-                    "**4.** Check your order status with `/mystatus`"
+                    "**4.** Check your order status with `/my-status`"
                 ),
                 inline=False
             )

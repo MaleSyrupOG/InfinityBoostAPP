@@ -148,9 +148,9 @@ development_status:
   epic-9-retrospective: done
 
   # Epic 10: Discord Bot Operations
-  epic-10: backlog
-  10-1-discord-oauth-authentication: review
-  10-2-slash-commands-for-platform-operations: backlog
+  epic-10: in-progress
+  10-1-discord-oauth-authentication: done
+  10-2-slash-commands-for-platform-operations: done
   10-3-discord-ticket-channels-for-payment-coordination: backlog
   10-4-dm-notifications-for-status-changes: backlog
   10-5-persistent-dm-buttons-for-multi-booster-workflows: backlog

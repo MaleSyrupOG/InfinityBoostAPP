@@ -590,7 +590,7 @@ async def handle_application_result(request):
                 welcome_embed.add_field(
                     name="Useful Commands",
                     value=(
-                        "`/booster myorders` - View your assigned orders\n"
+                        "`/booster my-orders` - View your assigned orders\n"
                         "`/booster earnings` - Check your earnings\n"
                         "`/booster progress` - Update customer on progress"
                     ),
@@ -816,7 +816,7 @@ async def handle_advertiser_application_result(request):
                 welcome_embed.add_field(
                     name="Useful Commands",
                     value=(
-                        "`/advertiser myorders` - View orders from your referrals\n"
+                        "`/my-ad-orders` - View orders from your referrals\n"
                         "`/advertiser earnings` - Check your earnings"
                     ),
                     inline=False
@@ -2482,8 +2482,8 @@ async def help_command(interaction: discord.Interaction):
             "`/services` - Browse available services\n"
             "`/order` - Create a new order\n"
             "`/quickorder` - Quick order from popular services\n"
-            "`/mystatus [order_number]` - Check your order status\n"
-            "`/myorders` - View your order history\n"
+            "`/my-status [order_number]` - Check your order status\n"
+            "`/my-orders` - View your order history\n"
             "`/profile` - View your loyalty status & stats\n"
             "`/apply-booster` - Apply to join our boosting team"
         ),
@@ -2494,7 +2494,7 @@ async def help_command(interaction: discord.Interaction):
         name="Booster Commands",
         value=(
             "`/booster available` - Toggle your availability\n"
-            "`/booster myorders` - View your assigned orders\n"
+            "`/booster my-orders` - View your assigned orders\n"
             "`/booster complete <order>` - Mark order complete\n"
             "`/my-earnings` - View your pending payments\n"
             "`/confirm-payout <code>` - Confirm payout receipt\n"

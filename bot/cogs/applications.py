@@ -388,7 +388,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                             welcome_embed.add_field(
                                 name="Useful Commands",
                                 value=(
-                                    "`/booster myorders` - View your assigned orders\n"
+                                    "`/booster my-orders` - View your assigned orders\n"
                                     "`/my-earnings` - Check your earnings\n"
                                     "`/booster available` - Toggle availability"
                                 ),

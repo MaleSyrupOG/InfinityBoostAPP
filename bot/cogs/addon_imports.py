@@ -213,40 +213,7 @@ class AddonImportsCog(commands.Cog):
 
     # ------------------------------------------------------------------
     # /leaderboard — aggregate session stats
-    # ------------------------------------------------------------------
-
-    @app_commands.command(
-        name="leaderboard",
-        description="Show top advertisers by activity",
-    )
-    @app_commands.checks.cooldown(2, 15.0)
-    @app_commands.describe(period="Time period for leaderboard")
-    @app_commands.choices(period=[
-        app_commands.Choice(name="Today", value="today"),
-        app_commands.Choice(name="This Week", value="this_week"),
-        app_commands.Choice(name="This Month", value="this_month"),
-        app_commands.Choice(name="All Time", value="all_time"),
-    ])
-    @app_commands.guild_only()
-    async def leaderboard(
-        self,
-        interaction: discord.Interaction,
-        period: app_commands.Choice[str] = None,
-    ):
-        await interaction.response.defer(ephemeral=True)
-
-        period_val = period.value if period else "today"
-
-        # Leaderboard data would come from backend aggregation of session reports
-        # For now, post a placeholder until the backend stores session data
-        embed = discord.Embed(
-            title=f"Advertiser Leaderboard — {period_val.replace('_', ' ').title()}",
-            description="Leaderboard is populated from `/report-session` submissions.\n"
-                        "Submit your stats from the addon to appear here!",
-            color=discord.Color.gold(),
-        )
-        embed.set_footer(text="Data aggregated from addon session reports")
-        await interaction.followup.send(embed=embed, ephemeral=True)
+    # /leaderboard REMOVED — was a placeholder with no backend integration
 
 
 async def setup(bot):

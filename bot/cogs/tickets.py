@@ -293,7 +293,7 @@ class TicketsCog(commands.Cog):
             ephemeral=True
         )
 
-    @app_commands.command(name="closeticket", description="Close the current ticket (Staff only)")
+    @app_commands.command(name="close-ticket", description="Close the current ticket (Staff only)")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_messages=True)
     @app_commands.checks.cooldown(2, 15.0)
@@ -1381,7 +1381,7 @@ class BoosterCog(commands.Cog):
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @booster_group.command(name="myorders", description="View your assigned orders")
+    @booster_group.command(name="my-orders", description="View your assigned orders")
     @app_commands.checks.cooldown(2, 15.0)
     @is_booster_or_admin()
     async def my_assigned_orders(self, interaction: discord.Interaction):

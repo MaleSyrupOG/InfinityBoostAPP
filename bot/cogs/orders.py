@@ -430,7 +430,7 @@ class OrdersCog(commands.Cog):
         )
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
 
-    @app_commands.command(name="mystatus", description="Check status of your order")
+    @app_commands.command(name="my-status", description="Check status of your order")
     @app_commands.checks.cooldown(2, 15.0)
     @app_commands.describe(order_number="Your order number (e.g., WOW-0001)")
     async def check_status(self, interaction: discord.Interaction, order_number: str = None):
@@ -466,7 +466,7 @@ class OrdersCog(commands.Cog):
             else:
                 await interaction.followup.send("You have no orders.", ephemeral=True)
 
-    @app_commands.command(name="myorders", description="View your order history")
+    @app_commands.command(name="my-orders", description="View your order history")
     @app_commands.checks.cooldown(2, 15.0)
     async def my_orders(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -659,52 +659,7 @@ class OrdersCog(commands.Cog):
             logger.error("Error applying referral code: %s", e)
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
 
-    @app_commands.command(name="confirm-payment", description="Confirm a booster payment with your payment code")
-    @app_commands.checks.cooldown(1, 60.0)
-    @app_commands.describe(code="The payment code you received from the admin")
-    @app_commands.guild_only()
-    @app_commands.default_permissions(manage_messages=True)
-    async def confirm_payment(self, interaction: discord.Interaction, code: str):
-        """Confirm booster payment using the payment code (Booster only)."""
-        # Check if user has booster role
-        if Config.BOOSTER_ROLE_ID:
-            member = interaction.guild.get_member(interaction.user.id)
-            if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
-                if not any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
-                    await interaction.response.send_message(
-                        "You need the Booster role to use this command.",
-                        ephemeral=True
-                    )
-                    return
-
-        await interaction.response.defer(ephemeral=True)
-
-        # Normalize code
-        payment_code = code.strip().upper()
-
-        result = await self.api.confirm_booster_payment(
-            discord_id=str(interaction.user.id),
-            payment_code=payment_code
-        )
-
-        if result.get("success"):
-            embed = discord.Embed(
-                title="Payment Confirmed!",
-                description="Your payment has been successfully confirmed.",
-                color=discord.Color.green()
-            )
-            embed.add_field(name="Amount", value=f"{result.get('amount', 0):,}g", inline=True)
-            embed.set_footer(text="Thank you for boosting with Infinity Boost!")
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            error = result.get("error", "Unknown error")
-            embed = discord.Embed(
-                title="Confirmation Failed",
-                description=f"Could not confirm payment: {error}",
-                color=discord.Color.red()
-            )
-            embed.set_footer(text="Please check your code and try again.")
-            await interaction.followup.send(embed=embed, ephemeral=True)
+    # /confirm-payout REMOVED — duplicate of /confirm-payout in payments.py (same endpoint)
 
     @app_commands.command(name="my-earnings", description="View your pending and confirmed payments")
     @app_commands.checks.cooldown(2, 15.0)
@@ -730,7 +685,7 @@ class OrdersCog(commands.Cog):
 
         embed = discord.Embed(
             title="Your Earnings",
-            description="View your pending payments below. Use `/confirm-payment <code>` to confirm received payments.",
+            description="View your pending payments below. Use `/confirm-payout <code>` to confirm received payments.",
             color=discord.Color.gold()
         )
 
@@ -770,7 +725,7 @@ class OrdersCog(commands.Cog):
                 "1. Admin initiates payment and receives a code\n"
                 "2. Admin sends you gold in-game\n"
                 "3. Admin shares the payment code with you\n"
-                "4. Use `/confirm-payment <code>` to verify receipt"
+                "4. Use `/confirm-payout <code>` to verify receipt"
             ),
             inline=False
         )
@@ -1020,7 +975,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             "1. A payment ticket has been created for you\n"
             "2. An admin will review your request and provide a quote\n"
             "3. Once you agree on the price, you can proceed with payment\n\n"
-            f"Use `/mystatus {order_number}` to check your order."
+            f"Use `/my-status {order_number}` to check your order."
         )
 
         embed.add_field(
@@ -1237,7 +1192,7 @@ class OrderModalWithService(discord.ui.Modal):
             "1. A payment ticket has been created for you\n"
             "2. Trade gold to our designated character\n"
             "3. Once payment is confirmed, your order will be posted for boosters\n\n"
-            f"Use `/mystatus {order_number}` to check your order."
+            f"Use `/my-status {order_number}` to check your order."
         )
 
         embed.add_field(
@@ -1524,7 +1479,7 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
             "1. A staff member will contact you shortly\n"
             "2. Trade gold to our designated character\n"
             "3. Once payment is confirmed and a booster is assigned, a ticket will be created\n\n"
-            f"Use `/mystatus {order_number}` to check your order."
+            f"Use `/my-status {order_number}` to check your order."
         )
 
         embed.add_field(
