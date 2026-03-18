@@ -212,8 +212,8 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                 "/booster-payments/bot/confirm",
                 params={"discord_id": discord_id, "payment_code": self.payment_code},
             ) as resp:
-                if resp.status == 200:
-                    result = await resp.json()
+                result = await resp.json()
+                if resp.status == 200 and result.get("success"):
                     amount = result.get("amount", 0)
 
                     # Post confirmation embed in ticket
@@ -233,8 +233,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
                     logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
                 else:
-                    error_data = await resp.json()
-                    error_msg = error_data.get("detail", "Unknown error")
+                    error_msg = result.get("error") or result.get("detail") or "Unknown error"
                     await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)
         except Exception as e:
             logger.error("[Payout] Confirm button error: %s", e, exc_info=True)
@@ -1657,27 +1656,28 @@ async def handle_payment_initiated(request):
             embed.add_field(name="Orders", value=orders_display, inline=False)
         embed.add_field(name="Admin", value=admin_name, inline=True)
 
-        # Post in order ticket channel(s) with confirm button
+        # Post in order ticket channel(s) with confirm button (pinned to Config.GUILD_ID)
+        guild = bot.get_guild(Config.GUILD_ID) if Config.GUILD_ID else None
+        if not order_numbers:
+            logger.warning("[Webhook] payment-initiated for %s has no order_numbers — button not posted", payment_code)
         for order_num in order_numbers:
-            for guild in bot.guilds:
-                channel = discord.utils.get(
-                    guild.text_channels,
-                    name=f"order-{order_num.lower()}",
-                )
-                if channel:
-                    try:
-                        ticket_embed = embed.copy()
-                        ticket_embed.add_field(
-                            name="Confirm Receipt",
-                            value=f"<@{booster_discord_id}> — Click the button below or use `/confirm-payout {payment_code}` after receiving gold.",
-                            inline=False,
-                        )
-                        view = PayoutConfirmView(payment_code, booster_discord_id)
-                        await channel.send(embed=ticket_embed, view=view)
-                        logger.info("[Webhook] Posted payout info in ticket %s", order_num)
-                    except discord.HTTPException as e:
-                        logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
-                    break
+            if not guild:
+                logger.warning("[Webhook] No guild configured — cannot post payout in ticket %s", order_num)
+                break
+            channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
+            if channel:
+                try:
+                    ticket_embed = embed.copy()
+                    ticket_embed.add_field(
+                        name="Confirm Receipt",
+                        value=f"<@{booster_discord_id}> — Click the button below or use `/confirm-payout {payment_code}` after receiving gold.",
+                        inline=False,
+                    )
+                    view = PayoutConfirmView(payment_code, booster_discord_id)
+                    await channel.send(embed=ticket_embed, view=view)
+                    logger.info("[Webhook] Posted payout info in ticket %s", order_num)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
             else:
                 logger.warning("[Webhook] No ticket channel found for order %s", order_num)
 
@@ -1728,48 +1728,47 @@ async def handle_payment_confirmed(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
-        # Update order ticket(s) with confirmation embed
+        # Update order ticket(s) with confirmation embed (pinned to Config.GUILD_ID)
+        guild = bot.get_guild(Config.GUILD_ID) if Config.GUILD_ID else None
         for order_num in order_numbers:
-            for guild in bot.guilds:
-                channel = discord.utils.get(
-                    guild.text_channels,
-                    name=f"order-{order_num.lower()}",
-                )
-                if channel:
-                    try:
-                        confirmed_embed = discord.Embed(
-                            title="✅ Payout Confirmed",
-                            description=f"<@{booster_discord_id}> confirmed receipt of **{amount:,}g** (code: `{payment_code}`).",
-                            color=discord.Color.green(),
+            if not guild:
+                logger.warning("[Webhook] No guild configured — cannot update ticket %s", order_num)
+                break
+            channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
+            if channel:
+                try:
+                    confirmed_embed = discord.Embed(
+                        title="✅ Payout Confirmed",
+                        description=f"<@{booster_discord_id}> confirmed receipt of **{amount:,}g** (code: `{payment_code}`).",
+                        color=discord.Color.green(),
+                    )
+                    await channel.send(embed=confirmed_embed)
+
+                    # If all payouts for this order are complete, archive the ticket
+                    if all_payouts_complete:
+                        archive_embed = discord.Embed(
+                            title="🔒 Ticket Archived — All Payouts Complete",
+                            description=(
+                                f"All payouts for order **{order_num}** have been confirmed.\n"
+                                "This channel is now read-only and will be cleaned up automatically."
+                            ),
+                            color=discord.Color.dark_grey(),
                         )
-                        await channel.send(embed=confirmed_embed)
+                        await channel.send(embed=archive_embed)
 
-                        # If all payouts for this order are complete, archive the ticket
-                        if all_payouts_complete:
-                            archive_embed = discord.Embed(
-                                title="🔒 Ticket Archived — All Payouts Complete",
-                                description=(
-                                    f"All payouts for order **{order_num}** have been confirmed.\n"
-                                    "This channel is now read-only and will be cleaned up automatically."
-                                ),
-                                color=discord.Color.dark_grey(),
-                            )
-                            await channel.send(embed=archive_embed)
+                        # Set channel to read-only (continue on per-target failures)
+                        overwrites = channel.overwrites
+                        for target, perms in overwrites.items():
+                            if isinstance(target, (discord.Member, discord.Role)):
+                                perms.send_messages = False
+                                try:
+                                    await channel.set_permissions(target, overwrite=perms)
+                                except discord.Forbidden:
+                                    logger.warning("[Ticket] Cannot set permissions for %s on %s", target, order_num)
 
-                            # Set channel to read-only (continue on per-target failures)
-                            overwrites = channel.overwrites
-                            for target, perms in overwrites.items():
-                                if isinstance(target, (discord.Member, discord.Role)):
-                                    perms.send_messages = False
-                                    try:
-                                        await channel.set_permissions(target, overwrite=perms)
-                                    except discord.Forbidden:
-                                        logger.warning("[Ticket] Cannot set permissions for %s on %s", target, order_num)
-
-                        logger.info("[Webhook] Updated ticket %s with payment confirmation", order_num)
-                    except discord.HTTPException as e:
-                        logger.error("[Webhook] Failed to update ticket %s: %s", order_num, e)
-                    break
+                    logger.info("[Webhook] Updated ticket %s with payment confirmation", order_num)
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to update ticket %s: %s", order_num, e)
             else:
                 logger.warning("[Webhook] No ticket channel found for order %s (confirmation)", order_num)
 
