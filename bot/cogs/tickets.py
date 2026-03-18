@@ -837,7 +837,9 @@ class OrderRollView(discord.ui.View):
                 winner_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
             await winner.send(embed=winner_embed)
         except discord.Forbidden:
-            pass
+            logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", winner.id)
+        except discord.HTTPException as e:
+            logger.error("[OrderRoll] Failed to DM winner: %s", e)
 
         # Notify customer via DM
         try:
@@ -848,11 +850,16 @@ class OrderRollView(discord.ui.View):
                     description=f"**{winner.display_name}** has been assigned to your order **{self.order['order_number']}**",
                     color=discord.Color.green()
                 )
+                customer_embed.add_field(
+                    name="Track Your Order",
+                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={self.order['order_number']})",
+                    inline=False,
+                )
                 if ticket_channel:
                     customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
                 await customer.send(embed=customer_embed)
         except discord.Forbidden:
-            pass
+            logger.warning("[OrderRoll] Cannot DM customer %s - DMs disabled", self.order.get("customer_discord_id"))
         except discord.HTTPException as e:
             logger.warning("[OrderRoll] Failed to DM customer: %s", e)
 
@@ -971,11 +978,18 @@ class BoosterCog(commands.Cog):
                             booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
                             booster_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
                             booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+                            booster_embed.add_field(
+                                name="Dashboard",
+                                value=f"[View on website]({Config.FRONTEND_URL}/booster/assigned)",
+                                inline=False,
+                            )
                             if ticket_channel:
                                 booster_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
                             await booster.send(embed=booster_embed)
                         except discord.Forbidden:
-                            pass
+                            logger.warning("[OrderCheck] Cannot DM booster for %s - DMs disabled", order["order_number"])
+                        except discord.HTTPException as e:
+                            logger.error("[OrderCheck] Failed to DM booster for %s: %s", order["order_number"], e)
 
                         # Notify customer
                         try:
@@ -988,11 +1002,16 @@ class BoosterCog(commands.Cog):
                                 )
                                 customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
                                 customer_embed.add_field(name="Booster", value=booster.display_name, inline=True)
+                                customer_embed.add_field(
+                                    name="Track Your Order",
+                                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={order['order_number']})",
+                                    inline=False,
+                                )
                                 if ticket_channel:
                                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
                                 await customer.send(embed=customer_embed)
                         except discord.Forbidden:
-                            pass
+                            logger.warning("[OrderCheck] Cannot DM customer for %s - DMs disabled", order["order_number"])
                         except discord.HTTPException as e:
                             logger.warning("[OrderCheck] Failed to DM customer for %s: %s", order["order_number"], e)
 
@@ -1119,6 +1138,11 @@ class BoosterCog(commands.Cog):
                         customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
                         if reason:
                             customer_embed.add_field(name="Reason", value=reason, inline=False)
+                        customer_embed.add_field(
+                            name="Browse Services",
+                            value=f"[Order again]({Config.FRONTEND_URL}/services)",
+                            inline=False,
+                        )
                         customer_embed.set_footer(text="If you have any questions, please contact support.")
                         await customer.send(embed=customer_embed)
                         logger.info("[CancellationCheck] Notified customer for %s", order_number)
@@ -1611,8 +1635,10 @@ class BoosterCog(commands.Cog):
                     dm_embed.add_field(name="Progress", value=f"{progress_bar} {percent}%", inline=True)
                 dm_embed.set_footer(text=f"From booster: {interaction.user.display_name}")
                 await customer.send(embed=dm_embed)
-        except Exception:
-            pass
+        except discord.Forbidden:
+            logger.warning("[Progress] Cannot DM customer for %s - DMs disabled", order_number)
+        except discord.HTTPException as e:
+            logger.warning("[Progress] Failed to DM customer for %s: %s", order_number, e)
 
         await interaction.followup.send(f"Progress update posted for order {order_number}!", ephemeral=True)
 

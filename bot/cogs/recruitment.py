@@ -922,8 +922,10 @@ class RecruitmentCog(commands.Cog):
                             await booster_member.send(
                                 f"Your invitation to order **{order_number}** has expired."
                             )
-                    except (discord.Forbidden, discord.HTTPException):
-                        pass
+                    except discord.Forbidden:
+                        logger.warning("[Recruitment] Cannot DM booster %s for expiry - DMs disabled", booster_discord_id)
+                    except discord.HTTPException as e:
+                        logger.warning("[Recruitment] Failed to DM booster %s for expiry: %s", booster_discord_id, e)
 
         except Exception as e:
             logger.error("[Recruitment] Error checking expired invitations: %s", e, exc_info=True)

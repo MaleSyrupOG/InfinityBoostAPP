@@ -394,6 +394,11 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                                 ),
                                 inline=False
                             )
+                            welcome_embed.add_field(
+                                name="Web Dashboard",
+                                value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/dashboard)",
+                                inline=False,
+                            )
                             await member.send(embed=welcome_embed)
                             logger.info("[Applications] Sent welcome DM to %s", member)
                         except discord.Forbidden:
@@ -955,6 +960,11 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                                     "`/ad-earnings` - Check your earnings"
                                 ),
                                 inline=False
+                            )
+                            welcome_embed.add_field(
+                                name="Web Dashboard",
+                                value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/dashboard)",
+                                inline=False,
                             )
                             await member.send(embed=welcome_embed)
                             logger.info("[AdvertiserApplications] Sent welcome DM to %s", member)
