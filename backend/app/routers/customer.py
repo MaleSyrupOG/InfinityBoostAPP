@@ -28,6 +28,7 @@ from app.models.marketing import (
 from app.services.auth import get_current_user, has_role
 from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
+    evaluate_customer_loyalty, assign_customer_tier,
 )
 from app.services.customer_milestone_service import get_customer_achievements
 
@@ -398,7 +399,21 @@ async def get_customer_tier(
     configs = await get_active_loyalty_configs(db)
     completed_count = await get_customer_completed_count(db, user.id)
 
-    current_tier = normalize_customer_tier(user.customer_loyalty_tier)
+    # Self-healing: re-evaluate tier in case promotion was missed
+    stored_tier = normalize_customer_tier(user.customer_loyalty_tier)
+    evaluated_tier = await evaluate_customer_loyalty(db, user.id)
+    if CUSTOMER_TIER_ORDER.index(evaluated_tier) > CUSTOMER_TIER_ORDER.index(stored_tier):
+        await assign_customer_tier(
+            db=db,
+            user_id=user.id,
+            new_tier=evaluated_tier,
+            trigger=TierChangeTrigger.ORDER_COMPLETION,
+            reason="Self-healing promotion on tier endpoint access",
+        )
+        await db.commit()
+        current_tier = evaluated_tier
+    else:
+        current_tier = stored_tier
     current_idx = CUSTOMER_TIER_ORDER.index(current_tier)
 
     # Find current config
