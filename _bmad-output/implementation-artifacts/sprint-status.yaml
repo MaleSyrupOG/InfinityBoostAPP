@@ -168,8 +168,8 @@ development_status:
   11-2-referral-conversion-tracking: done
   11-3-affiliate-referral-dashboard: done
   11-4-seo-meta-tags-and-structured-data: done
-  11-5-sitemap-xml-generation: in-progress
-  11-6-discord-optimized-link-previews: backlog
+  11-5-sitemap-xml-generation: done
+  11-6-discord-optimized-link-previews: done
   epic-11-retrospective: optional
 
   # Epic 12: Analytics & Reporting
