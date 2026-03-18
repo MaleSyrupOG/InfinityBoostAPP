@@ -113,6 +113,34 @@ export interface CustomerRetention {
   }>
 }
 
+export interface BoosterPerformanceEntry {
+  id: string
+  name: string
+  avatar: string | null
+  total_completed: number
+  average_rating: number | null
+  avg_response_minutes: number | null
+  acceptance_rate: number | null
+  active_orders: number
+  specialties: string[]
+  is_available: boolean
+}
+
+export interface BoosterTrendPoint {
+  period: string
+  completions: number
+  avg_rating: number | null
+  avg_response_minutes: number | null
+  earnings: number
+}
+
+export interface BoosterTrendsResponse {
+  data: BoosterTrendPoint[]
+  start_date: string
+  end_date: string
+  granularity: string
+}
+
 export const analyticsApi = {
   getSummary: () =>
     api.get<AnalyticsSummary>('/analytics/summary'),
@@ -126,4 +154,8 @@ export const analyticsApi = {
     api.get<PeakHoursAnalysis>('/analytics/peak-hours', { params: { days } }),
   getCustomerRetention: (days: number = 90) =>
     api.get<CustomerRetention>('/analytics/retention', { params: { days } }),
+  getBoosterPerformance: () =>
+    api.get<BoosterPerformanceEntry[]>('/analytics/booster-performance'),
+  getBoosterTrends: (boosterId: string, params?: { start_date?: string; end_date?: string; granularity?: string }) =>
+    api.get<BoosterTrendsResponse>(`/analytics/booster-performance/${boosterId}/trends`, { params }),
 }

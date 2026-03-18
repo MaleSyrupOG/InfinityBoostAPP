@@ -5,7 +5,7 @@ from sqlalchemy import select, func, and_, distinct, case
 from sqlalchemy.orm import selectinload
 from collections import defaultdict
 
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
 from app.models.service import Service
 from app.models.user import User
 
@@ -122,6 +122,88 @@ class AnalyticsService:
             'completion_rate_change': completion_rate_change,
             'daily': daily_data[-days:],
         }
+
+    async def get_all_booster_performance(self, db: AsyncSession) -> list[dict]:
+        """Get performance metrics for all boosters (admin report)."""
+        # Get all boosters
+        boosters_result = await db.execute(
+            select(User).where(User.roles.contains(["booster"]))
+        )
+        boosters = boosters_result.scalars().all()
+        if not boosters:
+            return []
+
+        booster_ids = [b.id for b in boosters]
+
+        # Batch: acceptance rate + response time per booster
+        ob_agg = await db.execute(
+            select(
+                OrderBooster.booster_id,
+                func.count().filter(
+                    OrderBooster.status.in_([
+                        OrderBoosterStatus.ACCEPTED,
+                        OrderBoosterStatus.ACTIVE,
+                        OrderBoosterStatus.COMPLETED,
+                    ])
+                ).label("accepted_count"),
+                func.count().filter(
+                    OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                ).label("total_invitations"),
+                func.avg(
+                    func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+                ).filter(
+                    OrderBooster.accepted_at.isnot(None)
+                ).label("avg_response_minutes"),
+            )
+            .where(OrderBooster.booster_id.in_(booster_ids))
+            .group_by(OrderBooster.booster_id)
+        )
+        ob_stats = {}
+        for row in ob_agg.all():
+            total_inv = int(row.total_invitations)
+            accepted = int(row.accepted_count)
+            ob_stats[row.booster_id] = {
+                "acceptance_rate": round(accepted / total_inv, 4) if total_inv > 0 else None,
+                "avg_response_minutes": round(float(row.avg_response_minutes), 1) if row.avg_response_minutes is not None else None,
+            }
+
+        # Batch: active orders per booster
+        active_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]
+        active_agg = await db.execute(
+            select(
+                OrderBooster.booster_id,
+                func.count().label("active_count"),
+            )
+            .join(Order, OrderBooster.order_id == Order.id)
+            .where(
+                OrderBooster.booster_id.in_(booster_ids),
+                OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE]),
+                Order.status.in_(active_statuses),
+            )
+            .group_by(OrderBooster.booster_id)
+        )
+        active_counts = {row.booster_id: int(row.active_count) for row in active_agg.all()}
+
+        # Build response
+        result = []
+        for b in boosters:
+            stats = ob_stats.get(b.id, {})
+            result.append({
+                "id": str(b.id),
+                "name": b.discord_username,
+                "avatar": b.discord_avatar,
+                "total_completed": b.total_completed,
+                "average_rating": round(b.average_rating, 1) if b.average_rating is not None else None,
+                "avg_response_minutes": stats.get("avg_response_minutes"),
+                "acceptance_rate": stats.get("acceptance_rate"),
+                "active_orders": active_counts.get(b.id, 0),
+                "specialties": [s.strip() for s in b.booster_specialties.split(",")] if b.booster_specialties else [],
+                "is_available": b.is_available,
+            })
+
+        # Sort by total_completed descending
+        result.sort(key=lambda x: x["total_completed"], reverse=True)
+        return result
 
     async def get_revenue_analytics(
         self, db: AsyncSession, days: int = 30

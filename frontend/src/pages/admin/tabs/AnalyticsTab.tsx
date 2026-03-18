@@ -2,10 +2,14 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
+import type { BoosterPerformanceEntry } from '../../../services/api/analytics'
 import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
 import { OrderVolumeChart } from '../../../components/admin/charts/OrderVolumeChart'
 import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
 import { PeakHoursHeatmap } from '../../../components/admin/charts/PeakHoursHeatmap'
+import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
+import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
+import { BoosterTrendsPanel } from '../../../components/admin/charts/BoosterTrendsPanel'
 
 function ChartSkeleton({ height = 'h-[200px]' }: { height?: string }) {
   return (
@@ -100,6 +104,59 @@ export default function AnalyticsTab() {
     queryFn: () => analyticsApi.getCustomerRetention(analyticsDays > 90 ? analyticsDays : 90),
     enabled: isAuthenticated && user?.role === 'admin',
   })
+
+  const { data: boosterPerfData, isLoading: boosterPerfLoading } = useQuery({
+    queryKey: ['analytics-booster-performance'],
+    queryFn: () => analyticsApi.getBoosterPerformance(),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
+  const [selectedBooster, setSelectedBooster] = useState<BoosterPerformanceEntry | null>(null)
+
+  const boosterColumns: Column<BoosterPerformanceEntry>[] = [
+    {
+      key: 'name', header: 'Booster', sortable: true,
+      render: (row) => (
+        <div className="flex items-center gap-2">
+          {row.avatar ? (
+            <img src={row.avatar} alt="" className="w-6 h-6 rounded-full" />
+          ) : (
+            <div className="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs">🎮</div>
+          )}
+          <span>{row.name}</span>
+          <span className={`w-2 h-2 rounded-full ${row.is_available ? 'bg-green-500' : 'bg-gray-500'}`} />
+        </div>
+      ),
+    },
+    {
+      key: 'total_completed', header: 'Completions', sortable: true,
+      render: (row) => <span className="font-mono">{row.total_completed}</span>,
+    },
+    {
+      key: 'average_rating', header: 'Rating', sortable: true,
+      render: (row) => row.average_rating !== null
+        ? <span className="text-wow-gold">★ {row.average_rating.toFixed(1)}</span>
+        : <span className="text-gray-500">N/A</span>,
+    },
+    {
+      key: 'avg_response_minutes', header: 'Avg Response', sortable: true,
+      render: (row) => row.avg_response_minutes !== null
+        ? <span>{row.avg_response_minutes < 60 ? `${row.avg_response_minutes.toFixed(0)}m` : `${(row.avg_response_minutes / 60).toFixed(1)}h`}</span>
+        : <span className="text-gray-500">N/A</span>,
+    },
+    {
+      key: 'acceptance_rate', header: 'Accept Rate', sortable: true,
+      render: (row) => row.acceptance_rate !== null
+        ? <span>{(row.acceptance_rate * 100).toFixed(0)}%</span>
+        : <span className="text-gray-500">N/A</span>,
+    },
+    {
+      key: 'active_orders', header: 'Active', sortable: true,
+      render: (row) => row.active_orders > 0
+        ? <span className="text-blue-400 font-semibold">{row.active_orders}</span>
+        : <span className="text-gray-500">0</span>,
+    },
+  ]
 
   return (
     <div className="space-y-6">
@@ -402,6 +459,33 @@ export default function AnalyticsTab() {
           )}
         </div>
       ) : null}
+
+      {/* Booster Performance */}
+      <div className="card p-6">
+        <h3 className="text-lg font-bold mb-4">Booster Performance</h3>
+        <DataTable<BoosterPerformanceEntry>
+          columns={boosterColumns}
+          data={boosterPerfData?.data ?? []}
+          isLoading={boosterPerfLoading}
+          searchPlaceholder="Search boosters..."
+          searchKeys={['name']}
+          onRowClick={(row) => setSelectedBooster(row)}
+          emptyMessage="No boosters found"
+          emptyDescription="No boosters have been registered yet."
+          exportFilename="booster-performance"
+        />
+      </div>
+
+      {/* Booster Trends Drill-Down */}
+      <SlidePanel
+        isOpen={!!selectedBooster}
+        onClose={() => setSelectedBooster(null)}
+        title={selectedBooster ? `${selectedBooster.name} — Performance Trends` : 'Booster Trends'}
+      >
+        {selectedBooster && (
+          <BoosterTrendsPanel boosterId={selectedBooster.id} boosterName={selectedBooster.name} />
+        )}
+      </SlidePanel>
     </div>
   )
 }

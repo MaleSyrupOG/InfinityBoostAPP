@@ -1,10 +1,18 @@
 """Analytics API endpoints for admin dashboard."""
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import date, datetime, timedelta, time, timezone
+from typing import Literal
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, Query, HTTPException
+from sqlalchemy import select, func, and_, case
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import literal
+
+from app.config import get_settings
 from app.database import get_db
+from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
+from app.models.customer import Review
 from app.models.user import User
-from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
 
@@ -68,3 +76,80 @@ async def get_customer_retention(
 ):
     """Get customer retention and lifetime value metrics."""
     return await analytics_service.get_customer_retention(db, days)
+
+
+@router.get("/booster-performance")
+async def get_booster_performance(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS)
+):
+    """Get performance metrics for all boosters (admin report)."""
+    return await analytics_service.get_all_booster_performance(db)
+
+
+@router.get("/booster-performance/{booster_id}/trends")
+async def get_booster_trends(
+    booster_id: UUID,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    granularity: Literal["week", "month"] = Query("week"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS),
+):
+    """Get historical trend data for a specific booster (admin view)."""
+
+    if end_date is None:
+        end_date = datetime.now(timezone.utc).date()
+    if start_date is None:
+        start_date = end_date - timedelta(weeks=12)
+
+    start_dt = datetime.combine(start_date, time.min)
+    end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
+
+    settings = get_settings()
+    payout_expr = func.coalesce(
+        OrderBooster.payout_amount,
+        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / func.nullif(Order.required_boosters, 0)),
+    )
+
+    trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
+
+    data_result = await db.execute(
+        select(
+            trunc_expr.label("period"),
+            func.count().label("completions"),
+            func.avg(Review.rating).label("avg_rating"),
+            func.avg(
+                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
+            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            func.sum(payout_expr).label("earnings"),
+        )
+        .select_from(OrderBooster)
+        .join(Order, OrderBooster.order_id == Order.id)
+        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == booster_id))
+        .where(
+            OrderBooster.booster_id == booster_id,
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            OrderBooster.completed_at >= start_dt,
+            OrderBooster.completed_at < end_dt,
+        )
+        .group_by(trunc_expr)
+        .order_by(trunc_expr)
+    )
+
+    trend_points = []
+    for row in data_result.all():
+        trend_points.append({
+            "period": row.period.date().isoformat(),
+            "completions": int(row.completions),
+            "avg_rating": round(float(row.avg_rating), 1) if row.avg_rating is not None else None,
+            "avg_response_minutes": round(float(row.avg_response_minutes), 1) if row.avg_response_minutes is not None else None,
+            "earnings": int(row.earnings) if row.earnings is not None else 0,
+        })
+
+    return {
+        "data": trend_points,
+        "start_date": start_date.isoformat(),
+        "end_date": end_date.isoformat(),
+        "granularity": granularity,
+    }
