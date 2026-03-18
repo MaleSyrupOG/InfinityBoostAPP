@@ -309,7 +309,9 @@ async def handle_order_complete(request):
 
                     # Create feedback button view
                     view = FeedbackView(order_number)
-                    await customer.send(embed=embed, view=view)
+                    # Include OG URL as content for rich Discord preview when shared
+                    og_url = f"{Config.OG_BASE_URL}/og/services"
+                    await customer.send(content=og_url, embed=embed, view=view)
                     logger.info("[Webhook] Sent completion DM with feedback button to customer %s", customer_discord_id)
             except discord.Forbidden:
                 logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
@@ -538,7 +540,9 @@ async def handle_notification(request):
                     embed.add_field(name="Service", value=service_name, inline=True)
                 embed.set_footer(text="Infinity Boost | Check your order on our website")
 
-                await user.send(embed=embed)
+                # Include OG URL as content for rich Discord preview when shared
+                og_url = f"{Config.OG_BASE_URL}/og/order-lookup"
+                await user.send(content=og_url, embed=embed)
                 logger.info("[Webhook] Sent notification DM to %s", discord_id)
         except discord.Forbidden:
             logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
