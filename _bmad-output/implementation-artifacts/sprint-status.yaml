@@ -154,7 +154,7 @@ development_status:
   10-3-discord-ticket-channels-for-payment-coordination: done
   10-4-dm-notifications-for-status-changes: done
   10-5-persistent-dm-buttons-for-multi-booster-workflows: done
-  10-6-background-tasks-for-sla-monitoring-and-cleanup: backlog
+  10-6-background-tasks-for-sla-monitoring-and-cleanup: done
   10-7-web-discord-data-synchronization: backlog
   10-8-auto-availability-from-discord-presence: backlog
   epic-10-retrospective: optional

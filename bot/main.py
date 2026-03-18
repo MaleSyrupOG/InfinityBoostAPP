@@ -79,6 +79,20 @@ class WoWBoostBot(commands.Bot):
                 name="for /services"
             )
         )
+
+        # Log background task health
+        task_status = []
+        for cog_name, cog in self.cogs.items():
+            for attr_name in dir(cog):
+                attr = getattr(cog, attr_name, None)
+                if hasattr(attr, 'is_running') and callable(getattr(attr, 'is_running', None)):
+                    running = attr.is_running()
+                    task_status.append(f"  {cog_name}.{attr_name}: {'running' if running else 'STOPPED'}")
+        if task_status:
+            logger.info("[Tasks] Background task health:\n%s", "\n".join(task_status))
+        else:
+            logger.warning("[Tasks] No background tasks detected")
+
         # Cleanup archived order tickets older than 24h (survives bot restarts)
         asyncio.create_task(self._cleanup_archived_tickets())
 
