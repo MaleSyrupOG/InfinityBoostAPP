@@ -233,6 +233,18 @@ async def create_bot_order(
     await db.commit()
     await db.refresh(order)
 
+    # Notify web clients of new order
+    try:
+        await manager.notify_new_order({
+            "id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "total_gold": order.total_gold,
+            "service_name": data.service_name,
+        })
+    except Exception:
+        pass
+
     return BotOrderResponse(
         id=str(order.id),
         order_number=order.order_number,
@@ -564,6 +576,15 @@ async def update_bot_order(
         await notify_booster_assigned(db, order, booster_name)
 
     await db.commit()
+
+    # Broadcast order update to web clients
+    try:
+        order_data = {"id": str(order.id), "order_number": order.order_number, "status": order.status.value}
+        customer_id = str(order.customer_id) if order.customer_id else None
+        booster_id = str(order.booster_id) if order.booster_id else None
+        await manager.notify_order_update(order_data, customer_id, booster_id)
+    except Exception:
+        pass
 
     return {"success": True, "order_number": order.order_number, "status": order.status.value}
 
@@ -1220,6 +1241,15 @@ async def bot_start_roll(
     await db.commit()
     await db.refresh(order)
 
+    # Broadcast rolling status to web clients
+    try:
+        await manager.notify_order_update(
+            {"id": str(order.id), "order_number": order.order_number, "status": "rolling"},
+            str(order.customer_id) if order.customer_id else None, None,
+        )
+    except Exception:
+        pass
+
     return {
         "order_number": order.order_number,
         "status": "rolling",
@@ -1440,6 +1470,16 @@ async def bot_end_roll(
             "username": booster.discord_username if booster else "Unknown",
             "roll_value": roll.roll_value
         })
+
+    # Broadcast assignment to web clients
+    try:
+        await manager.notify_order_update(
+            {"id": str(order.id), "order_number": order.order_number, "status": order.status.value},
+            str(order.customer_id) if order.customer_id else None,
+            winner.discord_id,
+        )
+    except Exception:
+        pass
 
     return {
         "order_number": order.order_number,
