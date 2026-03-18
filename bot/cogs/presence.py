@@ -47,8 +47,8 @@ class PresenceCog(commands.Cog):
         """Record that a booster manually toggled availability."""
         self._manual_overrides[discord_id] = time.monotonic()
 
-    async def _set_availability(self, discord_id: str, available: bool):
-        """Call backend to set booster availability."""
+    async def _set_availability(self, discord_id: str, available: bool, retries: int = 0):
+        """Call backend to set booster availability. Retries once on 429."""
         try:
             async with self.bot.api_client.session.put(
                 f"/bot/boosters/{discord_id}/availability",
@@ -59,6 +59,9 @@ class PresenceCog(commands.Cog):
                     if result.get("changed"):
                         status_str = "available" if available else "unavailable"
                         logger.info("[Presence] Auto-set %s to %s", discord_id, status_str)
+                elif resp.status == 429 and retries < 2:
+                    await asyncio.sleep(3)
+                    return await self._set_availability(discord_id, available, retries + 1)
                 elif resp.status != 404:
                     logger.warning("[Presence] Failed to set availability for %s: HTTP %s", discord_id, resp.status)
         except Exception as e:
@@ -136,7 +139,7 @@ class PresenceCog(commands.Cog):
             available = member.status in AVAILABLE_STATUSES
             await self._set_availability(str(member.id), available)
             synced += 1
-            await asyncio.sleep(0.5)  # Rate limit: 2 calls/sec to avoid flooding
+            await asyncio.sleep(1.5)  # Rate limit: ~0.7 calls/sec to avoid 429s
 
         logger.info("[Presence] Startup sync complete: %d boosters synced", synced)
 
