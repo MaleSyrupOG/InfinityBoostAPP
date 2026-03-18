@@ -3,14 +3,16 @@ import { Link } from 'react-router'
 import { customerApi, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
 import BoosterBadge from './BoosterBadge'
+import { useGame } from '../context/GameContext'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
 function BoosterProfiles() {
+  const { selectedGameId } = useGame()
   const { data: boosters, isLoading } = useQuery({
-    queryKey: ['boosters'],
+    queryKey: ['boosters', selectedGameId],
     queryFn: async () => {
-      const res = await customerApi.getBoosters()
+      const res = await customerApi.getBoosters(undefined, selectedGameId || undefined)
       return res.data as BoosterProfile[]
     },
   })

@@ -424,6 +424,7 @@ async def list_orders(
     status: OrderStatus | None = None,
     my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
     booster_orders: bool = Query(False, description="If true, only show orders where user is the assigned booster"),
+    game_id: UUID | None = Query(None, description="Filter orders by game"),
     date_from: datetime | None = Query(None, description="Filter orders created on or after this datetime"),
     date_to: datetime | None = Query(None, description="Filter orders created on or before this datetime"),
     page: int = Query(1, ge=1),
@@ -464,6 +465,8 @@ async def list_orders(
     if date_to:
         # date inputs send "YYYY-MM-DD" parsed as midnight; include the entire day
         query = query.where(Order.created_at < date_to + timedelta(days=1))
+    if game_id:
+        query = query.where(Order.game_id == game_id)
 
     # Count total (without selectinload for counting)
     count_query = select(Order)
@@ -489,6 +492,8 @@ async def list_orders(
         count_query = count_query.where(Order.created_at >= date_from)
     if date_to:
         count_query = count_query.where(Order.created_at < date_to + timedelta(days=1))
+    if game_id:
+        count_query = count_query.where(Order.game_id == game_id)
     count_result = await db.execute(select(func.count()).select_from(count_query.subquery()))
     total = count_result.scalar() or 0
 

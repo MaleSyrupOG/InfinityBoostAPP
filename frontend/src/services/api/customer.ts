@@ -247,8 +247,8 @@ export const customerApi = {
   getOrderProgress: (orderId: string) => api.get(`/customer/orders/${orderId}/progress`),
 
   // Boosters
-  getBoosters: (availableOnly?: boolean) =>
-    api.get('/customer/boosters', { params: { available_only: availableOnly } }),
+  getBoosters: (availableOnly?: boolean, gameId?: string) =>
+    api.get('/customer/boosters', { params: { available_only: availableOnly, game_id: gameId } }),
   getBooster: (id: string) => api.get(`/customer/boosters/${id}`),
   getBoosterReviews: (boosterId: string, page?: number, pageSize?: number) =>
     api.get(`/customer/boosters/${boosterId}/reviews`, {

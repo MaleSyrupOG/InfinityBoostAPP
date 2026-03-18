@@ -7,13 +7,25 @@ import CountdownTimer from '../../../components/CountdownTimer'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-const categoryOptions = [
+const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
   { value: 'RAID', label: 'Raids' },
   { value: 'PVP', label: 'PvP' },
   { value: 'LEVELING', label: 'Leveling' },
   { value: 'ACHIEVEMENT', label: 'Achievements' },
 ]
+
+function getCategoryOptions(games: Game[], gameId: string | null | undefined) {
+  if (!gameId) return DEFAULT_CATEGORIES
+  const game = games.find(g => g.id === gameId)
+  if (game?.categories && game.categories.length > 0) {
+    return game.categories.map(c => ({
+      value: c,
+      label: c.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+    }))
+  }
+  return DEFAULT_CATEGORIES
+}
 
 function CardGridSkeleton({ count }: { count: number }) {
   return (
@@ -484,7 +496,7 @@ export default function ServicesTab() {
                   <div className="flex-1">
                     <h3 className="font-bold">{service.name}</h3>
                     <p className="text-sm text-gray-400">
-                      {categoryOptions.find(c => c.value === service.category)?.label}
+                      {getCategoryOptions(availableGames, service.game_id).find(c => c.value === service.category)?.label || service.category}
                     </p>
                     {service.game && (
                       <p className="text-xs text-purple-400 mt-0.5">
@@ -986,7 +998,7 @@ export default function ServicesTab() {
           <div>
             <label className="block text-sm mb-1">Category</label>
             <select name="category" className="select" defaultValue={editingService?.category} required>
-              {categoryOptions.map(opt => (
+              {getCategoryOptions(availableGames, editingService?.game_id).map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
@@ -1487,7 +1499,7 @@ export default function ServicesTab() {
             <label className="block text-sm mb-1">Category</label>
             <select name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
               <option value="">Select category...</option>
-              {categoryOptions.map(opt => (
+              {DEFAULT_CATEGORIES.map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>

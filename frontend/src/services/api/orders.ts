@@ -260,7 +260,7 @@ export interface UpdateOrderData {
 export const ordersApi = {
   getRecentPurchases: () =>
     api.get<{ name: string; service: string }[]>('/orders/recent-purchases'),
-  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; date_from?: string; date_to?: string }) =>
+  list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; game_id?: string; date_from?: string; date_to?: string }) =>
     api.get('/orders', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),

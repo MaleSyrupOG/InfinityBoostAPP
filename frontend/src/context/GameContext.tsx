@@ -8,6 +8,7 @@ interface GameContextValue {
   selectedGameId: string | null
   selectedGame: Game | null
   setSelectedGameId: (id: string | null) => void
+  currencySymbol: string
   isLoading: boolean
 }
 
@@ -16,6 +17,7 @@ const GameContext = createContext<GameContextValue>({
   selectedGameId: null,
   selectedGame: null,
   setSelectedGameId: () => {},
+  currencySymbol: 'g',
   isLoading: true,
 })
 
@@ -54,9 +56,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }
 
   const selectedGame = games.find((g) => g.id === selectedGameId) ?? null
+  const currencySymbol = selectedGame?.currency_name?.charAt(0).toLowerCase() || 'g'
 
   return (
-    <GameContext.Provider value={{ games, selectedGameId, selectedGame, setSelectedGameId, isLoading }}>
+    <GameContext.Provider value={{ games, selectedGameId, selectedGame, setSelectedGameId, currencySymbol, isLoading }}>
       {children}
     </GameContext.Provider>
   )

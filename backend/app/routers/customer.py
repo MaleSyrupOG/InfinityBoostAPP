@@ -1364,16 +1364,30 @@ async def get_order_progress(
 @router.get("/boosters", response_model=list[BoosterProfileResponse])
 async def get_boosters(
     available_only: bool = False,
+    game_id: UUID | None = Query(None, description="Filter boosters who completed orders in this game"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db)
 ):
     """Get list of booster profiles."""
-    import sqlalchemy as sa
+    from app.models.order import OrderBooster, OrderBoosterStatus, Order as OrderModel
 
     query = select(User).where(User.roles.contains(["booster"]))
     if available_only:
         query = query.where(User.is_available == True)
+
+    # Filter to boosters who have completed orders in the selected game
+    if game_id:
+        game_booster_ids = (
+            select(OrderBooster.booster_id)
+            .join(OrderModel, OrderBooster.order_id == OrderModel.id)
+            .where(
+                OrderModel.game_id == game_id,
+                OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            )
+            .distinct()
+        )
+        query = query.where(User.id.in_(game_booster_ids))
 
     query = query.order_by(User.average_rating.desc().nullslast(), User.total_completed.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
