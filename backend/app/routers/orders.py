@@ -1508,6 +1508,9 @@ async def cancel_order(
                 },
             )
 
+    # Reverse affiliate commission if any
+    await marketing_service.reverse_affiliate_commission(db, order.id)
+
     # Notify BEFORE commit — creates DB notification records via flush()
     await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
 

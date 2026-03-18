@@ -1,6 +1,9 @@
 """Marketing service for bundles, flash sales, affiliates, and seasonal events."""
+import logging
 import uuid
 import secrets
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, and_, or_, func, exists
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -699,10 +702,69 @@ class MarketingService:
         # Check for tier upgrade
         await self._check_affiliate_tier_upgrade(db, affiliate)
 
-        await db.commit()
-        await db.refresh(earning)
+        await db.flush()
 
         return earning
+
+    async def reverse_affiliate_commission(
+        self, db: AsyncSession, order_id: uuid.UUID
+    ) -> bool:
+        """Reverse affiliate commission when an order is cancelled or refunded.
+
+        Sets AffiliateEarning status to 'cancelled', decrements affiliate stats,
+        and decrements referral purchase count. Returns True if a reversal was made.
+        """
+        result = await db.execute(
+            select(AffiliateEarning)
+            .options(selectinload(AffiliateEarning.affiliate))
+            .where(
+                AffiliateEarning.order_id == order_id,
+                AffiliateEarning.status != "cancelled",
+            )
+        )
+        earning = result.scalar_one_or_none()
+
+        if not earning:
+            return False
+
+        affiliate = earning.affiliate
+
+        # Load referral separately (no ORM relationship on AffiliateEarning)
+        referral = None
+        if earning.referral_id:
+            ref_result = await db.execute(
+                select(AffiliateReferral).where(AffiliateReferral.id == earning.referral_id)
+            )
+            referral = ref_result.scalar_one_or_none()
+
+        # Reverse the earning
+        earning.status = "cancelled"
+
+        # Decrement affiliate stats
+        if affiliate:
+            affiliate.total_gold_generated = max(0, affiliate.total_gold_generated - earning.order_gold)
+            affiliate.total_earnings = max(0, affiliate.total_earnings - earning.commission_gold)
+            affiliate.available_balance = max(0, affiliate.available_balance - earning.commission_gold)
+
+        # Decrement referral purchase count
+        if referral:
+            referral.total_purchases = max(0, referral.total_purchases - 1)
+            referral.total_gold_spent = max(0, referral.total_gold_spent - earning.order_gold)
+
+            # If this was the only purchase, undo the successful_referral credit
+            if referral.total_purchases == 0 and referral.has_purchased:
+                referral.has_purchased = False
+                referral.first_purchase_at = None
+                if affiliate:
+                    affiliate.successful_referrals = max(0, affiliate.successful_referrals - 1)
+
+        await db.flush()
+
+        logger.info(
+            "[Affiliate] Reversed commission for order %s: %dg from affiliate %s",
+            order_id, earning.commission_gold, affiliate.id if affiliate else "unknown",
+        )
+        return True
 
     # ==================== SEASONAL EVENTS ====================
 

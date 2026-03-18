@@ -801,6 +801,11 @@ async def resolve_dispute(
         },
     )
 
+    # Reverse affiliate commission on full refund
+    if data.resolution_type.value == "full_refund":
+        from app.services.marketing_service import marketing_service
+        await marketing_service.reverse_affiliate_commission(db, dispute.order_id)
+
     # Audit log: refund if applicable
     if dispute.refund_amount is not None and dispute.refund_amount > 0:
         await log_audit_event(

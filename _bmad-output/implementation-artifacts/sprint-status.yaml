@@ -164,8 +164,8 @@ development_status:
 
   # Epic 11: Affiliate Marketing & SEO
   epic-11: backlog
-  11-1-affiliate-tracking-link-generation: backlog
-  11-2-referral-conversion-tracking: backlog
+  11-1-affiliate-tracking-link-generation: done
+  11-2-referral-conversion-tracking: done
   11-3-affiliate-referral-dashboard: backlog
   11-4-seo-meta-tags-and-structured-data: backlog
   11-5-sitemap-xml-generation: backlog
