@@ -1756,10 +1756,10 @@ async def handle_payment_confirmed(request):
                         )
                         await channel.send(embed=archive_embed)
 
-                        # Set channel to read-only (continue on per-target failures)
+                        # Set channel to read-only (include discord.Object for stale-cache safety)
                         overwrites = channel.overwrites
                         for target, perms in overwrites.items():
-                            if isinstance(target, (discord.Member, discord.Role)):
+                            if isinstance(target, (discord.Member, discord.Role, discord.Object)):
                                 perms.send_messages = False
                                 try:
                                     await channel.set_permissions(target, overwrite=perms)
