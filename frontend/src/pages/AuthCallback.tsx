@@ -32,12 +32,13 @@ function AuthCallback() {
     }
 
     // Validate the OAuth state (nonce check + sanitize return URL)
-    const returnUrl = validateOAuthState(searchParams.get('state'))
+    const stateParam = searchParams.get('state')
+    const returnUrl = validateOAuthState(stateParam)
 
-    // Exchange code for token
+    // Exchange code for token — pass state for server-side CSRF validation
     const redirectUri = `${window.location.origin}/auth/callback`
     authApi
-      .discordCallback(code, redirectUri)
+      .discordCallback(code, redirectUri, stateParam || undefined)
       .then(async (response) => {
         const { access_token, refresh_token, user } = response.data
         login(access_token, user, refresh_token)

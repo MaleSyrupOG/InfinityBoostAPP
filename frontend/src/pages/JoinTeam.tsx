@@ -91,15 +91,20 @@ function JoinTeam() {
     }))
   }
 
-  const handleLogin = () => {
-    const params = new URLSearchParams({
-      client_id: DISCORD_CLIENT_ID,
-      redirect_uri: getDiscordRedirectUri(),
-      response_type: 'code',
-      scope: 'identify email',
-      state: buildOAuthState('/join-team'),
-    })
-    window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+  const handleLogin = async () => {
+    try {
+      const state = await buildOAuthState('/join-team')
+      const params = new URLSearchParams({
+        client_id: DISCORD_CLIENT_ID,
+        redirect_uri: getDiscordRedirectUri(),
+        response_type: 'code',
+        scope: 'identify',
+        state,
+      })
+      window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+    } catch {
+      alert('Unable to connect to authentication service. Please try again.')
+    }
   }
 
   const handleSubmit = (e: React.FormEvent) => {

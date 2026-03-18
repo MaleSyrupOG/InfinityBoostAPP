@@ -83,18 +83,22 @@ function ServiceDetail() {
     }
   }, [searchParams, isAuthenticated])
 
-  const handleOrderClick = () => {
+  const handleOrderClick = async () => {
     if (!isAuthenticated) {
-      // Redirect to Discord OAuth with return URL preserving service page + order intent
-      const returnPath = `/service/${id}?order=true`
-      const params = new URLSearchParams({
-        client_id: DISCORD_CLIENT_ID,
-        redirect_uri: getDiscordRedirectUri(),
-        response_type: 'code',
-        scope: 'identify email',
-        state: buildOAuthState(returnPath),
-      })
-      window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+      try {
+        const returnPath = `/service/${id}?order=true`
+        const state = await buildOAuthState(returnPath)
+        const params = new URLSearchParams({
+          client_id: DISCORD_CLIENT_ID,
+          redirect_uri: getDiscordRedirectUri(),
+          response_type: 'code',
+          scope: 'identify',
+          state,
+        })
+        window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+      } catch {
+        alert('Unable to connect to authentication service. Please try again.')
+      }
       return
     }
     setIsOrderModalOpen(true)

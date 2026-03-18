@@ -86,16 +86,21 @@ function Affiliate() {
               </p>
               <a
                 href="https://discord.com/api/oauth2/authorize"
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.preventDefault()
-                  const params = new URLSearchParams({
-                    client_id: import.meta.env.VITE_DISCORD_CLIENT_ID || '',
-                    redirect_uri: import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`,
-                    response_type: 'code',
-                    scope: 'identify email',
-                    state: buildOAuthState('/affiliate'),
-                  })
-                  window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+                  try {
+                    const state = await buildOAuthState('/affiliate')
+                    const params = new URLSearchParams({
+                      client_id: import.meta.env.VITE_DISCORD_CLIENT_ID || '',
+                      redirect_uri: import.meta.env.VITE_DISCORD_REDIRECT_URI || `${window.location.origin}/auth/callback`,
+                      response_type: 'code',
+                      scope: 'identify',
+                      state,
+                    })
+                    window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
+                  } catch {
+                    alert('Unable to connect to authentication service. Please try again.')
+                  }
                 }}
                 className="btn-primary text-base sm:text-lg px-8 py-3 inline-flex items-center gap-2 shadow-lg shadow-wow-gold/20"
               >

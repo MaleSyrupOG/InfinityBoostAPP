@@ -21,13 +21,13 @@ export function sanitizeReturnUrl(raw: string | null): string {
 
 /**
  * Builds the OAuth state parameter for Discord login.
- * Stores both a CSRF nonce and the return URL in sessionStorage,
- * then returns ONLY the nonce as the state value.  This avoids
- * encoding issues with special characters in URLs being mangled
- * by the OAuth provider's redirect.
+ * Fetches a server-side CSRF nonce from POST /auth/oauth-state.
+ * Throws on failure — callers must handle the error and show a user message.
  */
-export function buildOAuthState(returnUrl: string): string {
-  const nonce = crypto.randomUUID()
+export async function buildOAuthState(returnUrl: string): Promise<string> {
+  const { authApi } = await import('../services/api/auth')
+  const response = await authApi.generateOAuthState()
+  const nonce = response.data.state
   sessionStorage.setItem(OAUTH_NONCE_KEY, nonce)
   sessionStorage.setItem(OAUTH_RETURN_URL_KEY, returnUrl)
   return nonce

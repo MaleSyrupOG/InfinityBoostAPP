@@ -137,19 +137,19 @@ development_status:
   epic-8-retrospective: done
 
   # Epic 9: Admin Platform Management
-  epic-9: in-progress
+  epic-9: done
   9-1-admin-command-center-dashboard: done
   9-2-two-click-booster-assignment: done
   9-3-audit-log-viewing: done
   9-4-user-account-management: done
   9-5-booster-recruitment-pipeline: done
   9-6-role-based-admin-access: done
-  9-7-self-service-admin-onboarding: review
-  epic-9-retrospective: optional
+  9-7-self-service-admin-onboarding: done
+  epic-9-retrospective: done
 
   # Epic 10: Discord Bot Operations
   epic-10: backlog
-  10-1-discord-oauth-authentication: backlog
+  10-1-discord-oauth-authentication: review
   10-2-slash-commands-for-platform-operations: backlog
   10-3-discord-ticket-channels-for-payment-coordination: backlog
   10-4-dm-notifications-for-status-changes: backlog
@@ -160,7 +160,7 @@ development_status:
   epic-10-retrospective: optional
 
   # Cross-cutting: Multi-Role Support
-  9-8-multi-role-user-support: review
+  9-8-multi-role-user-support: done
 
   # Epic 11: Affiliate Marketing & SEO
   epic-11: backlog

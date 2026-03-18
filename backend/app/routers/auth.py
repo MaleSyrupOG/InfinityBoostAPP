@@ -32,6 +32,20 @@ ALLOWED_REDIRECT_URIS: frozenset[str] = frozenset(
 )
 
 
+@router.post("/oauth-state")
+async def generate_oauth_state(_rl=Depends(rate_limit_auth)):
+    """Generate a server-side CSRF nonce for Discord OAuth flow.
+
+    Returns a UUID nonce stored in Redis with 10-minute TTL.
+    The frontend must include this as the `state` parameter in the Discord authorize URL.
+    """
+    from app.redis import redis_client
+    import uuid
+    nonce = str(uuid.uuid4())
+    await redis_client.setex(f"oauth_state:{nonce}", 600, "1")  # 10 min TTL
+    return {"state": nonce}
+
+
 @router.post("/discord", response_model=TokenResponse)
 async def discord_callback(
     request: Request,
@@ -50,14 +64,18 @@ async def discord_callback(
     if redirect_uri and redirect_uri not in ALLOWED_REDIRECT_URIS:
         raise HTTPException(status_code=400, detail="Invalid redirect URI")
 
-    # Validate OAuth state parameter to prevent CSRF.
-    # The frontend must generate a random state, store it in sessionStorage,
-    # include it in the Discord authorize URL, and send it back here.
+    # Validate OAuth state parameter to prevent CSRF (server-side).
+    # Uses atomic GETDEL to prevent race conditions on concurrent requests.
+    from app.redis import redis_client
     if not state:
-        logger.warning(
-            "[SECURITY] OAuth callback without state parameter from IP %s",
-            client_ip,
-        )
+        logger.warning("[SECURITY] OAuth callback without state parameter from IP %s", client_ip)
+        raise HTTPException(status_code=400, detail="Missing OAuth state parameter")
+
+    state_key = f"oauth_state:{state}"
+    state_value = await redis_client.getdel(state_key)
+    if not state_value:
+        logger.warning("[SECURITY] Invalid/expired OAuth state from IP %s", client_ip)
+        raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
 
     # Check if IP is locked out
     if login_tracker.is_locked_out(client_ip):
@@ -144,6 +162,13 @@ async def discord_callback(
     # Create JWT tokens
     access_token = create_access_token({"sub": user.discord_id})
     refresh_token = await create_refresh_token(user.discord_id)
+
+    # Store Discord OAuth token in Redis keyed by JWT JTI (session-specific, not per-user)
+    # so multi-device logins don't overwrite each other's Discord tokens
+    access_payload = decode_token(access_token)
+    jti = access_payload.get("jti")
+    if jti:
+        await redis_client.setex(f"discord_token:{jti}", 86400, discord_access_token)
 
     # Record successful login
     login_tracker.record_attempt(client_ip, success=True)
@@ -324,6 +349,40 @@ async def logout(
         except HTTPException:
             # Refresh token already invalid — nothing to revoke
             pass
+
+    # Revoke the Discord OAuth token keyed by JWT JTI
+    access_jti = None
+    if credentials:
+        try:
+            payload = decode_token(credentials.credentials)
+            access_jti = payload.get("jti")
+        except HTTPException:
+            pass
+    if access_jti:
+        from app.redis import redis_client
+        import httpx
+        discord_token = await redis_client.getdel(f"discord_token:{access_jti}")
+        if discord_token:
+            try:
+                _s = get_settings()
+                async with httpx.AsyncClient() as client:
+                    resp = await client.post(
+                        "https://discord.com/api/v10/oauth2/token/revoke",
+                        data={
+                            "token": discord_token if isinstance(discord_token, str) else discord_token.decode(),
+                            "client_id": _s.discord_client_id,
+                            "client_secret": _s.discord_client_secret,
+                        },
+                        headers={"Content-Type": "application/x-www-form-urlencoded"},
+                        timeout=5.0,
+                    )
+                    if resp.status_code not in (200, 204):
+                        logger.warning(
+                            "Discord token revocation returned %s for jti %s: %s",
+                            resp.status_code, access_jti, resp.text[:200],
+                        )
+            except Exception:
+                logger.warning("Failed to revoke Discord OAuth token for jti %s", access_jti, exc_info=True)
 
     return {"detail": "Logged out successfully"}
 
