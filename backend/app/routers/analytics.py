@@ -78,6 +78,16 @@ async def get_customer_retention(
     return await analytics_service.get_customer_retention(db, days)
 
 
+@router.get("/advertiser-performance")
+async def get_advertiser_analytics(
+    days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS)
+):
+    """Get advertiser conversion analytics with tier-grouped summaries."""
+    return await analytics_service.get_advertiser_analytics(db, days)
+
+
 @router.get("/booster-performance")
 async def get_booster_performance(
     db: AsyncSession = Depends(get_db),

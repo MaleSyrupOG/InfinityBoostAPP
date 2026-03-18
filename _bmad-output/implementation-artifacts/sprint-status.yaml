@@ -175,8 +175,8 @@ development_status:
   # Epic 12: Analytics & Reporting
   epic-12: in-progress
   12-1-order-volume-and-revenue-analytics: done
-  12-2-booster-performance-reports: in-progress
-  12-3-advertiser-conversion-analytics: backlog
+  12-2-booster-performance-reports: done
+  12-3-advertiser-conversion-analytics: in-progress
   12-4-customer-lifetime-value-reports: backlog
   epic-12-retrospective: optional
 

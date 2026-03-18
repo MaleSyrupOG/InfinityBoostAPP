@@ -113,6 +113,38 @@ export interface CustomerRetention {
   }>
 }
 
+export interface AdvertiserAnalytics {
+  period_days: number
+  summary: {
+    total_sourced_orders: number
+    completed_orders: number
+    conversion_rate: number
+    total_commission_gold: number
+    avg_commission_per_order: number
+  }
+  advertisers: AdvertiserEntry[]
+  tier_summary: TierSummaryEntry[]
+}
+
+export interface AdvertiserEntry {
+  id: string
+  name: string
+  tier: string
+  orders_sourced: number
+  completed: number
+  conversion_rate: number
+  total_commission: number
+  avg_order_value: number
+}
+
+export interface TierSummaryEntry {
+  tier: string
+  count: number
+  orders: number
+  commission: number
+  rate_display: string
+}
+
 export interface BoosterPerformanceEntry {
   id: string
   name: string
@@ -154,6 +186,8 @@ export const analyticsApi = {
     api.get<PeakHoursAnalysis>('/analytics/peak-hours', { params: { days } }),
   getCustomerRetention: (days: number = 90) =>
     api.get<CustomerRetention>('/analytics/retention', { params: { days } }),
+  getAdvertiserAnalytics: (days: number = 30) =>
+    api.get<AdvertiserAnalytics>('/analytics/advertiser-performance', { params: { days } }),
   getBoosterPerformance: () =>
     api.get<BoosterPerformanceEntry[]>('/analytics/booster-performance'),
   getBoosterTrends: (boosterId: string, params?: { start_date?: string; end_date?: string; granularity?: string }) =>

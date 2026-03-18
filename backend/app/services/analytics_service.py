@@ -205,6 +205,134 @@ class AnalyticsService:
         result.sort(key=lambda x: x["total_completed"], reverse=True)
         return result
 
+    async def get_advertiser_analytics(self, db: AsyncSession, days: int = 30) -> dict:
+        """Get advertiser conversion analytics with tier-grouped summaries."""
+        start_date = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+
+        # Per-advertiser aggregation from orders
+        agg_result = await db.execute(
+            select(
+                Order.advertiser_id,
+                func.count().label("orders_sourced"),
+                func.count().filter(Order.status == OrderStatus.COMPLETED).label("completed"),
+                func.count().filter(Order.status == OrderStatus.CANCELLED).label("cancelled"),
+                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label("total_gold"),
+                func.sum(
+                    case(
+                        (
+                            and_(
+                                Order.status == OrderStatus.COMPLETED,
+                                Order.advertiser_commission_rate_bp.isnot(None),
+                            ),
+                            Order.gold_paid * Order.advertiser_commission_rate_bp / 10000,
+                        ),
+                        else_=0,
+                    )
+                ).label("total_commission"),
+            )
+            .where(
+                Order.advertiser_id.isnot(None),
+                Order.created_at >= start_date,
+            )
+            .group_by(Order.advertiser_id)
+        )
+        order_stats = {row.advertiser_id: row for row in agg_result.all()}
+
+        # Get advertiser users
+        advertiser_ids = list(order_stats.keys())
+        if not advertiser_ids:
+            # Also check for advertisers with zero orders in period
+            adv_result = await db.execute(
+                select(User).where(User.roles.contains(["advertiser"]))
+            )
+            advertisers = adv_result.scalars().all()
+        else:
+            adv_result = await db.execute(
+                select(User).where(User.id.in_(advertiser_ids))
+            )
+            advertisers = adv_result.scalars().all()
+            # Also add advertisers with no orders in period
+            extra_result = await db.execute(
+                select(User).where(
+                    User.roles.contains(["advertiser"]),
+                    User.id.notin_(advertiser_ids),
+                )
+            )
+            advertisers.extend(extra_result.scalars().all())
+
+        # Build per-advertiser list
+        per_advertiser = []
+        total_sourced = 0
+        total_completed = 0
+        total_commission = 0
+
+        for adv in advertisers:
+            stats = order_stats.get(adv.id)
+            sourced = int(stats.orders_sourced) if stats else 0
+            completed = int(stats.completed) if stats else 0
+            gold = int(stats.total_gold) if stats else 0
+            commission = int(stats.total_commission) if stats else 0
+            conv_rate = round(completed / sourced * 100, 1) if sourced > 0 else 0.0
+            avg_order = round(gold / completed) if completed > 0 else 0
+
+            total_sourced += sourced
+            total_completed += completed
+            total_commission += commission
+
+            per_advertiser.append({
+                "id": str(adv.id),
+                "name": adv.discord_username,
+                "tier": adv.advertiser_tier.value if adv.advertiser_tier else "bronze",
+                "orders_sourced": sourced,
+                "completed": completed,
+                "conversion_rate": conv_rate,
+                "total_commission": commission,
+                "avg_order_value": avg_order,
+            })
+
+        per_advertiser.sort(key=lambda x: x["orders_sourced"], reverse=True)
+
+        # Summary KPIs
+        overall_conv = round(total_completed / total_sourced * 100, 1) if total_sourced > 0 else 0.0
+        avg_commission = round(total_commission / total_completed) if total_completed > 0 else 0
+
+        # Tier-grouped summary
+        tier_groups: dict[str, dict] = defaultdict(lambda: {"count": 0, "orders": 0, "commission": 0})
+        for adv in per_advertiser:
+            t = adv["tier"]
+            tier_groups[t]["count"] += 1
+            tier_groups[t]["orders"] += adv["orders_sourced"]
+            tier_groups[t]["commission"] += adv["total_commission"]
+
+        tier_rates = {
+            "bronze": "25.00%", "silver": "30.00%", "gold": "35.00%",
+            "platinum": "38.00%", "diamond": "40.00%",
+        }
+        tier_summary = [
+            {
+                "tier": tier,
+                "count": data["count"],
+                "orders": data["orders"],
+                "commission": data["commission"],
+                "rate_display": tier_rates.get(tier, "N/A"),
+            }
+            for tier, data in sorted(tier_groups.items())
+            if data["count"] > 0
+        ]
+
+        return {
+            "period_days": days,
+            "summary": {
+                "total_sourced_orders": total_sourced,
+                "completed_orders": total_completed,
+                "conversion_rate": overall_conv,
+                "total_commission_gold": total_commission,
+                "avg_commission_per_order": avg_commission,
+            },
+            "advertisers": per_advertiser,
+            "tier_summary": tier_summary,
+        }
+
     async def get_revenue_analytics(
         self, db: AsyncSession, days: int = 30
     ) -> dict:

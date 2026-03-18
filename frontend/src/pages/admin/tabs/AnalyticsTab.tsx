@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
-import type { BoosterPerformanceEntry } from '../../../services/api/analytics'
+import type { BoosterPerformanceEntry, AdvertiserEntry } from '../../../services/api/analytics'
 import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
 import { OrderVolumeChart } from '../../../components/admin/charts/OrderVolumeChart'
 import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
@@ -105,6 +105,12 @@ export default function AnalyticsTab() {
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
+  const { data: advertiserData, isLoading: advertiserLoading } = useQuery({
+    queryKey: ['analytics-advertiser', analyticsDays],
+    queryFn: () => analyticsApi.getAdvertiserAnalytics(analyticsDays),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
   const { data: boosterPerfData, isLoading: boosterPerfLoading } = useQuery({
     queryKey: ['analytics-booster-performance'],
     queryFn: () => analyticsApi.getBoosterPerformance(),
@@ -155,6 +161,45 @@ export default function AnalyticsTab() {
       render: (row) => row.active_orders > 0
         ? <span className="text-blue-400 font-semibold">{row.active_orders}</span>
         : <span className="text-gray-500">0</span>,
+    },
+  ]
+
+  const tierColors: Record<string, string> = {
+    bronze: 'bg-amber-700/30 text-amber-400',
+    silver: 'bg-gray-400/20 text-gray-300',
+    gold: 'bg-yellow-500/20 text-yellow-400',
+    platinum: 'bg-cyan-500/20 text-cyan-300',
+    diamond: 'bg-purple-500/20 text-purple-300',
+  }
+
+  const advertiserColumns: Column<AdvertiserEntry>[] = [
+    {
+      key: 'name', header: 'Advertiser', sortable: true,
+      render: (row) => <span>{row.name}</span>,
+    },
+    {
+      key: 'tier', header: 'Tier', sortable: true,
+      render: (row) => (
+        <span className={`px-2 py-0.5 rounded text-xs capitalize ${tierColors[row.tier] || 'bg-gray-500/20 text-gray-400'}`}>
+          {row.tier}
+        </span>
+      ),
+    },
+    {
+      key: 'orders_sourced', header: 'Orders', sortable: true,
+      render: (row) => <span className="font-mono">{row.orders_sourced}</span>,
+    },
+    {
+      key: 'conversion_rate', header: 'Conv. Rate', sortable: true,
+      render: (row) => <span>{row.conversion_rate}%</span>,
+    },
+    {
+      key: 'total_commission', header: 'Commission', sortable: true,
+      render: (row) => <span className="text-wow-gold">{row.total_commission.toLocaleString()}g</span>,
+    },
+    {
+      key: 'avg_order_value', header: 'Avg Order', sortable: true,
+      render: (row) => <span>{row.avg_order_value.toLocaleString()}g</span>,
     },
   ]
 
@@ -457,6 +502,68 @@ export default function AnalyticsTab() {
               </div>
             </>
           )}
+        </div>
+      ) : null}
+
+      {/* Advertiser Analytics */}
+      {advertiserLoading ? (
+        <ChartSkeleton height="h-40" />
+      ) : advertiserData?.data ? (
+        <div className="card p-6">
+          <h3 className="text-lg font-bold mb-4">Advertiser Conversion Analytics</h3>
+
+          {/* Summary KPIs */}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-blue-400">{advertiserData.data.summary.total_sourced_orders}</div>
+              <div className="text-xs text-gray-400">Orders Sourced</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-green-400">{advertiserData.data.summary.conversion_rate}%</div>
+              <div className="text-xs text-gray-400">Conversion Rate</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-wow-gold">{advertiserData.data.summary.total_commission_gold.toLocaleString()}g</div>
+              <div className="text-xs text-gray-400">Total Commission</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-purple-400">{advertiserData.data.summary.avg_commission_per_order.toLocaleString()}g</div>
+              <div className="text-xs text-gray-400">Avg Commission/Order</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-white">{advertiserData.data.summary.completed_orders}</div>
+              <div className="text-xs text-gray-400">Completed</div>
+            </div>
+          </div>
+
+          {/* Tier Summary */}
+          {advertiserData.data.tier_summary.length > 0 && (
+            <div className="mb-6">
+              <h4 className="text-sm text-gray-400 mb-3">Performance by Tier</h4>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                {advertiserData.data.tier_summary.map((ts) => (
+                  <div key={ts.tier} className={`rounded-lg p-3 text-center ${tierColors[ts.tier] || 'bg-gray-700/50'}`}>
+                    <div className="text-sm font-bold capitalize">{ts.tier}</div>
+                    <div className="text-xs mt-1">{ts.count} advertisers</div>
+                    <div className="text-xs">{ts.orders} orders</div>
+                    <div className="text-xs text-wow-gold">{ts.commission.toLocaleString()}g</div>
+                    <div className="text-[10px] text-gray-400 mt-1">Rate: {ts.rate_display}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Advertiser Table */}
+          <DataTable<AdvertiserEntry>
+            columns={advertiserColumns}
+            data={advertiserData.data.advertisers}
+            searchPlaceholder="Search advertisers..."
+            searchKeys={['name']}
+            emptyMessage="No advertiser data"
+            emptyDescription="No advertisers have sourced orders in this period."
+            exportFilename="advertiser-analytics"
+          />
         </div>
       ) : null}
 
