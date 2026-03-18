@@ -35,6 +35,7 @@ export type {
   UpdateReviewData,
   ReferralInfo,
   OrderProgress,
+  BoosterBadge,
   BoosterProfile,
   BoosterReviewsResponse,
   CustomerStats,

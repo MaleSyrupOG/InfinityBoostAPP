@@ -4,6 +4,7 @@ import { customerApi, BoosterProfile as BoosterProfileType, BoosterReviewsRespon
 import InfinityLoader from '../components/InfinityLoader'
 import { SEO } from '../components/SEO'
 import StarRating from '../components/StarRating'
+import BoosterBadge from '../components/BoosterBadge'
 
 interface ReviewCardProps {
   review: Review
@@ -332,6 +333,35 @@ function BoosterProfile() {
             </div>
           </div>
         </div>
+
+        {/* Badges & Trust Score */}
+        {(booster.badges?.length > 0 || booster.trust_score !== null) && (
+          <div className="mb-10">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold">Trust & Achievements</h2>
+              {booster.trust_score !== null && (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-400">Trust Score</span>
+                  <span className={`text-lg font-bold px-3 py-1 rounded-full ${
+                    booster.trust_score >= 80 ? 'bg-green-500/20 text-green-400' :
+                    booster.trust_score >= 60 ? 'bg-yellow-500/20 text-yellow-400' :
+                    booster.trust_score >= 40 ? 'bg-orange-500/20 text-orange-400' :
+                    'bg-red-500/20 text-red-400'
+                  }`}>
+                    {booster.trust_score}
+                  </span>
+                </div>
+              )}
+            </div>
+            {booster.badges?.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {booster.badges.map((badge) => (
+                  <BoosterBadge key={badge.key} badge={badge} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Reviews Section */}
         <section>

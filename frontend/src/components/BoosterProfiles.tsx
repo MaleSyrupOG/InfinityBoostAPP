@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { customerApi, BoosterProfile } from '../services/api'
 import { StarRatingNumeric as StarRating } from './StarRating'
+import BoosterBadge from './BoosterBadge'
 
 const HOMEPAGE_DISPLAY_LIMIT = 6
 
@@ -76,6 +77,14 @@ function BoosterProfiles() {
                 </span>
               ))}
             </div>
+
+            {booster.badges?.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {booster.badges.slice(0, 2).map((badge) => (
+                  <BoosterBadge key={badge.key} badge={badge} size="sm" />
+                ))}
+              </div>
+            )}
 
             <div className="mt-4 pt-4 border-t border-gray-700 flex items-center justify-between text-sm">
               <span className="text-gray-400">

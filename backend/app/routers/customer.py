@@ -30,6 +30,7 @@ from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
     evaluate_customer_loyalty, assign_customer_tier,
 )
+from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 from app.services.customer_milestone_service import (
     get_customer_achievements, check_and_award_milestones, apply_milestone_reward,
 )
@@ -1367,13 +1368,10 @@ async def get_boosters(
     result = await db.execute(query)
     boosters = result.scalars().all()
 
-    from app.services.badge_service import compute_badges, compute_trust_score
-
     responses = []
     for b in boosters:
         # Lightweight badge computation for list view (no DB query for categories — use total only)
         badges = compute_badges(b.total_completed, {})
-        trust = compute_trust_score(b.total_completed, b.average_rating, None, None)
         responses.append(
             BoosterProfileResponse(
                 id=b.id,
@@ -1385,7 +1383,7 @@ async def get_boosters(
                 average_rating=b.average_rating,
                 is_available=b.is_available,
                 badges=[BadgeResponse(**bg) for bg in badges[:3]],
-                trust_score=trust,
+                trust_score=None,  # Only computed on detail view with full stats
             )
         )
     return responses
@@ -1404,8 +1402,6 @@ async def get_booster_profile(
 
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
-
-    from app.services.badge_service import compute_badges, compute_trust_score, get_category_counts, get_booster_ob_stats
 
     category_counts = await get_category_counts(db, booster.id)
     ob_stats = await get_booster_ob_stats(db, booster.id)
