@@ -1,7 +1,6 @@
 """Addon imports cog — receives data from the WoW addon via encoded strings.
 
-Handles [IBStats:1], [IBTrades:1], [IBGold:1] strings pasted by users,
-plus the /leaderboard aggregation command.
+Handles [IBStats:1], [IBTrades:1], [IBGold:1] strings pasted by users.
 """
 
 import json
