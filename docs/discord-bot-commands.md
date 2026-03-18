@@ -1,0 +1,77 @@
+# Discord Bot Commands — By Role
+
+All commands are Discord slash commands. Type `/` in any server channel to see available commands.
+
+---
+
+## Customer Commands
+
+| Command | Description | Details |
+|---------|-------------|---------|
+| `/order` | Create a new boost order | Opens order flow with service selection |
+| `/my-status` | Check status of your active order | Shows current order progress |
+| `/my-orders` | View your order history | Lists past and current orders |
+| `/profile` | View your customer profile and loyalty status | Shows tier, lifetime spend, milestones |
+| `/referral` | Get your referral code to share | Generates a shareable referral link |
+| `/apply-referral` | Apply a referral code from a friend | One-time use, links you to referrer |
+| `/schedule` | Schedule a boost for a specific time | Set a preferred date/time for your order |
+| `/services` | Browse available boosting services | View all services with pricing |
+| `/link-character` | Quick-link your WoW character (unverified) | Basic character association |
+| `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |
+| `/my-character` | Show your linked character and verification status | Displays current link info |
+| `/set-payment-alt` | Set a different character for gold payouts | For receiving gold on an alt |
+| `/ticket` | Create a support ticket | Opens a private support channel |
+| `/apply-booster` | Apply to become a booster | Submit a booster application |
+| `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application |
+
+---
+
+## Booster Commands
+
+All customer commands above are also available to boosters.
+
+| Command | Description | Details |
+|---------|-------------|---------|
+| `/my-earnings` | View pending and confirmed payments | Shows gold owed and payment history |
+| `/confirm-payout` | Confirm you received a payout | Marks a pending payout as received |
+| `/leave` | Leave the current order group | Removes you from an active boost group |
+| `/report-session` | Submit addon session stats | Paste `[IBStats:1]` data from addon |
+| `/log-trades` | Submit addon trade log | Paste `[IBTrades:1]` data from addon |
+| `/verify-gold` | Verify your gold balance | Paste `[IBGold:1]` data from addon |
+| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings |
+| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string |
+| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string |
+| `/close-ticket` | Close a support ticket | Staff action to resolve a ticket channel |
+
+---
+
+## Advertiser Commands
+
+All customer commands above are also available to advertisers.
+
+| Command | Description | Details |
+|---------|-------------|---------|
+| `/book-order` | Book an order for a customer | Create orders on behalf of customers |
+| `/my-ad-orders` | View orders you've booked | Lists your advertiser order history |
+| `/ad-earnings` | View your advertiser earnings | Shows commission and earnings breakdown |
+| `/macro-export` | Generate addon import string with service prices | For in-game macro price lists |
+| `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings |
+| `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string |
+| `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string |
+
+---
+
+## Admin Commands
+
+All commands from every role above are available to admins, plus:
+
+| Command | Description | Details |
+|---------|-------------|---------|
+| `/admin-link` | Override a user's linked character | Force-set character for any user |
+| `/applications` | View pending booster applications | Review and approve/deny applications |
+| `/invite` | Invite boosters to an order group | Assign roles and build boost groups |
+| `/start` | Confirm group ready and start the boost | Locks group and begins the order |
+| `/announce-prices` | Post macro export in a channel | Publishes current price list publicly |
+| `/payout-export` | Export gold payout list for addon Mail Sender | Multi-order payout export for mass mail |
+| `/report` | Generate a performance report | Server-wide analytics and stats |
+| `/close-ticket` | Close a support ticket | Resolve a ticket channel |
