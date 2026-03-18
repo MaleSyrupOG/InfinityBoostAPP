@@ -910,8 +910,10 @@ class RecruitmentCog(commands.Cog):
                                         f"**{order_number}** has expired. "
                                         f"Use `/invite` to invite a replacement."
                                     )
-                            except (discord.Forbidden, discord.HTTPException):
-                                pass
+                            except discord.Forbidden:
+                                logger.warning("[Recruitment] Cannot DM lead booster for expiry on %s - DMs disabled", order_number)
+                            except discord.HTTPException as e:
+                                logger.warning("[Recruitment] Failed to DM lead booster for expiry on %s: %s", order_number, e)
                             break
 
                 # Notify the expired booster

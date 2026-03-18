@@ -396,7 +396,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                             )
                             welcome_embed.add_field(
                                 name="Web Dashboard",
-                                value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/dashboard)",
+                                value=f"[Open Booster Dashboard]({Config.FRONTEND_URL}/booster/queue)",
                                 inline=False,
                             )
                             await member.send(embed=welcome_embed)
@@ -963,7 +963,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                             )
                             welcome_embed.add_field(
                                 name="Web Dashboard",
-                                value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/dashboard)",
+                                value=f"[Open Advertiser Dashboard]({Config.FRONTEND_URL}/advertiser/orders)",
                                 inline=False,
                             )
                             await member.send(embed=welcome_embed)
