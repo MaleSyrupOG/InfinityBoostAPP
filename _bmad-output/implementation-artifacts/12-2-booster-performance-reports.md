@@ -1,6 +1,6 @@
 # Story 12.2: Booster Performance Reports
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

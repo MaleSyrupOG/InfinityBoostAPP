@@ -113,6 +113,35 @@ export interface CustomerRetention {
   }>
 }
 
+export interface CustomerLTVReport {
+  period_days: number
+  summary: {
+    avg_ltv: number
+    avg_orders: number
+    retention_30d: number
+    retention_90d: number
+    new_customers: number
+    returning_customers: number
+    avg_days_between_orders: number | null
+  }
+  retention_curve: Array<{
+    order_number: number
+    customers: number
+    percentage: number
+  }>
+  top_customers: CustomerLTVEntry[]
+}
+
+export interface CustomerLTVEntry {
+  id: string
+  name: string
+  total_gold_spent: number
+  order_count: number
+  avg_order_value: number
+  first_order: string | null
+  last_order: string | null
+}
+
 export interface AdvertiserAnalytics {
   period_days: number
   summary: {
@@ -186,6 +215,8 @@ export const analyticsApi = {
     api.get<PeakHoursAnalysis>('/analytics/peak-hours', { params: { days } }),
   getCustomerRetention: (days: number = 90) =>
     api.get<CustomerRetention>('/analytics/retention', { params: { days } }),
+  getCustomerLTV: (days: number = 90) =>
+    api.get<CustomerLTVReport>('/analytics/customer-ltv', { params: { days } }),
   getAdvertiserAnalytics: (days: number = 30) =>
     api.get<AdvertiserAnalytics>('/analytics/advertiser-performance', { params: { days } }),
   getBoosterPerformance: () =>

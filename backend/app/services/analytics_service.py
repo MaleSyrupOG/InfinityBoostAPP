@@ -686,6 +686,146 @@ class AnalyticsService:
             'cohorts': cohort_data[-6:],  # Last 6 months
         }
 
+    async def get_customer_ltv_report(self, db: AsyncSession, days: int = 90) -> dict:
+        """Get customer LTV report: retention curve, avg time between orders, top customers."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        start_date = now - timedelta(days=days)
+
+        # Per-customer aggregation
+        cust_agg = await db.execute(
+            select(
+                Order.customer_id,
+                func.count().label("order_count"),
+                func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label("total_gold"),
+                func.min(Order.created_at).label("first_order"),
+                func.max(Order.created_at).label("last_order"),
+            )
+            .where(Order.created_at >= start_date)
+            .group_by(Order.customer_id)
+        )
+        customers_raw = cust_agg.all()
+
+        total_customers = len(customers_raw)
+        if total_customers == 0:
+            return {
+                "period_days": days,
+                "summary": {
+                    "avg_ltv": 0, "avg_orders": 0.0,
+                    "retention_30d": 0.0, "retention_90d": 0.0,
+                    "new_customers": 0, "returning_customers": 0,
+                    "avg_days_between_orders": None,
+                },
+                "retention_curve": [],
+                "top_customers": [],
+            }
+
+        # Retention curve: % of customers reaching Nth order
+        order_count_dist = defaultdict(int)
+        for row in customers_raw:
+            order_count_dist[row.order_count] += 1
+
+        max_orders = max(order_count_dist.keys())
+        retention_curve = []
+        for n in range(1, min(max_orders + 1, 11)):  # Cap at 10 orders
+            reached = sum(cnt for oc, cnt in order_count_dist.items() if oc >= n)
+            retention_curve.append({
+                "order_number": n,
+                "customers": reached,
+                "percentage": round(reached / total_customers * 100, 1),
+            })
+
+        # Avg time between consecutive orders (using window function)
+        subq = (
+            select(
+                Order.customer_id,
+                Order.created_at,
+                func.lag(Order.created_at).over(
+                    partition_by=Order.customer_id,
+                    order_by=Order.created_at,
+                ).label("prev_created_at"),
+            )
+            .where(Order.created_at >= start_date)
+            .subquery()
+        )
+        gap_result = await db.execute(
+            select(
+                func.avg(
+                    func.extract('epoch', subq.c.created_at - subq.c.prev_created_at) / 86400.0
+                ).label("avg_gap_days")
+            )
+            .where(subq.c.prev_created_at.isnot(None))
+        )
+        avg_gap_days = gap_result.scalar()
+        avg_days_between = round(float(avg_gap_days), 1) if avg_gap_days is not None else None
+
+        # 30-day and 90-day retention (denominator = all-time distinct customers for fair comparison)
+        all_time_result = await db.execute(
+            select(func.count(distinct(Order.customer_id)))
+        )
+        all_time_customers = all_time_result.scalar() or total_customers
+
+        thirty_ago = now - timedelta(days=30)
+        ninety_ago = now - timedelta(days=90)
+        active_30_result = await db.execute(
+            select(func.count(distinct(Order.customer_id))).where(Order.created_at >= thirty_ago)
+        )
+        active_90_result = await db.execute(
+            select(func.count(distinct(Order.customer_id))).where(Order.created_at >= ninety_ago)
+        )
+        active_30 = active_30_result.scalar() or 0
+        active_90 = active_90_result.scalar() or 0
+        retention_30 = round(active_30 / all_time_customers * 100, 1) if all_time_customers > 0 else 0.0
+        retention_90 = round(active_90 / all_time_customers * 100, 1) if all_time_customers > 0 else 0.0
+
+        # New vs returning
+        returning = sum(1 for r in customers_raw if r.order_count > 1)
+        new_customers = total_customers - returning
+
+        # Avg LTV and orders
+        total_gold = sum(int(r.total_gold or 0) for r in customers_raw)
+        total_orders_sum = sum(r.order_count for r in customers_raw)
+        avg_ltv = round(total_gold / total_customers) if total_customers > 0 else 0
+        avg_orders = round(total_orders_sum / total_customers, 1) if total_customers > 0 else 0.0
+
+        # Top customers (anonymized — no customer IDs exposed)
+        # Sort in SQL-aggregate results, take top 50 only
+        sorted_raw = sorted(customers_raw, key=lambda r: int(r.total_gold or 0), reverse=True)[:50]
+        top_ids = [r.customer_id for r in sorted_raw]
+        user_result = await db.execute(
+            select(User.id, User.discord_username).where(User.id.in_(top_ids))
+        )
+        user_names = {row.id: row.discord_username for row in user_result.all()}
+
+        top_list = []
+        for i, row in enumerate(sorted_raw):
+            gold = int(row.total_gold or 0)
+            name = user_names.get(row.customer_id, "Unknown")
+            anon = name[:2] + "***" if len(name) > 2 else "***"
+            top_list.append({
+                "id": str(i + 1),  # Opaque rank, not real UUID
+                "name": anon,
+                "total_gold_spent": gold,
+                "order_count": row.order_count,
+                "avg_order_value": round(gold / row.order_count) if row.order_count > 0 else 0,
+                "first_order": row.first_order.strftime("%Y-%m-%d") if row.first_order else None,
+                "last_order": row.last_order.strftime("%Y-%m-%d") if row.last_order else None,
+            })
+
+        return {
+            "period_days": days,
+            "summary": {
+                "avg_ltv": avg_ltv,
+                "avg_orders": avg_orders,
+                "retention_30d": retention_30,
+                "retention_90d": retention_90,
+                "new_customers": new_customers,
+                "returning_customers": returning,
+                "avg_days_between_orders": avg_days_between,
+            },
+            "retention_curve": retention_curve,
+            "top_customers": top_list,
+        }
+
     async def get_dashboard_summary(
         self, db: AsyncSession
     ) -> dict:

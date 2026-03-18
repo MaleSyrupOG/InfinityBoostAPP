@@ -1,6 +1,6 @@
 # Story 12.3: Advertiser Conversion Analytics
 
-Status: ready-for-dev
+Status: done
 
 ## Story
 

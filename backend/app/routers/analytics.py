@@ -78,6 +78,16 @@ async def get_customer_retention(
     return await analytics_service.get_customer_retention(db, days)
 
 
+@router.get("/customer-ltv")
+async def get_customer_ltv(
+    days: int = Query(default=90, ge=1, le=365, description="Number of days to analyze"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS)
+):
+    """Get customer lifetime value report with retention curve and top customers."""
+    return await analytics_service.get_customer_ltv_report(db, days)
+
+
 @router.get("/advertiser-performance")
 async def get_advertiser_analytics(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to analyze"),

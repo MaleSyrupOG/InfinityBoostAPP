@@ -1,6 +1,6 @@
 # Story 12.1: Order Volume and Revenue Analytics — Enhancement
 
-Status: review
+Status: done
 
 ## Story
 

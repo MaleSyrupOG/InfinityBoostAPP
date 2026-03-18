@@ -2,7 +2,11 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { analyticsApi } from '../../../services/api'
-import type { BoosterPerformanceEntry, AdvertiserEntry } from '../../../services/api/analytics'
+import type { BoosterPerformanceEntry, AdvertiserEntry, CustomerLTVEntry } from '../../../services/api/analytics'
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+} from 'recharts'
+import { CHART_COLORS, CHART_MARGINS, TOOLTIP_STYLE, ANIMATION_DURATION } from '../../../components/admin/charts/chartTheme'
 import { RevenueChart } from '../../../components/admin/charts/RevenueChart'
 import { OrderVolumeChart } from '../../../components/admin/charts/OrderVolumeChart'
 import { ServicePopularityChart } from '../../../components/admin/charts/ServicePopularityChart'
@@ -105,6 +109,12 @@ export default function AnalyticsTab() {
     enabled: isAuthenticated && user?.role === 'admin',
   })
 
+  const { data: customerLtvData, isLoading: ltvLoading } = useQuery({
+    queryKey: ['analytics-customer-ltv', analyticsDays],
+    queryFn: () => analyticsApi.getCustomerLTV(analyticsDays > 90 ? analyticsDays : 90),
+    enabled: isAuthenticated && user?.role === 'admin',
+  })
+
   const { data: advertiserData, isLoading: advertiserLoading } = useQuery({
     queryKey: ['analytics-advertiser', analyticsDays],
     queryFn: () => analyticsApi.getAdvertiserAnalytics(analyticsDays),
@@ -201,6 +211,24 @@ export default function AnalyticsTab() {
       key: 'avg_order_value', header: 'Avg Order', sortable: true,
       render: (row) => <span>{row.avg_order_value.toLocaleString()}g</span>,
     },
+  ]
+
+  const customerColumns: Column<CustomerLTVEntry>[] = [
+    { key: 'name', header: 'Customer', sortable: true },
+    {
+      key: 'total_gold_spent', header: 'Gold Spent', sortable: true,
+      render: (row) => <span className="text-wow-gold">{row.total_gold_spent.toLocaleString()}g</span>,
+    },
+    {
+      key: 'order_count', header: 'Orders', sortable: true,
+      render: (row) => <span className="font-mono">{row.order_count}</span>,
+    },
+    {
+      key: 'avg_order_value', header: 'Avg Order', sortable: true,
+      render: (row) => <span>{row.avg_order_value.toLocaleString()}g</span>,
+    },
+    { key: 'first_order', header: 'First Order', sortable: true },
+    { key: 'last_order', header: 'Last Order', sortable: true },
   ]
 
   return (
@@ -502,6 +530,100 @@ export default function AnalyticsTab() {
               </div>
             </>
           )}
+        </div>
+      ) : null}
+
+      {/* Customer LTV & Retention Curve */}
+      {ltvLoading ? (
+        <ChartSkeleton height="h-40" />
+      ) : customerLtvData?.data ? (
+        <div className="card p-6">
+          <h3 className="text-lg font-bold mb-4">Customer Lifetime Value</h3>
+
+          {/* Summary KPIs */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-wow-gold">{customerLtvData.data.summary.avg_ltv.toLocaleString()}g</div>
+              <div className="text-xs text-gray-400">Avg Lifetime Value</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-blue-400">{customerLtvData.data.summary.avg_orders}</div>
+              <div className="text-xs text-gray-400">Avg Orders/Customer</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-green-400">{customerLtvData.data.summary.retention_30d}%</div>
+              <div className="text-xs text-gray-400">30-Day Retention</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-4 text-center">
+              <div className="text-2xl font-bold text-purple-400">{customerLtvData.data.summary.retention_90d}%</div>
+              <div className="text-xs text-gray-400">90-Day Retention</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-4 mb-6">
+            <div className="bg-midnight-deep rounded-lg p-3 text-center">
+              <div className="text-lg font-bold text-white">{customerLtvData.data.summary.new_customers}</div>
+              <div className="text-xs text-gray-400">New Customers</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-3 text-center">
+              <div className="text-lg font-bold text-green-400">{customerLtvData.data.summary.returning_customers}</div>
+              <div className="text-xs text-gray-400">Returning</div>
+            </div>
+            <div className="bg-midnight-deep rounded-lg p-3 text-center">
+              <div className="text-lg font-bold text-blue-400">
+                {customerLtvData.data.summary.avg_days_between_orders !== null
+                  ? `${customerLtvData.data.summary.avg_days_between_orders}d`
+                  : 'N/A'}
+              </div>
+              <div className="text-xs text-gray-400">Avg Days Between Orders</div>
+            </div>
+          </div>
+
+          {/* Retention Curve */}
+          {customerLtvData.data.retention_curve.length > 0 && (
+            <div className="mb-6">
+              <h4 className="text-sm text-gray-400 mb-2">Retention Curve (% reaching Nth order)</h4>
+              <ResponsiveContainer width="100%" height={250}>
+                <BarChart data={customerLtvData.data.retention_curve} margin={CHART_MARGINS}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.gridLine} vertical={false} />
+                  <XAxis
+                    dataKey="order_number"
+                    tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v: number) => `${v}${v === 1 ? 'st' : v === 2 ? 'nd' : v === 3 ? 'rd' : 'th'}`}
+                  />
+                  <YAxis
+                    tick={{ fill: CHART_COLORS.axisText, fontSize: 11 }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v: number) => `${v}%`}
+                    domain={[0, 100]}
+                  />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value) => [`${value}%`, 'Customers']} />
+                  <Bar
+                    dataKey="percentage"
+                    fill={CHART_COLORS.gold}
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={true}
+                    animationDuration={ANIMATION_DURATION}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          {/* Top Customers Table */}
+          <h4 className="text-sm text-gray-400 mb-2">Top Customers by Gold Spent</h4>
+          <DataTable<CustomerLTVEntry>
+            columns={customerColumns}
+            data={customerLtvData.data.top_customers}
+            searchPlaceholder="Search customers..."
+            searchKeys={['name']}
+            emptyMessage="No customer data"
+            emptyDescription="No customers found in this period."
+            exportFilename="customer-ltv-report"
+          />
         </div>
       ) : null}
 
