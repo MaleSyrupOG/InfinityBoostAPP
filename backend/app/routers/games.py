@@ -36,6 +36,9 @@ def _game_to_response(game: Game, service_count: int = 0) -> GameResponse:
         image_url=game.image_url,
         is_active=game.is_active,
         sort_order=game.sort_order,
+        categories=game.categories,
+        currency_name=game.currency_name or "Gold",
+        regions=game.regions,
         created_at=game.created_at,
         service_count=service_count,
     )
@@ -137,6 +140,9 @@ async def create_game(
         image_url=data.image_url,
         is_active=data.is_active,
         sort_order=data.sort_order,
+        categories=data.categories,
+        currency_name=data.currency_name,
+        regions=data.regions,
     )
     db.add(game)
     await db.commit()
@@ -169,7 +175,7 @@ async def update_game(
 
     _GAME_ALLOWED_FIELDS = {
         "name", "slug", "subtitle", "description", "image_url",
-        "is_active", "sort_order",
+        "is_active", "sort_order", "categories", "currency_name", "regions",
     }
     for field, value in update_data.items():
         if field in _GAME_ALLOWED_FIELDS:

@@ -121,6 +121,9 @@ class Order(Base):
     service_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("services.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    game_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("games.id", ondelete="SET NULL"), nullable=True, index=True
+    )
 
     # Order details (status indexed for filtering)
     status: Mapped[OrderStatus] = mapped_column(

@@ -9,6 +9,9 @@ export interface Game {
   image_url: string | null
   is_active: boolean
   sort_order: number
+  categories: string[] | null
+  currency_name: string
+  regions: string[] | null
   created_at: string
   service_count: number
 }
@@ -21,6 +24,9 @@ export interface CreateGameData {
   image_url?: string | null
   is_active?: boolean
   sort_order?: number
+  categories?: string[] | null
+  currency_name?: string
+  regions?: string[] | null
 }
 
 export const gamesApi = {

@@ -1382,6 +1382,7 @@ async def create_order(
         verification_code=verification_code,
         customer_id=user.id,
         service_id=data.service_id,
+        game_id=service.game_id if service else None,
         total_gold=total_gold,
         affiliate_balance_used=affiliate_balance_used,
         loyalty_balance_used=loyalty_balance_used,

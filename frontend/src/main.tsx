@@ -6,6 +6,7 @@ import { ReactLenis } from 'lenis/react'
 import { Toaster } from 'sonner'
 import App from './App'
 import { AuthProvider } from './context/AuthContext'
+import { GameProvider } from './context/GameContext'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -28,6 +29,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <AuthProvider>
+            <GameProvider>
             <App />
             <Toaster theme="dark" position="bottom-right" toastOptions={{
               className: 'bg-midnight-deep border border-midnight-purple/30 text-white shadow-xl',
@@ -36,6 +38,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                 backgroundColor: 'rgba(15, 10, 26, 0.8)',
               }
             }} />
+          </GameProvider>
           </AuthProvider>
         </BrowserRouter>
       </QueryClientProvider>

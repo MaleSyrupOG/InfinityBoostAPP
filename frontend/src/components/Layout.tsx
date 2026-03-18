@@ -9,6 +9,7 @@ import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
 import { buildOAuthState } from '../utils/security'
 import { hasRole } from '../services/api/auth'
+import { useGame } from '../context/GameContext'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -20,6 +21,7 @@ const getDiscordRedirectUri = () => {
 
 function Layout() {
   const { user, isAuthenticated, logout } = useAuth()
+  const { games, selectedGameId, setSelectedGameId } = useGame()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -88,6 +90,19 @@ function Layout() {
                 </div>
               </Link>
             </div>
+
+            {/* Game Selector (only visible with 2+ games) */}
+            {games.length > 1 && (
+              <select
+                value={selectedGameId || ''}
+                onChange={(e) => setSelectedGameId(e.target.value || null)}
+                className="hidden md:block bg-midnight-deep border border-midnight-purple/30 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-wow-gold"
+              >
+                {games.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            )}
 
             {/* Desktop Navigation - Compact */}
             <nav className="hidden md:flex items-center space-x-6">
