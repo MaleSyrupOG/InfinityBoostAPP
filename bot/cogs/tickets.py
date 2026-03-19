@@ -584,15 +584,13 @@ class PersistentRollView(discord.ui.View):
         logger.info("[PersistentRollView] Roll button clicked by %s", interaction.user.display_name)
 
         if Config.BOOSTER_ROLE_ID:
-            # Fetch fresh member data from Discord API (not cache) for accurate roles
-            try:
-                member = await interaction.guild.fetch_member(interaction.user.id)
-            except discord.HTTPException:
-                member = interaction.guild.get_member(interaction.user.id)
+            # Use interaction.user which has fresh role data from the interaction payload
+            member = interaction.user
+            member_roles = {role.id for role in member.roles} if hasattr(member, 'roles') and member.roles else set()
             allowed_roles = {Config.BOOSTER_ROLE_ID}
             if Config.ADMIN_ROLE_ID:
                 allowed_roles.add(Config.ADMIN_ROLE_ID)
-            if not member or not any(role.id in allowed_roles for role in member.roles):
+            if not member_roles & allowed_roles:
                 await interaction.response.send_message("Only boosters can roll for orders.", ephemeral=True)
                 return
 
@@ -603,22 +601,16 @@ class PersistentRollView(discord.ui.View):
             if ":" in title:
                 order_number = title.split(":")[-1].strip()
 
+        logger.info("[PersistentRollView] Order: %s, has embeds: %s", order_number, bool(interaction.message and interaction.message.embeds))
+
         if not order_number:
             await interaction.response.send_message("Could not identify order. Please contact an admin.", ephemeral=True)
             return
 
-        # Get the TicketsCog to access the active OrderRollView
-        cog = bot.get_cog("TicketsCog")
-        if cog and hasattr(cog, "_active_roll_views") and order_number in cog._active_roll_views:
-            active_view = cog._active_roll_views[order_number]
-            if str(interaction.user.id) in active_view.rolled_discord_ids:
-                await interaction.response.send_message("You have already rolled for this order!", ephemeral=True)
-                return
-            modal = BoosterRollModal(active_view)
-            await interaction.response.send_modal(modal)
-        else:
-            modal = DirectRollModal(bot, order_number, interaction.message)
-            await interaction.response.send_modal(modal)
+        # Use DirectRollModal — always works, no dependency on in-memory state
+        logger.info("[PersistentRollView] Opening modal for %s / %s", order_number, interaction.user.display_name)
+        modal = DirectRollModal(bot, order_number, interaction.message)
+        await interaction.response.send_modal(modal)
 
 
 class DirectRollModal(discord.ui.Modal, title="Select Your Role"):
