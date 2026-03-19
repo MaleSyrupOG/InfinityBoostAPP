@@ -13,7 +13,7 @@ def _utc_now_naive() -> datetime:
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, update
+from sqlalchemy import select, func, and_, or_, update, text
 from sqlalchemy.orm import selectinload
 
 from app.models.operations import (
@@ -690,29 +690,40 @@ class OperationsService:
         return evidence
 
     async def get_dispute_stats(self, db: AsyncSession) -> dict:
-        """Get dispute statistics."""
+        """Get dispute statistics.
+
+        Uses text casts for enum columns to avoid case mismatch between
+        SQLAlchemy enum values (lowercase) and production DB (UPPERCASE).
+        """
         total_result = await db.execute(select(func.count(Dispute.id)))
         total = total_result.scalar() or 0
 
-        open_result = await db.execute(
-            select(func.count(Dispute.id)).where(
-                Dispute.status.in_([DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.AWAITING_RESPONSE])
-            )
+        # Count by status using text cast to avoid enum case mismatch
+        status_counts: dict[str, int] = {}
+        status_result = await db.execute(
+            text("SELECT status::text, COUNT(*) FROM disputes GROUP BY status")
         )
-        open_count = open_result.scalar() or 0
+        for row in status_result:
+            key = row[0].lower() if row[0] else "unknown"
+            status_counts[key] = row[1]
 
-        resolved_result = await db.execute(
-            select(func.count(Dispute.id)).where(Dispute.status == DisputeStatus.RESOLVED)
+        open_count = sum(
+            status_counts.get(s, 0) for s in ["open", "under_review", "awaiting_response"]
         )
-        resolved = resolved_result.scalar() or 0
+        resolved = status_counts.get("resolved", 0)
 
-        # By category
+        # By category — use text cast to avoid enum case mismatch (production stores UPPERCASE)
         by_category = {}
+        cat_result = await db.execute(
+            text("SELECT category::text, COUNT(*) FROM disputes GROUP BY category")
+        )
+        for row in cat_result:
+            key = row[0].lower() if row[0] else "unknown"
+            by_category[key] = row[1]
+        # Ensure all expected categories exist
         for cat in DisputeCategory:
-            cat_result = await db.execute(
-                select(func.count(Dispute.id)).where(Dispute.category == cat)
-            )
-            by_category[cat.value] = cat_result.scalar() or 0
+            if cat.value not in by_category:
+                by_category[cat.value] = 0
 
         return {
             "total": total,
