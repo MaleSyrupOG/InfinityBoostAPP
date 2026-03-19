@@ -941,7 +941,7 @@ class BoosterCog(commands.Cog):
                                     color=discord.Color.green()
                                 )
                                 await payment_channel.send(embed=confirm_embed)
-                                await asyncio.sleep(5)
+                                await asyncio.sleep(30)
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
                                 await self.api.update_order(order["order_number"], {"discord_channel_id": None})
                         except Exception as e:
@@ -1049,7 +1049,7 @@ class BoosterCog(commands.Cog):
                                     color=discord.Color.green()
                                 )
                                 await payment_channel.send(embed=confirm_embed)
-                                await asyncio.sleep(5)
+                                await asyncio.sleep(30)
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
                                 logger.info("[OrderCheck] Deleted payment ticket for %s", order["order_number"])
 
