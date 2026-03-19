@@ -651,11 +651,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
               {/* Affiliate Balance Discount Option */}
               {hasAffiliateBalance && isAuthenticated && (
                 <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 sm:p-4 mb-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-green-400 font-medium text-sm sm:text-base">Use Affiliate Balance</span>
-                        <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded">
+                        <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded whitespace-nowrap">
                           {formatGold(affiliateBalance)}g available
                         </span>
                       </div>
@@ -714,11 +714,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
               {/* Loyalty Balance (Milestone Bonus Gold) */}
               {hasLoyaltyBalance && isAuthenticated && (
                 <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg p-3 sm:p-4 mb-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-purple-400 font-medium text-sm sm:text-base">Use Milestone Balance</span>
-                        <span className="text-xs bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded">
+                        <span className="text-xs bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded whitespace-nowrap">
                           {formatGold(loyaltyBalance)}g available
                         </span>
                       </div>
