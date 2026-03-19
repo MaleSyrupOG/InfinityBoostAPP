@@ -219,7 +219,7 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     # -- dispatch ------------------------------------------------------------
 
     # Bot API and health check paths bypass rate limiting (authenticated via API key)
-    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/")
+    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/", "/admin/", "/analytics/", "/operations/", "/orders", "/notifications/", "/booster-payments/")
 
     async def dispatch(
         self, request: Request, call_next: Callable
