@@ -207,17 +207,35 @@ def discord_login() -> str | None:
         )
         token_resp.raise_for_status()
         data = token_resp.json()
-        token = data.get("access_token")
-        username = data.get("user", {}).get("username", "Unknown")
+        access_token = data.get("access_token")
+        refresh_token = data.get("refresh_token")
+        user = data.get("user", {})
+        username = user.get("discord_username", user.get("username", "Unknown"))
         logger.info("Logged in as: %s", username)
-        return token
+        return access_token, refresh_token
     except Exception as exc:
         logger.error("Token exchange failed: %s", exc)
         return None
 
 
+def refresh_access_token(refresh_token: str) -> tuple[str, str] | None:
+    """Use a refresh token to get a new access token. Returns (access, refresh) or None."""
+    try:
+        resp = requests.post(
+            f"{API_BASE}/auth/refresh",
+            json={"refresh_token": refresh_token},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            return data.get("access_token"), data.get("refresh_token")
+    except Exception as exc:
+        logger.warning("Token refresh failed: %s", exc)
+    return None
+
+
 def ensure_auth(config: dict) -> dict:
-    """Ensure config has a valid auth token. Runs Discord login if needed."""
+    """Ensure config has a valid auth token. Tries refresh, then Discord login."""
     token = config.get("auth_token", "")
 
     if token:
@@ -232,20 +250,34 @@ def ensure_auth(config: dict) -> dict:
                 user = resp.json()
                 logger.info("Authenticated as: %s", user.get("discord_username", "Unknown"))
                 return config
-            else:
-                logger.warning("Saved token expired or invalid (HTTP %d)", resp.status_code)
-        except Exception as exc:
-            logger.warning("Token validation failed: %s", exc)
+        except Exception:
+            pass
 
-    # Token missing or invalid — run Discord login
-    new_token = discord_login()
-    if not new_token:
+        # Access token expired — try refresh
+        rt = config.get("refresh_token", "")
+        if rt:
+            logger.info("Access token expired, refreshing...")
+            result = refresh_access_token(rt)
+            if result:
+                config["auth_token"] = result[0]
+                config["refresh_token"] = result[1]
+                save_config(config)
+                logger.info("Token refreshed successfully")
+                return config
+            else:
+                logger.warning("Refresh failed, need re-login")
+
+    # Token missing or refresh failed — run Discord login
+    result = discord_login()
+    if not result:
         logger.error("Login failed. Cannot continue without authentication.")
         sys.exit(1)
 
-    config["auth_token"] = new_token
+    access_token, refresh_token = result
+    config["auth_token"] = access_token
+    config["refresh_token"] = refresh_token or ""
     save_config(config)
-    logger.info("Token saved to config.yaml")
+    logger.info("Tokens saved to config.yaml")
     return config
 
 
@@ -537,12 +569,14 @@ def main() -> None:
     def do_relogin():
         logger.info("Re-login requested from tray menu")
         config["auth_token"] = ""
+        config["refresh_token"] = ""
         save_config(config)
-        new_token = discord_login()
-        if new_token:
-            config["auth_token"] = new_token
+        result = discord_login()
+        if result:
+            config["auth_token"] = result[0]
+            config["refresh_token"] = result[1] or ""
             save_config(config)
-            logger.info("Re-login successful, token updated")
+            logger.info("Re-login successful, tokens updated")
 
     tray = TrayApp(stop_callback=lambda: None, relogin_callback=do_relogin)
     ws_client = WSClient(config, cache, status_callback=tray.update_status)

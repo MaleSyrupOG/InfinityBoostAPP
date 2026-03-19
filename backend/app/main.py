@@ -1360,12 +1360,13 @@ async def websocket_orders(websocket: WebSocket):
         return
 
     # Query DB to verify user exists and is not banned
+    # Note: JWT sub contains discord_id (string), not UUID user ID
     from app.database import async_session
     from app.models.user import User
     try:
         async with async_session() as session:
             result = await session.execute(
-                select(User).where(User.id == user_id)
+                select(User).where(User.discord_id == user_id)
             )
             user = result.scalar_one_or_none()
     except Exception:
