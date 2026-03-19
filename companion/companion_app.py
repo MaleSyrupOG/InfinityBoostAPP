@@ -2,8 +2,12 @@
 InfinityBoost Companion App
 Bridges the web API order feed to the WoW addon via simulated keypresses.
 
-Connects to wss://api.infinityboost.me/ws/orders, caches orders locally,
-and types `/ib liveupdate <base64>` into the WoW client when updates arrive.
+Features:
+- Discord OAuth login (opens browser, captures callback on localhost:9847)
+- WebSocket connection to wss://api.infinityboost.me/ws/orders
+- Order caching and Base64-encoded updates to WoW via /ib liveupdate
+- System tray icon with connection status
+- Auto-reconnect with exponential backoff
 """
 
 import asyncio
@@ -12,10 +16,15 @@ import json
 import logging
 import sys
 import time
+import webbrowser
+from functools import partial
+from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from threading import Thread, Event
+from urllib.parse import urlparse, parse_qs
 
 import pystray
+import requests
 import websockets
 import yaml
 from PIL import Image, ImageDraw
@@ -59,11 +68,16 @@ except ImportError:
 # Configuration
 # ---------------------------------------------------------------------------
 
+API_BASE = "https://api.infinityboost.me"
+WS_URL = "wss://api.infinityboost.me/ws/orders"
+DISCORD_CLIENT_ID = "1448437657821511780"
+COMPANION_REDIRECT_URI = "http://localhost:9847/callback"
+OAUTH_PORT = 9847
+
 DEFAULT_CONFIG = {
-    "api_url": "wss://api.infinityboost.me/ws/orders",
+    "api_url": WS_URL,
     "auth_token": "",
     "refresh_mode": "auto",
-    "hotkey": "ctrl+shift+r",
     "auto_interval_seconds": 30,
 }
 
@@ -71,16 +85,168 @@ CONFIG_PATH = Path(__file__).parent / "config.yaml"
 
 
 def load_config() -> dict:
-    if not CONFIG_PATH.exists():
-        logger.error("config.yaml not found. Copy config.example.yaml to config.yaml and fill in auth_token.")
+    if CONFIG_PATH.exists():
+        with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
+            cfg = yaml.safe_load(fh) or {}
+    else:
+        cfg = {}
+    return {**DEFAULT_CONFIG, **cfg}
+
+
+def save_config(config: dict) -> None:
+    with open(CONFIG_PATH, "w", encoding="utf-8") as fh:
+        yaml.dump(config, fh, default_flow_style=False)
+
+
+# ---------------------------------------------------------------------------
+# Discord OAuth Login
+# ---------------------------------------------------------------------------
+
+class OAuthCallbackHandler(BaseHTTPRequestHandler):
+    """HTTP handler that captures the Discord OAuth callback."""
+
+    auth_code: str | None = None
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path != "/callback":
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        params = parse_qs(parsed.query)
+        code = params.get("code", [None])[0]
+        state = params.get("state", [None])[0]
+
+        if code:
+            OAuthCallbackHandler.auth_code = code
+            OAuthCallbackHandler.auth_state = state
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"""
+            <html><body style="background:#080812;color:#00d4ff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+            <div style="text-align:center">
+            <h1>&#x2705; Login Successful</h1>
+            <p style="color:#a5b4fc">You can close this window and return to the companion app.</p>
+            </div></body></html>
+            """)
+        else:
+            error = params.get("error_description", params.get("error", ["Unknown error"]))[0]
+            self.send_response(400)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(f"""
+            <html><body style="background:#080812;color:#ff4444;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;margin:0">
+            <div style="text-align:center">
+            <h1>&#x274C; Login Failed</h1>
+            <p style="color:#a5b4fc">{error}</p>
+            </div></body></html>
+            """.encode())
+
+    def log_message(self, format, *args):
+        pass  # Suppress HTTP server logs
+
+
+def discord_login() -> str | None:
+    """Run Discord OAuth flow: open browser, capture callback, exchange for JWT.
+    Returns the JWT access token or None on failure."""
+
+    # Step 1: Get OAuth state from backend
+    logger.info("Starting Discord login...")
+    try:
+        state_resp = requests.post(f"{API_BASE}/auth/oauth-state", timeout=10)
+        state_resp.raise_for_status()
+        state = state_resp.json()["state"]
+    except Exception as exc:
+        logger.error("Failed to get OAuth state: %s", exc)
+        return None
+
+    # Step 2: Start local callback server
+    OAuthCallbackHandler.auth_code = None
+    server = HTTPServer(("127.0.0.1", OAUTH_PORT), OAuthCallbackHandler)
+    server.timeout = 120  # 2 min timeout for user to complete login
+
+    # Step 3: Open Discord authorize URL in browser
+    authorize_url = (
+        f"https://discord.com/api/oauth2/authorize"
+        f"?client_id={DISCORD_CLIENT_ID}"
+        f"&redirect_uri={COMPANION_REDIRECT_URI}"
+        f"&response_type=code"
+        f"&scope=identify"
+        f"&state={state}"
+    )
+    logger.info("Opening browser for Discord login...")
+    webbrowser.open(authorize_url)
+
+    # Step 4: Wait for callback
+    logger.info("Waiting for Discord callback on localhost:%d ...", OAUTH_PORT)
+    while OAuthCallbackHandler.auth_code is None:
+        server.handle_request()
+
+    server.server_close()
+    code = OAuthCallbackHandler.auth_code
+
+    if not code:
+        logger.error("No auth code received from Discord")
+        return None
+
+    # Step 5: Exchange code for JWT via backend
+    logger.info("Exchanging auth code for token...")
+    try:
+        token_resp = requests.post(
+            f"{API_BASE}/auth/discord",
+            params={
+                "code": code,
+                "redirect_uri": COMPANION_REDIRECT_URI,
+                "state": state,
+            },
+            timeout=15,
+        )
+        token_resp.raise_for_status()
+        data = token_resp.json()
+        token = data.get("access_token")
+        username = data.get("user", {}).get("username", "Unknown")
+        logger.info("Logged in as: %s", username)
+        return token
+    except Exception as exc:
+        logger.error("Token exchange failed: %s", exc)
+        return None
+
+
+def ensure_auth(config: dict) -> dict:
+    """Ensure config has a valid auth token. Runs Discord login if needed."""
+    token = config.get("auth_token", "")
+
+    if token:
+        # Verify token is still valid
+        try:
+            resp = requests.get(
+                f"{API_BASE}/auth/me",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                user = resp.json()
+                logger.info("Authenticated as: %s", user.get("discord_username", "Unknown"))
+                return config
+            else:
+                logger.warning("Saved token expired or invalid (HTTP %d)", resp.status_code)
+        except Exception as exc:
+            logger.warning("Token validation failed: %s", exc)
+
+    # Token missing or invalid — run Discord login
+    new_token = discord_login()
+    if not new_token:
+        logger.error("Login failed. Cannot continue without authentication.")
         sys.exit(1)
-    with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh) or {}
-    merged = {**DEFAULT_CONFIG, **cfg}
-    if not merged.get("auth_token"):
-        logger.error("auth_token is empty in config.yaml. Set your JWT token.")
-        sys.exit(1)
-    return merged
+
+    config["auth_token"] = new_token
+    save_config(config)
+    logger.info("Token saved to config.yaml")
+    return config
 
 
 # ---------------------------------------------------------------------------
@@ -88,15 +254,11 @@ def load_config() -> dict:
 # ---------------------------------------------------------------------------
 
 _keyboard = KeyboardController()
-
-# Maximum characters per single chat message WoW accepts
 _MAX_CHAT_LEN = 240
-# Prefix for the addon command
 _CMD_PREFIX = "/ib liveupdate "
 
 
 def _type_string(text: str) -> None:
-    """Type a string character by character with minimal delay."""
     for ch in text:
         _keyboard.type(ch)
         time.sleep(0.002)
@@ -108,35 +270,26 @@ def _send_enter() -> None:
 
 
 def _open_chat() -> None:
-    """Press Enter to open the chat input box."""
     _send_enter()
     time.sleep(0.05)
 
 
 def send_to_wow(payload_b64: str) -> bool:
-    """
-    Send a base64-encoded payload to WoW via simulated keypresses.
-    Splits into chunks if the payload exceeds the chat line limit.
-    Returns True if WoW was foreground and input was sent.
-    """
     if not _is_wow_foreground():
         logger.debug("WoW is not foreground; skipping keypress send")
         return False
 
     prefix_len = len(_CMD_PREFIX)
-    # Reserve space for chunk header like "1/3 "
-    chunk_header_max = 6  # e.g. "12/99 "
+    chunk_header_max = 6
     max_data_per_chunk = _MAX_CHAT_LEN - prefix_len - chunk_header_max
 
     if len(payload_b64) <= (_MAX_CHAT_LEN - prefix_len):
-        # Single message, no chunking needed
         _open_chat()
         _type_string(_CMD_PREFIX + payload_b64)
         _send_enter()
         time.sleep(0.05)
         return True
 
-    # Split into chunks
     chunks = []
     offset = 0
     while offset < len(payload_b64):
@@ -149,7 +302,7 @@ def send_to_wow(payload_b64: str) -> bool:
         _open_chat()
         _type_string(_CMD_PREFIX + header + chunk)
         _send_enter()
-        time.sleep(0.1)  # brief pause between chunks
+        time.sleep(0.1)
 
     return True
 
@@ -159,8 +312,6 @@ def send_to_wow(payload_b64: str) -> bool:
 # ---------------------------------------------------------------------------
 
 class OrderCache:
-    """Thread-safe local cache of orders keyed by order ID."""
-
     def __init__(self):
         self._orders: dict[str, dict] = {}
         self._last_update: float = 0.0
@@ -170,10 +321,6 @@ class OrderCache:
         return self._last_update
 
     def update(self, orders: list[dict]) -> bool:
-        """
-        Update cache with a list of order dicts.
-        Returns True if anything changed.
-        """
         changed = False
         new_ids = set()
         for order in orders:
@@ -184,7 +331,6 @@ class OrderCache:
                 self._orders[oid] = order
                 changed = True
 
-        # Remove orders no longer present
         for old_id in list(self._orders.keys()):
             if old_id not in new_ids:
                 del self._orders[old_id]
@@ -192,15 +338,12 @@ class OrderCache:
 
         if changed:
             self._last_update = time.time()
-
         return changed
 
     def get_all(self) -> list[dict]:
         return list(self._orders.values())
 
     def get_compact_payload(self) -> str:
-        """Return a compact Base64-encoded JSON string of all cached orders."""
-        # Minimal fields to reduce payload size
         compact = []
         for order in self._orders.values():
             compact.append({
@@ -220,8 +363,6 @@ class OrderCache:
 # ---------------------------------------------------------------------------
 
 class WSClient:
-    """Manages the WebSocket connection with reconnection logic."""
-
     def __init__(self, config: dict, cache: OrderCache, status_callback):
         self._config = config
         self._cache = cache
@@ -243,7 +384,7 @@ class WSClient:
         while not self._stop_event.is_set():
             try:
                 await self._connect_and_listen()
-                backoff = 1.0  # reset on clean disconnect
+                backoff = 1.0
             except (
                 websockets.exceptions.ConnectionClosed,
                 websockets.exceptions.InvalidURI,
@@ -268,11 +409,9 @@ class WSClient:
         self._status_cb("connecting")
 
         async with websockets.connect(url, ping_interval=20, ping_timeout=10) as ws:
-            # Authenticate
             auth_msg = json.dumps({"type": "auth", "token": token})
             await ws.send(auth_msg)
 
-            # Wait for auth response
             resp_raw = await asyncio.wait_for(ws.recv(), timeout=10.0)
             resp = json.loads(resp_raw)
             if resp.get("type") == "error":
@@ -291,12 +430,11 @@ class WSClient:
                 try:
                     data = json.loads(message)
                 except json.JSONDecodeError:
-                    logger.warning("Received non-JSON message, ignoring")
                     continue
 
                 msg_type = data.get("type", "")
 
-                if msg_type == "orders" or msg_type == "order_update":
+                if msg_type in ("orders", "order_update"):
                     orders = data.get("orders", [])
                     if not isinstance(orders, list):
                         orders = [data.get("order", data)]
@@ -308,7 +446,6 @@ class WSClient:
                     await ws.send(json.dumps({"type": "pong"}))
 
     def _push_to_wow(self) -> None:
-        """Encode current cache and send to WoW."""
         payload = self._cache.get_compact_payload()
         if not payload:
             return
@@ -324,44 +461,47 @@ class WSClient:
 # ---------------------------------------------------------------------------
 
 def _create_tray_icon(color: str = "gray") -> Image.Image:
-    """Generate a simple colored circle icon for the system tray."""
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     color_map = {
         "gray": (128, 128, 128),
-        "green": (0, 212, 255),  # IB cyan
+        "green": (0, 212, 255),
         "red": (255, 68, 68),
         "yellow": (255, 215, 0),
     }
     rgb = color_map.get(color, (128, 128, 128))
     draw.ellipse([4, 4, size - 4, size - 4], fill=(*rgb, 255))
-    # IB text
     draw.text((size // 2 - 8, size // 2 - 8), "IB", fill=(255, 255, 255, 255))
     return img
 
 
 class TrayApp:
-    """System tray icon showing connection status."""
-
-    def __init__(self, stop_callback):
+    def __init__(self, stop_callback, relogin_callback):
         self._stop_cb = stop_callback
+        self._relogin_cb = relogin_callback
         self._status = "disconnected"
         self._icon = pystray.Icon(
             "InfinityBoost Companion",
             _create_tray_icon("gray"),
             "InfinityBoost: Disconnected",
-            menu=pystray.Menu(
-                pystray.MenuItem("Status: Disconnected", lambda: None, enabled=False),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Quit", self._on_quit),
-            ),
+            menu=self._build_menu("Disconnected"),
         )
-        self._status_item_ref = None
+
+    def _build_menu(self, label: str):
+        return pystray.Menu(
+            pystray.MenuItem(f"Status: {label}", lambda: None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Re-login", self._on_relogin),
+            pystray.MenuItem("Quit", self._on_quit),
+        )
 
     def _on_quit(self) -> None:
         self._stop_cb()
         self._icon.stop()
+
+    def _on_relogin(self) -> None:
+        self._relogin_cb()
 
     def update_status(self, status: str) -> None:
         self._status = status
@@ -376,12 +516,7 @@ class TrayApp:
         label = status.replace("_", " ").title()
         self._icon.icon = _create_tray_icon(color)
         self._icon.title = f"InfinityBoost: {label}"
-        # Rebuild menu with updated status text
-        self._icon.menu = pystray.Menu(
-            pystray.MenuItem(f"Status: {label}", lambda: None, enabled=False),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit", self._on_quit),
-        )
+        self._icon.menu = self._build_menu(label)
 
     def run(self) -> None:
         self._icon.run()
@@ -393,18 +528,30 @@ class TrayApp:
 
 def main() -> None:
     config = load_config()
+
+    # Login flow — validates token or opens Discord OAuth
+    config = ensure_auth(config)
+
     cache = OrderCache()
 
-    tray = TrayApp(stop_callback=lambda: None)
+    def do_relogin():
+        logger.info("Re-login requested from tray menu")
+        config["auth_token"] = ""
+        save_config(config)
+        new_token = discord_login()
+        if new_token:
+            config["auth_token"] = new_token
+            save_config(config)
+            logger.info("Re-login successful, token updated")
+
+    tray = TrayApp(stop_callback=lambda: None, relogin_callback=do_relogin)
     ws_client = WSClient(config, cache, status_callback=tray.update_status)
 
-    # Wire up stop
     def stop_all():
         ws_client.stop()
 
     tray._stop_cb = stop_all
 
-    # Run WebSocket client in a background thread with its own event loop
     def ws_thread_target():
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -416,7 +563,6 @@ def main() -> None:
     ws_thread = Thread(target=ws_thread_target, daemon=True, name="ws-client")
     ws_thread.start()
 
-    # Auto-refresh: periodically push cached data to WoW even without new WS messages
     if config.get("refresh_mode") == "auto":
         interval = max(5, config.get("auto_interval_seconds", 30))
 
@@ -432,11 +578,8 @@ def main() -> None:
         refresh_thread.start()
 
     logger.info("InfinityBoost Companion started. Tray icon active.")
-
-    # Tray blocks on the main thread
     tray.run()
 
-    # Cleanup
     ws_client.stop()
     ws_thread.join(timeout=5)
     logger.info("Companion shut down.")

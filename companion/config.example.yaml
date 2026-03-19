@@ -1,5 +1,8 @@
+# InfinityBoost Companion App Configuration
+# On first run, the app will open Discord login in your browser.
+# Your auth token is saved here automatically after login.
+
 api_url: "wss://api.infinityboost.me/ws/orders"
-auth_token: ""
-refresh_mode: "auto"  # auto | hotkey | manual
-hotkey: "ctrl+shift+r"
+auth_token: ""  # Auto-filled after Discord login
+refresh_mode: "auto"  # auto | manual
 auto_interval_seconds: 30

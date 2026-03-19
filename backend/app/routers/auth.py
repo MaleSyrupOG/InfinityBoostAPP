@@ -28,7 +28,7 @@ _settings = get_settings()
 
 # Allowlist of valid OAuth redirect URIs built from configuration.
 ALLOWED_REDIRECT_URIS: frozenset[str] = frozenset(
-    uri for uri in [_settings.discord_redirect_uri] if uri
+    uri for uri in [_settings.discord_redirect_uri, _settings.companion_redirect_uri] if uri
 )
 
 

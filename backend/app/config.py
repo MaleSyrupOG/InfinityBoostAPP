@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     discord_bot_token: str = ""
     discord_guild_id: str = ""
     discord_redirect_uri: str = "http://localhost:3000/auth/callback"
+    companion_redirect_uri: str = "http://localhost:9847/callback"
 
     # Discord Channel/Role IDs (optional, used by bot)
     order_channel_id: str = ""
