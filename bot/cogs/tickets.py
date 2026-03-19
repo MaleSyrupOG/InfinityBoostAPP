@@ -609,8 +609,14 @@ class PersistentRollView(discord.ui.View):
 
         # Use DirectRollModal — always works, no dependency on in-memory state
         logger.info("[PersistentRollView] Opening modal for %s / %s", order_number, interaction.user.display_name)
-        modal = DirectRollModal(bot, order_number, interaction.message)
-        await interaction.response.send_modal(modal)
+        try:
+            modal = DirectRollModal(bot, order_number, interaction.message)
+            await interaction.response.send_modal(modal)
+            logger.info("[PersistentRollView] Modal sent successfully")
+        except Exception as e:
+            logger.error("[PersistentRollView] Failed to send modal: %s", e, exc_info=True)
+            if not interaction.response.is_done():
+                await interaction.response.send_message(f"Error opening roll dialog: {e}", ephemeral=True)
 
 
 class DirectRollModal(discord.ui.Modal, title="Select Your Role"):
