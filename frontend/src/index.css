@@ -1,6 +1,26 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@theme {
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+
+  --color-wow-gold: #FFD100;
+  --color-wow-alliance: #0078FF;
+  --color-wow-horde: #B30000;
+  --color-wow-bg: #080812;
+  --color-wow-card: #0f0e1c;
+  --color-wow-accent: #1e1a3a;
+
+  --color-midnight-void: #1a0a2e;
+  --color-midnight-purple: #6b21a8;
+  --color-midnight-ethereal: #a855f7;
+  --color-midnight-deep: #0f0a1a;
+  --color-midnight-blue: #1e1b4b;
+  --color-midnight-silver: #a5b4fc;
+  --color-midnight-crimson: #be123c;
+  --color-midnight-frost: #93c5fd;
+  --color-midnight-ember: #f97316;
+}
 
 body {
   @apply bg-wow-bg text-white;
