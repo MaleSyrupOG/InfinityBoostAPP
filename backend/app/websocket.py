@@ -126,6 +126,7 @@ class ConnectionManager:
 
         Accepts both discord_id and internal UUID for customer_id/booster_id.
         UUIDs are automatically resolved to discord_ids for personal delivery.
+        Also broadcasts to all connections (admins, companion app).
         """
         message = {
             "type": "order_update",
@@ -141,6 +142,9 @@ class ConnectionManager:
         resolved_booster = await self._resolve_discord_id(booster_id)
         if resolved_booster:
             await self.send_personal(message, resolved_booster)
+
+        # Broadcast to all connections (admins, companion app)
+        await self.broadcast(message)
 
         # Broadcast to admins
         await self.broadcast(message)

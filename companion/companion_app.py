@@ -474,14 +474,14 @@ class WSClient:
 
                 msg_type = data.get("type", "")
 
-                if msg_type in ("orders", "order_update"):
-                    orders = data.get("orders", [])
-                    if not isinstance(orders, list):
-                        orders = [data.get("order", data)]
-                    changed = self._cache.update(orders)
-                    if changed:
-                        logger.info("Order cache updated (%d orders)", len(self._cache.get_all()))
-                        self._push_to_wow()
+                if msg_type in ("order_update", "new_order", "step_update"):
+                    # Backend sends order data in "data" field (single order dict)
+                    order_data = data.get("data", {})
+                    if order_data:
+                        changed = self._cache.update([order_data])
+                        if changed:
+                            logger.info("Order %s: %s (%s)", msg_type, order_data.get("order_number", "?"), order_data.get("status", "?"))
+                            self._push_to_wow()
                 elif msg_type == "ping":
                     await ws.send(json.dumps({"type": "pong"}))
 
