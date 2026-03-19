@@ -444,12 +444,20 @@ class WSClient:
             auth_msg = json.dumps({"type": "auth", "token": token})
             await ws.send(auth_msg)
 
-            resp_raw = await asyncio.wait_for(ws.recv(), timeout=10.0)
-            resp = json.loads(resp_raw)
-            if resp.get("type") == "error":
-                logger.error("Auth failed: %s", resp.get("message", "unknown"))
-                self._status_cb("auth_failed")
-                return
+            # Server doesn't send an auth response — if the connection stays open, auth passed.
+            # If auth fails, the server closes the connection (caught by ConnectionClosed).
+            # Wait briefly to detect immediate rejection.
+            try:
+                resp_raw = await asyncio.wait_for(ws.recv(), timeout=2.0)
+                resp = json.loads(resp_raw)
+                if resp.get("type") == "error":
+                    logger.error("Auth failed: %s", resp.get("message", "unknown"))
+                    self._status_cb("auth_failed")
+                    return
+                # If we got a valid message, process it below
+                logger.info("Got initial message: %s", resp.get("type", "unknown"))
+            except asyncio.TimeoutError:
+                pass  # No immediate response = auth accepted, connection open
 
             self._connected = True
             self._status_cb("connected")
