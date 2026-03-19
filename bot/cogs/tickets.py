@@ -928,8 +928,7 @@ class OrderRollView(discord.ui.View):
                 )
                 if ticket_channel:
                     customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
-                og_url = f"{Config.OG_BASE_URL}/og/order-lookup"
-                await customer.send(content=og_url, embed=customer_embed)
+                await customer.send(embed=customer_embed)
         except discord.Forbidden:
             logger.warning("[OrderRoll] Cannot DM customer %s - DMs disabled", self.order.get("customer_discord_id"))
         except discord.HTTPException as e:
@@ -1081,8 +1080,7 @@ class BoosterCog(commands.Cog):
                                 )
                                 if ticket_channel:
                                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
-                                og_url = f"{Config.OG_BASE_URL}/og/order-lookup"
-                                await customer.send(content=og_url, embed=customer_embed)
+                                await customer.send(embed=customer_embed)
                         except discord.Forbidden:
                             logger.warning("[OrderCheck] Cannot DM customer for %s - DMs disabled", order["order_number"])
                         except discord.HTTPException as e:
@@ -1217,8 +1215,7 @@ class BoosterCog(commands.Cog):
                             inline=False,
                         )
                         customer_embed.set_footer(text="If you have any questions, please contact support.")
-                        og_url = f"{Config.OG_BASE_URL}/og/services"
-                        await customer.send(content=og_url, embed=customer_embed)
+                        await customer.send(embed=customer_embed)
                         logger.info("[CancellationCheck] Notified customer for %s", order_number)
                 except discord.Forbidden:
                     logger.warning("[CancellationCheck] Cannot DM customer for %s - DMs disabled", order_number)
