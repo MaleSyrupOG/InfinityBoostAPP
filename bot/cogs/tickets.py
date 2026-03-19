@@ -176,10 +176,7 @@ class TicketsCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_tickets = {}
-        self._active_roll_views: dict[str, OrderRollView] = {}  # order_number -> view
-        # Register persistent roll view for button interactions surviving restarts
-        self.bot.add_view(PersistentRollView())
-        logger.info("[TicketsCog] Registered PersistentRollView")
+        self._active_roll_views: dict[str, "OrderRollView"] = {}  # order_number -> view
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
@@ -560,194 +557,6 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
 
 
 # Order Roll System
-class PersistentRollView(discord.ui.View):
-    """Lightweight persistent view registered on bot startup.
-
-    Handles the roll button click for messages that survive bot restarts.
-    Extracts order number from the embed title, fetches order data from API.
-    """
-
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
-        logger.error("[PersistentRollView] Error in interaction: %s", error, exc_info=True)
-        try:
-            if not interaction.response.is_done():
-                await interaction.response.send_message("An error occurred. Please try again.", ephemeral=True)
-        except Exception:
-            pass
-
-    @discord.ui.button(label="\U0001f3b2 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
-    async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        bot = interaction.client
-        logger.info("[PersistentRollView] Roll button clicked by %s", interaction.user.display_name)
-
-        if Config.BOOSTER_ROLE_ID:
-            # Use interaction.user which has fresh role data from the interaction payload
-            member = interaction.user
-            member_roles = {role.id for role in member.roles} if hasattr(member, 'roles') and member.roles else set()
-            allowed_roles = {Config.BOOSTER_ROLE_ID}
-            if Config.ADMIN_ROLE_ID:
-                allowed_roles.add(Config.ADMIN_ROLE_ID)
-            if not member_roles & allowed_roles:
-                await interaction.response.send_message("Only boosters can roll for orders.", ephemeral=True)
-                return
-
-        # Extract order number from embed title: "Order Available: WOW-XXXX"
-        order_number = None
-        if interaction.message and interaction.message.embeds:
-            title = interaction.message.embeds[0].title or ""
-            if ":" in title:
-                order_number = title.split(":")[-1].strip()
-
-        logger.info("[PersistentRollView] Order: %s, has embeds: %s", order_number, bool(interaction.message and interaction.message.embeds))
-
-        if not order_number:
-            await interaction.response.send_message("Could not identify order. Please contact an admin.", ephemeral=True)
-            return
-
-        # Use DirectRollModal — always works, no dependency on in-memory state
-        logger.info("[PersistentRollView] Opening modal for %s / %s", order_number, interaction.user.display_name)
-        try:
-            modal = DirectRollModal(bot, order_number, interaction.message)
-            await interaction.response.send_modal(modal)
-            logger.info("[PersistentRollView] Modal sent successfully")
-        except Exception as e:
-            logger.error("[PersistentRollView] Failed to send modal: %s", e, exc_info=True)
-            if not interaction.response.is_done():
-                await interaction.response.send_message(f"Error opening roll dialog: {e}", ephemeral=True)
-
-
-class DirectRollModal(discord.ui.Modal, title="Select Your Role"):
-    """Fallback modal for when OrderRollView is not in memory (post-restart)."""
-
-    def __init__(self, bot, order_number: str, message: discord.Message):
-        super().__init__()
-        self.bot = bot
-        self.order_number = order_number
-        self.message = message
-
-    role = discord.ui.TextInput(
-        label="Role (Tank/Healer/DPS)",
-        placeholder="e.g. Tank, Resto Druid, Mage...",
-        required=True,
-        max_length=50
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-        api = APIClient(self.bot)
-        result = await api.roll_on_order(
-            self.order_number,
-            str(interaction.user.id),
-            metadata={"role": self.role.value}
-        )
-        if not result:
-            await interaction.followup.send("Failed to register roll. Try again.", ephemeral=True)
-            return
-        if "error" in result:
-            await interaction.followup.send(f"Roll failed: {result['error']}", ephemeral=True)
-            return
-
-        roll_value = result.get("your_roll", result.get("roll_value", "?"))
-        await interaction.followup.send(
-            f"\U0001f3b2 You rolled **{roll_value}** for order **{self.order_number}** as **{self.role.value}**!",
-            ephemeral=True
-        )
-        # Post public roll announcement
-        try:
-            await self.message.channel.send(
-                f"\U0001f3b2 **{interaction.user.display_name}** rolled **{roll_value}** for {self.order_number} ({self.role.value})\n"
-                f"⏱️ Roll closes in 15 seconds..."
-            )
-        except Exception:
-            pass
-
-        # Schedule roll completion after 15 seconds
-        # Check if there's already a pending timer for this order
-        cog = self.bot.get_cog("TicketsCog")
-        if cog and self.order_number not in getattr(cog, '_pending_roll_timers', set()):
-            if not hasattr(cog, '_pending_roll_timers'):
-                cog._pending_roll_timers = set()
-            cog._pending_roll_timers.add(self.order_number)
-            asyncio.create_task(self._finish_roll_after_delay(cog, interaction.guild))
-
-    async def _finish_roll_after_delay(self, cog, guild: discord.Guild):
-        """Wait 15 seconds then end the roll and process the winner."""
-        await asyncio.sleep(15)
-        try:
-            api = APIClient(self.bot)
-            result = await api.end_roll(self.order_number)
-
-            if not result or not result.get("winner"):
-                logger.warning("[DirectRollModal] No winner for %s", self.order_number)
-                cog._pending_roll_timers.discard(self.order_number)
-                return
-
-            winner_data = result["winner"]
-            winner_discord_id = winner_data.get("discord_id")
-            winner_username = winner_data.get("username", "Unknown")
-            winner_roll_value = winner_data.get("roll_value", 0)
-
-            channel = guild.get_channel(Config.ORDER_CHANNEL_ID)
-            if channel:
-                embed = discord.Embed(
-                    title=f"\U0001f3c6 Roll Complete: {self.order_number}",
-                    description=f"**{winner_username}** won with a roll of **{winner_roll_value}**!",
-                    color=discord.Color.green()
-                )
-                await channel.send(embed=embed)
-
-            # Assign winner as booster
-            await api.update_order(self.order_number, {
-                "booster_discord_id": winner_discord_id,
-                "status": "in_progress"
-            })
-
-            # Create order ticket for booster + customer
-            order_data = await api.get_order(self.order_number)
-            if order_data:
-                booster = None
-                if winner_discord_id:
-                    try:
-                        booster = await guild.fetch_member(int(winner_discord_id))
-                    except Exception:
-                        pass
-
-                customer_discord_id = order_data.get("customer_discord_id")
-                if booster and customer_discord_id:
-                    ticket_channel = await cog.create_order_ticket(
-                        guild, order_data, booster, int(customer_discord_id)
-                    )
-                    if ticket_channel:
-                        await api.update_order(self.order_number, {
-                            "discord_channel_id": str(ticket_channel.id)
-                        })
-
-                # DM the winner
-                if booster:
-                    try:
-                        gold_paid = order_data.get("gold_paid", order_data.get("total_gold", 0))
-                        booster_earnings = int(gold_paid * 0.65)
-                        dm_embed = discord.Embed(
-                            title=f"\U0001f389 You won order {self.order_number}!",
-                            description=f"You rolled **{winner_roll_value}** and won! Get ready to start.",
-                            color=discord.Color.green()
-                        )
-                        dm_embed.add_field(name="Service", value=order_data.get("service_name", "Unknown"), inline=True)
-                        dm_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
-                        await booster.send(embed=dm_embed)
-                    except discord.Forbidden:
-                        pass
-
-            logger.info("[DirectRollModal] Roll completed for %s — winner: %s (%s)", self.order_number, winner_username, winner_roll_value)
-        except Exception as e:
-            logger.error("[DirectRollModal] Error finishing roll for %s: %s", self.order_number, e, exc_info=True)
-        finally:
-            cog._pending_roll_timers.discard(self.order_number)
-
-
 class BoosterRollModal(discord.ui.Modal, title="Select Your Role"):
     def __init__(self, view):
         super().__init__()
@@ -781,8 +590,32 @@ class OrderRollView(discord.ui.View):
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
 
-    # Button clicks are handled by PersistentRollView (registered on startup).
-    # That view delegates to this OrderRollView when it's in memory.
+    @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
+    async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # Check if user has booster or admin role
+        if Config.BOOSTER_ROLE_ID:
+            member = interaction.user  # interaction.user is a Member in guild context with fresh roles
+            allowed_roles = {Config.BOOSTER_ROLE_ID}
+            if Config.ADMIN_ROLE_ID:
+                allowed_roles.add(Config.ADMIN_ROLE_ID)
+            if not any(role.id in allowed_roles for role in member.roles):
+                await interaction.response.send_message(
+                    "Only boosters can roll for orders.",
+                    ephemeral=True
+                )
+                return
+
+        # Quick local check if already rolled
+        if str(interaction.user.id) in self.rolled_discord_ids:
+            await interaction.response.send_message(
+                "You have already rolled for this order!",
+                ephemeral=True
+            )
+            return
+
+        # Show role selection modal
+        modal = BoosterRollModal(self)
+        await interaction.response.send_modal(modal)
 
     async def handle_roll(self, interaction: discord.Interaction, role: str):
         """Handle the actual roll after role selection."""
@@ -1180,7 +1013,8 @@ class BoosterCog(commands.Cog):
                                 )
                                 if ticket_channel:
                                     customer_embed.add_field(name="Ticket", value=f"Check {ticket_channel.mention} to communicate with your booster.", inline=False)
-                                await customer.send(embed=customer_embed)
+                                og_url = f"{Config.OG_BASE_URL}/og/order-lookup"
+                                await customer.send(content=og_url, embed=customer_embed)
                         except discord.Forbidden:
                             logger.warning("[OrderCheck] Cannot DM customer for %s - DMs disabled", order["order_number"])
                         except discord.HTTPException as e:
@@ -1515,14 +1349,12 @@ class BoosterCog(commands.Cog):
         if Config.BOOSTER_ROLE_ID:
             booster_ping = f"<@&{Config.BOOSTER_ROLE_ID}>"
 
-        roll_view = OrderRollView(self.bot, order, self)
-        persistent_view = PersistentRollView()
-        message = await channel.send(booster_ping, embed=embed, view=persistent_view)
-        roll_view.message = message
-        # Track so PersistentRollView can delegate to it
-        cog = self.bot.get_cog("TicketsCog")
-        if cog:
-            cog._active_roll_views[order['order_number']] = roll_view
+        view = OrderRollView(self.bot, order, self)
+        message = await channel.send(booster_ping, embed=embed, view=view)
+        view.message = message
+
+        # Track active view so it survives within this bot session
+        self._active_roll_views[order['order_number']] = view
 
         return message
 
