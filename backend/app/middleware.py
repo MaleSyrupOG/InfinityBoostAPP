@@ -92,9 +92,12 @@ class RouteRateLimiter:
 
 
 def _extract_client_ip(request: Request) -> str:
-    """Extract client IP, only trusting X-Forwarded-For from known proxies."""
+    """Extract client IP, trusting CF-Connecting-IP and X-Forwarded-For from known proxies."""
     peer_ip = request.client.host if request.client else "unknown"
     if _is_trusted_proxy(peer_ip):
+        cf_ip = request.headers.get("CF-Connecting-IP")
+        if cf_ip:
+            return cf_ip.strip()
         forwarded = request.headers.get("X-Forwarded-For")
         if forwarded:
             return forwarded.split(",")[0].strip()
@@ -263,6 +266,10 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     def _extract_ip(request: Request) -> str:
         peer_ip = request.client.host if request.client else "unknown"
         if _is_trusted_proxy(peer_ip):
+            # Cloudflare Tunnel sets CF-Connecting-IP with the real client IP
+            cf_ip = request.headers.get("CF-Connecting-IP")
+            if cf_ip:
+                return cf_ip.strip()
             forwarded = request.headers.get("X-Forwarded-For")
             if forwarded:
                 return forwarded.split(",")[0].strip()
