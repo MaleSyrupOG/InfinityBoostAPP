@@ -177,6 +177,9 @@ class TicketsCog(commands.Cog):
         self.bot = bot
         self.active_tickets = {}
         self._active_roll_views: dict[str, OrderRollView] = {}  # order_number -> view
+        # Register persistent roll view for button interactions surviving restarts
+        self.bot.add_view(PersistentRollView())
+        logger.info("[TicketsCog] Registered PersistentRollView")
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
@@ -564,12 +567,22 @@ class PersistentRollView(discord.ui.View):
     Extracts order number from the embed title, fetches order data from API.
     """
 
-    def __init__(self, bot=None):
+    def __init__(self):
         super().__init__(timeout=None)
-        self.bot = bot
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item):
+        logger.error("[PersistentRollView] Error in interaction: %s", error, exc_info=True)
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.send_message("An error occurred. Please try again.", ephemeral=True)
+        except Exception:
+            pass
 
     @discord.ui.button(label="\U0001f3b2 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
     async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        bot = interaction.client
+        logger.info("[PersistentRollView] Roll button clicked by %s", interaction.user.display_name)
+
         if Config.BOOSTER_ROLE_ID:
             member = interaction.guild.get_member(interaction.user.id)
             if not member or not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
@@ -588,18 +601,16 @@ class PersistentRollView(discord.ui.View):
             return
 
         # Get the TicketsCog to access the active OrderRollView
-        cog = self.bot.get_cog("TicketsCog") if self.bot else None
+        cog = bot.get_cog("TicketsCog")
         if cog and hasattr(cog, "_active_roll_views") and order_number in cog._active_roll_views:
             active_view = cog._active_roll_views[order_number]
-            # Delegate to the full view's roll handler
             if str(interaction.user.id) in active_view.rolled_discord_ids:
                 await interaction.response.send_message("You have already rolled for this order!", ephemeral=True)
                 return
             modal = BoosterRollModal(active_view)
             await interaction.response.send_modal(modal)
         else:
-            # No active view — bot was restarted. Do a direct API roll.
-            modal = DirectRollModal(self.bot, order_number, interaction.message)
+            modal = DirectRollModal(bot, order_number, interaction.message)
             await interaction.response.send_modal(modal)
 
 
@@ -1783,6 +1794,5 @@ class BoosterCog(commands.Cog):
 
 
 async def setup(bot):
-    bot.add_view(PersistentRollView(bot))
     await bot.add_cog(TicketsCog(bot))
     await bot.add_cog(BoosterCog(bot))
