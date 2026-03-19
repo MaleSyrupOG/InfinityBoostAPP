@@ -30,10 +30,21 @@ class PresenceCog(commands.Cog):
         self._startup_sync_done = False
 
     def _is_booster(self, member: discord.Member) -> bool:
-        """Check if the member has the booster role."""
+        """Check if the member has the booster role in Discord."""
         if not Config.BOOSTER_ROLE_ID:
             return False
         return any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
+
+    async def _is_booster_in_db(self, discord_id: str) -> bool:
+        """Check if the user has booster role in the database (fallback for users without Discord role)."""
+        try:
+            async with self.bot.api_client.session.get(
+                f"/bot/boosters/{discord_id}/availability",
+            ) as resp:
+                # If the endpoint returns 404, user is not a booster in DB
+                return resp.status != 404
+        except Exception:
+            return False
 
     def _has_manual_override(self, discord_id: str) -> bool:
         """Check if booster recently toggled manually (within override window)."""
@@ -86,9 +97,11 @@ class PresenceCog(commands.Cog):
         if after.guild.id != Config.GUILD_ID:
             return
 
-        # Only process boosters
+        # Only process boosters (Discord role check; DB fallback for role mismatch)
         if not self._is_booster(after):
-            return
+            # Check DB as fallback — covers boosters without Discord role
+            if not await self._is_booster_in_db(str(after.id)):
+                return
 
         # Skip if same effective status
         before_available = before.status in AVAILABLE_STATUSES
