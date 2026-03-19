@@ -13,6 +13,8 @@ function BoosterProfiles() {
       const res = await customerApi.getBoosters()
       return res.data as BoosterProfile[]
     },
+    staleTime: 30_000,
+    refetchInterval: 30_000,
   })
 
   if (isLoading) {

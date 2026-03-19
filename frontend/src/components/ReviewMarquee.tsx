@@ -35,7 +35,8 @@ export default function ReviewMarquee() {
       const res = await customerApi.getPublicReviews(20)
       return res.data as Review[]
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
   })
 
   const converted = liveReviews ? toMarqueeReviews(liveReviews) : []
