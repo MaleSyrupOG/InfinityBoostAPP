@@ -1427,7 +1427,7 @@ class BoosterCog(commands.Cog):
             booster_ping = f"<@&{Config.BOOSTER_ROLE_ID}>"
 
         roll_view = OrderRollView(self.bot, order, self)
-        persistent_view = PersistentRollView(self.bot)
+        persistent_view = PersistentRollView()
         message = await channel.send(booster_ping, embed=embed, view=persistent_view)
         roll_view.message = message
         # Track so PersistentRollView can delegate to it
