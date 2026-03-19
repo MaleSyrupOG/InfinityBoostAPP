@@ -560,7 +560,7 @@ export default function AnalyticsTab() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <div className="bg-midnight-deep rounded-lg p-3 text-center">
               <div className="text-lg font-bold text-white">{customerLtvData.data.summary.new_customers}</div>
               <div className="text-xs text-gray-400">New Customers</div>

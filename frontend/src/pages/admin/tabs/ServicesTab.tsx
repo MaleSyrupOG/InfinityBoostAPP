@@ -838,7 +838,7 @@ export default function ServicesTab() {
           {serviceImportResult && (
             <div className="bg-wow-accent/20 rounded-lg p-4">
               <h4 className="font-medium mb-2">Import Results</h4>
-              <div className="grid grid-cols-4 gap-3 text-sm mb-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm mb-3">
                 <div>
                   <div className="text-gray-400">Total</div>
                   <div className="text-white font-bold">{serviceImportResult.total}</div>

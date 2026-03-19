@@ -431,7 +431,7 @@ export default function AdvertiserPaysTab() {
     <>
       <div className="space-y-4 sm:space-y-6">
         {/* Summary Bar */}
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Total Unpaid</div>
             <div className="text-xl font-bold text-red-400 mt-1">{formatGold(totalUnpaid)}g</div>
