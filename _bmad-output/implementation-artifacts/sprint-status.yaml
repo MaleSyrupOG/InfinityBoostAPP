@@ -187,9 +187,9 @@ development_status:
   epic-13-retrospective: done
 
   # Epic 14: Multi-Game & Partner Ecosystem
-  epic-14: in-progress
+  epic-14: done
   14-1-multi-game-platform-infrastructure: done
   14-2-per-game-configurable-catalogs-and-flows: done
   14-3-external-community-api-connection: done
-  14-4-booster-custom-service-listings: backlog
-  epic-14-retrospective: optional
+  14-4-booster-custom-service-listings: skipped
+  epic-14-retrospective: done
