@@ -190,6 +190,6 @@ development_status:
   epic-14: in-progress
   14-1-multi-game-platform-infrastructure: done
   14-2-per-game-configurable-catalogs-and-flows: done
-  14-3-external-community-api-connection: backlog
+  14-3-external-community-api-connection: done
   14-4-booster-custom-service-listings: backlog
   epic-14-retrospective: optional

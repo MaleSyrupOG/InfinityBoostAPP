@@ -1,0 +1,403 @@
+"""Partner API endpoints — external community integration."""
+import hashlib
+import logging
+import secrets
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.database import get_db
+from app.models.partner import ApiPartner
+from app.models.order import Order, OrderStatus
+from app.models.service import Service
+from app.models.user import User
+from app.permissions import require_permission, MANAGE_ORDERS
+
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Partner auth dependency
+# ---------------------------------------------------------------------------
+
+async def get_partner(request: Request, db: AsyncSession = Depends(get_db)) -> ApiPartner:
+    """Authenticate partner via X-Partner-Key header."""
+    key = request.headers.get("X-Partner-Key")
+    if not key:
+        raise HTTPException(401, "Missing X-Partner-Key header")
+
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    result = await db.execute(
+        select(ApiPartner).where(
+            ApiPartner.api_key_hash == key_hash,
+            ApiPartner.is_active.is_(True),
+        )
+    )
+    partner = result.scalar_one_or_none()
+    if not partner:
+        raise HTTPException(401, "Invalid or revoked API key")
+
+    # Update last_used_at (fire-and-forget, don't block response)
+    partner.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.flush()
+
+    return partner
+
+
+def require_scope(scope: str):
+    """Dependency factory: check partner has required permission scope."""
+    async def _check(partner: ApiPartner = Depends(get_partner)):
+        if scope not in (partner.permissions or []):
+            raise HTTPException(403, f"Missing permission: {scope}")
+        return partner
+    return Depends(_check)
+
+
+# ---------------------------------------------------------------------------
+# Partner-facing router
+# ---------------------------------------------------------------------------
+
+router = APIRouter(prefix="/partner", tags=["Partner API"])
+
+
+# --- Catalog ---
+
+class CatalogServiceResponse(BaseModel):
+    id: UUID
+    name: str
+    category: str
+    description: str | None
+    plain_description: str | None
+    price_eu: int
+    price_us: int
+    image_url: str | None
+    estimated_minutes: int | None
+    game_id: UUID | None
+
+
+@router.get("/catalog", response_model=list[CatalogServiceResponse])
+async def partner_catalog(
+    game_id: UUID | None = Query(None),
+    partner: ApiPartner = require_scope("catalog:read"),
+    db: AsyncSession = Depends(get_db),
+):
+    """List active services (partner catalog view)."""
+    query = select(Service).where(Service.is_active.is_(True))
+    if game_id:
+        query = query.where(Service.game_id == game_id)
+    query = query.order_by(Service.sort_order, Service.name)
+
+    result = await db.execute(query)
+    services = result.scalars().all()
+
+    return [
+        CatalogServiceResponse(
+            id=s.id, name=s.name, category=s.category.value,
+            description=s.description, plain_description=s.plain_description,
+            price_eu=s.price_eu, price_us=s.price_us,
+            image_url=s.image_url, estimated_minutes=s.estimated_minutes,
+            game_id=s.game_id,
+        )
+        for s in services
+    ]
+
+
+@router.get("/catalog/{service_id}", response_model=CatalogServiceResponse)
+async def partner_catalog_detail(
+    service_id: UUID,
+    partner: ApiPartner = require_scope("catalog:read"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get single service detail."""
+    result = await db.execute(
+        select(Service).where(Service.id == service_id, Service.is_active.is_(True))
+    )
+    service = result.scalar_one_or_none()
+    if not service:
+        raise HTTPException(404, "Service not found")
+
+    return CatalogServiceResponse(
+        id=service.id, name=service.name, category=service.category.value,
+        description=service.description, plain_description=service.plain_description,
+        price_eu=service.price_eu, price_us=service.price_us,
+        image_url=service.image_url, estimated_minutes=service.estimated_minutes,
+        game_id=service.game_id,
+    )
+
+
+# --- Orders ---
+
+class PartnerCreateOrder(BaseModel):
+    service_id: UUID
+    customer_discord_id: str = Field(..., max_length=30, description="Discord ID of the customer placing the order")
+    character_name: str = Field(..., max_length=50)
+    character_realm: str = Field(..., max_length=50)
+    character_class: str | None = Field(None, max_length=50)
+    faction: str | None = Field(None, pattern=r"^(horde|alliance)$")
+    region: str = Field("eu", pattern=r"^(eu|us|kr|tw)$")
+    notes: str | None = Field(None, max_length=1000)
+
+
+class PartnerOrderResponse(BaseModel):
+    id: UUID
+    order_number: str
+    status: str
+    service_name: str
+    total_gold: int
+    verification_code: str
+    created_at: datetime
+
+
+@router.post("/orders", response_model=PartnerOrderResponse, status_code=201)
+async def partner_create_order(
+    data: PartnerCreateOrder,
+    partner: ApiPartner = require_scope("orders:create"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create an order on behalf of a customer (partner-sourced)."""
+    # Resolve customer by discord_id
+    cust_result = await db.execute(
+        select(User).where(User.discord_id == data.customer_discord_id)
+    )
+    customer = cust_result.scalar_one_or_none()
+    if not customer:
+        raise HTTPException(400, f"Customer with discord_id {data.customer_discord_id} not found on platform")
+
+    # Validate service
+    svc_result = await db.execute(
+        select(Service).where(Service.id == data.service_id, Service.is_active.is_(True))
+    )
+    service = svc_result.scalar_one_or_none()
+    if not service:
+        raise HTTPException(400, "Service not found or inactive")
+
+    price = service.get_price(data.region)
+    if price <= 0:
+        raise HTTPException(400, f"Service not available in region {data.region}")
+
+    # Generate order number + verification code
+    order_number = f"PTR-{secrets.token_hex(5).upper()}"
+    verification_code = f"PAY-{secrets.token_hex(3).upper()}"
+
+    order = Order(
+        order_number=order_number,
+        verification_code=verification_code,
+        customer_id=customer.id,
+        service_id=service.id,
+        game_id=service.game_id,
+        partner_id=partner.id,
+        total_gold=price,
+        character_name=data.character_name,
+        character_realm=data.character_realm,
+        character_class=data.character_class,
+        faction=data.faction,
+        region=data.region,
+        notes=data.notes,
+        required_boosters=service.default_boosters_required,
+    )
+    db.add(order)
+    await db.flush()
+
+    await db.commit()
+
+    return PartnerOrderResponse(
+        id=order.id,
+        order_number=order.order_number,
+        status=order.status.value,
+        service_name=service.name,
+        total_gold=price,
+        verification_code=order.verification_code,
+        created_at=order.created_at,
+    )
+
+
+@router.get("/orders/{order_id}", response_model=PartnerOrderResponse)
+async def partner_order_status(
+    order_id: UUID,
+    partner: ApiPartner = require_scope("orders:read"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check order status (partner can only see their own orders)."""
+    result = await db.execute(
+        select(Order).options(selectinload(Order.service)).where(
+            Order.id == order_id,
+            Order.partner_id == partner.id,
+        )
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        raise HTTPException(404, "Order not found")
+
+    return PartnerOrderResponse(
+        id=order.id,
+        order_number=order.order_number,
+        status=order.status.value,
+        service_name=order.service.name if order.service else "Unknown",
+        total_gold=order.total_gold,
+        verification_code=order.verification_code,
+        created_at=order.created_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin partner management
+# ---------------------------------------------------------------------------
+
+admin_router = APIRouter(prefix="/admin/partners", tags=["Admin - Partners"])
+
+
+class CreatePartnerRequest(BaseModel):
+    name: str = Field(..., max_length=100)
+    permissions: list[str] = Field(default=["catalog:read"])
+    rate_limit_per_minute: int = Field(60, ge=1, le=10000)
+
+
+class PartnerResponse(BaseModel):
+    id: UUID
+    name: str
+    permissions: list[str]
+    rate_limit_per_minute: int
+    is_active: bool
+    created_at: datetime
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+    order_count: int = 0
+
+
+class CreatePartnerResponse(PartnerResponse):
+    api_key: str  # Plaintext — shown ONCE on creation
+
+
+class UpdatePartnerRequest(BaseModel):
+    name: str | None = Field(None, max_length=100)
+    permissions: list[str] | None = None
+    rate_limit_per_minute: int | None = Field(None, ge=1, le=10000)
+
+
+VALID_SCOPES = {"catalog:read", "orders:create", "orders:read"}
+
+
+@admin_router.post("", response_model=CreatePartnerResponse, status_code=201)
+async def create_partner(
+    data: CreatePartnerRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS),
+):
+    """Create a new API partner. Returns plaintext API key ONCE."""
+    # Validate scopes
+    invalid = set(data.permissions) - VALID_SCOPES
+    if invalid:
+        raise HTTPException(400, f"Invalid scopes: {invalid}")
+
+    api_key = secrets.token_urlsafe(32)
+    key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+
+    partner = ApiPartner(
+        name=data.name,
+        api_key_hash=key_hash,
+        permissions=data.permissions,
+        rate_limit_per_minute=data.rate_limit_per_minute,
+    )
+    db.add(partner)
+    await db.commit()
+    await db.refresh(partner)
+
+    return CreatePartnerResponse(
+        id=partner.id,
+        name=partner.name,
+        permissions=partner.permissions,
+        rate_limit_per_minute=partner.rate_limit_per_minute,
+        is_active=partner.is_active,
+        created_at=partner.created_at,
+        revoked_at=None,
+        last_used_at=None,
+        order_count=0,
+        api_key=api_key,
+    )
+
+
+@admin_router.get("", response_model=list[PartnerResponse])
+async def list_partners(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS),
+):
+    """List all API partners with order counts."""
+    result = await db.execute(select(ApiPartner).order_by(ApiPartner.created_at.desc()))
+    partners = result.scalars().all()
+
+    # Get order counts per partner
+    count_result = await db.execute(
+        select(Order.partner_id, func.count()).where(
+            Order.partner_id.isnot(None)
+        ).group_by(Order.partner_id)
+    )
+    counts = dict(count_result.all())
+
+    return [
+        PartnerResponse(
+            id=p.id, name=p.name, permissions=p.permissions or [],
+            rate_limit_per_minute=p.rate_limit_per_minute,
+            is_active=p.is_active, created_at=p.created_at,
+            revoked_at=p.revoked_at, last_used_at=p.last_used_at,
+            order_count=counts.get(p.id, 0),
+        )
+        for p in partners
+    ]
+
+
+@admin_router.put("/{partner_id}", response_model=PartnerResponse)
+async def update_partner(
+    partner_id: UUID,
+    data: UpdatePartnerRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS),
+):
+    """Update partner permissions and rate limit."""
+    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))
+    partner = result.scalar_one_or_none()
+    if not partner:
+        raise HTTPException(404, "Partner not found")
+
+    if data.name is not None:
+        partner.name = data.name
+    if data.permissions is not None:
+        invalid = set(data.permissions) - VALID_SCOPES
+        if invalid:
+            raise HTTPException(400, f"Invalid scopes: {invalid}")
+        partner.permissions = data.permissions
+    if data.rate_limit_per_minute is not None:
+        partner.rate_limit_per_minute = data.rate_limit_per_minute
+
+    await db.commit()
+    await db.refresh(partner)
+
+    return PartnerResponse(
+        id=partner.id, name=partner.name, permissions=partner.permissions or [],
+        rate_limit_per_minute=partner.rate_limit_per_minute,
+        is_active=partner.is_active, created_at=partner.created_at,
+        revoked_at=partner.revoked_at, last_used_at=partner.last_used_at,
+    )
+
+
+@admin_router.delete("/{partner_id}")
+async def revoke_partner(
+    partner_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = require_permission(MANAGE_ORDERS),
+):
+    """Revoke partner API access. In-flight orders continue."""
+    result = await db.execute(select(ApiPartner).where(ApiPartner.id == partner_id))
+    partner = result.scalar_one_or_none()
+    if not partner:
+        raise HTTPException(404, "Partner not found")
+
+    partner.is_active = False
+    partner.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.commit()
+
+    return {"detail": f"Partner '{partner.name}' revoked. In-flight orders are unaffected."}
