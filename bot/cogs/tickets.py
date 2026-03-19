@@ -585,7 +585,10 @@ class PersistentRollView(discord.ui.View):
 
         if Config.BOOSTER_ROLE_ID:
             member = interaction.guild.get_member(interaction.user.id)
-            if not member or not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
+            allowed_roles = {Config.BOOSTER_ROLE_ID}
+            if Config.ADMIN_ROLE_ID:
+                allowed_roles.add(Config.ADMIN_ROLE_ID)
+            if not member or not any(role.id in allowed_roles for role in member.roles):
                 await interaction.response.send_message("Only boosters can roll for orders.", ephemeral=True)
                 return
 

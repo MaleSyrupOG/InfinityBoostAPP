@@ -218,9 +218,17 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
     # -- dispatch ------------------------------------------------------------
 
+    # Bot API and health check paths bypass rate limiting (authenticated via API key)
+    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/")
+
     async def dispatch(
         self, request: Request, call_next: Callable
     ) -> Response:
+
+        # Skip rate limiting for internal bot API and health checks
+        path = request.url.path
+        if any(path.startswith(p) for p in self._EXEMPT_PREFIXES):
+            return await call_next(request)
 
         client_ip = self._extract_ip(request)
         now = time.monotonic()
