@@ -1566,6 +1566,31 @@ async def cancel_order(
                 },
             )
 
+    # Refund loyalty balance (milestone gold) if any was used on this order
+    if order.loyalty_balance_used and order.loyalty_balance_used > 0:
+        customer_result = await db.execute(
+            select(User).where(User.id == order.customer_id).with_for_update()
+        )
+        customer = customer_result.scalar_one_or_none()
+        if customer:
+            customer.loyalty_balance += order.loyalty_balance_used
+            from app.services.audit_service import log_audit_event
+            await log_audit_event(
+                db,
+                action=AuditAction.REFUND_ISSUED,
+                user_id=str(current_user.id),
+                user_name=current_user.username,
+                user_role=current_user.role.value if current_user.role else None,
+                resource_type="order",
+                resource_id=str(order.id),
+                resource_name=order.order_number,
+                details={
+                    "type": "loyalty_balance_refund",
+                    "refunded_gold": order.loyalty_balance_used,
+                    "new_loyalty_balance": customer.loyalty_balance,
+                },
+            )
+
     # Reverse affiliate commission if any
     await marketing_service.reverse_affiliate_commission(db, order.id)
 
@@ -1682,6 +1707,60 @@ async def update_order(
             # Process customer milestones: reuse completed count to avoid duplicate query
             _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
             await _process_customer_milestones(db, order, completed_count=_completed_count)
+
+        if data.status == OrderStatus.CANCELLED:
+            # Refund affiliate balance
+            if order.affiliate_balance_used and order.affiliate_balance_used > 0:
+                aff_result = await db.execute(
+                    select(Affiliate).where(Affiliate.user_id == order.customer_id).with_for_update()
+                )
+                aff = aff_result.scalar_one_or_none()
+                if aff:
+                    aff.available_balance += order.affiliate_balance_used
+                    from app.services.audit_service import log_audit_event
+                    await log_audit_event(
+                        db,
+                        action=AuditAction.REFUND_ISSUED,
+                        user_id=str(user.id),
+                        user_name=user.username,
+                        user_role=user.role.value if user.role else None,
+                        resource_type="order",
+                        resource_id=str(order.id),
+                        resource_name=order.order_number,
+                        details={
+                            "type": "affiliate_balance_refund",
+                            "refunded_gold": order.affiliate_balance_used,
+                            "new_affiliate_balance": aff.available_balance,
+                        },
+                    )
+
+            # Refund loyalty balance (milestone gold)
+            if order.loyalty_balance_used and order.loyalty_balance_used > 0:
+                cust_result = await db.execute(
+                    select(User).where(User.id == order.customer_id).with_for_update()
+                )
+                cust = cust_result.scalar_one_or_none()
+                if cust:
+                    cust.loyalty_balance += order.loyalty_balance_used
+                    from app.services.audit_service import log_audit_event
+                    await log_audit_event(
+                        db,
+                        action=AuditAction.REFUND_ISSUED,
+                        user_id=str(user.id),
+                        user_name=user.username,
+                        user_role=user.role.value if user.role else None,
+                        resource_type="order",
+                        resource_id=str(order.id),
+                        resource_name=order.order_number,
+                        details={
+                            "type": "loyalty_balance_refund",
+                            "refunded_gold": order.loyalty_balance_used,
+                            "new_loyalty_balance": cust.loyalty_balance,
+                        },
+                    )
+
+            # Reverse affiliate commission if any
+            await marketing_service.reverse_affiliate_commission(db, order.id)
 
     if data.booster_id is not None and has_role(user, "admin"):
         order.booster_id = data.booster_id
