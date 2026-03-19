@@ -19,6 +19,7 @@ import {
   ChevronsRight,
   X,
   Gamepad2,
+  KeyRound,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -110,6 +111,7 @@ const NAV_SECTIONS: NavSection[] = [
     helpText: 'Webhooks, audit logs, and system configuration.',
     items: [
       { label: 'Webhooks', to: '/admin/system/webhooks', icon: Webhook },
+      { label: 'Partners', to: '/admin/system/partners', icon: KeyRound },
       { label: 'Audit Log', to: '/admin/system/audit', icon: ScrollText },
     ],
   },

@@ -57,6 +57,7 @@ const OperationsTab = lazy(() => import('./pages/admin/tabs/OperationsTab'))
 const GamesTab = lazy(() => import('./pages/admin/tabs/GamesTab'))
 const ServicesTab = lazy(() => import('./pages/admin/tabs/ServicesTab'))
 const WebhooksTab = lazy(() => import('./pages/admin/tabs/WebhooksTab'))
+const PartnersTab = lazy(() => import('./pages/admin/tabs/PartnersTab'))
 const AuditLogTab = lazy(() => import('./pages/admin/tabs/AuditLogTab'))
 const StatsTab = lazy(() => import('./pages/admin/tabs/StatsTab'))
 const OrderDetail = lazy(() => import('./pages/admin/OrderDetail'))
@@ -139,6 +140,7 @@ function App() {
           {/* Redirect old system/services path */}
           <Route path="system/services" element={<Navigate to="/admin/catalog/services" replace />} />
           <Route path="system/webhooks" element={<WebhooksTab />} />
+          <Route path="system/partners" element={<PartnersTab />} />
           <Route path="system/audit" element={<AuditLogTab />} />
           <Route path="stats" element={<StatsTab />} />
         </Route>
