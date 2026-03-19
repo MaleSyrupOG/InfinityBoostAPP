@@ -1261,7 +1261,7 @@ async def bot_start_roll(
             service_name = service.name
 
     # Set roll end time and change status
-    execute_status_transition(order, OrderStatus.ROLLING, actor_type=ActorType.SYSTEM)
+    await execute_status_transition(db, order, OrderStatus.ROLLING, actor_type=ActorType.SYSTEM, actor_id=None)
     order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
     await db.commit()
@@ -1445,7 +1445,7 @@ async def bot_end_roll(
 
     if not all_rolls:
         # No rolls - revert to confirmed
-        execute_status_transition(order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM)
+        await execute_status_transition(db, order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM, actor_id=None)
         order.roll_ends_at = None
         await db.commit()
         return {
@@ -1478,10 +1478,10 @@ async def bot_end_roll(
     # Multi-booster orders enter assembly instead of starting immediately
     if order.required_boosters > 1:
         await AssemblyService().begin_assembly(db, order)
-        execute_status_transition(order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM)  # Stay confirmed until group assembled
+        await execute_status_transition(db, order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM, actor_id=None)  # Stay confirmed until group assembled
         # Do NOT set started_at -- order hasn't started yet
     else:
-        execute_status_transition(order, OrderStatus.IN_PROGRESS, actor_type=ActorType.SYSTEM)
+        await execute_status_transition(db, order, OrderStatus.IN_PROGRESS, actor_type=ActorType.SYSTEM, actor_id=None)
         order.started_at = _utc_now_naive()
 
     await db.commit()
