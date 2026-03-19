@@ -46,7 +46,9 @@ class ConnectionManager:
                 await websocket.close(code=1008)
                 return
 
-        await websocket.accept()
+        # Only accept if not already accepted (WS auth flow accepts before calling connect)
+        if websocket.client_state.name != "CONNECTED":
+            await websocket.accept()
         self._ip_connections[client_ip] = ip_count + 1
 
         if user_id:
