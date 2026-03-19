@@ -32,7 +32,6 @@ BOT_API_KEY = _settings.bot_api_key
 router = APIRouter(
     prefix="/booster-payments",
     tags=["Booster Payments"],
-    dependencies=[Depends(rate_limit_payment_mutations)],
 )
 
 
