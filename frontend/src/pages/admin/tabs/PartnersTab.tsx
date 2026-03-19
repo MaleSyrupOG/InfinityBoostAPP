@@ -1,0 +1,252 @@
+import { useState } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { api } from '../../../services/api/client'
+import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
+import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
+import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
+
+interface Partner {
+  id: string
+  name: string
+  permissions: string[]
+  rate_limit_per_minute: number
+  is_active: boolean
+  created_at: string
+  revoked_at: string | null
+  last_used_at: string | null
+  order_count: number
+}
+
+interface CreatePartnerResponse extends Partner {
+  api_key: string
+}
+
+const AVAILABLE_SCOPES = ['catalog:read', 'orders:create', 'orders:read']
+
+export default function PartnersTab() {
+  const queryClient = useQueryClient()
+  const [showCreate, setShowCreate] = useState(false)
+  const [editingPartner, setEditingPartner] = useState<Partner | null>(null)
+  const [newApiKey, setNewApiKey] = useState<string | null>(null)
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin-partners'],
+    queryFn: () => api.get<Partner[]>('/admin/partners'),
+  })
+  const partners = data?.data ?? []
+
+  const createMutation = useMutation({
+    mutationFn: (body: { name: string; permissions: string[]; rate_limit_per_minute: number }) =>
+      api.post<CreatePartnerResponse>('/admin/partners', body),
+    onSuccess: (res) => {
+      setNewApiKey(res.data.api_key)
+      queryClient.invalidateQueries({ queryKey: ['admin-partners'] })
+      toast.success(`Partner "${res.data.name}" created`)
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to create partner'),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
+      api.put(`/admin/partners/${id}`, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-partners'] })
+      setEditingPartner(null)
+      toast.success('Partner updated')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update'),
+  })
+
+  const revokeMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/admin/partners/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-partners'] })
+      toast.success('Partner revoked')
+    },
+    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to revoke'),
+  })
+
+  const handleCreate = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    const scopes = AVAILABLE_SCOPES.filter((s) => fd.get(`scope-${s}`) === 'on')
+    createMutation.mutate({
+      name: fd.get('name') as string,
+      permissions: scopes,
+      rate_limit_per_minute: Number(fd.get('rate_limit') || 60),
+    })
+  }
+
+  const handleUpdate = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (!editingPartner) return
+    const fd = new FormData(e.currentTarget)
+    const scopes = AVAILABLE_SCOPES.filter((s) => fd.get(`scope-${s}`) === 'on')
+    updateMutation.mutate({
+      id: editingPartner.id,
+      body: {
+        name: fd.get('name') as string,
+        permissions: scopes,
+        rate_limit_per_minute: Number(fd.get('rate_limit') || 60),
+      },
+    })
+  }
+
+  const columns: Column<Partner>[] = [
+    {
+      key: 'name', header: 'Name', sortable: true,
+      render: (row) => (
+        <div className="flex items-center gap-2">
+          {row.is_active ? <ShieldCheck className="w-4 h-4 text-green-400" /> : <ShieldAlert className="w-4 h-4 text-red-400" />}
+          <span>{row.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'permissions', header: 'Scopes',
+      render: (row) => (
+        <div className="flex flex-wrap gap-1">
+          {row.permissions.map((p) => (
+            <span key={p} className="px-1.5 py-0.5 bg-blue-500/20 text-blue-400 text-[10px] rounded">{p}</span>
+          ))}
+        </div>
+      ),
+    },
+    {
+      key: 'order_count', header: 'Orders', sortable: true,
+      render: (row) => <span className="font-mono">{row.order_count}</span>,
+    },
+    {
+      key: 'last_used_at', header: 'Last Used', sortable: true,
+      render: (row) => row.last_used_at
+        ? <span className="text-sm text-gray-400">{new Date(row.last_used_at).toLocaleDateString()}</span>
+        : <span className="text-gray-500 text-sm">Never</span>,
+    },
+    {
+      key: 'is_active', header: 'Status', sortable: true,
+      render: (row) => row.is_active
+        ? <span className="text-green-400 text-xs">Active</span>
+        : <span className="text-red-400 text-xs">Revoked</span>,
+    },
+  ]
+
+  return (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+        <h2 className="text-xl font-bold">API Partners</h2>
+        <button onClick={() => { setShowCreate(true); setNewApiKey(null) }} className="btn-primary text-sm">
+          Create Partner
+        </button>
+      </div>
+
+      <DataTable<Partner>
+        columns={columns}
+        data={partners}
+        isLoading={isLoading}
+        searchPlaceholder="Search partners..."
+        searchKeys={['name']}
+        onRowClick={(row) => setEditingPartner(row)}
+        emptyMessage="No API partners"
+        emptyDescription="Create a partner to enable external API access."
+        exportFilename="api-partners"
+        actions={(row) => row.is_active ? (
+          <button
+            onClick={(e) => { e.stopPropagation(); revokeMutation.mutate(row.id) }}
+            className="text-xs text-red-400 hover:text-red-300"
+          >
+            Revoke
+          </button>
+        ) : null}
+      />
+
+      {/* Create Partner Panel */}
+      <SlidePanel isOpen={showCreate} onClose={() => setShowCreate(false)} title="Create API Partner">
+        {newApiKey ? (
+          <div className="space-y-4">
+            <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4">
+              <div className="text-sm text-green-400 font-semibold mb-2">API Key Created</div>
+              <div className="text-xs text-gray-400 mb-2">Copy this key now — it will not be shown again.</div>
+              <div className="flex items-center gap-2 bg-black/50 rounded p-2">
+                <code className="text-xs text-white flex-1 break-all">{newApiKey}</code>
+                <button
+                  onClick={() => { navigator.clipboard.writeText(newApiKey); toast.success('Copied!') }}
+                  className="p-1 hover:bg-gray-700 rounded"
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <button onClick={() => { setShowCreate(false); setNewApiKey(null) }} className="btn-primary w-full">
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div>
+              <label className="block text-sm mb-1">Partner Name</label>
+              <input name="name" className="input w-full" required maxLength={100} placeholder="e.g., Community XYZ" />
+            </div>
+            <div>
+              <label className="block text-sm mb-2">Permissions</label>
+              {AVAILABLE_SCOPES.map((scope) => (
+                <label key={scope} className="flex items-center gap-2 mb-1.5">
+                  <input type="checkbox" name={`scope-${scope}`} defaultChecked={scope === 'catalog:read'} className="rounded" />
+                  <span className="text-sm">{scope}</span>
+                </label>
+              ))}
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Rate Limit (req/min)</label>
+              <input name="rate_limit" type="number" className="input w-full" defaultValue={60} min={1} max={10000} />
+            </div>
+            <button type="submit" disabled={createMutation.isPending} className="btn-primary w-full">
+              {createMutation.isPending ? 'Creating...' : 'Create Partner'}
+            </button>
+          </form>
+        )}
+      </SlidePanel>
+
+      {/* Edit Partner Panel */}
+      <SlidePanel isOpen={!!editingPartner} onClose={() => setEditingPartner(null)} title={`Edit: ${editingPartner?.name || ''}`}>
+        {editingPartner && (
+          <form onSubmit={handleUpdate} className="space-y-4">
+            <div>
+              <label className="block text-sm mb-1">Partner Name</label>
+              <input name="name" className="input w-full" defaultValue={editingPartner.name} required maxLength={100} />
+            </div>
+            <div>
+              <label className="block text-sm mb-2">Permissions</label>
+              {AVAILABLE_SCOPES.map((scope) => (
+                <label key={scope} className="flex items-center gap-2 mb-1.5">
+                  <input
+                    type="checkbox"
+                    name={`scope-${scope}`}
+                    defaultChecked={editingPartner.permissions.includes(scope)}
+                    className="rounded"
+                  />
+                  <span className="text-sm">{scope}</span>
+                </label>
+              ))}
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Rate Limit (req/min)</label>
+              <input name="rate_limit" type="number" className="input w-full" defaultValue={editingPartner.rate_limit_per_minute} min={1} max={10000} />
+            </div>
+
+            <div className="pt-2 border-t border-gray-700 text-xs text-gray-400 space-y-1">
+              <div>Created: {new Date(editingPartner.created_at).toLocaleString()}</div>
+              <div>Last used: {editingPartner.last_used_at ? new Date(editingPartner.last_used_at).toLocaleString() : 'Never'}</div>
+              <div>Orders: {editingPartner.order_count}</div>
+              {editingPartner.revoked_at && <div className="text-red-400">Revoked: {new Date(editingPartner.revoked_at).toLocaleString()}</div>}
+            </div>
+
+            <button type="submit" disabled={updateMutation.isPending || !editingPartner.is_active} className="btn-primary w-full">
+              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            </button>
+          </form>
+        )}
+      </SlidePanel>
+    </div>
+  )
+}
