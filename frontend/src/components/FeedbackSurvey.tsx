@@ -426,7 +426,7 @@ export default function FeedbackSurvey({
           </div>
 
           {/* Detailed Ratings */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="text-center">
               <StarRating
                 value={formData.communication_rating}

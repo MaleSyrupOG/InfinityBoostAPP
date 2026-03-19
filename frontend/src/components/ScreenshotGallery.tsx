@@ -25,7 +25,7 @@ export default function ScreenshotGallery({ orderId, orderStatus }: ScreenshotGa
     return (
       <div className="card p-6 animate-pulse">
         <div className="h-6 bg-gray-700 rounded w-1/3 mb-4"></div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <div className="aspect-video bg-gray-700 rounded"></div>
           <div className="aspect-video bg-gray-700 rounded"></div>
           <div className="aspect-video bg-gray-700 rounded"></div>

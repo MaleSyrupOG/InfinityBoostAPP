@@ -410,7 +410,7 @@ function BundleDetail() {
             )}
 
             {/* Trust badges */}
-            <div className="mt-6 grid grid-cols-3 gap-4 text-center">
+            <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-4 text-center">
               <div className="p-3 rounded-lg bg-wow-card/50 border border-midnight-purple/10">
                 <Shield className="w-6 h-6 text-green-400 mx-auto mb-1.5" />
                 <div className="text-xs text-gray-400">Secure Payment</div>
