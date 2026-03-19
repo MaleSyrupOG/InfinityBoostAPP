@@ -20,7 +20,7 @@ from app.models.order import (
 ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
     OrderStatus.PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
     OrderStatus.CONFIRMED: [OrderStatus.ROLLING, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED],
-    OrderStatus.ROLLING: [OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS],
+    OrderStatus.ROLLING: [OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED],
     OrderStatus.IN_PROGRESS: [OrderStatus.COMPLETED, OrderStatus.CANCELLED],
     OrderStatus.COMPLETED: [],
     OrderStatus.CANCELLED: [],
