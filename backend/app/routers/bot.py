@@ -44,7 +44,7 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
-router = APIRouter(prefix="/bot", tags=["Bot Integration"], dependencies=[Depends(rate_limit_bot)])
+router = APIRouter(prefix="/bot", tags=["Bot Integration"])
 
 # Bot API key from centralized settings (no insecure fallback)
 BOT_API_KEY = _settings.bot_api_key

@@ -658,10 +658,94 @@ class DirectRollModal(discord.ui.Modal, title="Select Your Role"):
         # Post public roll announcement
         try:
             await self.message.channel.send(
-                f"\U0001f3b2 **{interaction.user.display_name}** rolled **{roll_value}** for {self.order_number} ({self.role.value})"
+                f"\U0001f3b2 **{interaction.user.display_name}** rolled **{roll_value}** for {self.order_number} ({self.role.value})\n"
+                f"⏱️ Roll closes in 15 seconds..."
             )
         except Exception:
             pass
+
+        # Schedule roll completion after 15 seconds
+        # Check if there's already a pending timer for this order
+        cog = self.bot.get_cog("TicketsCog")
+        if cog and self.order_number not in getattr(cog, '_pending_roll_timers', set()):
+            if not hasattr(cog, '_pending_roll_timers'):
+                cog._pending_roll_timers = set()
+            cog._pending_roll_timers.add(self.order_number)
+            asyncio.create_task(self._finish_roll_after_delay(cog, interaction.guild))
+
+    async def _finish_roll_after_delay(self, cog, guild: discord.Guild):
+        """Wait 15 seconds then end the roll and process the winner."""
+        await asyncio.sleep(15)
+        try:
+            api = APIClient(self.bot)
+            result = await api.end_roll(self.order_number)
+
+            if not result or not result.get("winner"):
+                logger.warning("[DirectRollModal] No winner for %s", self.order_number)
+                cog._pending_roll_timers.discard(self.order_number)
+                return
+
+            winner_data = result["winner"]
+            winner_discord_id = winner_data.get("discord_id")
+            winner_username = winner_data.get("username", "Unknown")
+            winner_roll_value = winner_data.get("roll_value", 0)
+
+            channel = guild.get_channel(Config.ORDER_CHANNEL_ID)
+            if channel:
+                embed = discord.Embed(
+                    title=f"\U0001f3c6 Roll Complete: {self.order_number}",
+                    description=f"**{winner_username}** won with a roll of **{winner_roll_value}**!",
+                    color=discord.Color.green()
+                )
+                await channel.send(embed=embed)
+
+            # Assign winner as booster
+            await api.update_order(self.order_number, {
+                "booster_discord_id": winner_discord_id,
+                "status": "in_progress"
+            })
+
+            # Create order ticket for booster + customer
+            order_data = await api.get_order(self.order_number)
+            if order_data:
+                booster = None
+                if winner_discord_id:
+                    try:
+                        booster = await guild.fetch_member(int(winner_discord_id))
+                    except Exception:
+                        pass
+
+                customer_discord_id = order_data.get("customer_discord_id")
+                if booster and customer_discord_id:
+                    ticket_channel = await cog.create_order_ticket(
+                        guild, order_data, booster, int(customer_discord_id)
+                    )
+                    if ticket_channel:
+                        await api.update_order(self.order_number, {
+                            "discord_channel_id": str(ticket_channel.id)
+                        })
+
+                # DM the winner
+                if booster:
+                    try:
+                        gold_paid = order_data.get("gold_paid", order_data.get("total_gold", 0))
+                        booster_earnings = int(gold_paid * 0.65)
+                        dm_embed = discord.Embed(
+                            title=f"\U0001f389 You won order {self.order_number}!",
+                            description=f"You rolled **{winner_roll_value}** and won! Get ready to start.",
+                            color=discord.Color.green()
+                        )
+                        dm_embed.add_field(name="Service", value=order_data.get("service_name", "Unknown"), inline=True)
+                        dm_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
+                        await booster.send(embed=dm_embed)
+                    except discord.Forbidden:
+                        pass
+
+            logger.info("[DirectRollModal] Roll completed for %s — winner: %s (%s)", self.order_number, winner_username, winner_roll_value)
+        except Exception as e:
+            logger.error("[DirectRollModal] Error finishing roll for %s: %s", self.order_number, e, exc_info=True)
+        finally:
+            cog._pending_roll_timers.discard(self.order_number)
 
 
 class BoosterRollModal(discord.ui.Modal, title="Select Your Role"):
