@@ -25,3 +25,11 @@ modules\IBMailSender.lua
 modules\IBMailLog.lua
 modules\IBTradeLog.lua
 modules\IBGoldPanel.lua
+modules\IBLiveOrders.lua
+modules\IBPayoutCalc.lua
+modules\IBProfitTracker.lua
+modules\IBQuickImport.lua
+modules\IBMacroStats.lua
+modules\IBBuyerAlert.lua
+modules\IBOrderQueue.lua
+modules\IBGoldChart.lua

@@ -40,6 +40,9 @@ local defaults = {
         syncPassword = "IBSYNC",
         syncInterval = 2.0,
         syncTag = "ibsync",
+        payoutSettings = {
+            boosterRate = 0.65,
+        },
     },
     char = {
         windowPositions = {},
@@ -74,6 +77,19 @@ local defaults = {
         verified = false,
         verifyToken = nil,
         verifiedCharacter = nil,
+        -- Live orders (companion app)
+        liveOrders = {},
+        liveOrdersLastUpdate = 0,
+        -- Macro performance tracking
+        macroPerformance = {},
+        -- Order queue
+        orderQueue = {},
+        orderQueueIndex = 0,
+        -- Buyer alert settings
+        buyerAlert = {
+            enabled = true,
+            flashMinimap = true,
+        },
     },
 }
 
@@ -387,6 +403,12 @@ local moduleDispatch = {
     maillog = { "IBMailLog",        "Mail Log" },
     tradelog = { "IBTradeLog",      "Trade Log" },
     gold    = { "IBGoldPanel",      "Gold Panel" },
+    orders    = { "IBLiveOrders",     "Live Orders" },
+    live      = { "IBLiveOrders",     "Live Orders" },
+    profit    = { "IBProfitTracker",  "Profit Tracker" },
+    quickimport = { "IBQuickImport",  "Quick Import" },
+    queue     = { "IBOrderQueue",     "Order Queue" },
+    goldchart = { "IBGoldChart",      "Gold Chart" },
 }
 
 SLASH_IB1 = "/ib"
@@ -410,6 +432,11 @@ function SlashCmdList.IB(input)
         print("  /ib maillog       - Mail Log")
         print("  /ib tradelog      - Trade Log")
         print("  /ib gold          - Gold Panel")
+        print("  /ib orders (live) - Live Orders Dashboard")
+        print("  /ib queue         - Order Queue")
+        print("  /ib profit        - Profit Tracker")
+        print("  /ib goldchart     - Gold History Chart")
+        print("  /ib quickimport   - Quick Import Bar")
         print("  /ib import        - Import Discord/addon strings")
         print("  /ib pricelist     - Import price list from Discord")
         print("  /ib settings      - Open Settings")
@@ -424,6 +451,10 @@ function SlashCmdList.IB(input)
     elseif cmd == "version" then
         local ver = GetAddonMetadata and GetAddonMetadata("InfinityBoostTools", "Version") or "?"
         print(cs .. " v" .. ver)
+        return
+    elseif cmd == "liveupdate" then
+        local mod = addon:GetModule("IBLiveOrders", true)
+        if mod and mod.HandleLiveUpdate then mod:HandleLiveUpdate(args) end
         return
     end
 
@@ -498,6 +529,10 @@ local MENU_ITEMS = {
     { label = "Trade Log",        cmd = "tradelog" },
     { label = "Gold Panel",       cmd = "gold" },
     { label = "Statistics",       cmd = "stats" },
+    { label = "Live Orders",     cmd = "orders" },
+    { label = "Order Queue",     cmd = "queue" },
+    { label = "Profit Tracker",  cmd = "profit" },
+    { label = "Gold Chart",      cmd = "goldchart" },
     { separator = true },
     { label = "Import",           cmd = "import" },
     { label = "Settings",         cmd = "config" },

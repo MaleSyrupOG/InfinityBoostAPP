@@ -1,0 +1,5 @@
+api_url: "wss://api.infinityboost.me/ws/orders"
+auth_token: ""
+refresh_mode: "auto"  # auto | hotkey | manual
+hotkey: "ctrl+shift+r"
+auto_interval_seconds: 30
