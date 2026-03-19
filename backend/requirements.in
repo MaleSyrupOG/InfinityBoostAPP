@@ -4,7 +4,7 @@ sqlalchemy[asyncio]==2.0.48
 asyncpg==0.31.0
 pydantic==2.12.5
 pydantic-settings==2.13.1
-PyJWT[cryptography]==2.12.1
+PyJWT==2.12.1
 httpx==0.28.1
 python-multipart==0.0.22
 alembic==1.18.4
