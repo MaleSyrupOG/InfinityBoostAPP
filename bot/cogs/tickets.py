@@ -584,7 +584,11 @@ class PersistentRollView(discord.ui.View):
         logger.info("[PersistentRollView] Roll button clicked by %s", interaction.user.display_name)
 
         if Config.BOOSTER_ROLE_ID:
-            member = interaction.guild.get_member(interaction.user.id)
+            # Fetch fresh member data from Discord API (not cache) for accurate roles
+            try:
+                member = await interaction.guild.fetch_member(interaction.user.id)
+            except discord.HTTPException:
+                member = interaction.guild.get_member(interaction.user.id)
             allowed_roles = {Config.BOOSTER_ROLE_ID}
             if Config.ADMIN_ROLE_ID:
                 allowed_roles.add(Config.ADMIN_ROLE_ID)
