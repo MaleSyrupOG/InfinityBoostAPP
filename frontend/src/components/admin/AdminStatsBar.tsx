@@ -57,18 +57,20 @@ function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCard
       className="bg-wow-card border border-midnight-purple/20 hover:border-midnight-ethereal/40 shadow-lg rounded-xl px-3 py-2.5 sm:px-4 sm:py-4 flex items-start sm:items-center gap-2 sm:gap-4 transition-all duration-300 relative overflow-hidden group"
     >
       <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
-      <div className={`p-1.5 sm:p-2 rounded-lg bg-midnight-deep/50 text-gray-400 group-hover:${color} transition-colors duration-300 shrink-0`}>
-        <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+      <div className={`hidden sm:block p-2 rounded-lg bg-midnight-deep/50 text-gray-400 group-hover:${color} transition-colors duration-300 shrink-0`}>
+        <Icon className="w-5 h-5" />
       </div>
       <div className="min-w-0 flex-1 relative z-10">
         <div className="text-[10px] sm:text-xs text-midnight-silver/70 uppercase tracking-wider font-semibold mb-0.5 flex items-center gap-1 leading-tight">
-          <span className="sm:truncate">{label}</span>
-          {helpText && <HelpTooltip content={helpText} size={12} />}
+          <span>{label}</span>
+          {helpText && <span className="hidden sm:inline-flex"><HelpTooltip content={helpText} size={12} /></span>}
         </div>
-        <div className={`text-sm sm:text-xl font-bold ${color} truncate`}>{value}</div>
-      </div>
-      <div className="shrink-0 relative z-10">
-        {trend ?? <Minus size={14} className="text-gray-500" />}
+        <div className="flex items-center gap-2">
+          <div className={`text-sm sm:text-xl font-bold ${color}`}>{value}</div>
+          <div className="shrink-0">
+            {trend ?? <Minus size={14} className="text-gray-500" />}
+          </div>
+        </div>
       </div>
     </motion.div>
   )
