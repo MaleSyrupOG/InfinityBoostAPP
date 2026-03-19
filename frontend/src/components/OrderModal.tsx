@@ -669,13 +669,13 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                       role="switch"
                       aria-checked={useAffiliateBalance}
                       aria-label="Toggle affiliate balance discount"
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
+                      className={`relative w-11 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
                         useAffiliateBalance ? 'bg-green-500' : 'bg-gray-700'
                       }`}
                     >
                       <span
                         className={`pointer-events-none absolute top-1 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
-                          useAffiliateBalance ? 'translate-x-7' : 'translate-x-1'
+                          useAffiliateBalance ? 'translate-x-5' : 'translate-x-1'
                         }`}
                       />
                     </button>
@@ -732,13 +732,13 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                       role="switch"
                       aria-checked={useLoyaltyBalance}
                       aria-label="Toggle milestone balance discount"
-                      className={`relative w-12 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
+                      className={`relative w-11 h-6 rounded-full transition-colors duration-200 flex-shrink-0 ${
                         useLoyaltyBalance ? 'bg-purple-500' : 'bg-gray-700'
                       }`}
                     >
                       <span
                         className={`pointer-events-none absolute top-1 w-4 h-4 rounded-full bg-white shadow-md transition-transform duration-200 ${
-                          useLoyaltyBalance ? 'translate-x-7' : 'translate-x-1'
+                          useLoyaltyBalance ? 'translate-x-5' : 'translate-x-1'
                         }`}
                       />
                     </button>
