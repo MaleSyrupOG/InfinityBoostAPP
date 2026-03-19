@@ -650,7 +650,7 @@ class DirectRollModal(discord.ui.Modal, title="Select Your Role"):
             await interaction.followup.send(f"Roll failed: {result['error']}", ephemeral=True)
             return
 
-        roll_value = result.get("roll_value", "?")
+        roll_value = result.get("your_roll", result.get("roll_value", "?"))
         await interaction.followup.send(
             f"\U0001f3b2 You rolled **{roll_value}** for order **{self.order_number}** as **{self.role.value}**!",
             ephemeral=True
