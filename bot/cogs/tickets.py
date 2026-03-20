@@ -1215,8 +1215,10 @@ class BoosterCog(commands.Cog):
             orders = await self.api.list_orders(status="completed")
             guild = self.bot.get_guild(Config.GUILD_ID)
             if not guild:
+                logger.warning("[PayoutCleanup] Guild not found")
                 return
 
+            checked = 0
             for order in orders:
                 channel_id = order.get("discord_channel_id")
                 if not channel_id:
@@ -1224,10 +1226,14 @@ class BoosterCog(commands.Cog):
 
                 channel = guild.get_channel(int(channel_id))
                 if not channel:
+                    # Channel already deleted — clear the ID
+                    await self.api.update_order(order["order_number"], {"discord_channel_id": None})
                     continue
 
+                checked += 1
                 # Check if all payouts for this order are confirmed
                 all_paid = await self.api.check_all_paid(order["order_number"])
+                logger.info("[PayoutCleanup] %s: all_paid=%s, channel=%s", order["order_number"], all_paid, channel_id)
                 if all_paid:
                     try:
                         close_embed = discord.Embed(
