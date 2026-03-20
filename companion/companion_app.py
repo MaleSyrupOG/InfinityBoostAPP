@@ -28,8 +28,6 @@ import requests
 import websockets
 import yaml
 from PIL import Image, ImageDraw
-# pynput no longer needed — clipboard approach replaces keypress simulation
-# from pynput.keyboard import Controller as KeyboardController, Key
 
 logger = logging.getLogger("ib_companion")
 logging.basicConfig(
@@ -283,28 +281,8 @@ def ensure_auth(config: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Keyboard input into WoW
+# Clipboard bridge to WoW
 # ---------------------------------------------------------------------------
-
-_keyboard = KeyboardController()
-_MAX_CHAT_LEN = 240
-_CMD_PREFIX = "/ib liveupdate "
-
-
-def _type_string(text: str) -> None:
-    for ch in text:
-        _keyboard.type(ch)
-        time.sleep(0.002)
-
-
-def _send_enter() -> None:
-    _keyboard.press(Key.enter)
-    _keyboard.release(Key.enter)
-
-
-def _open_chat() -> None:
-    _send_enter()
-    time.sleep(0.05)
 
 
 def send_to_wow(payload_b64: str, tray: "TrayApp | None" = None) -> bool:
