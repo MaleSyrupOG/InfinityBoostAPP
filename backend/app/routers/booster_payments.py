@@ -1258,15 +1258,24 @@ async def bot_confirm_payment(
         )
 
     # Check if all payments for the related orders are confirmed
+    # order_ids is text (JSON array string), so use LIKE matching
     all_confirmed = False
     if payment.order_ids:
-        pending_result = await db.execute(
-            select(func.count(BoosterPayment.id))
-            .where(BoosterPayment.order_ids.overlap(payment.order_ids))
-            .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
-        )
-        remaining = pending_result.scalar() or 0
-        all_confirmed = remaining == 0
+        # Parse order IDs from the JSON text
+        import json as _json
+        try:
+            oid_list = _json.loads(payment.order_ids) if isinstance(payment.order_ids, str) else payment.order_ids
+        except Exception:
+            oid_list = []
+        if oid_list:
+            conditions = [BoosterPayment.order_ids.like(f"%{oid}%") for oid in oid_list]
+            pending_result = await db.execute(
+                select(func.count(BoosterPayment.id))
+                .where(or_(*conditions))
+                .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
+            )
+            remaining = pending_result.scalar() or 0
+            all_confirmed = remaining == 0
 
     return {
         "success": True,
@@ -1292,10 +1301,11 @@ async def bot_check_all_paid(
     if not order:
         return {"all_paid": False}
 
-    # Find any payments covering this order that are not confirmed/cancelled/expired
+    # order_ids is stored as text (JSON array string), use LIKE for matching
+    order_id_str = str(order.id)
     pending = await db.execute(
         select(func.count(BoosterPayment.id))
-        .where(BoosterPayment.order_ids.contains([str(order.id)]))
+        .where(BoosterPayment.order_ids.like(f"%{order_id_str}%"))
         .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
     )
     remaining = pending.scalar() or 0
@@ -1303,7 +1313,7 @@ async def bot_check_all_paid(
     # Also check: has at least one payment been confirmed for this order?
     confirmed = await db.execute(
         select(func.count(BoosterPayment.id))
-        .where(BoosterPayment.order_ids.contains([str(order.id)]))
+        .where(BoosterPayment.order_ids.like(f"%{order_id_str}%"))
         .where(BoosterPayment.status == PaymentStatus.CONFIRMED)
     )
     has_confirmed = (confirmed.scalar() or 0) > 0
