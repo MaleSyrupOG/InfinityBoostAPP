@@ -1277,6 +1277,40 @@ async def bot_confirm_payment(
     }
 
 
+@router.get("/bot/all-paid/{order_number}")
+async def bot_check_all_paid(
+    order_number: str,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(_verify_bot_key),
+):
+    """Check if all payouts for an order are confirmed. Used by bot to auto-delete stale tickets."""
+    from app.models.order import Order
+    result = await db.execute(
+        select(Order).where(Order.order_number == order_number.upper())
+    )
+    order = result.scalar_one_or_none()
+    if not order:
+        return {"all_paid": False}
+
+    # Find any payments covering this order that are not confirmed/cancelled/expired
+    pending = await db.execute(
+        select(func.count(BoosterPayment.id))
+        .where(BoosterPayment.order_ids.contains([str(order.id)]))
+        .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
+    )
+    remaining = pending.scalar() or 0
+
+    # Also check: has at least one payment been confirmed for this order?
+    confirmed = await db.execute(
+        select(func.count(BoosterPayment.id))
+        .where(BoosterPayment.order_ids.contains([str(order.id)]))
+        .where(BoosterPayment.status == PaymentStatus.CONFIRMED)
+    )
+    has_confirmed = (confirmed.scalar() or 0) > 0
+
+    return {"all_paid": remaining == 0 and has_confirmed}
+
+
 @router.get("/bot/pending/{discord_id}")
 async def bot_get_pending_payments(
     discord_id: str,

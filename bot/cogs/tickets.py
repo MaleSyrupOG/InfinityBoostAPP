@@ -138,6 +138,20 @@ class APIClient:
             logger.error("API connection error: %s", e)
             return None
 
+    async def check_all_paid(self, order_number: str) -> bool:
+        """Check if all payouts for an order are confirmed."""
+        try:
+            async with self._session.get(
+                f"/booster-payments/bot/all-paid/{order_number}",
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("all_paid", False)
+                return False
+        except Exception as e:
+            logger.error("API connection error (check_all_paid): %s", e)
+            return False
+
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
         """Mark that cancellation DM has been sent for an order."""
         try:
@@ -903,8 +917,10 @@ class BoosterCog(commands.Cog):
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
         self.check_orders_task.start()
         self.check_cancellations_task.start()
+        self.check_stale_payout_tickets_task.start()
 
     def cog_unload(self):
+        self.check_stale_payout_tickets_task.cancel()
         self.check_orders_task.cancel()
         self.check_cancellations_task.cancel()
 
@@ -1190,6 +1206,48 @@ class BoosterCog(commands.Cog):
 
     @check_cancellations_task.before_loop
     async def before_check_cancellations(self):
+        await self.bot.wait_until_ready()
+
+    @tasks.loop(seconds=60)
+    async def check_stale_payout_tickets_task(self):
+        """Check for completed order tickets where all payouts are confirmed and auto-delete them."""
+        try:
+            orders = await self.api.list_orders(status="completed")
+            guild = self.bot.get_guild(Config.GUILD_ID)
+            if not guild:
+                return
+
+            for order in orders:
+                channel_id = order.get("discord_channel_id")
+                if not channel_id:
+                    continue
+
+                channel = guild.get_channel(int(channel_id))
+                if not channel:
+                    continue
+
+                # Check if all payouts for this order are confirmed
+                all_paid = await self.api.check_all_paid(order["order_number"])
+                if all_paid:
+                    try:
+                        close_embed = discord.Embed(
+                            title="\U0001f512 All Payouts Confirmed",
+                            description=f"All payouts for **{order['order_number']}** are confirmed. This ticket will be deleted in 30 seconds.",
+                            color=discord.Color.blue(),
+                        )
+                        await channel.send(embed=close_embed)
+                        await asyncio.sleep(30)
+                        await channel.delete(reason=f"All payouts confirmed for {order['order_number']}")
+                        # Clear channel ID on the order
+                        await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                        logger.info("[PayoutCleanup] Auto-deleted ticket for %s — all payouts confirmed", order["order_number"])
+                    except Exception as e:
+                        logger.warning("[PayoutCleanup] Failed to delete ticket for %s: %s", order["order_number"], e)
+        except Exception as e:
+            logger.error("[PayoutCleanup] Error: %s", e, exc_info=True)
+
+    @check_stale_payout_tickets_task.before_loop
+    async def before_check_stale_payout_tickets(self):
         await self.bot.wait_until_ready()
 
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
