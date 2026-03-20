@@ -477,9 +477,11 @@ class WSClient:
                         data = await resp.json()
                         orders = data.get("orders", data) if isinstance(data, dict) else data
                         if isinstance(orders, list):
-                            changed = self._cache.update(orders)
+                            # Filter out cancelled and completed orders
+                            active = [o for o in orders if o.get("status", "").lower() not in ("cancelled", "completed")]
+                            changed = self._cache.update(active)
                             if changed:
-                                logger.info("Fetched %d orders from API", len(orders))
+                                logger.info("Fetched %d active orders from API (%d total)", len(active), len(orders))
                                 self._push_to_wow()
                     else:
                         logger.warning("Failed to fetch orders: HTTP %d", resp.status)
