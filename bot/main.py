@@ -250,6 +250,23 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
                     await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
                     logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
+
+                    # Check if all payouts for this ticket's orders are confirmed
+                    # If so, auto-delete the ticket after 30 seconds
+                    try:
+                        all_confirmed = result.get("all_confirmed", False)
+                        if all_confirmed:
+                            close_embed = discord.Embed(
+                                title="🔒 All Payouts Confirmed",
+                                description="All payouts for this order have been confirmed. This ticket will be deleted in 30 seconds.",
+                                color=discord.Color.blue(),
+                            )
+                            await interaction.channel.send(embed=close_embed)
+                            await asyncio.sleep(30)
+                            await interaction.channel.delete(reason="All payouts confirmed")
+                            logger.info("[Payout] Auto-deleted ticket after all payouts confirmed for %s", self.payment_code)
+                    except Exception as e:
+                        logger.warning("[Payout] Failed to auto-delete ticket: %s", e)
                 else:
                     error_msg = result.get("error") or result.get("detail") or "Unknown error"
                     await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)

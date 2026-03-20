@@ -1257,11 +1257,23 @@ async def bot_confirm_payment(
             orders_updated,
         )
 
+    # Check if all payments for the related orders are confirmed
+    all_confirmed = False
+    if payment.order_ids:
+        pending_result = await db.execute(
+            select(func.count(BoosterPayment.id))
+            .where(BoosterPayment.order_ids.overlap(payment.order_ids))
+            .where(BoosterPayment.status.notin_([PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]))
+        )
+        remaining = pending_result.scalar() or 0
+        all_confirmed = remaining == 0
+
     return {
         "success": True,
         "message": "Payment confirmed!",
         "amount": payment.amount,
-        "orders_updated": orders_updated
+        "orders_updated": orders_updated,
+        "all_confirmed": all_confirmed,
     }
 
 
