@@ -437,6 +437,9 @@ class WSClient:
             self._status_cb("connected")
             logger.info("Connected and authenticated")
 
+            # Fetch existing orders on connect
+            await self._fetch_and_update()
+
             async for message in ws:
                 if self._stop_event.is_set():
                     break
