@@ -351,13 +351,20 @@ class OrderCache:
             svc = order.get("service_name", "")
             if not svc and order.get("service"):
                 svc = order["service"].get("name", "") if isinstance(order["service"], dict) else str(order["service"])
+
+            # Use character name + realm (WoW identity), not Discord username
+            char_name = order.get("character_name", "")
+            char_realm = order.get("character_realm", "")
+            cust = f"{char_name}-{char_realm}" if char_name and char_realm else char_name or ""
+
             compact.append({
                 "id": order.get("id") or order.get("order_number"),
                 "num": order.get("order_number", ""),
                 "svc": svc,
-                "cust": order.get("customer_name", order.get("customer_discord_username", "")),
+                "cust": cust,
                 "st": order.get("status", ""),
                 "gold": order.get("total_gold", order.get("gold_paid", 0)),
+                "region": order.get("region", ""),
             })
         raw = json.dumps(compact, separators=(",", ":"))
         return base64.b64encode(raw.encode("utf-8")).decode("ascii")
