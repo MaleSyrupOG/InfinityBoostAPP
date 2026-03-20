@@ -28,7 +28,8 @@ import requests
 import websockets
 import yaml
 from PIL import Image, ImageDraw
-from pynput.keyboard import Controller as KeyboardController, Key
+# pynput no longer needed — clipboard approach replaces keypress simulation
+# from pynput.keyboard import Controller as KeyboardController, Key
 
 logger = logging.getLogger("ib_companion")
 logging.basicConfig(
@@ -306,37 +307,27 @@ def _open_chat() -> None:
     time.sleep(0.05)
 
 
-def send_to_wow(payload_b64: str) -> bool:
-    if not _is_wow_foreground():
-        logger.debug("WoW is not foreground; skipping keypress send")
-        return False
+def send_to_wow(payload_b64: str, tray: "TrayApp | None" = None) -> bool:
+    """Copy order data to clipboard for pasting into WoW's Quick Import bar.
 
-    prefix_len = len(_CMD_PREFIX)
-    chunk_header_max = 6
-    max_data_per_chunk = _MAX_CHAT_LEN - prefix_len - chunk_header_max
+    The addon's /ib quickimport provides a paste bar that auto-detects
+    [IBLive:1] format. User pastes with Ctrl+V in WoW.
+    """
+    import subprocess
 
-    if len(payload_b64) <= (_MAX_CHAT_LEN - prefix_len):
-        _open_chat()
-        _type_string(_CMD_PREFIX + payload_b64)
-        _send_enter()
-        time.sleep(0.05)
+    live_string = f"[IBLive:1]{payload_b64}"
+
+    # Copy to Windows clipboard via clip.exe (works even when WoW isn't foreground)
+    try:
+        process = subprocess.Popen(["clip.exe"], stdin=subprocess.PIPE)
+        process.communicate(live_string.encode("utf-16-le"))
+        logger.info("Order data copied to clipboard (%d chars) — paste in WoW with /ib quickimport", len(live_string))
+        if tray:
+            tray.notify("Order update copied to clipboard — paste in WoW")
         return True
-
-    chunks = []
-    offset = 0
-    while offset < len(payload_b64):
-        chunks.append(payload_b64[offset : offset + max_data_per_chunk])
-        offset += max_data_per_chunk
-
-    total = len(chunks)
-    for idx, chunk in enumerate(chunks, start=1):
-        header = f"{idx}/{total} "
-        _open_chat()
-        _type_string(_CMD_PREFIX + header + chunk)
-        _send_enter()
-        time.sleep(0.1)
-
-    return True
+    except Exception as e:
+        logger.error("Failed to copy to clipboard: %s", e)
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -395,10 +386,11 @@ class OrderCache:
 # ---------------------------------------------------------------------------
 
 class WSClient:
-    def __init__(self, config: dict, cache: OrderCache, status_callback):
+    def __init__(self, config: dict, cache: OrderCache, status_callback, tray=None):
         self._config = config
         self._cache = cache
         self._status_cb = status_callback
+        self._tray = tray
         self._stop_event = Event()
         self._connected = False
 
@@ -489,11 +481,7 @@ class WSClient:
         payload = self._cache.get_compact_payload()
         if not payload:
             return
-        sent = send_to_wow(payload)
-        if sent:
-            logger.info("Pushed update to WoW (%d chars)", len(payload))
-        else:
-            logger.debug("WoW not foreground, update queued in cache")
+        send_to_wow(payload, self._tray)
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +546,13 @@ class TrayApp:
         self._icon.title = f"InfinityBoost: {label}"
         self._icon.menu = self._build_menu(label)
 
+    def notify(self, message: str) -> None:
+        """Show a system tray notification balloon."""
+        try:
+            self._icon.notify(message, "InfinityBoost")
+        except Exception:
+            pass  # Some platforms don't support notifications
+
     def run(self) -> None:
         self._icon.run()
 
@@ -587,7 +582,7 @@ def main() -> None:
             logger.info("Re-login successful, tokens updated")
 
     tray = TrayApp(stop_callback=lambda: None, relogin_callback=do_relogin)
-    ws_client = WSClient(config, cache, status_callback=tray.update_status)
+    ws_client = WSClient(config, cache, status_callback=tray.update_status, tray=tray)
 
     def stop_all():
         ws_client.stop()

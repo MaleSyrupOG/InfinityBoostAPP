@@ -11,6 +11,7 @@ local Module = IBTools:NewModule("IBQuickImport", "AceEvent-3.0")
 
 -- Known import prefixes from IBMacros (single, profile, order, payout, etc.)
 local IMPORT_PATTERNS = {
+    { pattern = "%[IBLive:1%]",     label = "Live Orders" },
     { pattern = "%[IBMacro:1%]",    label = "Macro" },
     { pattern = "%[IBProfile:1%]",  label = "Macro Profile" },
     { pattern = "%[IBOrder:1%]",    label = "Order" },
@@ -161,23 +162,35 @@ function Module:ConfirmImport(text, importType)
 end
 
 function Module:ExecuteImport(text)
-    local macrosMod = IBTools:GetModule("IBMacros", true)
-    if not macrosMod then
-        local cs = IBTools.colorString
-        print(cs .. " [Quick Import] IBMacros module not available.")
-        return
-    end
-
-    -- Route through IBMacros import pipeline
-    if macrosMod.ShowImportDialog then
-        macrosMod:ShowImportDialog("Quick Import")
-        -- Pre-fill the import dialog with the pasted text
-        if macrosMod.importMlBox and macrosMod.importMlBox.editBox then
-            macrosMod.importMlBox.editBox:SetText(text)
+    -- Route [IBLive:1] data directly to IBLiveOrders
+    if text:find("%[IBLive:1%]") then
+        local liveModule = IBTools:GetModule("IBLiveOrders", true)
+        if liveModule and liveModule.HandleLiveUpdate then
+            local payload = text:gsub("%[IBLive:1%]", "")
+            liveModule:HandleLiveUpdate(payload)
+            local cs = IBTools.colorString
+            print(cs .. " [Quick Import] Live order data imported.")
+        else
+            local cs = IBTools.colorString
+            print(cs .. " [Quick Import] IBLiveOrders module not available.")
         end
-        -- Auto-trigger the import
-        if macrosMod.ProcessImport then
-            macrosMod:ProcessImport()
+    else
+        -- Route all other patterns through IBMacros import pipeline
+        local macrosMod = IBTools:GetModule("IBMacros", true)
+        if not macrosMod then
+            local cs = IBTools.colorString
+            print(cs .. " [Quick Import] IBMacros module not available.")
+            return
+        end
+
+        if macrosMod.ShowImportDialog then
+            macrosMod:ShowImportDialog("Quick Import")
+            if macrosMod.importMlBox and macrosMod.importMlBox.editBox then
+                macrosMod.importMlBox.editBox:SetText(text)
+            end
+            if macrosMod.ProcessImport then
+                macrosMod:ProcessImport()
+            end
         end
     end
 
