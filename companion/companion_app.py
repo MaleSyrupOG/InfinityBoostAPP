@@ -347,13 +347,17 @@ class OrderCache:
     def get_compact_payload(self) -> str:
         compact = []
         for order in self._orders.values():
+            # Map from API field names to addon's compact field names
+            svc = order.get("service_name", "")
+            if not svc and order.get("service"):
+                svc = order["service"].get("name", "") if isinstance(order["service"], dict) else str(order["service"])
             compact.append({
                 "id": order.get("id") or order.get("order_number"),
-                "svc": order.get("service_name", order.get("service", "")),
-                "cust": order.get("customer_name", order.get("customer", "")),
-                "st": order.get("status", ""),
-                "gold": order.get("gold_amount", order.get("total_gold", 0)),
                 "num": order.get("order_number", ""),
+                "svc": svc,
+                "cust": order.get("customer_name", order.get("customer_discord_username", "")),
+                "st": order.get("status", ""),
+                "gold": order.get("total_gold", order.get("gold_paid", 0)),
             })
         raw = json.dumps(compact, separators=(",", ":"))
         return base64.b64encode(raw.encode("utf-8")).decode("ascii")
@@ -445,15 +449,42 @@ class WSClient:
                 msg_type = data.get("type", "")
 
                 if msg_type in ("order_update", "new_order", "step_update"):
-                    # Backend sends order data in "data" field (single order dict)
+                    # WebSocket messages are sparse — fetch full order list from API
                     order_data = data.get("data", {})
-                    if order_data:
-                        changed = self._cache.update([order_data])
-                        if changed:
-                            logger.info("Order %s: %s (%s)", msg_type, order_data.get("order_number", "?"), order_data.get("status", "?"))
-                            self._push_to_wow()
+                    order_num = order_data.get("order_number", "?")
+                    logger.info("WS event: %s for %s — fetching full order list", msg_type, order_num)
+                    await self._fetch_and_update()
                 elif msg_type == "ping":
                     await ws.send(json.dumps({"type": "pong"}))
+
+    async def _fetch_and_update(self) -> None:
+        """Fetch full order list from REST API and update cache."""
+        token = self._config.get("auth_token", "")
+        try:
+            import aiohttp
+            async with aiohttp.ClientSession() as session:
+                api_base = self._config.get("api_url", "").replace("wss://", "https://").replace("/ws/orders", "")
+                async with session.get(
+                    f"{api_base}/orders",
+                    headers={"Authorization": f"Bearer {token}"},
+                    params={"page_size": 50},
+                    timeout=aiohttp.ClientTimeout(total=10),
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        orders = data.get("orders", data) if isinstance(data, dict) else data
+                        if isinstance(orders, list):
+                            changed = self._cache.update(orders)
+                            if changed:
+                                logger.info("Fetched %d orders from API", len(orders))
+                                self._push_to_wow()
+                    else:
+                        logger.warning("Failed to fetch orders: HTTP %d", resp.status)
+        except ImportError:
+            # aiohttp not installed — fall back to sparse WS data
+            logger.warning("aiohttp not installed — using sparse WebSocket data")
+        except Exception as e:
+            logger.warning("Failed to fetch orders: %s", e)
 
     def _push_to_wow(self) -> None:
         payload = self._cache.get_compact_payload()
