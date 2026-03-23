@@ -12,6 +12,7 @@ from io import BytesIO
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
@@ -23,20 +24,11 @@ def _encode(prefix: str, payload: dict) -> str:
     return f"[{prefix}:1]{base64.b64encode(raw.encode()).decode()}"
 
 
-class PayoutExportCog(commands.Cog):
+class PayoutExportCog(BaseCog):
     """Commands for exporting payout data to the addon."""
 
     def __init__(self, bot):
         self.bot = bot
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @property
     def _session(self):
@@ -83,7 +75,12 @@ class PayoutExportCog(commands.Cog):
     )
     @app_commands.guild_only()
     async def payout_export(self, interaction: discord.Interaction, orders: str):
-        if not any(role.id == Config.ADMIN_ROLE_ID for role in interaction.user.roles):
+        member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
+        is_admin = (
+            (member and any(role.id == Config.ADMIN_ROLE_ID for role in member.roles))
+            or (member and member.guild_permissions.administrator)
+        )
+        if not is_admin:
             await interaction.response.send_message(
                 "Admin role required.", ephemeral=True
             )
@@ -109,7 +106,7 @@ class PayoutExportCog(commands.Cog):
         no_boosters = []
         unlinked = []
         total_gold_all = 0
-        booster_rate = 0.65
+        booster_rate = Config.BOOSTER_EARNINGS_RATE
 
         for on in order_numbers:
             order = await self._fetch_order(on)

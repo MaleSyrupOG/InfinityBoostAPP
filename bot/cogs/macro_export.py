@@ -11,6 +11,7 @@ from io import BytesIO
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
@@ -46,20 +47,11 @@ _CATEGORY_LABELS = {
 }
 
 
-class MacroExportCog(commands.Cog):
+class MacroExportCog(BaseCog):
     """Commands for exporting service macros to the addon."""
 
     def __init__(self, bot):
         self.bot = bot
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     def _is_advertiser_or_admin(self, member: discord.Member) -> bool:
         return any(

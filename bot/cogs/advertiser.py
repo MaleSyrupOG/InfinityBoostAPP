@@ -4,6 +4,7 @@ import re
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from datetime import datetime, timezone
 from config import Config
@@ -248,7 +249,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             )
 
 
-class Advertiser(commands.Cog):
+class Advertiser(BaseCog):
     """Advertiser commands for booking orders and viewing earnings."""
 
     def __init__(self, bot):
@@ -261,15 +262,6 @@ class Advertiser(commands.Cog):
             return False
         return any(role.id == Config.ADVERTISER_ROLE_ID for role in member.roles) or \
                any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @app_commands.command(name="book-order", description="Book an order for a customer (Advertiser only)")
     @app_commands.guild_only()

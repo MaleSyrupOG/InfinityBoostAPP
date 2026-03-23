@@ -10,7 +10,8 @@ from datetime import datetime, timezone
 
 import discord
 from discord import app_commands
-from discord.ext import commands, tasks
+from discord.ext import commands
+from cogs.base import BaseCog, tasks
 
 from config import Config
 
@@ -734,7 +735,7 @@ async def _grant_channel_access(
 # Cog
 # ---------------------------------------------------------------------------
 
-class RecruitmentCog(commands.Cog):
+class RecruitmentCog(BaseCog):
     """Slash commands for multi-booster recruitment."""
 
     def __init__(self, bot: commands.Bot) -> None:
@@ -747,15 +748,6 @@ class RecruitmentCog(commands.Cog):
     def cog_unload(self) -> None:
         self.check_expired_task.cancel()
         self.check_assembly_timeout_task.cancel()
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     # -- group embed ----------------------------------------------------------
 

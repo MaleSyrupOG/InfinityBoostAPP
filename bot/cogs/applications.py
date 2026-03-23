@@ -1,8 +1,10 @@
+import json
 import logging
 from urllib.parse import urlparse
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands, ui
 from config import Config
 
@@ -33,7 +35,6 @@ class APIClient:
                     logger.error("Application API Error: %s - %s", resp.status, error_text)
                     # Try to extract a user-friendly error message
                     try:
-                        import json
                         error_data = json.loads(error_text)
                         if "detail" in error_data:
                             if isinstance(error_data["detail"], list):
@@ -517,19 +518,10 @@ def is_admin():
     return app_commands.check(predicate)
 
 
-class ApplicationsCog(commands.Cog):
+class ApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = APIClient(bot)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
     @app_commands.checks.cooldown(1, 120.0)
@@ -661,7 +653,6 @@ class AdvertiserAPIClient:
                     error_text = await resp.text()
                     logger.error("Advertiser Application API Error: %s - %s", resp.status, error_text)
                     try:
-                        import json
                         error_data = json.loads(error_text)
                         if "detail" in error_data:
                             if isinstance(error_data["detail"], list):
@@ -1074,19 +1065,10 @@ class AdvertiserSelectView(ui.View):
         await interaction.response.send_modal(modal)
 
 
-class AdvertiserApplicationsCog(commands.Cog):
+class AdvertiserApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = AdvertiserAPIClient(bot)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
     @app_commands.checks.cooldown(1, 120.0)

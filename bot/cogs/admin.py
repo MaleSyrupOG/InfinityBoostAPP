@@ -2,6 +2,7 @@ import logging
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from validation import validate_order_number
@@ -164,19 +165,10 @@ def is_staff():
     return app_commands.check(predicate)
 
 
-class AdminCog(commands.Cog):
+class AdminCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = APIClient(bot)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     admin_group = app_commands.Group(
         name="admin",

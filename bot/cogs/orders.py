@@ -2,6 +2,7 @@ import logging
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from datetime import datetime
 from config import Config
@@ -133,23 +134,12 @@ class APIClient:
             return {"pending": []}
 
 
-class OrdersCog(commands.Cog):
+class OrdersCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = APIClient(bot)
-        # Local cache for quick lookups (synced with API)
-        self.orders_cache = {}
         # Register persistent view
         self.bot.add_view(CreateOrderView(self))
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     async def create_payment_ticket(
         self,
@@ -669,6 +659,12 @@ class OrdersCog(commands.Cog):
         # Check if user has booster role
         if Config.BOOSTER_ROLE_ID:
             member = interaction.guild.get_member(interaction.user.id)
+            if member is None:
+                await interaction.response.send_message(
+                    "Could not verify your roles. Please try again.",
+                    ephemeral=True
+                )
+                return
             if not any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles):
                 if not any(role.id == Config.ADMIN_ROLE_ID for role in member.roles):
                     await interaction.response.send_message(

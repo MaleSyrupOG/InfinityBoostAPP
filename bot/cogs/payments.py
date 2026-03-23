@@ -2,6 +2,7 @@ import logging
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
@@ -31,19 +32,10 @@ class PaymentsAPIClient:
             return None
 
 
-class PaymentsCog(commands.Cog):
+class PaymentsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = PaymentsAPIClient(bot)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @app_commands.command(name="confirm-payout", description="Confirm you received a payout")
     @app_commands.checks.cooldown(1, 60.0)

@@ -44,6 +44,7 @@ class Config:
     ) or int(os.getenv("AUDIT_LOG_CHANNEL_ID", "0"))
 
     # Settings
+    BOOSTER_EARNINGS_RATE = float(os.getenv("BOOSTER_EARNINGS_RATE", "0.65"))
     TICKET_INACTIVE_HOURS = int(os.getenv("TICKET_INACTIVE_HOURS", "48"))
     PAYMENT_DEADLINE_HOURS = int(os.getenv("PAYMENT_DEADLINE_HOURS", "24"))
     PRESENCE_GRACE_MINUTES = int(os.getenv("PRESENCE_GRACE_MINUTES", "5"))

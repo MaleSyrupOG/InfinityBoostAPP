@@ -186,7 +186,7 @@ def is_booster_or_admin():
     return app_commands.check(predicate)
 
 
-class TicketsCog(commands.Cog):
+class TicketsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.active_tickets = {}
@@ -227,15 +227,6 @@ class TicketsCog(commands.Cog):
 
         if recovered:
             logger.info("[Tickets] Recovered %d active ticket(s) from channel scan", recovered)
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @app_commands.command(name="ticket", description="Create a support ticket")
     @app_commands.checks.cooldown(1, 30.0)
@@ -945,7 +936,7 @@ class OrderRollView(discord.ui.View):
 
 
 # Booster commands (without claim)
-class BoosterCog(commands.Cog):
+class BoosterCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = APIClient(bot)
@@ -1291,15 +1282,6 @@ class BoosterCog(commands.Cog):
     @check_stale_payout_tickets_task.before_loop
     async def before_check_stale_payout_tickets(self):
         await self.bot.wait_until_ready()
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     booster_group = app_commands.Group(
         name="booster",

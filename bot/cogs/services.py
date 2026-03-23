@@ -2,13 +2,14 @@ import logging
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
 logger = logging.getLogger(__name__)
 
 
-class ServicesCog(commands.Cog):
+class ServicesCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         # Backend uses uppercase enum values
@@ -26,15 +27,6 @@ class ServicesCog(commands.Cog):
             "LEVELING": "Leveling",
             "BUNDLES": "Bundles & Deals",
         }
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     async def fetch_games(self) -> list:
         """Fetch active games from the API."""

@@ -11,6 +11,7 @@ from io import BytesIO
 
 import discord
 from discord.ext import commands
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
@@ -22,20 +23,11 @@ def _encode(prefix: str, payload: dict) -> str:
     return f"[{prefix}:1]{base64.b64encode(raw.encode()).decode()}"
 
 
-class OrderExportCog(commands.Cog):
+class OrderExportCog(BaseCog):
     """Commands for exporting order data to the addon."""
 
     def __init__(self, bot):
         self.bot = bot
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     @property
     def _session(self):

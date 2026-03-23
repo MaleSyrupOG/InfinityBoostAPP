@@ -2,6 +2,7 @@ import logging
 
 import discord
 from discord.ext import commands, tasks
+from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from datetime import datetime, timedelta, timezone
@@ -131,7 +132,7 @@ class TranscriptGenerator:
         return header + "\n".join(messages)
 
 
-class UtilitiesCog(commands.Cog):
+class UtilitiesCog(BaseCog):
     """Utilities cog for various automated tasks."""
 
     def __init__(self, bot):
@@ -144,15 +145,6 @@ class UtilitiesCog(commands.Cog):
         self.update_order_status_channel.start()
         self.check_inactive_tickets.start()
         self.check_payment_deadlines.start()
-
-    async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.CommandOnCooldown):
-            await interaction.response.send_message(
-                f"Please wait {error.retry_after:.0f}s before using this command again.",
-                ephemeral=True
-            )
-        else:
-            raise error
 
     def cog_unload(self):
         self.update_order_status_channel.cancel()
