@@ -41,9 +41,10 @@ setup_logging(debug=settings.debug)
 audit_logger = logging.getLogger("audit")
 audit_logger.setLevel(logging.INFO)
 
-# Create file handler for audit logs
+# Create rotating file handler for audit logs (50MB, 5 backups)
 audit_log_path = LOGS_DIR / "audit.log"
-audit_handler = logging.FileHandler(audit_log_path)
+from logging.handlers import RotatingFileHandler
+audit_handler = RotatingFileHandler(audit_log_path, maxBytes=50 * 1024 * 1024, backupCount=5)
 audit_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
 audit_logger.addHandler(audit_handler)
 import os
@@ -1199,13 +1200,14 @@ async def lifespan(app: FastAPI):
 
     # 3. Cancel background monitoring tasks
     sla_task.cancel()
+    sla_retry_task.cancel()
     stuck_task.cancel()
     assignment_task.cancel()
     stale_payment_task.cancel()
     review_reminder_bg_task.cancel()
     tier_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:
@@ -1386,11 +1388,24 @@ async def health_check(request: Request, detail: bool = Query(False)):
             {"detail": "Invalid authentication token"},
             status_code=401,
         )
-    user_role = payload.get("role")
-    if user_role != "admin":
+    # JWT contains discord_id in "sub", not a role claim — look up user from DB
+    discord_id = payload.get("sub")
+    if not discord_id:
+        return JSONResponse({"detail": "Invalid token"}, status_code=401)
+    from app.database import async_session
+    from app.models.user import User, has_role
+    try:
+        async with async_session() as session:
+            result = await session.execute(
+                select(User).where(User.discord_id == discord_id)
+            )
+            user = result.scalar_one_or_none()
+    except Exception:
+        return JSONResponse({"detail": "Auth check failed"}, status_code=500)
+    if not user or not has_role(user, "admin"):
         return JSONResponse(
             {"detail": "Admin access required"},
-            status_code=401,
+            status_code=403,
         )
 
     bot_ok, bot_status = await _check_bot()

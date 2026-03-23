@@ -12,7 +12,7 @@ import random
 import secrets
 
 from app.config import get_settings
-from app.middleware import rate_limit_orders
+from app.middleware import rate_limit_orders, _extract_client_ip
 from app.database import get_db
 from app.websocket import manager
 
@@ -1420,8 +1420,7 @@ async def create_order(
     )
 
     # Audit log: record order creation in same transaction
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    client_ip = forwarded or (request.client.host if request.client else None)
+    client_ip = _extract_client_ip(request)
     audit_entry = AuditLog(
         user_id=user.id,
         user_name=user.discord_username or str(user.id),

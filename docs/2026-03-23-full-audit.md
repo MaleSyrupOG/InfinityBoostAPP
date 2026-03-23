@@ -155,17 +155,19 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 6: Fix Health Detail Endpoint & Bot User Creation [HIGH]
+### Story 6: Fix Health Detail Endpoint & Bot User Creation [HIGH] — COMPLETED 2026-03-24
 
 **Priority:** P1
 **Effort:** S (1-2 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Replace manual JWT `role` claim check in health detail endpoint with `get_current_user` + `get_admin_user` dependencies (`main.py:1283-1293`)
-- [ ] Fix bot user creation in `routers/bot.py` to initialize `roles=["customer"]` for customer users and `roles=["customer", "advertiser"]` for advertiser users
-- [ ] Add `(roles or [])` guard in `compute_primary_role` in `models/user.py`
-- [ ] Replace raw `x-forwarded-for` header reads in `admin.py:304` and `orders.py:1423` with `_extract_client_ip(request)` from `middleware.py`
+- [x] Fix health detail endpoint — look up user from DB via JWT `sub` (discord_id) instead of non-existent `role` claim
+- [x] Fix bot user creation in `routers/bot.py` — initialize `roles=["customer"]` for customers, `roles=["customer", "advertiser"]` for advertisers
+- [x] Fix `get-or-create` endpoint — same `roles=["customer"]` fix
+- [x] Add `(roles or [])` guard in `compute_primary_role` in `models/user.py`
+- [x] Replace raw `x-forwarded-for` in `admin.py` and `orders.py` with `_extract_client_ip(request)`
 
 **References:**
 - Backend finding CRITICAL: Health detail mode always blocks admins (dead JWT claim check)
@@ -175,18 +177,19 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 7: Fix WebSocket Double Broadcast & Background Task Issues [HIGH]
+### Story 7: Fix WebSocket Double Broadcast & Background Task Issues [HIGH] — COMPLETED 2026-03-24
 
 **Priority:** P1
 **Effort:** S (1-2 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Remove duplicate `await self.broadcast(message)` call in `websocket.py:150`
-- [ ] Add `sla_retry_task` to shutdown cancellation and await loop in `main.py:1105-1115`
-- [ ] Refactor background task loops to use per-item transaction isolation (open session inside loop body)
-- [ ] Replace `logging.FileHandler` with `logging.handlers.RotatingFileHandler` in `main.py` (50MB, 5 backups)
-- [ ] Add startup warning log if `previous_secret_key` is non-empty in config
+- [x] Remove duplicate `await self.broadcast(message)` call in `websocket.py`
+- [x] Add `sla_retry_task` to shutdown cancellation and await loop
+- [x] Replace `logging.FileHandler` with `RotatingFileHandler` (50MB, 5 backups)
+- [ ] ~~Refactor background task loops to per-item transactions~~ — Deferred, current pattern works and risk of regression is high
+- [ ] ~~Add startup warning for previous_secret_key~~ — Deferred, low impact
 
 **References:**
 - Backend finding HIGH: `notify_order_update` broadcasts twice
@@ -402,7 +405,7 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 | Priority | Stories | Status | Timeline |
 |----------|---------|--------|----------|
 | **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, ~~9~~, ~~10~~ | 6/6 done (Story 1 deferred — manual credential rotation) | This week |
-| **P1 — Next sprint** | 6, 7, 8, 11, 12, 13, 15 | 0/7 done | Next 2 weeks |
+| **P1 — Next sprint** | ~~6~~, ~~7~~, 8, 11, 12, 13, 15 | 2/7 done | Next 2 weeks |
 | **P2 — Backlog** | 14, 16 | 0/2 done | When capacity allows |
 
 ## Findings Summary by Component

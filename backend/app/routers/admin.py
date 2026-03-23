@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
-from app.middleware import rate_limit_admin_mutations
+from app.middleware import rate_limit_admin_mutations, _extract_client_ip
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
@@ -302,8 +302,7 @@ async def create_admin_order(
     )
 
     # Audit log
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    client_ip = forwarded or (request.client.host if request.client else None)
+    client_ip = _extract_client_ip(request)
     audit_entry = AuditLog(
         user_id=admin.id,
         user_name=admin.discord_username or str(admin.id),

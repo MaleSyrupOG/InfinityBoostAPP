@@ -146,9 +146,6 @@ class ConnectionManager:
         # Broadcast to all connections (admins, companion app)
         await self.broadcast(message)
 
-        # Broadcast to admins
-        await self.broadcast(message)
-
     async def notify_step_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
         """Notify relevant users about boost step progress update."""
         message = {

@@ -142,11 +142,11 @@ _ROLE_PRIORITY: dict[str, int] = {
 }
 
 
-def compute_primary_role(roles: list[str]) -> UserRole:
+def compute_primary_role(roles: list[str] | None) -> UserRole:
     """Return the highest-priority role from a roles array."""
     best = "customer"
     best_priority = 0
-    for r in roles:
+    for r in (roles or []):
         p = _ROLE_PRIORITY.get(r, 0)
         if p > best_priority:
             best = r

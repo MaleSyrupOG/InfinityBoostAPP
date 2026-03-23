@@ -130,7 +130,8 @@ async def create_bot_order(
             discord_id=data.discord_id,
             discord_username=data.discord_username,
             discord_avatar=data.discord_avatar,
-            role=UserRole.CUSTOMER
+            role=UserRole.CUSTOMER,
+            roles=["customer"],
         )
         db.add(user)
         await db.flush()
@@ -150,7 +151,8 @@ async def create_bot_order(
             advertiser = User(
                 discord_id=data.advertiser_discord_id,
                 discord_username=f"Advertiser-{data.advertiser_discord_id[-4:]}",
-                role=UserRole.ADVERTISER
+                role=UserRole.ADVERTISER,
+                roles=["customer", "advertiser"],
             )
             db.add(advertiser)
             await db.flush()
@@ -605,7 +607,8 @@ async def get_or_create_user(
             discord_id=discord_id,
             discord_username=discord_username,
             discord_avatar=discord_avatar,
-            role=UserRole.CUSTOMER
+            role=UserRole.CUSTOMER,
+            roles=["customer"],
         )
         db.add(user)
         await db.commit()
