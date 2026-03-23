@@ -155,10 +155,17 @@ if [ ! -f ".env" ]; then
     # Generate VAPID keys for push notifications
     echo -e "${YELLOW}Generating VAPID keys for push notifications...${NC}"
 
+    APP_DB_PASSWORD=$(openssl rand -hex 16)
+    REDIS_PASSWORD=$(openssl rand -hex 16)
+
     cat > .env << EOF
-# Database
-DATABASE_URL=postgresql://postgres:${DB_PASSWORD}@db:5432/infinityboost
-POSTGRES_PASSWORD=${DB_PASSWORD}
+# Database (postgres superuser — used only for migrations)
+DB_PASSWORD=${DB_PASSWORD}
+# App user (least-privilege — used by backend/bot at runtime)
+APP_DB_PASSWORD=${APP_DB_PASSWORD}
+
+# Redis
+REDIS_PASSWORD=${REDIS_PASSWORD}
 
 # Security
 SECRET_KEY=${SECRET_KEY}
@@ -172,10 +179,9 @@ DISCORD_GUILD_ID=${DISCORD_GUILD_ID}
 DISCORD_REDIRECT_URI=https://${DOMAIN}/auth/callback
 
 # URLs
-API_URL=https://${DOMAIN}/api
 FRONTEND_URL=https://${DOMAIN}
-VITE_API_URL=https://${DOMAIN}/api
-VITE_WS_URL=wss://${DOMAIN}/api/ws
+VITE_API_URL=https://api.${DOMAIN}
+VITE_WS_URL=wss://api.${DOMAIN}
 VITE_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
 VITE_DISCORD_REDIRECT_URI=https://${DOMAIN}/auth/callback
 
@@ -184,12 +190,13 @@ SMTP_HOST=${SMTP_HOST:-}
 SMTP_PORT=${SMTP_PORT:-587}
 SMTP_USER=${SMTP_USER:-}
 SMTP_PASSWORD=${SMTP_PASSWORD:-}
-FROM_EMAIL=${FROM_EMAIL:-noreply@${DOMAIN}}
+EMAIL_FROM_ADDRESS=${FROM_EMAIL:-noreply@${DOMAIN}}
+EMAIL_FROM_NAME=Infinity Boost
 
 # Push Notifications - Generate with: npx web-push generate-vapid-keys
-VITE_VAPID_PUBLIC_KEY=
+VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
-VAPID_EMAIL=mailto:${FROM_EMAIL:-admin@${DOMAIN}}
+VAPID_CLAIMS_EMAIL=mailto:${FROM_EMAIL:-admin@${DOMAIN}}
 
 # Environment
 NODE_ENV=production
