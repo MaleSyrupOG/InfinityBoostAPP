@@ -193,10 +193,14 @@ class TicketsCog(commands.Cog):
         self._active_roll_views: dict[str, "OrderRollView"] = {}  # order_number -> view
 
     async def cog_load(self):
-        """Reconstruct active_tickets from existing ticket channels after restart."""
+        """Register persistent views and schedule ticket reconstruction."""
         # Register TicketControlView as persistent (survives restarts)
         self.bot.add_view(TicketControlView(self))
+        # Schedule reconstruction after bot is ready (can't block cog_load)
+        asyncio.create_task(self._reconstruct_tickets())
 
+    async def _reconstruct_tickets(self):
+        """Reconstruct active_tickets from existing ticket channels after restart."""
         await self.bot.wait_until_ready()
         guild = self.bot.get_guild(Config.GUILD_ID)
         if not guild or not Config.TICKET_CATEGORY_ID:
