@@ -146,11 +146,10 @@ async def discord_callback(
         user.discord_username = discord_user["username"]
         if discord_user.get("avatar"):
             user.discord_avatar = f"https://cdn.discordapp.com/avatars/{discord_user['id']}/{discord_user['avatar']}.png"
-        # Merge Discord-derived roles with existing DB roles (additive)
+        # Discord roles are authoritative — replace DB roles on login
         from app.models.user import compute_primary_role
-        merged_roles = list(dict.fromkeys((user.roles or []) + user_roles))
-        user.roles = merged_roles
-        user.role = compute_primary_role(merged_roles)
+        user.roles = user_roles
+        user.role = compute_primary_role(user_roles)
         # Update guild membership status
         user.is_guild_member = is_guild_member
         # Store all Discord roles for multi-role dashboard access
@@ -220,15 +219,13 @@ async def get_me(
             )
             user.role = new_role
             changed = True
-        # Merge Discord-derived roles with existing DB roles (additive only)
-        # so admin-granted roles are not stripped by Discord sync
-        merged_roles = list(dict.fromkeys((user.roles or []) + new_roles))
-        if set(merged_roles) != set(user.roles or []):
-            user.roles = merged_roles
-            changed = True
-        # Update primary role from merged set
+        # Discord roles are authoritative — replace DB roles on sync
+        # If a role is revoked in Discord, it is revoked in the webapp
         from app.models.user import compute_primary_role
-        new_primary = compute_primary_role(merged_roles)
+        if set(new_roles) != set(user.roles or []):
+            user.roles = new_roles
+            changed = True
+        new_primary = compute_primary_role(new_roles)
         if user.role != new_primary:
             user.role = new_primary
             changed = True

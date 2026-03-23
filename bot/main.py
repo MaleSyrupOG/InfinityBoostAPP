@@ -2590,16 +2590,16 @@ async def handle_role_change(request):
             logger.warning("[Webhook] Could not find member %s", discord_id)
             return web.json_response({"success": False, "reason": "member not found"})
 
-        # Role ID mapping
+        # Role ID mapping — admin excluded: too high in hierarchy for bot to manage.
+        # Admin role changes must be done manually in Discord.
         role_map = {
             "booster": Config.BOOSTER_ROLE_ID,
             "advertiser": Config.ADVERTISER_ROLE_ID,
-            "admin": Config.ADMIN_ROLE_ID,
         }
 
         # Compute roles to remove (were in old, not in new) and add (in new, not in old)
-        roles_to_remove = set(old_roles) - set(new_roles) - {"customer"}
-        roles_to_add = set(new_roles) - set(old_roles) - {"customer"}
+        roles_to_remove = set(old_roles) - set(new_roles) - {"customer", "admin"}
+        roles_to_add = set(new_roles) - set(old_roles) - {"customer", "admin"}
 
         for role_name in roles_to_remove:
             role_id = role_map.get(role_name)
