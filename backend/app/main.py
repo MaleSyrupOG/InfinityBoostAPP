@@ -1001,6 +1001,98 @@ async def tier_demotion_evaluation_task():
         await asyncio.sleep(21600)  # 6 hours
 
 
+async def discord_role_sync_task():
+    """Background task that syncs Discord guild roles to DB every 5 minutes.
+
+    Fetches all guild members in bulk (paginated, 1000/call), builds a
+    discord_id -> roles map, and updates any DB users whose roles diverge.
+    This ensures role revocations in Discord are reflected in the webapp
+    even if the affected user never logs in.
+    """
+    from app.database import async_session
+    from app.models.user import User, compute_primary_role
+    from app.services.auth import determine_user_roles
+
+    _settings = get_settings()
+
+    await asyncio.sleep(120)  # Offset 2 min after startup
+
+    while True:
+        try:
+            if not _settings.discord_bot_token or not _settings.discord_guild_id:
+                logger.warning("[ROLE_SYNC] Discord bot token or guild ID not configured, skipping")
+                await asyncio.sleep(300)
+                continue
+
+            # Bulk-fetch all guild members (paginated by 1000)
+            guild_members: dict[str, dict] = {}
+            after = "0"
+            async with httpx.AsyncClient() as client:
+                while True:
+                    resp = await client.get(
+                        f"https://discord.com/api/v10/guilds/{_settings.discord_guild_id}/members",
+                        params={"limit": 1000, "after": after},
+                        headers={"Authorization": f"Bot {_settings.discord_bot_token}"},
+                        timeout=15.0,
+                    )
+                    if resp.status_code != 200:
+                        logger.warning("[ROLE_SYNC] Discord API returned %d, skipping cycle", resp.status_code)
+                        break
+                    batch = resp.json()
+                    if not batch:
+                        break
+                    for member in batch:
+                        uid = member.get("user", {}).get("id")
+                        if uid:
+                            guild_members[uid] = member
+                    if len(batch) < 1000:
+                        break
+                    after = batch[-1]["user"]["id"]
+
+            if not guild_members:
+                await asyncio.sleep(300)
+                continue
+
+            # Query all DB users with a discord_id
+            async with async_session() as db:
+                result = await db.execute(
+                    select(User).where(User.discord_id.isnot(None))
+                )
+                users = result.scalars().all()
+
+                updated = 0
+                for user in users:
+                    member_data = guild_members.get(user.discord_id)
+                    discord_roles = determine_user_roles(member_data)
+
+                    if set(discord_roles) != set(user.roles or []):
+                        old_roles = list(user.roles or [])
+                        user.roles = discord_roles
+                        user.role = compute_primary_role(discord_roles)
+                        updated += 1
+                        logger.info(
+                            "[ROLE_SYNC] Updated %s: %s → %s",
+                            user.discord_username, old_roles, discord_roles,
+                        )
+
+                    # Update guild membership
+                    is_member = member_data is not None
+                    if user.is_guild_member != is_member:
+                        user.is_guild_member = is_member
+                        updated += 1
+
+                if updated:
+                    await db.commit()
+                    logger.info("[ROLE_SYNC] Synced %d user(s) from %d guild members", updated, len(guild_members))
+
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.error("[ROLE_SYNC] Error in role sync task", exc_info=True)
+
+        await asyncio.sleep(300)  # 5 minutes
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
@@ -1085,6 +1177,10 @@ async def lifespan(app: FastAPI):
     tier_task = asyncio.create_task(tier_demotion_evaluation_task())
     logger.info("Tier demotion monitor started")
 
+    # Start Discord role sync background task (5min interval, 2min offset)
+    role_sync_task = asyncio.create_task(discord_role_sync_task())
+    logger.info("Discord role sync monitor started")
+
     logger.info("Listening on port 8000")
 
     yield
@@ -1108,7 +1204,8 @@ async def lifespan(app: FastAPI):
     stale_payment_task.cancel()
     review_reminder_bg_task.cancel()
     tier_task.cancel()
-    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task]:
+    role_sync_task.cancel()
+    for task in [sla_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:
