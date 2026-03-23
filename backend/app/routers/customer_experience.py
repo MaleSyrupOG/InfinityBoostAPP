@@ -156,10 +156,16 @@ async def list_favorites(
     )
     favorites = result.scalars().all()
 
+    # Batch-load all referenced services in one query (avoids N+1)
+    service_ids = {fav.service_id for fav in favorites if fav.service_id}
+    service_map: dict = {}
+    if service_ids:
+        svc_result = await db.execute(select(Service).where(Service.id.in_(service_ids)))
+        service_map = {s.id: s for s in svc_result.scalars().all()}
+
     response = []
     for fav in favorites:
-        service_result = await db.execute(select(Service).where(Service.id == fav.service_id))
-        service = service_result.scalar_one_or_none()
+        service = service_map.get(fav.service_id)
         service_name = service.name if service else "[Deleted Service]"
 
         response.append(OrderFavoriteResponse(
@@ -409,18 +415,36 @@ async def update_order_tracking(
     db: AsyncSession = Depends(get_db)
 ):
     """Update the current step of an order (booster/admin only)."""
+    from app.models.order import OrderBooster, OrderBoosterStatus
+
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Stale booster guard: reject step updates from reassigned boosters
-    if not has_role(user, "admin") and order.booster_id != user.id:
-        raise HTTPException(
-            status_code=409,
-            detail="This order has been reassigned to another booster. Your update cannot be applied.",
-        )
+    # Booster authorization: admin always allowed, otherwise check assignment
+    if not has_role(user, "admin"):
+        is_assigned = False
+        if order.booster_id == user.id:
+            # Single-booster order: direct match
+            is_assigned = True
+        else:
+            # Multi-booster order: check OrderBooster table for ACTIVE membership
+            ob_result = await db.execute(
+                select(OrderBooster).where(
+                    OrderBooster.order_id == order_id,
+                    OrderBooster.booster_id == user.id,
+                    OrderBooster.status == OrderBoosterStatus.ACTIVE,
+                )
+            )
+            is_assigned = ob_result.scalar_one_or_none() is not None
+
+        if not is_assigned:
+            raise HTTPException(
+                status_code=409,
+                detail="This order has been reassigned to another booster. Your update cannot be applied.",
+            )
 
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(
@@ -598,16 +622,23 @@ async def list_order_screenshots(
     )
     screenshots = result.scalars().all()
 
+    # Batch-load all referenced boosters in one query (avoids N+1)
+    booster_ids = {ss.booster_id for ss in screenshots if ss.booster_id}
+    booster_map: dict = {}
+    if booster_ids:
+        booster_result = await db.execute(select(User).where(User.id.in_(booster_ids)))
+        booster_map = {u.id: u for u in booster_result.scalars().all()}
+
     response = []
     for ss in screenshots:
-        booster_result = await db.execute(select(User).where(User.id == ss.booster_id))
-        booster = booster_result.scalar_one()
+        booster = booster_map.get(ss.booster_id)
+        booster_name = booster.discord_username if booster else "Unknown"
         response.append(OrderScreenshotResponse(
             id=ss.id,
             order_id=ss.order_id,
             image_url=ss.image_url,
             caption=ss.caption,
-            booster_name=booster.discord_username,
+            booster_name=booster_name,
             created_at=ss.created_at
         ))
 

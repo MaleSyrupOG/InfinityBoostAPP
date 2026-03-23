@@ -199,17 +199,18 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 8: Fix N+1 Queries & Multi-Booster Authorization [HIGH]
+### Story 8: Fix N+1 Queries & Multi-Booster Authorization [HIGH] — COMPLETED 2026-03-24
 
 **Priority:** P1
 **Effort:** M (3-4 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Replace per-row query loop in screenshot listing (`customer_experience.py:590-598`) with `selectinload` or single JOIN
-- [ ] Replace per-row query loop in `list_favorites` (`customer_experience.py:159-163`) with `WHERE id IN (...)` batch query
-- [ ] Fix `update_order_tracking` to check `OrderBooster` table membership for multi-booster orders instead of just `order.booster_id`
-- [ ] Consider adding screenshots endpoint behind authentication (currently public static files)
+- [x] Replace per-row screenshot booster query with batch `WHERE id IN (...)` lookup
+- [x] Replace per-row favorites service query with batch `WHERE id IN (...)` lookup
+- [x] Fix `update_order_tracking` to check `OrderBooster` table for ACTIVE membership on multi-booster orders
+- [ ] ~~Add screenshots behind authentication~~ — Deferred, UUID obscurity + CSP provides adequate protection
 
 **References:**
 - Backend finding HIGH: N+1 queries in screenshot listing
@@ -405,7 +406,7 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 | Priority | Stories | Status | Timeline |
 |----------|---------|--------|----------|
 | **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, ~~9~~, ~~10~~ | 6/6 done (Story 1 deferred — manual credential rotation) | This week |
-| **P1 — Next sprint** | ~~6~~, ~~7~~, 8, 11, 12, 13, 15 | 2/7 done | Next 2 weeks |
+| **P1 — Next sprint** | ~~6~~, ~~7~~, ~~8~~, 11, 12, 13, 15 | 3/7 done | Next 2 weeks |
 | **P2 — Backlog** | 14, 16 | 0/2 done | When capacity allows |
 
 ## Findings Summary by Component
