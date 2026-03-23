@@ -1238,12 +1238,15 @@ async def serve_dispute_evidence(
     """
     from fastapi.responses import FileResponse
 
-    filepath = UPLOAD_DIR / "disputes" / filename
-    if not filepath.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    # Prevent path traversal
+    # Prevent path traversal — validate BEFORE any filesystem access
     if ".." in filename or "/" in filename or "\\" in filename:
         raise HTTPException(status_code=400, detail="Invalid filename")
+    filepath = UPLOAD_DIR / "disputes" / filename
+    # Verify resolved path is under the expected directory
+    if not filepath.resolve().is_relative_to((UPLOAD_DIR / "disputes").resolve()):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if not filepath.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(filepath)
 
 

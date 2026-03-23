@@ -110,7 +110,7 @@ class BoosterPaymentResponse(BaseModel):
 class ConfirmPaymentRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    payment_code: str
+    payment_code: str = Field(..., min_length=6, max_length=32)
 
 
 class FlagPaymentRequest(BaseModel):

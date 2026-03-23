@@ -8,14 +8,13 @@ from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime, timezone
-import re
-import html
 import httpx
 
 logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.validation import sanitize_string, validate_wow_name
 from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
@@ -40,28 +39,6 @@ BOT_WEBHOOK_URL = _settings.bot_webhook_url
 BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/customer", tags=["Customer"])
-
-
-def sanitize_string(value: str, max_length: int = 500) -> str:
-    """Sanitize string input to prevent XSS and limit length."""
-    if not value:
-        return value
-    sanitized = html.escape(value.strip())
-    return sanitized[:max_length]
-
-
-def validate_wow_name(value: str) -> str:
-    """Validate WoW character/realm names."""
-    if not value:
-        return value
-    sanitized = value.strip()
-    if len(sanitized) < 2:
-        raise ValueError("Name is too short (min 2 characters)")
-    if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
-        raise ValueError("Name contains invalid characters")
-    if len(sanitized) > 50:
-        raise ValueError("Name is too long (max 50 characters)")
-    return sanitized
 
 
 # ==================== SCHEMAS ====================

@@ -267,6 +267,8 @@ async def reorder_from_favorite(
 ):
     """Create a new order from a saved favorite."""
     from app.models.order import Order, Faction, Region
+    from app.services.order_service import generate_order_number
+    from app.utils.code_generation import generate_payment_code
 
     result = await db.execute(
         select(OrderFavorite).where(
@@ -289,14 +291,23 @@ async def reorder_from_favorite(
     # Calculate price
     total_gold = service.get_price(favorite.region)
 
-    # Generate order number
-    count_result = await db.execute(select(func.count()).select_from(Order))
-    count = count_result.scalar() or 0
-    order_number = f"WOW-{count + 1:04d}"
+    # Generate order number (atomic via PG sequence) and verification code
+    order_number = await generate_order_number(db)
+    verification_code = generate_payment_code()
+    for _attempt in range(100):
+        existing = await db.execute(
+            select(Order).where(Order.verification_code == verification_code)
+        )
+        if not existing.scalar_one_or_none():
+            break
+        verification_code = generate_payment_code()
+    else:
+        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
     # Create order
     order = Order(
         order_number=order_number,
+        verification_code=verification_code,
         customer_id=user.id,
         service_id=favorite.service_id,
         total_gold=total_gold,

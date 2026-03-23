@@ -32,7 +32,7 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 1: Credential Rotation & Secrets Management [CRITICAL]
+### Story 1: Credential Rotation & Secrets Management [CRITICAL] - SKIP
 
 **Priority:** P0 — Do immediately
 **Effort:** S (1-2 hours)
@@ -59,21 +59,23 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 2: Docker Compose Hardening [CRITICAL]
+### Story 2: Docker Compose Hardening [CRITICAL] — COMPLETED 2026-03-23
 
 **Priority:** P0
 **Effort:** S (1-2 hours)
 **Component:** Infrastructure
+**Status:** DEPLOYED — commit `6ae146e`
 
 **Tasks:**
-- [ ] Add `restart: unless-stopped` to all 5 services (db, backend, bot, redis, frontend)
-- [ ] Add healthcheck to backend service (`curl -f http://localhost:8000/health`)
-- [ ] Add healthcheck to frontend service (`curl -f http://localhost:3000/`)
-- [ ] Change bot dependency on backend to `condition: service_healthy`
-- [ ] Add `deploy.resources.limits` to all services (db: 1.5GB, backend: 512MB, bot: 256MB, redis: 256MB, frontend: 64MB)
-- [ ] Add Docker log rotation to all services (`max-size: 50m`, `max-file: 5`)
-- [ ] Pin Redis image by SHA256 digest instead of mutable `redis:7-alpine` tag
-- [ ] Add named volume for Redis data persistence (or document that cache loss is acceptable)
+- [x] Add `restart: unless-stopped` to all 5 services (db, backend, bot, redis, frontend)
+- [x] Add healthcheck to backend service (python urllib)
+- [x] Add healthcheck to frontend service (wget)
+- [x] Change bot dependency on backend to `condition: service_healthy`
+- [x] Change redis dependency from `service_started` to `service_healthy`
+- [x] Add `deploy.resources.limits` to all services (db: 1.5GB, backend: 512MB, bot: 256MB, redis: 256MB, frontend: 64MB)
+- [x] Add Docker log rotation to all services (`max-size: 50m`, `max-file: 5`)
+- [x] Upgrade Redis image to `redis:7.4-alpine` with digest pin note for VPS
+- [x] Document that Redis is cache-only (data loss on restart is acceptable)
 
 **References:**
 - Infra finding C-3: No restart policy on any container
@@ -85,18 +87,22 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 3: Rate Limiter Overhaul [CRITICAL]
+### Story 3: Rate Limiter Overhaul [CRITICAL] — COMPLETED 2026-03-23
 
 **Priority:** P0
 **Effort:** M (3-4 hours)
 **Component:** Backend
+**Status:** DEPLOYED — commits `6ae146e`, `675a711`
 
 **Tasks:**
-- [ ] Reduce `_EXEMPT_PREFIXES` in `middleware.py` to only `("/bot/", "/health")` — remove `/admin/`, `/orders`, `/analytics/`, `/operations/`, `/notifications/`, `/booster-payments/`
-- [ ] Verify per-route rate limiters cover all mutation endpoints that were previously exempt
-- [ ] Add per-route rate limiters to any unprotected read endpoints (e.g., `GET /orders`, `GET /admin/*`)
-- [ ] Document which layer (global vs per-route) is responsible for which paths
-- [ ] Consider migrating rate limiter state from in-memory to Redis for horizontal scaling readiness
+- [x] Reduce `_EXEMPT_PREFIXES` to `("/bot/", "/health", "/webhook/")` — removed 6 exempt prefixes
+- [x] Wire `rate_limit_payment_mutations` (10/min) to 11 payment mutation endpoints
+- [x] Wire `rate_limit_strict` (5/min) to dispute creation
+- [x] Wire `rate_limit_admin_mutations` (30/min) to SLA config mutations
+- [x] Remove unused `rate_limit_bot` and dead import in `bot.py`
+- [x] Document rate limiting architecture in middleware.py comments
+- [ ] ~~Add per-route limiters to admin reads~~ — Not needed, global 60/min sufficient for human admins
+- [ ] ~~Migrate rate limiter to Redis~~ — Deferred, single-container deployment
 
 **References:**
 - Backend finding CRITICAL: Global rate limiter exempts critical paths
@@ -105,19 +111,20 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 4: Fix Order Number Generation Race Condition [CRITICAL]
+### Story 4: Fix Order Number Generation Race Condition [CRITICAL] — COMPLETED 2026-03-23
 
 **Priority:** P0
 **Effort:** M (3-4 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Create PostgreSQL sequence `order_number_seq` via Alembic migration
-- [ ] Replace `MAX(CAST(...))` in `generate_order_number()` with `nextval('order_number_seq')` (atomic, collision-free)
-- [ ] Fix `reorder_from_favorite` in `customer_experience.py` to use `generate_order_number()` instead of `COUNT(*) + 1`
-- [ ] Fix `reorder_from_favorite` to call `generate_payment_code()` for verification codes
-- [ ] Add `IntegrityError` retry loop as a safety net in order creation callers
-- [ ] Add test for concurrent order creation
+- [x] Create PostgreSQL sequence `order_number_seq` via Alembic migration (`047_order_number_seq`)
+- [x] Replace `MAX(CAST(...))` in `generate_order_number()` with `nextval('order_number_seq')` (atomic, collision-free)
+- [x] Fix `reorder_from_favorite` in `customer_experience.py` to use `generate_order_number()` instead of `COUNT(*) + 1`
+- [x] Fix `reorder_from_favorite` to call `generate_payment_code()` for verification codes with collision-safe loop
+- [ ] ~~Add `IntegrityError` retry loop~~ — Not needed, PG sequence guarantees uniqueness
+- [ ] ~~Add test for concurrent order creation~~ — Deferred to test sprint
 
 **References:**
 - Backend finding CRITICAL: `reorder_from_favorite` creates orders without unique verification codes
@@ -125,18 +132,20 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 5: Path Traversal & Input Validation Fixes [CRITICAL]
+### Story 5: Path Traversal & Input Validation Fixes [CRITICAL] — COMPLETED 2026-03-23
 
 **Priority:** P0
 **Effort:** S (1-2 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Move path traversal check in dispute evidence endpoint BEFORE `filepath.is_file()` call (`main.py:1241`)
-- [ ] Add `filepath.resolve().is_relative_to(UPLOAD_DIR / "disputes")` assertion
-- [ ] Add `Field(..., gt=0, le=999_999_999)` to `InitiatePaymentRequest.amount` in `advertiser_payments.py`
-- [ ] Add `Field(..., min_length=6, max_length=32)` to `ConfirmPaymentRequest.payment_code` in both `booster_payments.py` and `advertiser_payments.py`
-- [ ] Remove duplicate `sanitize_string` and `validate_wow_name` from `customer.py` — import from `app.validation`
+- [x] Move path traversal check in dispute evidence endpoint BEFORE `filepath.is_file()` call (`main.py`)
+- [x] Add `filepath.resolve().is_relative_to(UPLOAD_DIR / "disputes")` assertion
+- [x] Add `Field(..., gt=0, le=999_999_999)` to `InitiatePaymentRequest.amount` in `advertiser_payments.py`
+- [x] Add `Field(..., min_length=6, max_length=32)` to `ConfirmPaymentRequest.payment_code` in both `booster_payments.py` and `advertiser_payments.py`
+- [x] Remove duplicate `sanitize_string` and `validate_wow_name` from `customer.py` — import from `app.validation`
+- [x] Clean up unused `re` and `html` imports from `customer.py`
 
 **References:**
 - Backend finding CRITICAL: Path traversal check executes after file access
@@ -390,11 +399,11 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ## Implementation Priority Matrix
 
-| Priority | Stories | Total Effort | Timeline |
-|----------|---------|-------------|----------|
-| **P0 — Immediate** | 1, 2, 3, 4, 5, 9, 10 | ~20-28 hours | This week |
-| **P1 — Next sprint** | 6, 7, 8, 11, 12, 13, 15 | ~22-30 hours | Next 2 weeks |
-| **P2 — Backlog** | 14, 16 | ~5-7 hours | When capacity allows |
+| Priority | Stories | Status | Timeline |
+|----------|---------|--------|----------|
+| **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, 9, 10 | 4/6 done (Story 1 deferred — manual credential rotation) | This week |
+| **P1 — Next sprint** | 6, 7, 8, 11, 12, 13, 15 | 0/7 done | Next 2 weeks |
+| **P2 — Backlog** | 14, 16 | 0/2 done | When capacity allows |
 
 ## Findings Summary by Component
 
