@@ -855,6 +855,20 @@ class RecruitmentCog(commands.Cog):
             except (discord.NotFound, discord.HTTPException):
                 del self.group_embed_messages[order_number]
 
+        # After restart the dict is empty — scan channel for existing group embed
+        # to avoid posting duplicates
+        if order_number not in self.group_embed_messages:
+            title_prefix = f"Group Assembly - {order_number}"
+            try:
+                async for msg in channel.history(limit=50):
+                    if msg.author == self.bot.user and msg.embeds:
+                        if any(e.title and e.title.startswith(title_prefix) for e in msg.embeds):
+                            await msg.edit(embed=embed)
+                            self.group_embed_messages[order_number] = msg.id
+                            return
+            except discord.HTTPException:
+                pass
+
         message = await channel.send(embed=embed)
         self.group_embed_messages[order_number] = message.id
 

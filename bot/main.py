@@ -109,11 +109,13 @@ class WoWBoostBot(commands.Bot):
                 for channel in category.text_channels:
                     if not channel.name.startswith("order-"):
                         continue
-                    # Check if channel is archived (all overwrites have send_messages=False)
-                    is_archived = all(
-                        ov.send_messages is False
-                        for target, ov in channel.overwrites.items()
+                    # Check if channel is archived (all non-default overwrites have send_messages=False)
+                    non_default_overwrites = [
+                        ov for target, ov in channel.overwrites.items()
                         if isinstance(target, (discord.Member, discord.Role)) and target != guild.default_role
+                    ]
+                    is_archived = bool(non_default_overwrites) and all(
+                        ov.send_messages is False for ov in non_default_overwrites
                     )
                     if not is_archived:
                         continue
@@ -252,21 +254,29 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
 
                     # Check if all payouts for this ticket's orders are confirmed
-                    # If so, auto-delete the ticket after 30 seconds
-                    try:
-                        all_confirmed = result.get("all_confirmed", False)
-                        if all_confirmed:
-                            close_embed = discord.Embed(
-                                title="🔒 All Payouts Confirmed",
-                                description="All payouts for this order have been confirmed. This ticket will be deleted in 30 seconds.",
-                                color=discord.Color.blue(),
-                            )
-                            await interaction.channel.send(embed=close_embed)
-                            await asyncio.sleep(30)
-                            await interaction.channel.delete(reason="All payouts confirmed")
-                            logger.info("[Payout] Auto-deleted ticket after all payouts confirmed for %s", self.payment_code)
-                    except Exception as e:
-                        logger.warning("[Payout] Failed to auto-delete ticket: %s", e)
+                    # If so, auto-delete the ticket after 30 seconds (fire-and-forget)
+                    all_confirmed = result.get("all_confirmed", False)
+                    if all_confirmed:
+                        channel = interaction.channel
+                        code = self.payment_code
+
+                        async def _deferred_delete():
+                            try:
+                                close_embed = discord.Embed(
+                                    title="🔒 All Payouts Confirmed",
+                                    description="All payouts for this order have been confirmed. This ticket will be deleted in 30 seconds.",
+                                    color=discord.Color.blue(),
+                                )
+                                await channel.send(embed=close_embed)
+                                await asyncio.sleep(30)
+                                await channel.delete(reason="All payouts confirmed")
+                                logger.info("[Payout] Auto-deleted ticket after all payouts confirmed for %s", code)
+                            except discord.NotFound:
+                                logger.info("[Payout] Ticket already deleted for %s", code)
+                            except Exception as e:
+                                logger.warning("[Payout] Failed to auto-delete ticket: %s", e)
+
+                        asyncio.create_task(_deferred_delete())
                 else:
                     error_msg = result.get("error") or result.get("detail") or "Unknown error"
                     await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)

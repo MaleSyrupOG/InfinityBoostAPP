@@ -29,7 +29,7 @@ import random
 from app.models.user import User, UserRole
 from app.services.auth import has_role
 from app.models.service import Service, ServiceCategory
-from app.models.customer import OrderProgress
+from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
@@ -728,6 +728,51 @@ async def get_user_referral_code(
         "referral_code": user.referral_code,
         "discord_username": user.discord_username
     }
+
+
+@router.post("/users/{discord_id}/referral/apply")
+async def bot_apply_referral_code(
+    discord_id: str,
+    code: str = Query(..., max_length=20),
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Apply a referral code for a user via bot. Trusts bot identity (API key)."""
+    result = await db.execute(select(User).where(User.discord_id == discord_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.referred_by_code:
+        raise HTTPException(status_code=400, detail="Already used a referral code")
+
+    order_count = await db.execute(
+        select(func.count()).where(Order.customer_id == user.id)
+    )
+    if order_count.scalar() > 0:
+        raise HTTPException(status_code=400, detail="Referral codes only for new customers")
+
+    referrer_result = await db.execute(
+        select(User).where(User.referral_code == code.upper())
+    )
+    referrer = referrer_result.scalar_one_or_none()
+    if not referrer:
+        raise HTTPException(status_code=404, detail="Invalid referral code")
+
+    if referrer.id == user.id:
+        raise HTTPException(status_code=400, detail="Cannot refer yourself")
+
+    referral = Referral(
+        referrer_id=referrer.id,
+        referred_id=user.id,
+        referral_code=code.upper(),
+        reward_amount=50000,
+    )
+    db.add(referral)
+    user.referred_by_code = code.upper()
+
+    await db.commit()
+    return {"success": True, "message": "Referral code applied"}
 
 
 class BotTransactionCreate(BaseModel):

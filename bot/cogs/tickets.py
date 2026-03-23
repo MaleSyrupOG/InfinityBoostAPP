@@ -192,6 +192,38 @@ class TicketsCog(commands.Cog):
         self.active_tickets = {}
         self._active_roll_views: dict[str, "OrderRollView"] = {}  # order_number -> view
 
+    async def cog_load(self):
+        """Reconstruct active_tickets from existing ticket channels after restart."""
+        # Register TicketControlView as persistent (survives restarts)
+        self.bot.add_view(TicketControlView(self))
+
+        await self.bot.wait_until_ready()
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not guild or not Config.TICKET_CATEGORY_ID:
+            return
+
+        category = guild.get_channel(Config.TICKET_CATEGORY_ID)
+        if not category:
+            return
+
+        recovered = 0
+        for channel in category.text_channels:
+            if not channel.name.startswith("ticket-"):
+                continue
+            # Find the ticket owner by checking member overwrites with read_messages=True
+            for target, overwrite in channel.overwrites.items():
+                if (
+                    isinstance(target, discord.Member)
+                    and target.id != guild.me.id
+                    and overwrite.read_messages is True
+                ):
+                    self.active_tickets[target.id] = channel.id
+                    recovered += 1
+                    break
+
+        if recovered:
+            logger.info("[Tickets] Recovered %d active ticket(s) from channel scan", recovered)
+
     async def cog_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.CommandOnCooldown):
             await interaction.response.send_message(

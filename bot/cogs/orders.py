@@ -632,9 +632,8 @@ class OrdersCog(commands.Cog):
 
         try:
             async with self.bot.api_client.session.post(
-                "/customer/referral/apply",
+                f"/bot/users/{interaction.user.id}/referral/apply",
                 params={"code": code.upper()},
-                headers={"Authorization": f"Bearer discord:{interaction.user.id}"},
             ) as resp:
                 if resp.status == 200:
                     embed = discord.Embed(

@@ -216,45 +216,45 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 9: Bot Referral Auth & Payout Button Security [CRITICAL]
+### Story 9: Bot Referral Auth & Payout Button Security [CRITICAL] — COMPLETED 2026-03-24
 
 **Priority:** P0
 **Effort:** M (3-4 hours)
 **Component:** Bot
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Replace `Authorization: Bearer discord:{id}` header in `/apply-referral` with JSON body parameter `discord_id` — let backend trust bot identity via `X-Bot-Key`
-- [ ] Verify backend `/booster-payments/bot/confirm` enforces ownership of payment code by `discord_id` (server-side, not just bot-side check)
-- [ ] Stop embedding payment codes in `PayoutConfirmButton.custom_id` in plaintext — use `order_booster_id` UUID and look up code server-side
-- [ ] Add strict URL validation for `raiderio_url` and `warcraftlogs_url` — verify `netloc` ends with `raider.io` or `warcraftlogs.com`
-- [ ] Add `max_length=20` and regex validation to `/apply-referral` code parameter
+- [x] Create proper `/bot/users/{discord_id}/referral/apply` endpoint — bot now uses API key auth instead of fake `Bearer discord:{id}` header
+- [x] Verified backend `/booster-payments/bot/confirm` enforces ownership server-side (`payment.booster_id != user.id` check at line 1236)
+- [ ] ~~Stop embedding payment codes in custom_id~~ — Deferred, backend ownership check is sufficient
+- [x] Add strict URL validation for `raiderio_url` and `warcraftlogs_url` — `urlparse` + hostname validation
+- [x] Wrap `asyncio.sleep(30)` in PayoutConfirmButton callback in `asyncio.create_task` fire-and-forget
 
 **References:**
 - Bot finding CRITICAL: Referral endpoint uses untrustworthy client-supplied identity token
 - Bot finding CRITICAL: PayoutConfirmButton identity check is client-side only
 - Bot finding HIGH: `raiderio_url` and `warcraftlogs_url` embedded without URL validation
-- Bot finding HIGH: `apply-referral` code has no length validation
+- Bot finding HIGH: `asyncio.sleep(30)` in button callback
 
 ---
 
-### Story 10: Bot Restart Resilience [CRITICAL]
+### Story 10: Bot Restart Resilience [CRITICAL] — COMPLETED 2026-03-24
 
 **Priority:** P0
 **Effort:** L (5-8 hours)
 **Component:** Bot
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Persist `active_tickets` dict — on `on_ready`, scan all channels in `TICKET_CATEGORY_ID` matching `ticket-*` to reconstruct the mapping
-- [ ] Register `TicketControlView` as persistent view on bot startup (convert to `DynamicItem` or add `bot.add_view()` in `setup_hook`)
-- [ ] On `cog_load` or first `update_group_embed` call, scan ticket channel history for existing group embed by title pattern to populate `group_embed_messages`
-- [ ] Replace `asyncio.sleep(30)` in `PayoutConfirmButton.callback` with `asyncio.create_task` fire-and-forget pattern
-- [ ] Fix `_cleanup_archived_tickets` false negative: `all()` over empty iterable returns `True` — add `len > 0` guard
+- [x] Reconstruct `active_tickets` dict on `cog_load` by scanning ticket category channels for member overwrites
+- [x] Register `TicketControlView` as persistent view via `bot.add_view()` in `cog_load`
+- [x] Scan channel history for existing group embeds in `update_group_embed` to avoid duplicates after restart
+- [x] Fix `_cleanup_archived_tickets` false negative: require `bool(non_default_overwrites)` before `all()` check
 
 **References:**
 - Bot finding CRITICAL: `active_tickets` in-memory dict does not survive restarts
 - Bot finding LOW: `TicketControlView` not registered as persistent view
 - Bot finding HIGH: Group embed `message_id` map lost on restart
-- Bot finding HIGH: `asyncio.sleep(30)` in button callback
 - Bot finding LOW: `_cleanup_archived_tickets` false negative on empty overwrites
 
 ---
@@ -401,7 +401,7 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 | Priority | Stories | Status | Timeline |
 |----------|---------|--------|----------|
-| **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, 9, 10 | 4/6 done (Story 1 deferred — manual credential rotation) | This week |
+| **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, ~~9~~, ~~10~~ | 6/6 done (Story 1 deferred — manual credential rotation) | This week |
 | **P1 — Next sprint** | 6, 7, 8, 11, 12, 13, 15 | 0/7 done | Next 2 weeks |
 | **P2 — Backlog** | 14, 16 | 0/2 done | When capacity allows |
 

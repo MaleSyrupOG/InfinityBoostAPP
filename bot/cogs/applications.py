@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlparse
 
 import discord
 from discord.ext import commands
@@ -175,16 +176,25 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             await interaction.followup.send("Invalid hours value. Please enter a number.", ephemeral=True)
             return
 
-        # Parse profile links
+        # Parse and validate profile links
         raiderio_url = None
         warcraftlogs_url = None
         if self.profile_links.value:
             for line in self.profile_links.value.split('\n'):
                 line = line.strip()
-                if 'raider.io' in line.lower():
-                    raiderio_url = line
-                elif 'warcraftlogs' in line.lower():
-                    warcraftlogs_url = line
+                if not line:
+                    continue
+                try:
+                    parsed = urlparse(line)
+                    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                        continue
+                    hostname = parsed.hostname.lower()
+                    if hostname == "raider.io" or hostname.endswith(".raider.io"):
+                        raiderio_url = line
+                    elif hostname == "warcraftlogs.com" or hostname.endswith(".warcraftlogs.com"):
+                        warcraftlogs_url = line
+                except Exception:
+                    continue
 
         # Submit application
         data = {
