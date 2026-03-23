@@ -39,9 +39,17 @@ export default function BulkImportTab() {
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) {
-      importMutation.mutate(file)
+    if (!file) return
+    if (!file.name.endsWith('.csv')) {
+      addToast({ type: 'error', title: 'Invalid file', message: 'Please upload a CSV file' })
+      return
     }
+    const MAX_MB = 5
+    if (file.size > MAX_MB * 1024 * 1024) {
+      addToast({ type: 'error', title: 'File too large', message: `Maximum file size is ${MAX_MB}MB` })
+      return
+    }
+    importMutation.mutate(file)
   }
 
   const downloadTemplate = () => {

@@ -102,7 +102,6 @@ export async function subscribeToPush(): Promise<boolean> {
       endpoint: subscriptionJson.endpoint,
       p256dh_key: subscriptionJson.keys?.p256dh,
       auth_key: subscriptionJson.keys?.auth,
-      user_agent: navigator.userAgent,
       device_name: getDeviceName()
     })
 

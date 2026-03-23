@@ -111,13 +111,14 @@ function OrderLookup() {
   })
 
   // Auto-load order from URL query parameter
+  const { mutate: doLookup } = lookupOrder
   useEffect(() => {
     const orderFromUrl = searchParams.get('order')
     if (orderFromUrl && isAuthenticated && !order) {
       setOrderNumber(orderFromUrl.toUpperCase())
-      lookupOrder.mutate(orderFromUrl)
+      doLookup(orderFromUrl)
     }
-  }, [searchParams, isAuthenticated])
+  }, [searchParams, isAuthenticated, doLookup])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()

@@ -72,6 +72,9 @@ export function useOrderWebSocket() {
 
   const connect = useCallback(() => {
     const token = localStorage.getItem('token')
+    // Don't open WebSocket for unauthenticated visitors
+    if (!token) return
+
     const wsUrl = import.meta.env.VITE_WS_URL || 'ws://localhost:8000'
     const url = `${wsUrl}/ws/orders`
 
@@ -236,7 +239,9 @@ export function useOrderWebSocket() {
 
     ws.onclose = () => {
       setIsConnected(false)
-      if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+      // Only reconnect if user is still authenticated
+      const currentToken = localStorage.getItem('token')
+      if (currentToken && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
         reconnectAttemptsRef.current += 1
         reconnectTimeoutRef.current = setTimeout(() => {

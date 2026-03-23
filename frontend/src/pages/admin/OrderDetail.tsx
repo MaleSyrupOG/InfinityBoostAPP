@@ -90,20 +90,19 @@ export default function OrderDetail() {
   // Queries
   // -------------------------------------------------------------------------
 
-  const { data: ordersData, isLoading: ordersLoading } = useQuery({
-    queryKey: ['admin-orders'],
-    queryFn: () => ordersApi.list({ page_size: 100 }),
-    enabled: isAuthenticated && user?.role === 'admin',
+  const { data: orderData, isLoading: ordersLoading } = useQuery({
+    queryKey: ['order', id],
+    queryFn: () => ordersApi.get(id!),
+    enabled: isAuthenticated && user?.role === 'admin' && !!id,
   })
 
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin',
+    enabled: isAuthenticated && user?.role === 'admin' && showAssignForm,
   })
 
-  const orders: Order[] = ordersData?.data?.orders || []
-  const order = orders.find((o) => o.id === id) ?? null
+  const order: Order | null = orderData?.data || null
   const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
 
