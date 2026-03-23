@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/admin",
     tags=["Admin - Audit & Webhooks"],
-    dependencies=[Depends(rate_limit_admin_mutations)],
 )
 
 

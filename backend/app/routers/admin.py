@@ -46,7 +46,6 @@ BOT_API_KEY = _settings.bot_api_key
 router = APIRouter(
     prefix="/admin",
     tags=["Admin"],
-    dependencies=[Depends(rate_limit_admin_mutations)],
 )
 
 
