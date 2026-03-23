@@ -255,7 +255,8 @@ async def initiate_payment(
     request: Request,
     background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """
     Initiate a payment to a booster. Generates a secure payment code.
@@ -379,7 +380,8 @@ async def mark_payment_sent(
     payment_id: UUID,
     request: Request,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Mark a payment as sent. Booster must now confirm with the code."""
     result = await db.execute(
@@ -460,7 +462,8 @@ async def cancel_payment(
     payment_id: UUID,
     request: Request,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Cancel a pending payment."""
     result = await db.execute(
@@ -562,7 +565,8 @@ async def initiate_bulk_payments(
     request: Request,
     background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate multiple booster payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
@@ -985,7 +989,8 @@ async def flag_payment_amount(
     data: FlagPaymentRequest,
     background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Flag a payment amount as incorrect. Only the booster can flag their own sent payment."""
     result = await db.execute(
@@ -1130,7 +1135,8 @@ async def confirm_payment(
     data: ConfirmPaymentRequest,
     background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """
     Confirm payment receipt using the payment code.

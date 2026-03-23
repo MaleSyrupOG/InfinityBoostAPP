@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_admin_mutations
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus
@@ -45,6 +46,7 @@ BOT_API_KEY = _settings.bot_api_key
 router = APIRouter(
     prefix="/admin",
     tags=["Admin"],
+    dependencies=[Depends(rate_limit_admin_mutations)],
 )
 
 

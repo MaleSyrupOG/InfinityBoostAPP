@@ -14,6 +14,7 @@ import io
 
 from app.database import get_db
 from app.errors import validate_enum
+from app.middleware import rate_limit_admin_mutations
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
 from app.services.auth import get_admin_user
@@ -23,7 +24,11 @@ from app.services import webhook_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/admin", tags=["Admin - Audit & Webhooks"])
+router = APIRouter(
+    prefix="/admin",
+    tags=["Admin - Audit & Webhooks"],
+    dependencies=[Depends(rate_limit_admin_mutations)],
+)
 
 
 # ==================== Schemas ====================

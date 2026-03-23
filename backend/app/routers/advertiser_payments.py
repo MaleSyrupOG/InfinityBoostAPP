@@ -128,7 +128,8 @@ class BulkInitiateResponse(BaseModel):
 async def initiate_payment(
     data: InitiatePaymentRequest,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate a payment to an advertiser. Generates a secure payment code."""
     result = await db.execute(select(User).where(User.id == data.advertiser_id))
@@ -185,7 +186,8 @@ async def initiate_payment(
 async def mark_payment_sent(
     payment_id: UUID,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Mark a payment as sent."""
     result = await db.execute(
@@ -247,7 +249,8 @@ async def get_payment_code(
 async def cancel_payment(
     payment_id: UUID,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Cancel a pending payment."""
     result = await db.execute(
@@ -328,7 +331,8 @@ async def list_payments(
 async def initiate_bulk_payments(
     data: BulkInitiateRequest,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Initiate multiple advertiser payments at once. Each item succeeds or fails independently."""
     results: list[BulkInitiateResult] = []
@@ -473,7 +477,8 @@ async def get_my_payments(
 async def confirm_payment(
     data: ConfirmPaymentRequest,
     user: User = Depends(get_advertiser_or_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_payment_mutations),
 ):
     """Confirm payment receipt using the payment code."""
     code = data.payment_code.strip().upper()

@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_strict, rate_limit_admin_mutations
 from app.upload_validation import validate_evidence_upload
 from app.models.user import User
 from app.models.operations import (
@@ -633,7 +634,8 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
 async def create_dispute(
     data: DisputeCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    _rl=Depends(rate_limit_strict),
 ):
     """Create a new dispute."""
     # Verify order exists and belongs to user
@@ -1175,7 +1177,8 @@ async def list_sla_configs(
 async def create_sla_config(
     data: SLAConfigCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
+    current_user: User = require_permission(MANAGE_ORDERS),
+    _rl=Depends(rate_limit_admin_mutations),
 ):
     """Create or update SLA configuration."""
     config = await operations_service.create_or_update_sla_config(
@@ -1200,7 +1203,8 @@ async def update_sla_config(
     config_id: uuid.UUID,
     data: SLAConfigUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
+    current_user: User = require_permission(MANAGE_ORDERS),
+    _rl=Depends(rate_limit_admin_mutations),
 ):
     """Update an existing SLA configuration."""
     from app.models.operations import SLAConfig
@@ -1244,7 +1248,8 @@ async def update_sla_config(
 async def delete_sla_config(
     config_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = require_permission(MANAGE_ORDERS)
+    current_user: User = require_permission(MANAGE_ORDERS),
+    _rl=Depends(rate_limit_admin_mutations),
 ):
     """Delete an SLA configuration (soft delete by setting is_active=False)."""
     from app.models.operations import SLAConfig

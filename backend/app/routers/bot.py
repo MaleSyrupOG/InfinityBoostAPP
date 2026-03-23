@@ -11,7 +11,6 @@ import secrets
 from app.config import get_settings
 from app.database import get_db
 from app.errors import validate_enum
-from app.middleware import rate_limit_bot
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive

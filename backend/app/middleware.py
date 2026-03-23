@@ -104,13 +104,13 @@ def _extract_client_ip(request: Request) -> str:
     return peer_ip
 
 
-# Pre-configured limiters for common tiers
+# Pre-configured limiters for common tiers.
+# These are per-route, per-IP, independent of the global BoundedRateLimiter.
 rate_limit_auth = RouteRateLimiter(requests_per_minute=10)
 rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
 rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
 rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
 rate_limit_orders = RouteRateLimiter(requests_per_minute=5)
-rate_limit_bot = RouteRateLimiter(requests_per_minute=30)
 rate_limit_admin_mutations = RouteRateLimiter(requests_per_minute=30)
 rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
 
@@ -218,8 +218,13 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
 
     # -- dispatch ------------------------------------------------------------
 
-    # Bot API and health check paths bypass rate limiting (authenticated via API key)
-    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/", "/admin/", "/analytics/", "/operations/", "/orders", "/notifications/", "/booster-payments/")
+    # Only truly internal/monitoring paths bypass the global rate limit.
+    # /bot/ is authenticated via API key (high-volume internal traffic).
+    # /health is for monitoring probes.
+    # /webhook/ is for internal webhook delivery.
+    # All other paths (including /admin/, /orders, /booster-payments/) go through
+    # the global limiter. Per-route limiters handle tighter caps on mutations.
+    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/")
 
     async def dispatch(
         self, request: Request, call_next: Callable
