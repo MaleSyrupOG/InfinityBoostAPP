@@ -3,6 +3,7 @@ import logging
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
+from cogs.base import BaseCog
 from config import Config
 from validation import validate_order_number
 import asyncio
