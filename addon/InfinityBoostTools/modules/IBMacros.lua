@@ -1089,20 +1089,24 @@ function Module:SyncKeybindButton()
         end
     end
 
-    -- Build /run lines, each under 255 chars
+    -- Build /run lines, each under 255 chars.
+    -- Split ONLY at expression part boundaries (never inside a string literal).
+    local MAX_LINE = 250  -- leave room for "/run " prefix
     local lines = {}
-    -- Line 1: localvars + set up global temp var
-    local initLine = localvars .. " _IBM=" .. (exprParts[1] or '""')
+
+    -- Line 1 starts with localvars
+    local curLine = localvars .. " _IBM=" .. (exprParts[1] or '""')
     for i = 2, #exprParts do
-        local appended = initLine .. ".." .. exprParts[i]
-        if #appended + 5 > 250 then -- +5 for "/run " prefix
-            lines[#lines + 1] = "/run " .. initLine
-            initLine = "_IBM=_IBM.." .. exprParts[i]
+        local nextPart = ".." .. exprParts[i]
+        if #curLine + #nextPart > MAX_LINE then
+            -- Current line is full — flush it and start a new continuation line
+            lines[#lines + 1] = "/run " .. curLine
+            curLine = "_IBM=_IBM" .. nextPart
         else
-            initLine = appended
+            curLine = curLine .. nextPart
         end
     end
-    lines[#lines + 1] = "/run " .. initLine
+    lines[#lines + 1] = "/run " .. curLine
 
     -- Final line: send + cleanup
     local sendScript = table.concat(sendParts, " ") .. " _IBM=nil"
