@@ -393,22 +393,26 @@ end
 
 -- Module dispatch table: subcommand → { module name, display name }
 local moduleDispatch = {
-    macro   = { "IBMacros",         "Macros" },
-    m       = { "IBMacros",         "Macros" },
-    invite  = { "IBGroupInviter",   "Group Inviter" },
-    inv     = { "IBGroupInviter",   "Group Inviter" },
-    whisper = { "IBBuyerWhisperer", "Buyer Whisperer" },
-    w       = { "IBBuyerWhisperer", "Buyer Whisperer" },
-    mail    = { "IBMailSender",     "Mail Sender" },
-    maillog = { "IBMailLog",        "Mail Log" },
-    tradelog = { "IBTradeLog",      "Trade Log" },
-    gold    = { "IBGoldPanel",      "Gold Panel" },
-    orders    = { "IBLiveOrders",     "Live Orders" },
-    live      = { "IBLiveOrders",     "Live Orders" },
-    profit    = { "IBProfitTracker",  "Profit Tracker" },
-    quickimport = { "IBQuickImport",  "Quick Import" },
-    queue     = { "IBOrderQueue",     "Order Queue" },
-    goldchart = { "IBGoldChart",      "Gold Chart" },
+    macro       = { "IBMacros",         "Macros" },
+    m           = { "IBMacros",         "Macros" },
+    invite      = { "IBGroupInviter",   "Group Inviter" },
+    inv         = { "IBGroupInviter",   "Group Inviter" },
+    whisper     = { "IBBuyerWhisperer", "Buyer Whisperer" },
+    w           = { "IBBuyerWhisperer", "Buyer Whisperer" },
+    buyeralert  = { "IBBuyerAlert",     "Buyer Alert" },
+    ba          = { "IBBuyerAlert",     "Buyer Alert" },
+    mail        = { "IBMailSender",     "Mail Sender" },
+    maillog     = { "IBMailLog",        "Mail Log" },
+    tradelog    = { "IBTradeLog",       "Trade Log" },
+    gold        = { "IBGoldPanel",      "Gold Panel" },
+    orders      = { "IBLiveOrders",     "Live Orders" },
+    live        = { "IBLiveOrders",     "Live Orders" },
+    profit      = { "IBProfitTracker",  "Profit Tracker" },
+    payout      = { "IBPayoutCalc",     "Payout Calculator" },
+    macrostats  = { "IBMacroStats",     "Macro Stats" },
+    quickimport = { "IBQuickImport",    "Quick Import" },
+    queue       = { "IBOrderQueue",     "Order Queue" },
+    goldchart   = { "IBGoldChart",      "Gold Chart" },
 }
 
 SLASH_IB1 = "/ib"
@@ -423,24 +427,27 @@ function SlashCmdList.IB(input)
     -- Commands that bypass verification gate
     if cmd == "" or cmd == "help" then
         print(cs .. " Commands:")
-        print("  /ib verify        - Generate character verification token")
-        print("  /ib unlock <code> - Unlock addon with Discord verification code")
-        print("  /ib macro (m)     - Macro Manager")
-        print("  /ib invite (inv)  - Group Inviter")
-        print("  /ib whisper (w)   - Buyer Whisperer")
-        print("  /ib mail          - Mail Sender")
-        print("  /ib maillog       - Mail Log")
-        print("  /ib tradelog      - Trade Log")
-        print("  /ib gold          - Gold Panel")
-        print("  /ib orders (live) - Live Orders Dashboard")
-        print("  /ib queue         - Order Queue")
-        print("  /ib profit        - Profit Tracker")
-        print("  /ib goldchart     - Gold History Chart")
-        print("  /ib quickimport   - Quick Import Bar")
-        print("  /ib import        - Import Discord/addon strings")
-        print("  /ib pricelist     - Import price list from Discord")
-        print("  /ib settings      - Open Settings")
-        print("  /ib version       - Show addon version")
+        print("  /ib verify          - Generate character verification token")
+        print("  /ib unlock <code>   - Unlock addon with Discord verification code")
+        print("  /ib macro (m)       - Macro Manager")
+        print("  /ib invite (inv)    - Group Inviter")
+        print("  /ib whisper (w)     - Buyer Whisperer")
+        print("  /ib buyeralert (ba) - Buyer Alert (whisper notifications)")
+        print("  /ib mail            - Mail Sender")
+        print("  /ib maillog         - Mail Log")
+        print("  /ib tradelog        - Trade Log")
+        print("  /ib gold            - Gold Panel")
+        print("  /ib orders (live)   - Live Orders Dashboard")
+        print("  /ib queue           - Order Queue")
+        print("  /ib profit          - Profit Tracker")
+        print("  /ib payout          - Payout Calculator")
+        print("  /ib macrostats      - Macro Performance Stats")
+        print("  /ib goldchart       - Gold History Chart")
+        print("  /ib quickimport     - Quick Import Bar")
+        print("  /ib import          - Import Discord/addon strings")
+        print("  /ib pricelist       - Import price list from Discord")
+        print("  /ib settings        - Open Settings")
+        print("  /ib version         - Show addon version")
         return
     elseif cmd == "verify" then
         addon:HandleVerifyCommand()
@@ -521,21 +528,27 @@ end
 local popupMenu
 
 local MENU_ITEMS = {
-    { label = "Macros",           cmd = "macro" },
-    { label = "Group Inviter",    cmd = "invite" },
-    { label = "Buyer Whisperer",  cmd = "whisper" },
-    { label = "Mail Sender",      cmd = "mail" },
-    { label = "Mail Log",         cmd = "maillog" },
-    { label = "Trade Log",        cmd = "tradelog" },
-    { label = "Gold Panel",       cmd = "gold" },
-    { label = "Statistics",       cmd = "stats" },
-    { label = "Live Orders",     cmd = "orders" },
-    { label = "Order Queue",     cmd = "queue" },
-    { label = "Profit Tracker",  cmd = "profit" },
-    { label = "Gold Chart",      cmd = "goldchart" },
+    { label = "Macros",             cmd = "macro" },
+    { label = "Macro Stats",        cmd = "macrostats" },
+    { label = "Group Inviter",      cmd = "invite" },
+    { label = "Buyer Whisperer",    cmd = "whisper" },
+    { label = "Buyer Alert",        cmd = "buyeralert" },
+    { label = "Mail Sender",        cmd = "mail" },
+    { label = "Mail Log",           cmd = "maillog" },
+    { label = "Trade Log",          cmd = "tradelog" },
     { separator = true },
-    { label = "Import",           cmd = "import" },
-    { label = "Settings",         cmd = "config" },
+    { label = "Gold Panel",         cmd = "gold" },
+    { label = "Gold Chart",         cmd = "goldchart" },
+    { label = "Profit Tracker",     cmd = "profit" },
+    { label = "Payout Calculator",  cmd = "payout" },
+    { separator = true },
+    { label = "Live Orders",        cmd = "orders" },
+    { label = "Order Queue",        cmd = "queue" },
+    { label = "Statistics",         cmd = "stats" },
+    { separator = true },
+    { label = "Quick Import",       cmd = "quickimport" },
+    { label = "Import",             cmd = "import" },
+    { label = "Settings",           cmd = "config" },
 }
 
 function IBTools:CreatePopupMenu()
