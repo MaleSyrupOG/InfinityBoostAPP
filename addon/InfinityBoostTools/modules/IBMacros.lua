@@ -1786,7 +1786,10 @@ function Module:DrawMacroWindow()
     }
 
     -- Create ScrollTable (offset below title bar to prevent overlap)
-    local scrollTable = StdUi:ScrollTable(window, columns, 20, 20)
+    -- Row count sized to leave room for action buttons below (75px from bottom)
+    local availHeight = window:GetHeight() - 50 - 75  -- top offset - bottom margin
+    local numRows = math.max(5, math.floor(availHeight / 20))
+    local scrollTable = StdUi:ScrollTable(window, columns, numRows, 20)
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -50)
     scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -50)
     scrollTable:EnableSelection(true)
