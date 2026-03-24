@@ -7,8 +7,9 @@ local Module = IBTools:NewModule("IBMacros", "AceEvent-3.0", "AceHook-3.0", "Ace
 -- Constants
 ------------------------------------------------------------------------
 
--- WoW chat message limit (increased from 255 to 4096 in Dragonflight 10.0)
-local CHAT_MSG_MAX = 4096
+-- WoW SendChatMessage() enforces a hard 255-character limit on all channels.
+-- Messages exceeding this are split into multiple sends automatically.
+local CHAT_MSG_MAX = 255
 
 ------------------------------------------------------------------------
 -- Macro Entry Schema Defaults (PRD Section 2.3)
@@ -839,7 +840,7 @@ function Module:ClassifyCharCount(count)
     if not count or count <= 0 then
         return "green"
     end
-    if count < 3500 then
+    if count < 200 then
         return "green"
     elseif count <= CHAT_MSG_MAX then
         return "yellow"
@@ -1041,13 +1042,7 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Message must fit in WoW chat limit
-    if macro.charactercount > CHAT_MSG_MAX then
-        -- Macro too long → disable
-        self.keybindButton:SetAttribute("type", nil)
-        self.keybindDisabledReason = "Message exceeds " .. CHAT_MSG_MAX .. " characters (" .. macro.charactercount .. ")"
-        return
-    end
+    -- Messages over 255 chars are auto-split at send time; no longer blocked here
 
     -- Valid macro → remove macrotext and let OnKeybindPostClick handle it dynamically
     self.keybindButton:SetAttribute("type", nil)
@@ -1083,9 +1078,26 @@ function Module:OnKeybindPostClick()
         return
     end
 
-    -- Ensure it fits within WoW limits
-    if #msg > CHAT_MSG_MAX then
-        msg = msg:sub(1, CHAT_MSG_MAX)
+    -- Split message into 255-char chunks if needed (WoW SendChatMessage limit)
+    local parts = {}
+    if #msg <= CHAT_MSG_MAX then
+        parts[1] = msg
+    else
+        local remaining = msg
+        while #remaining > 0 do
+            if #remaining <= CHAT_MSG_MAX then
+                parts[#parts + 1] = remaining
+                break
+            end
+            -- Find a space near the limit to split cleanly
+            local splitAt = CHAT_MSG_MAX
+            local spacePos = remaining:sub(1, splitAt):match(".*() ")
+            if spacePos and spacePos > CHAT_MSG_MAX * 0.5 then
+                splitAt = spacePos
+            end
+            parts[#parts + 1] = remaining:sub(1, splitAt)
+            remaining = remaining:sub(splitAt + 1)
+        end
     end
 
     -- Send to configured channels
@@ -1095,17 +1107,19 @@ function Module:OnKeybindPostClick()
         local delay = 0.5 * (i - 1)
         
         local function SendIt()
-            if channel == "Say" then
-                SendChatMessage(msg, "SAY")
-            elseif channel == "Print" then
-                print(msg)
-            else
-                local lookupName = channel
-                if channel == "Service" then lookupName = "Services" end
-                lookupName = lookupName:gsub('"', '')
-                local chanId = GetChannelName(lookupName)
-                if chanId and chanId > 0 then
-                    SendChatMessage(msg, "CHANNEL", nil, chanId)
+            for _, part in ipairs(parts) do
+                if channel == "Say" then
+                    SendChatMessage(part, "SAY")
+                elseif channel == "Print" then
+                    print(part)
+                else
+                    local lookupName = channel
+                    if channel == "Service" then lookupName = "Services" end
+                    lookupName = lookupName:gsub('"', '')
+                    local chanId = GetChannelName(lookupName)
+                    if chanId and chanId > 0 then
+                        SendChatMessage(part, "CHANNEL", nil, chanId)
+                    end
                 end
             end
         end
@@ -1649,7 +1663,7 @@ local function GetStatusIcon(macro, module)
     if not macro.enabled then
         return "|cff808080\226\151\143|r" -- gray circle (disabled)
     end
-    if macro.syntaxError or macro.charactercount > CHAT_MSG_MAX then
+    if macro.syntaxError then
         return "|cffff3333\226\156\151|r" -- red X (error)
     end
     if module:IsOnCooldown(macro.id) then
