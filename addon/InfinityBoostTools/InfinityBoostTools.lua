@@ -408,7 +408,8 @@ local moduleDispatch = {
     orders      = { "IBLiveOrders",     "Live Orders" },
     live        = { "IBLiveOrders",     "Live Orders" },
     profit      = { "IBProfitTracker",  "Profit Tracker" },
-    payout      = { "IBPayoutCalc",     "Payout Calculator" },
+    payoutcalc  = { "IBPayoutCalc",     "Payout Calculator" },
+    pc          = { "IBPayoutCalc",     "Payout Calculator" },
     macrostats  = { "IBMacroStats",     "Macro Stats" },
     quickimport = { "IBQuickImport",    "Quick Import" },
     queue       = { "IBOrderQueue",     "Order Queue" },
@@ -440,7 +441,7 @@ function SlashCmdList.IB(input)
         print("  /ib orders (live)   - Live Orders Dashboard")
         print("  /ib queue           - Order Queue")
         print("  /ib profit          - Profit Tracker")
-        print("  /ib payout          - Payout Calculator")
+        print("  /ib payoutcalc (pc) - Payout Calculator")
         print("  /ib macrostats      - Macro Performance Stats")
         print("  /ib goldchart       - Gold History Chart")
         print("  /ib quickimport     - Quick Import Bar")
@@ -540,7 +541,7 @@ local MENU_ITEMS = {
     { label = "Gold Panel",         cmd = "gold" },
     { label = "Gold Chart",         cmd = "goldchart" },
     { label = "Profit Tracker",     cmd = "profit" },
-    { label = "Payout Calculator",  cmd = "payout" },
+    { label = "Payout Calculator",  cmd = "payoutcalc" },
     { separator = true },
     { label = "Live Orders",        cmd = "orders" },
     { label = "Order Queue",        cmd = "queue" },
