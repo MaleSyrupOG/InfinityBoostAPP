@@ -2048,13 +2048,18 @@ function Module:DrawMacroEditor()
     IBTools:RegisterWindow(window, "macroeditor")
     window:SetClampedToScreen(true)
 
+    -- Ensure the window has a valid position (RegisterWindow may skip if no saved data)
+    if not window:GetPoint() then
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+
     -- Register for ESC-close
     _G["IBMacrosEditorWindow"] = window
     tinsert(UISpecialFrames, "IBMacrosEditorWindow")
 
     -- Resizable (no ScrollTable — width helps see more horizontal text)
     IBTools:MakeWindowResizable(window, {
-        positionKey = "macroEditor",
+        positionKey = "macroeditor",
         minW = 450, minH = 400, maxW = 600, maxH = 700,
     })
 

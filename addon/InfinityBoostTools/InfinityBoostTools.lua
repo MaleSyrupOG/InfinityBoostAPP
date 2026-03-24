@@ -111,7 +111,13 @@ function IBTools:RegisterWindow(window, posKey)
         frame:SetFrameLevel(IBTools:GetNextFrameLevel())
     end)
 
-    if not posKey then return end
+    if not posKey then
+        -- No position key — ensure window has at least a default position
+        if not window:GetPoint() then
+            window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
+        return
+    end
 
     -- Restore saved position (and size if available)
     local pos = self.db.char.windowPositions[posKey]
@@ -121,6 +127,9 @@ function IBTools:RegisterWindow(window, posKey)
         if pos[5] and pos[6] then
             window:SetSize(pos[5], pos[6])
         end
+    elseif not window:GetPoint() then
+        -- No saved data and no position set by caller — default to center
+        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
 
     -- Save position+size on drag stop (preserves any size set by MakeWindowResizable)
