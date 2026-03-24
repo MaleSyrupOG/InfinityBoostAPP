@@ -1078,48 +1078,29 @@ function Module:OnKeybindPostClick()
         return
     end
 
-    -- Split message into 255-char chunks if needed (WoW SendChatMessage limit)
-    local parts = {}
-    if #msg <= CHAT_MSG_MAX then
-        parts[1] = msg
-    else
-        local remaining = msg
-        while #remaining > 0 do
-            if #remaining <= CHAT_MSG_MAX then
-                parts[#parts + 1] = remaining
-                break
-            end
-            -- Find a space near the limit to split cleanly
-            local splitAt = CHAT_MSG_MAX
-            local spacePos = remaining:sub(1, splitAt):match(".*() ")
-            if spacePos and spacePos > CHAT_MSG_MAX * 0.5 then
-                splitAt = spacePos
-            end
-            parts[#parts + 1] = remaining:sub(1, splitAt)
-            remaining = remaining:sub(splitAt + 1)
-        end
-    end
+    -- Use C_ChatInfo.SendChatMessage (modern API, 11.2.0+) which may support
+    -- longer messages than the legacy 255-char SendChatMessage.
+    -- Falls back to legacy SendChatMessage if C_ChatInfo is unavailable.
+    local SendMsg = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 
     -- Send to configured channels
     local channels = macro.channels or { macro.channel or "Trade" }
     for i = 1, #channels do
         local channel = channels[i]
         local delay = 0.5 * (i - 1)
-        
+
         local function SendIt()
-            for _, part in ipairs(parts) do
-                if channel == "Say" then
-                    SendChatMessage(part, "SAY")
-                elseif channel == "Print" then
-                    print(part)
-                else
-                    local lookupName = channel
-                    if channel == "Service" then lookupName = "Services" end
-                    lookupName = lookupName:gsub('"', '')
-                    local chanId = GetChannelName(lookupName)
-                    if chanId and chanId > 0 then
-                        SendChatMessage(part, "CHANNEL", nil, chanId)
-                    end
+            if channel == "Say" then
+                SendMsg(msg, "SAY")
+            elseif channel == "Print" then
+                print(msg)
+            else
+                local lookupName = channel
+                if channel == "Service" then lookupName = "Services" end
+                lookupName = lookupName:gsub('"', '')
+                local chanId = GetChannelName(lookupName)
+                if chanId and chanId > 0 then
+                    SendMsg(msg, "CHANNEL", nil, chanId)
                 end
             end
         end
