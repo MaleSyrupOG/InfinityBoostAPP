@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
 
 export default function OrderFavorites() {
@@ -24,7 +25,7 @@ export default function OrderFavorites() {
       setReorderingId(null)
       queryClient.invalidateQueries({ queryKey: ['favorites'] })
       // Show success message or redirect
-      alert(`Order ${response.data.order_number} created! Total: ${response.data.total_gold.toLocaleString()}g`)
+      toast.success(`Order ${response.data.order_number} created! Total: ${response.data.total_gold.toLocaleString()}g`)
     },
     onError: () => {
       setReorderingId(null)

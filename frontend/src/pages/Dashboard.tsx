@@ -378,12 +378,9 @@ function Dashboard() {
             </div>
             <div>
               <label className="block text-sm text-gray-400 mb-1">Battle Tag</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="YourTag#1234"
-                defaultValue={user?.battle_tag || ''}
-              />
+              <div className="input bg-midnight-deep/50 text-gray-300 cursor-default">
+                {user?.battle_tag || <span className="text-gray-500">Not set — <a href="/settings" className="text-accent-primary hover:underline">update in Settings</a></span>}
+              </div>
             </div>
           </div>
         </div>

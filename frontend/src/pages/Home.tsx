@@ -9,6 +9,7 @@ import ScrollReveal from '../components/ScrollReveal'
 import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
+import { useSocialProof } from '../hooks/useSocialProof'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -93,6 +94,7 @@ function animateDecimal(from: number, to: number, duration: number, onUpdate: (n
 }
 
 function Home() {
+  useSocialProof()
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollY } = useScroll()
   const parallaxY = useTransform(scrollY, [0, 1000], [0, 300])

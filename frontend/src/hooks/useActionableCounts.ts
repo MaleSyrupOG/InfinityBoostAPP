@@ -4,6 +4,8 @@ import {
   adminApi,
   boosterApplicationsApi,
 } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import { hasRole } from '../services/api/auth'
 
 interface ActionableCounts {
   pendingOrders: number
@@ -12,11 +14,15 @@ interface ActionableCounts {
 }
 
 export function useActionableCounts(): ActionableCounts {
+  const { user, isAuthenticated } = useAuth()
+  const isAdmin = isAuthenticated && user && hasRole(user, 'admin')
+
   const { data: pendingOrdersData } = useQuery({
     queryKey: ['admin-pending-orders'],
     queryFn: () => ordersApi.list({ status: 'pending' }),
     staleTime: 30_000,
     refetchInterval: 10_000,
+    enabled: !!isAdmin,
   })
 
   const { data: appStatsData } = useQuery({
@@ -24,6 +30,7 @@ export function useActionableCounts(): ActionableCounts {
     queryFn: () => boosterApplicationsApi.getStats(),
     staleTime: 30_000,
     refetchInterval: 10_000,
+    enabled: !!isAdmin,
   })
 
   const { data: earningsData } = useQuery({
@@ -31,6 +38,7 @@ export function useActionableCounts(): ActionableCounts {
     queryFn: () => adminApi.getBoosterEarnings(),
     staleTime: 30_000,
     refetchInterval: 10_000,
+    enabled: !!isAdmin,
   })
 
   const pendingOrders = pendingOrdersData?.data?.orders?.length ?? 0

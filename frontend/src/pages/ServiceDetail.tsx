@@ -1,6 +1,7 @@
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
+import { toast } from 'sonner'
 import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
@@ -97,7 +98,7 @@ function ServiceDetail() {
         })
         window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
       } catch {
-        alert('Unable to connect to authentication service. Please try again.')
+        toast.error('Unable to connect to authentication service. Please try again.')
       }
       return
     }

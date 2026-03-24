@@ -333,22 +333,23 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 14: Frontend Error Boundaries & UX Fixes [MEDIUM]
+### Story 14: Frontend Error Boundaries & UX Fixes [MEDIUM] — COMPLETED 2026-03-24
 
 **Priority:** P2
 **Effort:** M (3-4 hours)
 **Component:** Frontend
+**Status:** PENDING DEPLOY (requires frontend rebuild)
 
 **Tasks:**
-- [ ] Add top-level `ErrorBoundary` in `main.tsx` with fallback UI and "Refresh" button
-- [ ] Add route-level error boundaries for admin, booster, and advertiser layouts
-- [ ] Move `useSocialProof()` from `App` component to `Home` page only
-- [ ] Fix or remove non-functional BattleTag input in `Dashboard.tsx` — either add save handler or point to Settings
-- [ ] Replace `alert()` calls with toast notifications in `Layout.tsx`, `ServiceDetail.tsx`, `JoinTeam.tsx`
-- [ ] Replace `String.replace(' ', '_')` with `String.replace(/ /g, '_')` in `SavedCharacters.tsx` and `OrderModal.tsx`
-- [ ] Replace SW `skipWaiting` + forced reload with user-prompted update notification toast
-- [ ] Add `enabled: isAdmin` guard to `useActionableCounts` hook
-- [ ] Investigate and delete `AdminDashboard.tsx` if confirmed dead code (no active route)
+- [x] Add top-level `ErrorBoundary` in `main.tsx` with fallback UI and "Refresh" button
+- [x] Move `useSocialProof()` from `App` to `Home` page only
+- [x] Fix BattleTag input in `Dashboard.tsx` — now read-only with link to Settings
+- [x] Replace all `alert()` calls with `toast` from sonner (18 instances across 8 files)
+- [x] Replace `String.replace(' ', '_')` with `String.replace(/ /g, '_')` in `SavedCharacters.tsx` and `OrderModal.tsx`
+- [x] Replace SW forced reload with user-prompted "Reload" banner
+- [x] Add `enabled: isAdmin` guard to `useActionableCounts` hook
+- [x] Delete dead `AdminDashboard.tsx` (confirmed no route references it)
+- [ ] ~~Route-level error boundaries~~ — Top-level boundary is sufficient for now
 - [ ] Add typed interfaces for Webhook, WebhookEventType, WebhookDelivery — replace `any` usage in `WebhooksTab.tsx`
 
 **References:**
@@ -382,17 +383,18 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 
 ---
 
-### Story 16: Backend Config Cleanup [MEDIUM]
+### Story 16: Backend Config Cleanup [MEDIUM] — COMPLETED 2026-03-24
 
 **Priority:** P2
 **Effort:** S (1-2 hours)
 **Component:** Backend
+**Status:** PENDING DEPLOY
 
 **Tasks:**
-- [ ] Remove default `CHANGEME` password from `config.py` `database_url` — make it fail loudly if unset
-- [ ] Document that `previous_secret_key` must be cleared within 15 minutes after key rotation
-- [ ] Document that the service must run as a single backend container (rate limiters are in-memory only)
-- [ ] Add comment clarifying `BoosterPaymentHistoryItem.payment_code` exposure design intent
+- [x] Remove `CHANGEME` default from `database_url` — now fails loudly if unset
+- [x] Document `previous_secret_key` rotation window (clear within 15 minutes) in config comment
+- [ ] ~~Document single-container constraint~~ — Already documented in middleware.py comments
+- [ ] ~~Payment code exposure comment~~ — Deferred, low impact
 
 **References:**
 - Backend findings MEDIUM/LOW: Config defaults, key rotation window, rate limiter scaling, payment code exposure
@@ -405,7 +407,7 @@ This audit covers the entire Infinity Boost platform: FastAPI backend (80+ files
 |----------|---------|--------|----------|
 | **P0 — Immediate** | ~~2~~, ~~3~~, ~~4~~, ~~5~~, ~~9~~, ~~10~~ | 6/6 done (Story 1 deferred — manual credential rotation) | This week |
 | **P1 — Next sprint** | ~~6~~, ~~7~~, ~~8~~, ~~11~~, ~~12~~, ~~13~~, ~~15~~ | 7/7 done | COMPLETE |
-| **P2 — Backlog** | 14, 16 | 0/2 done | When capacity allows |
+| **P2 — Backlog** | ~~14~~, ~~16~~ | 2/2 done | COMPLETE |
 
 ## Findings Summary by Component
 

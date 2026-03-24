@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
@@ -34,10 +35,10 @@ function PaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ['advertiser-payments'] })
       queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
       setPaymentCode('')
-      alert('Payment confirmed successfully!')
+      toast.success('Payment confirmed successfully!')
     },
     onError: (error: any) => {
-      alert(error.response?.data?.detail || 'Failed to confirm payment')
+      toast.error(error.response?.data?.detail || 'Failed to confirm payment')
     },
   })
 

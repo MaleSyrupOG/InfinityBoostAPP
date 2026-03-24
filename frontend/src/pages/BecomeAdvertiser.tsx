@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../services/api'
 import { hasRole } from '../services/api/auth'
@@ -89,7 +90,7 @@ function BecomeAdvertiser() {
       })
       window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
     } catch {
-      alert('Unable to connect to authentication service. Please try again.')
+      toast.error('Unable to connect to authentication service. Please try again.')
     }
   }
 
@@ -99,12 +100,12 @@ function BecomeAdvertiser() {
     // Parse languages
     const languages = languagesInput.split(',').map(l => l.trim()).filter(l => l.length > 0)
     if (languages.length === 0) {
-      alert('Please enter at least one language')
+      toast.error('Please enter at least one language')
       return
     }
 
     if (formData.why_join.length < 20) {
-      alert('Please provide more details about why you want to join (at least 20 characters)')
+      toast.error('Please provide more details about why you want to join (at least 20 characters)')
       return
     }
 

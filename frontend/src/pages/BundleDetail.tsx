@@ -1,6 +1,7 @@
 import { useParams, Link, useNavigate } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { marketingApi, ordersApi } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
@@ -62,7 +63,7 @@ function BundleDetail() {
     },
     onError: (error: any) => {
       const message = error.response?.data?.detail || error.message || 'Unknown error'
-      alert(`Failed to create order: ${message}`)
+      toast.error(`Failed to create order: ${message}`)
     },
   })
 
@@ -82,7 +83,7 @@ function BundleDetail() {
   const handleOrder = () => {
     if (!bundle) return
     if (!characterName || !characterRealm) {
-      alert('Please fill in your character details')
+      toast.error('Please fill in your character details')
       return
     }
 
@@ -316,7 +317,7 @@ function BundleDetail() {
               <button
                 onClick={() => {
                   if (!isAuthenticated) {
-                    alert('Please login with Discord to order')
+                    toast.error('Please login with Discord to order')
                     return
                   }
                   setShowOrderForm(true)

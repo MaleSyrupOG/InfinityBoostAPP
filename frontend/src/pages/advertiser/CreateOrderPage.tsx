@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
@@ -69,17 +70,17 @@ function CreateOrderPage() {
         total_gold: 0,
         notes: '',
       })
-      alert('Order created successfully!')
+      toast.success('Order created successfully!')
     },
     onError: (error: any) => {
-      alert(error.response?.data?.detail || 'Failed to create order')
+      toast.error(error.response?.data?.detail || 'Failed to create order')
     },
   })
 
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault()
     if (!createForm.customer_discord_id || !createForm.character_name || !createForm.character_realm || createForm.total_gold <= 0) {
-      alert('Please fill in all required fields')
+      toast.error('Please fill in all required fields')
       return
     }
     createOrderMutation.mutate({

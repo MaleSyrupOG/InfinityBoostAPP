@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { marketingApi, AffiliateProfile, AffiliateReferral } from '../services/api'
 import { useAuth } from '../context/AuthContext'
 import { SEO } from '../components/SEO'
@@ -99,7 +100,7 @@ function Affiliate() {
                     })
                     window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
                   } catch {
-                    alert('Unable to connect to authentication service. Please try again.')
+                    toast.error('Unable to connect to authentication service. Please try again.')
                   }
                 }}
                 className="btn-primary text-base sm:text-lg px-8 py-3 inline-flex items-center gap-2 shadow-lg shadow-wow-gold/20"

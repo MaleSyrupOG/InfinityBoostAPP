@@ -864,7 +864,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                   >
                     <option value="">Select class...</option>
                     {WOW_CLASSES.map((cls) => (
-                      <option key={cls} value={cls.toLowerCase().replace(' ', '_')}>
+                      <option key={cls} value={cls.toLowerCase().replace(/ /g, '_')}>
                         {cls}
                       </option>
                     ))}

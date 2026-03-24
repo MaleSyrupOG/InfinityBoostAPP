@@ -10,8 +10,8 @@ class Settings(BaseSettings):
     app_name: str = "Infinity Boost"
     debug: bool = False
 
-    # Database
-    database_url: str = "postgresql+asyncpg://postgres:CHANGEME@localhost:5432/wow_pos"
+    # Database (REQUIRED — set DATABASE_URL in .env or environment)
+    database_url: str
     redis_url: str = "redis://localhost:6379/0"
 
     # Discord
@@ -35,7 +35,10 @@ class Settings(BaseSettings):
 
     # JWT (REQUIRED - generate with: openssl rand -hex 32)
     secret_key: str
-    previous_secret_key: str = ""  # For zero-downtime rotation
+    # For zero-downtime key rotation: set previous_secret_key to the old key,
+    # deploy, then clear it within access_token_expire_minutes (15 min).
+    # Leaving it set indefinitely means tokens signed with the old key are accepted forever.
+    previous_secret_key: str = ""
     algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = 15  # Short-lived access tokens (refresh via refresh_token)
     refresh_token_expire_days: int = 7

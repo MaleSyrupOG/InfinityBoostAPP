@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { WebSocketProvider } from '../context/WebSocketContext'
 import NotificationBell from './NotificationBell'
@@ -44,7 +45,7 @@ function Layout() {
       })
       window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
     } catch {
-      alert('Unable to connect to authentication service. Please try again.')
+      toast.error('Unable to connect to authentication service. Please try again.')
     }
   }
 

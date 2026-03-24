@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
 import { hasRole } from '../services/api/auth'
@@ -103,7 +104,7 @@ function JoinTeam() {
       })
       window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
     } catch {
-      alert('Unable to connect to authentication service. Please try again.')
+      toast.error('Unable to connect to authentication service. Please try again.')
     }
   }
 
@@ -111,11 +112,11 @@ function JoinTeam() {
     e.preventDefault()
 
     if (formData.specialties.length === 0) {
-      alert('Please select at least one specialty')
+      toast.error('Please select at least one specialty')
       return
     }
     if (formData.experience_description.length < 20) {
-      alert('Please provide more details about your experience')
+      toast.error('Please provide more details about your experience')
       return
     }
 
