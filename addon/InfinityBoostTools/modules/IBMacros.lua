@@ -1727,14 +1727,15 @@ function Module:DrawMacroWindow()
         end,
     })
 
-    if pos and pos[5] and pos[6] then
+    local savedPos = IBTools.db.char.windowPositions.macros
+    if savedPos and savedPos[5] and savedPos[6] then
         C_Timer.After(0, function()
             if Module.macroTable then
                 local TOP_OFFSET = 50
                 local BOTTOM_MARGIN = 75
-                local newRows = math.max(5, math.floor((pos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
+                local newRows = math.max(5, math.floor((savedPos[6] - TOP_OFFSET - BOTTOM_MARGIN) / 20))
                 Module.macroTable:SetDisplayRows(newRows, 20)
-                IBTools:ScaleScrollTableColumns(Module.macroTable, pos[5] - 20)
+                IBTools:ScaleScrollTableColumns(Module.macroTable, savedPos[5] - 20)
             end
         end)
     end
@@ -1816,6 +1817,7 @@ function Module:DrawMacroWindow()
     addBtn:SetScript("OnClick", function()
         self:OpenMacroEditor(nil)
     end)
+    addBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     local editBtn = StdUi:Button(window, 100, btnHeight, "Edit Macro")
     editBtn:SetPoint("LEFT", addBtn, "RIGHT", btnSpacing, 0)
@@ -1824,6 +1826,7 @@ function Module:DrawMacroWindow()
             self:OpenMacroEditor(self.selectedMacroId)
         end
     end)
+    editBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     local deleteBtn = StdUi:Button(window, 110, btnHeight, "Delete Macro")
     deleteBtn:SetPoint("LEFT", editBtn, "RIGHT", btnSpacing, 0)
@@ -1849,6 +1852,7 @@ function Module:DrawMacroWindow()
             },
         })
     end)
+    deleteBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Import button
     local importBtn = StdUi:Button(window, 80, btnHeight, "Import")
@@ -1856,6 +1860,7 @@ function Module:DrawMacroWindow()
     importBtn:SetScript("OnClick", function()
         self:ShowImportDialog()
     end)
+    importBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Export button (left-click: selected, right-click: all)
     local exportBtn = StdUi:Button(window, 80, btnHeight, "Export")
@@ -1870,6 +1875,7 @@ function Module:DrawMacroWindow()
             self:ExportAllMacros()
         end
     end)
+    exportBtn:SetFrameLevel(window:GetFrameLevel() + 10)
     StdUi:FrameTooltip(exportBtn, "Left-click: Export selected macro\nRight-click: Export all (always available)", nil, "BOTTOMLEFT", true)
 
     local setMainBtn = StdUi:Button(window, 100, btnHeight, "Set Main")
@@ -1879,6 +1885,7 @@ function Module:DrawMacroWindow()
             self:SetMainMacro(self.selectedMacroId)
         end
     end)
+    setMainBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     -- Sync button (right side of button row)
     local syncBtn = StdUi:Button(window, 100, btnHeight, "Sync")
@@ -1895,6 +1902,7 @@ function Module:DrawMacroWindow()
             self:ShowSyncSettings()
         end
     end)
+    syncBtn:SetFrameLevel(window:GetFrameLevel() + 10)
     StdUi:FrameTooltip(syncBtn, "Left-click: Sync main macro\nRight-click: Sync settings", nil, "BOTTOMLEFT", true)
 
     local templatesBtn = StdUi:Button(window, 100, btnHeight, "Templates")
@@ -1902,6 +1910,7 @@ function Module:DrawMacroWindow()
     templatesBtn:SetScript("OnClick", function()
         self:OpenTemplatesWindow()
     end)
+    templatesBtn:SetFrameLevel(window:GetFrameLevel() + 10)
 
     self.addBtn = addBtn
     self.editBtn = editBtn
