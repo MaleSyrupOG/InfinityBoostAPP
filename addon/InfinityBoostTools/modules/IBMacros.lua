@@ -1066,12 +1066,31 @@ function Module:SyncKeybindButton()
         end
     end
 
-    -- The macrotext contains ..varname.. concatenation syntax.
-    -- Wrap literal text parts in quotes, leave variable references as-is.
-    -- e.g. "GOING NOW ..ach1.. | 6/6" → "GOING NOW "..ach1.." | 6/6"
+    -- The macrotext contains ..varname.. concatenation operators mixed with text.
+    -- e.g. "GOING NOW ..ach1.. | 6/6" must become: "GOING NOW "..ach1.." | 6/6"
+    -- Split on the .. boundaries, quoting the literal parts.
+    local exprParts = {}
+    local rest = macrotext
+    while rest ~= "" do
+        local pre, varName, post = rest:match("^(.-)%.%.(%w+)%.%.(.*)")
+        if pre then
+            if pre ~= "" then
+                exprParts[#exprParts + 1] = '"' .. pre:gsub('"', '\\"') .. '"'
+            end
+            exprParts[#exprParts + 1] = varName
+            rest = post
+        else
+            -- No more variables — remaining text is a literal
+            exprParts[#exprParts + 1] = '"' .. rest:gsub('"', '\\"') .. '"'
+            break
+        end
+    end
+    local messageExpr = table.concat(exprParts, "..")
+    if messageExpr == "" then messageExpr = '""' end
+
     local script = localvars
     if script ~= "" then script = script .. " " end
-    script = script .. "local m=\"" .. macrotext .. "\" "
+    script = script .. "local m=" .. messageExpr .. " "
     script = script .. table.concat(sendParts, " ")
 
     self.keybindButton:SetAttribute("type", "macro")
