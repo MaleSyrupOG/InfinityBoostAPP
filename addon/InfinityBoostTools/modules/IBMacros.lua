@@ -1066,9 +1066,13 @@ function Module:SyncKeybindButton()
         end
     end
 
-    -- The macrotext contains ..varname.. concatenation operators mixed with text.
-    -- e.g. "GOING NOW ..ach1.. | 6/6" must become: "GOING NOW "..ach1.." | 6/6"
-    -- Split on the .. boundaries, quoting the literal parts.
+    -- The macro engine limits each /run line to 255 chars. Use multiple /run
+    -- lines sharing state via a global table to build the message in parts.
+    -- Line 1: localvars + start building message
+    -- Line 2+: continue concatenation
+    -- Final line: send
+
+    -- Build the concat expression from macrotext (..varname.. → proper Lua)
     local exprParts = {}
     local rest = macrotext
     while rest ~= "" do
@@ -1080,21 +1084,35 @@ function Module:SyncKeybindButton()
             exprParts[#exprParts + 1] = varName
             rest = post
         else
-            -- No more variables — remaining text is a literal
             exprParts[#exprParts + 1] = '"' .. rest:gsub('"', '\\"') .. '"'
             break
         end
     end
-    local messageExpr = table.concat(exprParts, "..")
-    if messageExpr == "" then messageExpr = '""' end
 
-    local script = localvars
-    if script ~= "" then script = script .. " " end
-    script = script .. "local m=" .. messageExpr .. " "
-    script = script .. table.concat(sendParts, " ")
+    -- Build /run lines, each under 255 chars
+    local lines = {}
+    -- Line 1: localvars + set up global temp var
+    local initLine = localvars .. " _IBM=" .. (exprParts[1] or '""')
+    for i = 2, #exprParts do
+        local appended = initLine .. ".." .. exprParts[i]
+        if #appended + 5 > 250 then -- +5 for "/run " prefix
+            lines[#lines + 1] = "/run " .. initLine
+            initLine = "_IBM=_IBM.." .. exprParts[i]
+        else
+            initLine = appended
+        end
+    end
+    lines[#lines + 1] = "/run " .. initLine
+
+    -- Final line: send + cleanup
+    local sendScript = table.concat(sendParts, " ") .. " _IBM=nil"
+    -- Replace "m" with "_IBM" in send calls
+    sendScript = sendScript:gsub("%(m,", "(_IBM,")
+    sendScript = sendScript:gsub("print%(m%)", "print(_IBM)")
+    lines[#lines + 1] = "/run " .. sendScript
 
     self.keybindButton:SetAttribute("type", "macro")
-    self.keybindButton:SetAttribute("macrotext", "/run " .. script)
+    self.keybindButton:SetAttribute("macrotext", table.concat(lines, "\n"))
     self.keybindDisabledReason = nil
 end
 
