@@ -2029,7 +2029,13 @@ function Module:OpenMacroEditor(macroId)
     end
 
     self.editorWindow:Show()
-    print("|cff00d4ff[IBMacros]|r Editor shown, visible:", self.editorWindow:IsShown())
+    local w, h = self.editorWindow:GetSize()
+    local p, _, rp, x, y = self.editorWindow:GetPoint()
+    print("|cff00d4ff[IBMacros]|r Editor shown, visible:", self.editorWindow:IsShown(),
+        "size:", math.floor(w).."x"..math.floor(h),
+        "pos:", p, rp, math.floor(x or 0), math.floor(y or 0),
+        "strata:", self.editorWindow:GetFrameStrata(),
+        "level:", self.editorWindow:GetFrameLevel())
 end
 
 --- Builds the editor window UI. Called once, reused by OpenMacroEditor.
