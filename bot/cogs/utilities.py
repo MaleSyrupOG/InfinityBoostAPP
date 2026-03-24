@@ -169,10 +169,10 @@ class UtilitiesCog(BaseCog):
             embed.add_field(
                 name="Getting Started",
                 value=(
-                    "**1.** Browse our services in the server\n"
+                    "**1.** Browse our services with `/services`\n"
                     "**2.** Use `/order` or click the **Create Order** button to place an order\n"
-                    "**3.** Use `/quickorder` for popular services\n"
-                    "**4.** Check your order status with `/my-status`"
+                    "**3.** Check your order status with `/my-status`\n"
+                    "**4.** View your loyalty profile with `/profile`"
                 ),
                 inline=False
             )

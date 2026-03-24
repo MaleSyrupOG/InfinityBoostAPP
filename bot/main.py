@@ -1,4 +1,5 @@
 import discord
+from discord import app_commands
 from discord.ext import commands
 import asyncio
 import logging
@@ -2696,66 +2697,114 @@ async def ping(interaction: discord.Interaction):
 
 
 @bot.tree.command(name="help", description="Show available commands")
+@app_commands.guild_only()
 async def help_command(interaction: discord.Interaction):
+    # Determine user roles for filtering
+    member = interaction.guild.get_member(interaction.user.id) if interaction.guild else None
+    is_booster = member and Config.BOOSTER_ROLE_ID and any(r.id == Config.BOOSTER_ROLE_ID for r in member.roles)
+    is_advertiser = member and Config.ADVERTISER_ROLE_ID and any(r.id == Config.ADVERTISER_ROLE_ID for r in member.roles)
+    is_admin = member and (
+        (Config.ADMIN_ROLE_ID and any(r.id == Config.ADMIN_ROLE_ID for r in member.roles))
+        or (member.guild_permissions.administrator)
+    )
+
     embed = discord.Embed(
         title="Infinity Boost Commands",
         color=discord.Color.gold()
     )
 
+    # Everyone sees customer commands
     embed.add_field(
         name="Customer Commands",
         value=(
             "`/services` - Browse available services\n"
             "`/order` - Create a new order\n"
-            "`/quickorder` - Quick order from popular services\n"
-            "`/my-status [order_number]` - Check your order status\n"
+            "`/my-status` - Check your order status\n"
             "`/my-orders` - View your order history\n"
             "`/profile` - View your loyalty status & stats\n"
-            "`/apply-booster` - Apply to join our boosting team"
+            "`/referral` - Get your referral code\n"
+            "`/apply-referral` - Apply a referral code\n"
+            "`/apply-booster` - Apply to join our boosting team\n"
+            "`/apply-advertiser` - Apply to become an advertiser"
         ),
         inline=False
     )
 
-    embed.add_field(
-        name="Booster Commands",
-        value=(
-            "`/booster available` - Toggle your availability\n"
-            "`/booster my-orders` - View your assigned orders\n"
-            "`/booster complete <order>` - Mark order complete\n"
-            "`/my-earnings` - View your pending payments\n"
-            "`/confirm-payout <code>` - Confirm payout receipt\n"
-            "*Click the Roll button on orders to claim them*"
-        ),
-        inline=False
-    )
+    if is_booster or is_admin:
+        embed.add_field(
+            name="Booster Commands",
+            value=(
+                "`/booster available` - Toggle your availability\n"
+                "`/booster my-orders` - View your assigned orders\n"
+                "`/booster track` - Update tracking step for your order\n"
+                "`/booster progress` - Post a progress update\n"
+                "`/booster earnings` - View your earnings stats\n"
+                "`/my-earnings` - View your pending payments\n"
+                "`/confirm-payout` - Confirm payout receipt\n"
+                "`/link-character` - Link your WoW character\n"
+                "`/my-character` - View your linked character\n"
+                "`/invite` - Invite boosters to a group order\n"
+                "`/start` - Start a group boost\n"
+                "`/leave` - Leave a group order"
+            ),
+            inline=False
+        )
 
-    embed.add_field(
-        name="Advertiser Commands",
-        value=(
-            "`/book-order` - Book an order for a customer\n"
-            "`/my-ad-orders` - View orders you've booked\n"
-            "`/ad-earnings` - View your advertiser earnings"
-        ),
-        inline=False
-    )
+    if is_booster or is_admin:
+        embed.add_field(
+            name="Addon Integration",
+            value=(
+                "`/order-export` - Export order data for addon\n"
+                "`/roster-export` - Export booster roster for addon\n"
+                "`/whisper-export` - Export whisper templates\n"
+                "`/report-session` - Submit addon session stats\n"
+                "`/log-trades` - Submit addon trade log\n"
+                "`/verify-gold` - Verify booster gold balance"
+            ),
+            inline=False
+        )
 
-    embed.add_field(
-        name="Admin Commands",
-        value=(
-            "`/admin orders` - View all orders\n"
-            "`/admin assign <order> <booster>` - Assign booster\n"
-            "`/admin confirm <order>` - Confirm payment\n"
-            "`/admin stats` - View statistics\n"
-            "`/report` - Generate performance report"
-        ),
-        inline=False
-    )
+    if is_advertiser or is_admin:
+        embed.add_field(
+            name="Advertiser Commands",
+            value=(
+                "`/book-order` - Book an order for a customer\n"
+                "`/my-ad-orders` - View orders you've booked\n"
+                "`/ad-earnings` - View your advertiser earnings\n"
+                "`/macro-export` - Generate addon price list"
+            ),
+            inline=False
+        )
+
+    if is_admin:
+        embed.add_field(
+            name="Admin Commands",
+            value=(
+                "`/admin orders` - View all orders\n"
+                "`/admin assign` - Assign booster to order\n"
+                "`/admin confirm` - Confirm payment received\n"
+                "`/admin cancel` - Cancel an order\n"
+                "`/admin complete` - Mark order completed\n"
+                "`/admin setprice` - Set custom order price\n"
+                "`/admin payout` - Record a booster payout\n"
+                "`/admin payments` - View payment history\n"
+                "`/admin stats` - View statistics\n"
+                "`/admin summary` - Weekly performance summary\n"
+                "`/report` - Generate performance report\n"
+                "`/applications` - View pending applications\n"
+                "`/announce-prices` - Post price list in channel\n"
+                "`/payout-export` - Export payout list for addon\n"
+                "`/admin-link` - Link character for another user\n"
+                "`/close-ticket` - Close a support ticket"
+            ),
+            inline=False
+        )
 
     embed.add_field(
         name="Support",
         value=(
             "`/ticket` - Create a support ticket\n"
-            "*Use the Quick Replies button in tickets for common responses*"
+            "`/ping` - Check bot responsiveness"
         ),
         inline=False
     )
