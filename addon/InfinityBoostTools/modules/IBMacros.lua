@@ -1790,8 +1790,11 @@ function Module:DrawMacroWindow()
     local availHeight = window:GetHeight() - 50 - 75  -- top offset - bottom margin
     local numRows = math.max(5, math.floor(availHeight / 20))
     local scrollTable = StdUi:ScrollTable(window, columns, numRows, 20)
+    -- Use single-point anchor + explicit size to prevent stretching over buttons
+    scrollTable:ClearAllPoints()
     scrollTable:SetPoint("TOPLEFT", window, "TOPLEFT", 10, -50)
-    scrollTable:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -50)
+    scrollTable:SetWidth(window:GetWidth() - 20)
+    -- Height is already set by SetDisplayRows in the constructor
     scrollTable:EnableSelection(true)
 
     -- Row click handler: update selected macro, highlight row, and button states
