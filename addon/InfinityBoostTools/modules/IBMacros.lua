@@ -1042,11 +1042,40 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Messages over 255 chars are auto-split at send time; no longer blocked here
+    -- Theory 1: Use SecureActionButtonTemplate type="macro" with a /run script.
+    -- The macro engine may not enforce the 255-char SendChatMessage limit since
+    -- the /run executes Lua that calls SendChatMessage internally.
+    --
+    -- Build: /run [localvars] local m=[macrotext as concat expression] SendChatMessage(m,...)
+    local localvars = (macro.localvars or ""):gsub("\n", " ")
+    local macrotext = macro.macrotext or ""
 
-    -- Valid macro → remove macrotext and let OnKeybindPostClick handle it dynamically
-    self.keybindButton:SetAttribute("type", nil)
-    self.keybindButton:SetAttribute("macrotext", nil)
+    -- Build send calls for each channel
+    local channels = macro.channels or { macro.channel or "Trade" }
+    local sendParts = {}
+    for _, channel in ipairs(channels) do
+        if channel == "Say" then
+            sendParts[#sendParts + 1] = 'SendChatMessage(m,"SAY")'
+        elseif channel == "Print" then
+            sendParts[#sendParts + 1] = "print(m)"
+        else
+            local lookupName = channel
+            if channel == "Service" then lookupName = "Services" end
+            lookupName = lookupName:gsub('"', '')
+            sendParts[#sendParts + 1] = 'local c=GetChannelName("' .. lookupName .. '") if c and c>0 then SendChatMessage(m,"CHANNEL",nil,c) end'
+        end
+    end
+
+    -- The macrotext contains ..varname.. concatenation syntax.
+    -- Wrap literal text parts in quotes, leave variable references as-is.
+    -- e.g. "GOING NOW ..ach1.. | 6/6" → "GOING NOW "..ach1.." | 6/6"
+    local script = localvars
+    if script ~= "" then script = script .. " " end
+    script = script .. "local m=\"" .. macrotext .. "\" "
+    script = script .. table.concat(sendParts, " ")
+
+    self.keybindButton:SetAttribute("type", "macro")
+    self.keybindButton:SetAttribute("macrotext", "/run " .. script)
     self.keybindDisabledReason = nil
 end
 
@@ -1071,46 +1100,9 @@ function Module:OnKeybindPostClick()
         return
     end
 
-    -- Evaluate the message dynamically
-    local msg, err = self:DryRunPreview(macro.localvars, macro.macrotext)
-    if err or not msg or msg == "" then
-        print(IBTools.colorString .. " [Macros] Error generating message: " .. tostring(err))
-        return
-    end
-
-    -- Use C_ChatInfo.SendChatMessage (modern API, 11.2.0+) which may support
-    -- longer messages than the legacy 255-char SendChatMessage.
-    -- Falls back to legacy SendChatMessage if C_ChatInfo is unavailable.
-    local SendMsg = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-
-    -- Send to configured channels
-    local channels = macro.channels or { macro.channel or "Trade" }
-    for i = 1, #channels do
-        local channel = channels[i]
-        local delay = 0.5 * (i - 1)
-
-        local function SendIt()
-            if channel == "Say" then
-                SendMsg(msg, "SAY")
-            elseif channel == "Print" then
-                print(msg)
-            else
-                local lookupName = channel
-                if channel == "Service" then lookupName = "Services" end
-                lookupName = lookupName:gsub('"', '')
-                local chanId = GetChannelName(lookupName)
-                if chanId and chanId > 0 then
-                    SendMsg(msg, "CHANNEL", nil, chanId)
-                end
-            end
-        end
-        
-        if delay > 0 then
-            C_Timer.After(delay, SendIt)
-        else
-            SendIt()
-        end
-    end
+    -- The actual message was already sent by the SecureActionButton's macro engine
+    -- (type="macro", macrotext="/run ..."). We just handle post-send: stats, cooldown, confirmation.
+    local msg = self:GeneratePreviewText(macro.macrotext) or macro.macrotext
 
     -- Daily reset check before incrementing (Story 1.13)
     self:CheckDailyReset()
