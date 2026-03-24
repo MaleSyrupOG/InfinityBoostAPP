@@ -72,23 +72,11 @@ function Module:DrawQuickImportBar()
 
     local window = StdUi:Window(UIParent, 350, 80, "|cff00d4ffIB|r Quick Import")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "quickimport")
     window:SetClampedToScreen(true)
-    window:SetFrameStrata("HIGH")
 
     _G["IBQuickImportWindow"] = window
     tinsert(UISpecialFrames, "IBQuickImportWindow")
-
-    local pos = IBTools.db.char.windowPositions.quickimport
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("TOP", UIParent, "TOP", 0, -100)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.quickimport = { point, relativePoint, xOfs, yOfs }
-    end)
 
     -- EditBox for pasting
     local importBox = StdUi:EditBox(window, 320, 28, "")

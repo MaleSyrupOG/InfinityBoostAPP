@@ -499,36 +499,12 @@ function Module:DrawInviteWindow()
 
     local window = StdUi:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Group Inviter")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "groupinviter")
     window:SetClampedToScreen(true)
 
     -- ESC registration
     _G["IBGroupInviterWindow"] = window
     tinsert(UISpecialFrames, "IBGroupInviterWindow")
-
-    -- Position persistence (migrate legacy 5-element format)
-    local pos = IBTools.db.char.windowPositions.inviter
-    if pos and #pos == 5 then
-        pos = { pos[1], pos[3], pos[4], pos[5], nil, nil }
-        IBTools.db.char.windowPositions.inviter = pos
-    end
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:ClearAllPoints()
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(self)
-        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        local p = IBTools.db.char.windowPositions.inviter
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.inviter = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {

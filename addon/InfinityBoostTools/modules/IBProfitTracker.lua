@@ -120,22 +120,11 @@ function Module:DrawProfitWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 420, 350, "|cff00d4ffInfinityBoost|r Profit Tracker")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "profittracker")
     window:SetClampedToScreen(true)
 
     _G["IBProfitTrackerWindow"] = window
     tinsert(UISpecialFrames, "IBProfitTrackerWindow")
-
-    local pos = IBTools.db.char.windowPositions.profittracker
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.profittracker = { point, relativePoint, xOfs, yOfs }
-    end)
 
     local yOffset = -35
 

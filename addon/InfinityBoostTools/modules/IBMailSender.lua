@@ -427,41 +427,11 @@ function Module:DrawMailWindow()
     local window = StdUi:Window(UIParent, 450, 350, "|cff00d4ffInfinityBoost|r Mail Sender")
     StdUi:MakeDraggable(window)
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "mailsender")
     window:SetClampedToScreen(true)
 
     _G["IBMailSenderWindow"] = window
     tinsert(UISpecialFrames, "IBMailSenderWindow")
-
-    -- Position persistence: migrate legacy mailWindowPosition → windowPositions.mailSender
-    if IBTools.db.char.mailWindowPosition and not IBTools.db.char.windowPositions.mailSender then
-        local old = IBTools.db.char.mailWindowPosition
-        if #old == 5 then
-            IBTools.db.char.windowPositions.mailSender = { old[1], old[3], old[4], old[5], nil, nil }
-        else
-            IBTools.db.char.windowPositions.mailSender = old
-        end
-        IBTools.db.char.mailWindowPosition = nil
-    end
-
-    local pos = IBTools.db.char.windowPositions.mailSender
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:ClearAllPoints()
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(self)
-        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        local p = IBTools.db.char.windowPositions.mailSender
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.mailSender = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {

@@ -102,6 +102,42 @@ function IBTools:GetNextFrameLevel()
     return self.FRAME_LEVEL
 end
 
+--- Hook a window so it promotes to front on every Show and saves position+size on drag.
+--- @param window Frame  The StdUi:Window frame
+--- @param posKey string|nil  Key in db.char.windowPositions (nil = skip position persistence)
+function IBTools:RegisterWindow(window, posKey)
+    -- Promote to top on every show (fixes z-order: first-opened no longer stuck behind later windows)
+    window:HookScript("OnShow", function(frame)
+        frame:SetFrameLevel(IBTools:GetNextFrameLevel())
+    end)
+
+    if not posKey then return end
+
+    -- Restore saved position (and size if available)
+    local pos = self.db.char.windowPositions[posKey]
+    if pos and pos[1] then
+        window:ClearAllPoints()
+        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+        if pos[5] and pos[6] then
+            window:SetSize(pos[5], pos[6])
+        end
+    end
+
+    -- Save position+size on drag stop (preserves any size set by MakeWindowResizable)
+    window:HookScript("OnDragStop", function(frame)
+        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
+        local entry = IBTools.db.char.windowPositions[posKey] or {}
+        entry[1] = point
+        entry[2] = relativePoint
+        entry[3] = xOfs
+        entry[4] = yOfs
+        -- Preserve size if window has been resized
+        entry[5] = entry[5] or math.floor(frame:GetWidth())
+        entry[6] = entry[6] or math.floor(frame:GetHeight())
+        IBTools.db.char.windowPositions[posKey] = entry
+    end)
+end
+
 function IBTools:FormatGoldShort(amount)
     if not amount or amount == 0 then return "0g" end
     local sign = ""
@@ -258,6 +294,7 @@ function IBTools:ShowCopyDialog(title, text, instruction)
         local dialog = StdUi:Window(UIParent, 500, 180, title or "Copy")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(self:GetNextFrameLevel())
+        IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
 
@@ -731,21 +768,10 @@ function IBTools:DrawStatsWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 700, 560, "|cff00d4ffInfinityBoost|r Statistics")
     window:SetFrameLevel(self:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "stats")
     window:SetClampedToScreen(true)
     _G["IBStatsWindow"] = window
     tinsert(UISpecialFrames, "IBStatsWindow")
-
-    local pos = self.db.char.windowPositions.stats
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        self.db.char.windowPositions.stats = { point, relativePoint, xOfs, yOfs }
-    end)
 
     local W = 670
     local yOffset = -35
@@ -1167,22 +1193,10 @@ function IBTools:DrawSettingsPanel()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 400, 640, "|cff00d4ffInfinityBoost|r Settings")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "settings")
     window:SetClampedToScreen(true)
     _G["IBSettingsWindow"] = window
     tinsert(UISpecialFrames, "IBSettingsWindow")
-
-    local pos = self.db.char.windowPositions.settings
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        self.db.char.windowPositions.settings = { point, relativePoint, xOfs, yOfs }
-    end)
 
     local contentWidth = 370
     local yOffset = -35

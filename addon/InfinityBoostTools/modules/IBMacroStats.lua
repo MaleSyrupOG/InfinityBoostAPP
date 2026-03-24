@@ -187,22 +187,11 @@ function Module:DrawStatsWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 500, 400, "|cff00d4ffInfinityBoost|r Macro Performance")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "macrostats")
     window:SetClampedToScreen(true)
 
     _G["IBMacroStatsWindow"] = window
     tinsert(UISpecialFrames, "IBMacroStatsWindow")
-
-    local pos = IBTools.db.char.windowPositions.macrostats
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.macrostats = { point, relativePoint, xOfs, yOfs }
-    end)
 
     -- Column headers
     local headerY = -35

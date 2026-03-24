@@ -85,22 +85,11 @@ function Module:DrawCalcWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 350, 320, "|cff00d4ffInfinityBoost|r Payout Calculator")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "payoutcalc")
     window:SetClampedToScreen(true)
 
     _G["IBPayoutCalcWindow"] = window
     tinsert(UISpecialFrames, "IBPayoutCalcWindow")
-
-    local pos = IBTools.db.char.windowPositions.payoutcalc
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.payoutcalc = { point, relativePoint, xOfs, yOfs }
-    end)
 
     local yOffset = -35
 

@@ -287,22 +287,11 @@ function Module:DrawOrderWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r Live Orders")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "liveorders")
     window:SetClampedToScreen(true)
 
     _G["IBLiveOrdersWindow"] = window
     tinsert(UISpecialFrames, "IBLiveOrdersWindow")
-
-    local pos = IBTools.db.char.windowPositions.liveorders
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.liveorders = { point, relativePoint, xOfs, yOfs }
-    end)
 
     -- Last updated label
     local updateLabel = StdUi:Label(window, "|cff888888Last updated: never|r", 10, nil, 300, 14)

@@ -322,22 +322,11 @@ function Module:DrawQueueWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 450, 400, "|cff00d4ffInfinityBoost|r Order Queue")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "orderqueue")
     window:SetClampedToScreen(true)
 
     _G["IBOrderQueueWindow"] = window
     tinsert(UISpecialFrames, "IBOrderQueueWindow")
-
-    local pos = IBTools.db.char.windowPositions.orderqueue
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.orderqueue = { point, relativePoint, xOfs, yOfs }
-    end)
 
     -- Progress label
     local progressLabel = StdUi:Label(window, "", 12, nil, 300, 14)
@@ -406,6 +395,7 @@ function Module:ShowAddOrderDialog()
         local dialog = StdUi:Window(UIParent, 420, 200, "Add Order to Queue")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
 

@@ -85,36 +85,17 @@ function Module:DrawGoldPanel()
     -- Task 2.1: Create StdUi window (250x100 baseline)
     local window = StdUi:Window(UIParent, 250, COLLAPSED_HEIGHT, "|cff00d4ffInfinityBoost|r Gold Panel")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "goldpanel")
     window:SetClampedToScreen(true)
     window:EnableMouse(true)
     window:SetMovable(true)
     window:RegisterForDrag("LeftButton")
     window:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    window:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint()
-        local p = IBTools.db.char.windowPositions.goldpanel
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.goldpanel = { point, relPoint, x, y, w, h }
-    end)
+    window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
 
     -- Task 2.2: Register for ESC-to-close
     _G["IBGoldPanelWindow"] = window
     tinsert(UISpecialFrames, "IBGoldPanelWindow")
-
-    -- Task 2.3: Load saved position and size
-    local pos = IBTools.db.char.windowPositions.goldpanel
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:ClearAllPoints()
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
 
     -- Resizable with dynamic alt list (skip height save — height is programmatic)
     IBTools:MakeWindowResizable(window, {

@@ -489,32 +489,10 @@ function Module:DrawWhisperWindow()
     local window = StdUi:Window(UIParent, 450, 470, "|cff00d4ffInfinityBoost|r Buyer Whisperer")
     window:SetPoint("CENTER")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "buyerwhisperer")
     StdUi:MakeDraggable(window)
     _G["IBBuyerWhispererWindow"] = window
     tinsert(UISpecialFrames, "IBBuyerWhispererWindow")
-
-    -- Position persistence (migrate legacy named-key dict to array format)
-    local pos = IBTools.db.char.windowPositions and IBTools.db.char.windowPositions.whisper
-    if pos and pos.point then
-        pos = { pos.point, pos.relativePoint, pos.xOfs, pos.yOfs, nil, nil }
-        IBTools.db.char.windowPositions.whisper = pos
-    end
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    end
-    window:HookScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        IBTools.db.char.windowPositions = IBTools.db.char.windowPositions or {}
-        local p = IBTools.db.char.windowPositions.whisper
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.whisper = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {

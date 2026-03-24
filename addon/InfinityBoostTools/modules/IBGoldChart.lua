@@ -79,22 +79,11 @@ function Module:DrawChartWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 650, 420, "|cff00d4ffInfinityBoost|r Gold Chart")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "goldchart")
     window:SetClampedToScreen(true)
 
     _G["IBGoldChartWindow"] = window
     tinsert(UISpecialFrames, "IBGoldChartWindow")
-
-    local pos = IBTools.db.char.windowPositions.goldchart
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        IBTools.db.char.windowPositions.goldchart = { point, relativePoint, xOfs, yOfs }
-    end)
 
     local yOffset = -30
 

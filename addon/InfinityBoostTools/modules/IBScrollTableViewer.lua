@@ -170,34 +170,10 @@ function IBTools:CreateScrollTableViewer(module, config)
     -- Window (700x450)
     local window = StdUi:Window(UIParent, 700, 450, "|cff00d4ffInfinityBoost|r " .. config.title)
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, config.positionKey)
     window:SetClampedToScreen(true)
     _G[config.globalName] = window
     tinsert(UISpecialFrames, config.globalName)
-
-    -- Position persistence (6-element format: point, relativePoint, xOfs, yOfs, width, height)
-    -- Handles legacy 5-element format: {point, "UIParent", relativePoint, xOfs, yOfs}
-    local pos = IBTools.db.char.windowPositions[config.positionKey]
-    if pos and #pos == 5 then
-        pos = { pos[1], pos[3], pos[4], pos[5], nil, nil }
-        IBTools.db.char.windowPositions[config.positionKey] = pos
-    end
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(frame)
-        local point, _, relativePoint, xOfs, yOfs = frame:GetPoint()
-        local p = IBTools.db.char.windowPositions[config.positionKey]
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions[config.positionKey] = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable window with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {

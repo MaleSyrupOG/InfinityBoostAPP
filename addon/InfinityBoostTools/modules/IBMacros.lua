@@ -1413,6 +1413,7 @@ function Module:DrawTemplateWindow()
     local window = StdUi:Window(UIParent, 600, 400, "Macro Templates")
     window:SetFrameStrata("DIALOG")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, nil)
     window:SetClampedToScreen(true)
     window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     
@@ -1695,42 +1696,12 @@ function Module:DrawMacroWindow()
     local StdUi = LibStub("StdUi")
     local window = StdUi:Window(UIParent, 910, 550, "|cff00d4ffInfinityBoost Macros|r")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "macros")
     window:SetClampedToScreen(true)
 
     -- Register global reference for ESC-close (UISpecialFrames uses _G lookup)
     _G["IBMacrosMainWindow"] = window
     tinsert(UISpecialFrames, "IBMacrosMainWindow")
-
-    -- Position persistence: migrate legacy macroWindowPosition → windowPositions.macros
-    if IBTools.db.char.macroWindowPosition and not IBTools.db.char.windowPositions.macros then
-        local old = IBTools.db.char.macroWindowPosition
-        if #old == 5 then
-            IBTools.db.char.windowPositions.macros = { old[1], old[3], old[4], old[5], nil, nil }
-        else
-            IBTools.db.char.windowPositions.macros = old
-        end
-        IBTools.db.char.macroWindowPosition = nil
-    end
-
-    local pos = IBTools.db.char.windowPositions.macros
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:ClearAllPoints()
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(self)
-        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        local p = IBTools.db.char.windowPositions.macros
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.macros = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable with ScrollTable row recalculation
     IBTools:MakeWindowResizable(window, {
@@ -2023,42 +1994,12 @@ function Module:DrawMacroEditor()
     local window = StdUi:Window(UIParent, 450, 520, "Add Macro")
     window:SetFrameStrata("DIALOG")
     window:SetFrameLevel(IBTools:GetNextFrameLevel())
+    IBTools:RegisterWindow(window, "macroeditor")
     window:SetClampedToScreen(true)
 
     -- Register for ESC-close
     _G["IBMacrosEditorWindow"] = window
     tinsert(UISpecialFrames, "IBMacrosEditorWindow")
-
-    -- Position persistence: migrate legacy editMacroPosition → windowPositions.macroEditor
-    if IBTools.db.char.editMacroPosition and not IBTools.db.char.windowPositions.macroEditor then
-        local old = IBTools.db.char.editMacroPosition
-        if #old == 5 then
-            IBTools.db.char.windowPositions.macroEditor = { old[1], old[3], old[4], old[5], nil, nil }
-        else
-            IBTools.db.char.windowPositions.macroEditor = old
-        end
-        IBTools.db.char.editMacroPosition = nil
-    end
-
-    local pos = IBTools.db.char.windowPositions.macroEditor
-    if pos and pos[1] then
-        window:ClearAllPoints()
-        window:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-        if pos[5] and pos[6] then
-            window:SetSize(pos[5], pos[6])
-        end
-    else
-        window:ClearAllPoints()
-        window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-
-    window:HookScript("OnDragStop", function(self)
-        local point, _, relativePoint, xOfs, yOfs = self:GetPoint()
-        local p = IBTools.db.char.windowPositions.macroEditor
-        local w = p and p[5] or nil
-        local h = p and p[6] or nil
-        IBTools.db.char.windowPositions.macroEditor = { point, relativePoint, xOfs, yOfs, w, h }
-    end)
 
     -- Resizable (no ScrollTable — width helps see more horizontal text)
     IBTools:MakeWindowResizable(window, {
@@ -2482,6 +2423,8 @@ function Module:ShowParamInputDialog(entry)
     if not self.paramDialog then
         local dialog = StdUi:Window(UIParent, 280, 120, "Enter ID")
         dialog:SetFrameStrata("TOOLTIP")
+        dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
 
@@ -2923,6 +2866,7 @@ function Module:ShowSyncSettings()
         local popup = StdUi:Window(UIParent, 280, 200, "Sync Settings")
         popup:SetFrameStrata("DIALOG")
         popup:SetFrameLevel(IBTools:GetNextFrameLevel())
+        IBTools:RegisterWindow(popup, nil)
         popup:SetClampedToScreen(true)
         popup:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
 
@@ -3235,6 +3179,7 @@ function Module:ShowExportDialog(title, exportString)
         local dialog = StdUi:Window(UIParent, 420, 220, "Export")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
 
@@ -3285,6 +3230,7 @@ function Module:ShowImportDialog(title)
         local dialog = StdUi:Window(UIParent, 420, 280, title or "Import")
         dialog:SetFrameStrata("DIALOG")
         dialog:SetFrameLevel(IBTools:GetNextFrameLevel())
+        IBTools:RegisterWindow(dialog, nil)
         dialog:SetClampedToScreen(true)
         dialog:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
 
