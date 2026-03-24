@@ -1998,6 +1998,8 @@ end
 --- Opens the macro editor for creating or editing a macro.
 --- If macroId is nil, opens in "Add" mode; otherwise "Edit" mode.
 function Module:OpenMacroEditor(macroId)
+    print("|cff00d4ff[IBMacros]|r OpenMacroEditor called, id:", macroId)
+
     -- Hide existing editor if shown (prevents stale state)
     if self.editorWindow and self.editorWindow:IsShown() then
         self.editorWindow:Hide()
@@ -2005,12 +2007,29 @@ function Module:OpenMacroEditor(macroId)
 
     -- Lazy-create the editor window
     if not self.editorWindow then
-        self:DrawMacroEditor()
+        print("|cff00d4ff[IBMacros]|r Creating editor window...")
+        local ok, err = pcall(function() self:DrawMacroEditor() end)
+        if not ok then
+            print("|cffff3333[IBMacros] DrawMacroEditor ERROR:|r", err)
+            return
+        end
+        print("|cff00d4ff[IBMacros]|r Editor window created:", self.editorWindow and "OK" or "NIL")
+    end
+
+    if not self.editorWindow then
+        print("|cffff3333[IBMacros] Editor window is nil after creation!|r")
+        return
     end
 
     -- Populate fields and show
-    self:PopulateEditorFields(macroId)
+    local ok2, err2 = pcall(function() self:PopulateEditorFields(macroId) end)
+    if not ok2 then
+        print("|cffff3333[IBMacros] PopulateEditorFields ERROR:|r", err2)
+        return
+    end
+
     self.editorWindow:Show()
+    print("|cff00d4ff[IBMacros]|r Editor shown, visible:", self.editorWindow:IsShown())
 end
 
 --- Builds the editor window UI. Called once, reused by OpenMacroEditor.
