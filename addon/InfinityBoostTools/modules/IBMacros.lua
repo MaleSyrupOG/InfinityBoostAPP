@@ -1076,6 +1076,33 @@ function Module:OnKeybindPostClick()
         return
     end
 
+    -- SendChatMessage from addon Lua cannot send hyperlink escape codes —
+    -- the server rejects them as invalid. Strip escape codes, keeping only
+    -- the visible display text (e.g. |cffffff00|H...|h[Achievement Name]|h|r → [Achievement Name])
+    local cleanMsg = msg:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|r", "")
+
+    -- Split at word boundaries if over 255 chars
+    local parts = {}
+    if #cleanMsg <= CHAT_MSG_MAX then
+        parts[1] = cleanMsg
+    else
+        local remaining = cleanMsg
+        while #remaining > 0 do
+            if #remaining <= CHAT_MSG_MAX then
+                parts[#parts + 1] = remaining
+                break
+            end
+            local splitAt = CHAT_MSG_MAX
+            -- Find last space within the limit for a clean break
+            local spacePos = remaining:sub(1, splitAt):match(".*() ")
+            if spacePos and spacePos > 100 then
+                splitAt = spacePos
+            end
+            parts[#parts + 1] = remaining:sub(1, splitAt)
+            remaining = remaining:sub(splitAt + 1)
+        end
+    end
+
     -- Send to configured channels
     local channels = macro.channels or { macro.channel or "Trade" }
     for i = 1, #channels do
@@ -1083,39 +1110,6 @@ function Module:OnKeybindPostClick()
         local delay = 0.5 * (i - 1)
 
         local function SendIt()
-            -- Split message at hyperlink-safe boundaries if over 255 chars.
-            -- Hyperlinks are |c...|H...|h[text]|h|r — never split inside these.
-            local parts = {}
-            if #msg <= CHAT_MSG_MAX then
-                parts[1] = msg
-            else
-                local remaining = msg
-                while #remaining > 0 do
-                    if #remaining <= CHAT_MSG_MAX then
-                        parts[#parts + 1] = remaining
-                        break
-                    end
-                    -- Find a safe split point: scan backwards from 255 to find a
-                    -- position that's NOT inside a hyperlink (between |H and |h|r)
-                    local splitAt = CHAT_MSG_MAX
-                    local inLink = false
-                    local safePos = nil
-                    for pos = 1, splitAt do
-                        local c2 = remaining:sub(pos, pos + 1)
-                        if c2 == "|H" then inLink = true end
-                        if c2 == "|r" then inLink = false end
-                        if not inLink and remaining:sub(pos, pos) == " " then
-                            safePos = pos
-                        end
-                    end
-                    if safePos and safePos > 50 then
-                        splitAt = safePos
-                    end
-                    parts[#parts + 1] = remaining:sub(1, splitAt)
-                    remaining = remaining:sub(splitAt + 1)
-                end
-            end
-
             for _, part in ipairs(parts) do
                 if channel == "Say" then
                     SendChatMessage(part, "SAY")
