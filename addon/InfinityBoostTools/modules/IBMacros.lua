@@ -4,6 +4,13 @@ local IBTools = LibStub("AceAddon-3.0"):GetAddon("InfinityBoostTools")
 local Module = IBTools:NewModule("IBMacros", "AceEvent-3.0", "AceHook-3.0", "AceConsole-3.0", "AceTimer-3.0")
 
 ------------------------------------------------------------------------
+-- Constants
+------------------------------------------------------------------------
+
+-- WoW chat message limit (increased from 255 to 4096 in Dragonflight 10.0)
+local CHAT_MSG_MAX = 4096
+
+------------------------------------------------------------------------
 -- Macro Entry Schema Defaults (PRD Section 2.3)
 ------------------------------------------------------------------------
 
@@ -832,9 +839,9 @@ function Module:ClassifyCharCount(count)
     if not count or count <= 0 then
         return "green"
     end
-    if count < 200 then
+    if count < 3500 then
         return "green"
-    elseif count <= 250 then
+    elseif count <= CHAT_MSG_MAX then
         return "yellow"
     else
         return "red"
@@ -1035,10 +1042,10 @@ function Module:SyncKeybindButton()
     end
 
     -- Message must fit in WoW chat limit
-    if macro.charactercount > 255 then
+    if macro.charactercount > CHAT_MSG_MAX then
         -- Macro too long → disable
         self.keybindButton:SetAttribute("type", nil)
-        self.keybindDisabledReason = "Message exceeds 255 characters (" .. macro.charactercount .. ")"
+        self.keybindDisabledReason = "Message exceeds " .. CHAT_MSG_MAX .. " characters (" .. macro.charactercount .. ")"
         return
     end
 
@@ -1077,8 +1084,8 @@ function Module:OnKeybindPostClick()
     end
 
     -- Ensure it fits within WoW limits
-    if #msg > 255 then
-        msg = msg:sub(1, 255)
+    if #msg > CHAT_MSG_MAX then
+        msg = msg:sub(1, CHAT_MSG_MAX)
     end
 
     -- Send to configured channels
@@ -1642,7 +1649,7 @@ local function GetStatusIcon(macro, module)
     if not macro.enabled then
         return "|cff808080\226\151\143|r" -- gray circle (disabled)
     end
-    if macro.syntaxError or macro.charactercount > 255 then
+    if macro.syntaxError or macro.charactercount > CHAT_MSG_MAX then
         return "|cffff3333\226\156\151|r" -- red X (error)
     end
     if module:IsOnCooldown(macro.id) then
