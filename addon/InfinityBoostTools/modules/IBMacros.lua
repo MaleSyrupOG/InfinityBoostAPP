@@ -1061,7 +1061,12 @@ function Module:SyncKeybindButton()
     if not clicky then
         clicky = CreateFrame("Button", clickyName, UIParent, "SecureActionButtonTemplate")
         clicky:SetAttribute("type", "macro")
-        clicky:Hide()
+        -- Must stay shown for /click to dispatch — invisible via size/position
+        clicky:SetSize(1, 1)
+        clicky:SetPoint("CENTER", UIParent, "CENTER", -10000, -10000)
+        clicky:SetAlpha(0)
+        clicky:RegisterForClicks("AnyDown", "AnyUp")
+        clicky:Show()
     end
 
     -- Set the full script on the Clicky (no 255 limit on SetAttribute)
