@@ -1056,24 +1056,38 @@ function Module:SyncKeybindButton()
     local channels = macro.channels or { macro.channel or "Trade" }
 
     -- Split the macrotext into expression tokens at ..varname.. boundaries.
-    -- Each token is either a string literal or a variable reference.
+    -- Each token is either a quoted string literal or a variable reference.
+    -- Long string literals are further split into chunks that fit in a /run line.
+    local MAX_STR_TOKEN = 200  -- max chars per string token (leaves room for _M=_M.. prefix)
     local tokens = {}
+
+    local function addStringToken(str)
+        if str == "" then return end
+        local escaped = str:gsub("\\", "\\\\"):gsub('"', '\\"')
+        -- Split long strings into chunks at word boundaries
+        while #escaped > MAX_STR_TOKEN do
+            local splitAt = MAX_STR_TOKEN
+            local spacePos = escaped:sub(1, splitAt):match(".*() ")
+            if spacePos and spacePos > MAX_STR_TOKEN * 0.3 then
+                splitAt = spacePos
+            end
+            tokens[#tokens + 1] = '"' .. escaped:sub(1, splitAt) .. '"'
+            escaped = escaped:sub(splitAt + 1)
+        end
+        if #escaped > 0 then
+            tokens[#tokens + 1] = '"' .. escaped .. '"'
+        end
+    end
+
     local rest = macrotext
     while rest ~= "" do
         local pre, varName, post = rest:match("^(.-)%.%.(%w+)%.%.(.*)")
         if pre then
-            if pre ~= "" then
-                -- Escape the literal for Lua string embedding
-                local escaped = pre:gsub("\\", "\\\\"):gsub('"', '\\"')
-                tokens[#tokens + 1] = '"' .. escaped .. '"'
-            end
+            addStringToken(pre)
             tokens[#tokens + 1] = varName
             rest = post
         else
-            if rest ~= "" then
-                local escaped = rest:gsub("\\", "\\\\"):gsub('"', '\\"')
-                tokens[#tokens + 1] = '"' .. escaped .. '"'
-            end
+            addStringToken(rest)
             break
         end
     end
