@@ -1042,57 +1042,93 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Build macrotext for SecureActionButtonTemplate (up to 1023 chars).
-    -- Uses /run to evaluate localvars and build the message, then sends
-    -- via SendChatMessage within the secure macro context.
-    -- This bypasses the Lua API 255-char SendChatMessage limit because
-    -- the macro engine processes /run commands with a 1023-char line limit.
+    -- Build macrotext using multiple /run lines (each max 255 chars).
+    -- The macrotext attribute supports unlimited total length and multiple
+    -- newline-separated lines. Each /run line is parsed independently with
+    -- a 255-char limit. Global variables persist across lines.
+    --
+    -- Strategy:
+    --   Line 1: /run [localvars] _M=[start of message expression]
+    --   Line N: /run _M=_M..[continuation of message expression]
+    --   Final:  /run local m=_M _M=nil [send calls]
     local localvars = (macro.localvars or ""):gsub("\n", " ")
     local macrotext = macro.macrotext or ""
     local channels = macro.channels or { macro.channel or "Trade" }
 
-    -- Build the message expression using InterpolateMacroText (same as CompileMacro)
-    local msgExpr
-    if macrotext == "" then
-        msgExpr = '""'
-    else
-        local escaped = self:InterpolateMacroText(macrotext)
-        msgExpr = '"' .. escaped .. '"'
-    end
-
-    -- Build send calls for each channel
-    local sendParts = {}
-    for i, channel in ipairs(channels) do
-        local sendLine = self:BuildSendLine(channel)
-        if i == 1 then
-            sendParts[#sendParts + 1] = sendLine
+    -- Split the macrotext into expression tokens at ..varname.. boundaries.
+    -- Each token is either a string literal or a variable reference.
+    local tokens = {}
+    local rest = macrotext
+    while rest ~= "" do
+        local pre, varName, post = rest:match("^(.-)%.%.(%w+)%.%.(.*)")
+        if pre then
+            if pre ~= "" then
+                -- Escape the literal for Lua string embedding
+                local escaped = pre:gsub("\\", "\\\\"):gsub('"', '\\"')
+                tokens[#tokens + 1] = '"' .. escaped .. '"'
+            end
+            tokens[#tokens + 1] = varName
+            rest = post
         else
-            -- Stagger subsequent channels by 0.5s
-            local delay = 0.5 * (i - 1)
-            sendParts[#sendParts + 1] = "C_Timer.After(" .. delay .. ",function() " .. sendLine .. " end)"
+            if rest ~= "" then
+                local escaped = rest:gsub("\\", "\\\\"):gsub('"', '\\"')
+                tokens[#tokens + 1] = '"' .. escaped .. '"'
+            end
+            break
         end
     end
-
-    -- Assemble the full /run script as a single line
-    local scriptParts = {}
-    if localvars ~= "" then
-        scriptParts[#scriptParts + 1] = localvars
+    if #tokens == 0 then
+        tokens[1] = '""'
     end
-    scriptParts[#scriptParts + 1] = "local m=" .. msgExpr
-    scriptParts[#scriptParts + 1] = table.concat(sendParts, " ")
-    local fullScript = "/run " .. table.concat(scriptParts, " ")
 
-    -- Log length for debugging (remove after confirming it works)
-    print(IBTools.colorString .. " [Macros] macrotext length: " .. #fullScript .. " (max 1023)")
+    -- Build /run lines, splitting ONLY between tokens (never mid-string)
+    local MAX_RUN = 249  -- 255 minus "/run " (5 chars) minus 1 safety
+    local lines = {}
 
-    if #fullScript > 1023 then
-        self.keybindButton:SetAttribute("type", nil)
-        self.keybindDisabledReason = "Macro script exceeds 1023 chars (" .. #fullScript .. ")"
-        return
+    -- First line: localvars + start of message expression
+    local cur = localvars
+    if cur ~= "" then cur = cur .. " " end
+    cur = cur .. "_M=" .. tokens[1]
+
+    for i = 2, #tokens do
+        local append = ".." .. tokens[i]
+        if #cur + #append > MAX_RUN then
+            -- Flush current line
+            lines[#lines + 1] = "/run " .. cur
+            cur = "_M=_M" .. append
+        else
+            cur = cur .. append
+        end
+    end
+    lines[#lines + 1] = "/run " .. cur
+
+    -- Final line: assign to local, clean up global, send
+    local sendScript = self:GetMultiChannelScript(channels)
+    -- Replace "m" references with "_M" in send calls
+    -- (BuildSendLine uses SendChatMessage(m,...) — we need SendChatMessage(_M,...))
+    -- Actually, assign _M to local m first for compatibility
+    local finalLine = "local m=_M _M=nil " .. sendScript
+    if #finalLine > MAX_RUN then
+        -- If send script is too long, split: assign+cleanup on one line, send on next
+        lines[#lines + 1] = "/run local m=_M _M=nil"
+        -- But m is local to that /run line — use global instead
+        -- Rewrite: keep _M global, send, then clean up
+        lines[#lines] = "/run " .. sendScript:gsub("%(m,", "(_M,"):gsub("print%(m%)", "print(_M)")
+        lines[#lines + 1] = "/run _M=nil"
+    else
+        lines[#lines + 1] = "/run " .. finalLine
+    end
+
+    local fullMacrotext = table.concat(lines, "\n")
+
+    -- Debug logging
+    print(IBTools.colorString .. " [Macros] lines: " .. #lines .. ", total: " .. #fullMacrotext .. " chars")
+    for idx, line in ipairs(lines) do
+        print(IBTools.colorString .. "   line " .. idx .. " (" .. #line .. "): " .. line:sub(1, 80) .. (#line > 80 and "..." or ""))
     end
 
     self.keybindButton:SetAttribute("type", "macro")
-    self.keybindButton:SetAttribute("macrotext", fullScript)
+    self.keybindButton:SetAttribute("macrotext", fullMacrotext)
     self.keybindDisabledReason = nil
 end
 
