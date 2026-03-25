@@ -1042,108 +1042,39 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Build macrotext using multiple /run lines (each max 255 chars).
-    -- The macrotext attribute supports unlimited total length and multiple
-    -- newline-separated lines. Each /run line is parsed independently with
-    -- a 255-char limit. Global variables persist across lines.
+    -- Mega Macro approach: use a separate "Clicky" SecureActionButton that holds
+    -- the full /run script as macrotext (up to 1023 chars). The keybind button
+    -- uses /click to dispatch to the Clicky. This bypasses the 255-char-per-line
+    -- limit that applies when the macro parser processes macrotext directly.
     --
-    -- Strategy:
-    --   Line 1: /run [localvars] _M=[start of message expression]
-    --   Line N: /run _M=_M..[continuation of message expression]
-    --   Final:  /run local m=_M _M=nil [send calls]
-    local localvars = (macro.localvars or ""):gsub("\n", " ")
-    local macrotext = macro.macrotext or ""
+    -- Flow: keybind press → keybind button macrotext="/click IBMacroClicky"
+    --       → Clicky button macrotext="/run [full script]" → executed via RunMacroText
+
+    -- Compile the full /run script using the existing CompileMacro function
     local channels = macro.channels or { macro.channel or "Trade" }
+    local compiled = self:CompileMacro(macro.localvars, macro.macrotext, channels)
+    local fullScript = "/run " .. compiled
 
-    -- Split the macrotext into expression tokens at ..varname.. boundaries.
-    -- Each token is either a quoted string literal or a variable reference.
-    -- Long string literals are further split into chunks that fit in a /run line.
-    local MAX_STR_TOKEN = 200  -- max chars per string token (leaves room for _M=_M.. prefix)
-    local tokens = {}
-
-    local function addStringToken(str)
-        if str == "" then return end
-        local escaped = str:gsub("\\", "\\\\"):gsub('"', '\\"')
-        -- Split long strings into chunks at word boundaries
-        while #escaped > MAX_STR_TOKEN do
-            local splitAt = MAX_STR_TOKEN
-            local spacePos = escaped:sub(1, splitAt):match(".*() ")
-            if spacePos and spacePos > MAX_STR_TOKEN * 0.3 then
-                splitAt = spacePos
-            end
-            tokens[#tokens + 1] = '"' .. escaped:sub(1, splitAt) .. '"'
-            escaped = escaped:sub(splitAt + 1)
-        end
-        if #escaped > 0 then
-            tokens[#tokens + 1] = '"' .. escaped .. '"'
-        end
+    -- Get or create the Clicky frame (reused across syncs)
+    local clickyName = "IBMacroClicky"
+    local clicky = _G[clickyName]
+    if not clicky then
+        clicky = CreateFrame("Button", clickyName, UIParent, "SecureActionButtonTemplate")
+        clicky:SetAttribute("type", "macro")
+        clicky:Hide()
     end
 
-    local rest = macrotext
-    while rest ~= "" do
-        local pre, varName, post = rest:match("^(.-)%.%.(%w+)%.%.(.*)")
-        if pre then
-            addStringToken(pre)
-            tokens[#tokens + 1] = varName
-            rest = post
-        else
-            addStringToken(rest)
-            break
-        end
-    end
-    if #tokens == 0 then
-        tokens[1] = '""'
-    end
+    -- Set the full script on the Clicky (no 255 limit on SetAttribute)
+    clicky:SetAttribute("macrotext", fullScript)
 
-    -- Build /run lines, splitting ONLY between tokens (never mid-string)
-    local MAX_RUN = 249  -- 255 minus "/run " (5 chars) minus 1 safety
-    local lines = {}
-
-    -- First line: localvars + start of message expression
-    local cur = localvars
-    if cur ~= "" then cur = cur .. " " end
-    cur = cur .. "_M=" .. tokens[1]
-
-    for i = 2, #tokens do
-        local append = ".." .. tokens[i]
-        if #cur + #append > MAX_RUN then
-            -- Flush current line
-            lines[#lines + 1] = "/run " .. cur
-            cur = "_M=_M" .. append
-        else
-            cur = cur .. append
-        end
-    end
-    lines[#lines + 1] = "/run " .. cur
-
-    -- Final line: assign to local, clean up global, send
-    local sendScript = self:GetMultiChannelScript(channels)
-    -- Replace "m" references with "_M" in send calls
-    -- (BuildSendLine uses SendChatMessage(m,...) — we need SendChatMessage(_M,...))
-    -- Actually, assign _M to local m first for compatibility
-    local finalLine = "local m=_M _M=nil " .. sendScript
-    if #finalLine > MAX_RUN then
-        -- If send script is too long, split: assign+cleanup on one line, send on next
-        lines[#lines + 1] = "/run local m=_M _M=nil"
-        -- But m is local to that /run line — use global instead
-        -- Rewrite: keep _M global, send, then clean up
-        lines[#lines] = "/run " .. sendScript:gsub("%(m,", "(_M,"):gsub("print%(m%)", "print(_M)")
-        lines[#lines + 1] = "/run _M=nil"
-    else
-        lines[#lines + 1] = "/run " .. finalLine
-    end
-
-    local fullMacrotext = table.concat(lines, "\n")
-
-    -- Debug logging
-    print(IBTools.colorString .. " [Macros] lines: " .. #lines .. ", total: " .. #fullMacrotext .. " chars")
-    for idx, line in ipairs(lines) do
-        print(IBTools.colorString .. "   line " .. idx .. " (" .. #line .. "): " .. line:sub(1, 80) .. (#line > 80 and "..." or ""))
-    end
-
+    -- Keybind button dispatches to the Clicky via /click
+    local keyDownOrUp = GetCVar("ActionButtonUseKeyDown") == "1" and " LeftButton 1" or ""
     self.keybindButton:SetAttribute("type", "macro")
-    self.keybindButton:SetAttribute("macrotext", fullMacrotext)
+    self.keybindButton:SetAttribute("macrotext", "/click " .. clickyName .. keyDownOrUp)
     self.keybindDisabledReason = nil
+
+    -- Debug logging (remove after confirming)
+    print(IBTools.colorString .. " [Macros] script length: " .. #fullScript .. " chars")
 end
 
 --- Called after the keybind button is clicked. Prints confirmation, updates stats,
