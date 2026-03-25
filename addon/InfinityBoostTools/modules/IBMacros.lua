@@ -1058,9 +1058,21 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Strip hyperlink escape codes, keeping visible text
-    -- |cffffff00|Hachievement:61368:...|h[Heroic: The Voidspire]|h|r → [Heroic: The Voidspire]
-    local cleanMsg = msg:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|r", "")
+    -- Strip ALL pipe escape codes — WoW rejects any | followed by a letter/digit
+    -- in chat messages from addon code. This handles hyperlinks, colors, and any
+    -- stray | characters in the user's message text.
+    -- |cffffff00|Hachievement:...|h[Name]|h|r → [Name]
+    -- Also: "text|0-80" → "text0-80" (stray pipes)
+    local cleanMsg = msg
+    -- Remove color codes: |cXXXXXXXX
+    cleanMsg = cleanMsg:gsub("|c%x%x%x%x%x%x%x%x", "")
+    -- Remove hyperlink payloads: |H...|h (greedy within single link)
+    cleanMsg = cleanMsg:gsub("|H.-|h", "")
+    -- Remove remaining |h and |r
+    cleanMsg = cleanMsg:gsub("|h", "")
+    cleanMsg = cleanMsg:gsub("|r", "")
+    -- Remove any remaining pipe followed by letter/digit (WoW treats these as escape codes)
+    cleanMsg = cleanMsg:gsub("|", "")
 
     -- Split message into 255-char parts at word boundaries
     local msgParts = {}
