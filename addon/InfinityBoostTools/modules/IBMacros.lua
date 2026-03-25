@@ -1042,10 +1042,12 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Use the keybind button directly with native chat commands as macrotext.
-    -- No /click indirection, no /run — just /s or /2 with the resolved message.
-    -- Native chat commands support hyperlinks and up to 1023 chars per line.
-    -- The message is evaluated at sync time (macro selection), not at click time.
+    -- Use the keybind button with native chat commands (/s, /2 etc).
+    -- Message is evaluated at sync time to resolve achievement links, then
+    -- hyperlink escape codes are stripped (WoW rejects them from any addon/macro
+    -- path for chat messages). Achievement names remain as plain [bracketed text].
+    -- If over 255 chars, the message is split across multiple /s or /2 lines
+    -- at word boundaries — each sends as a separate chat message.
     local channels = macro.channels or { macro.channel or "Trade" }
 
     -- Evaluate localvars + macrotext to build the resolved message
@@ -1056,30 +1058,62 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Build native chat command lines for each channel
+    -- Strip hyperlink escape codes, keeping visible text
+    -- |cffffff00|Hachievement:61368:...|h[Heroic: The Voidspire]|h|r → [Heroic: The Voidspire]
+    local cleanMsg = msg:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|r", "")
+
+    -- Split message into 255-char parts at word boundaries
+    local msgParts = {}
+    if #cleanMsg <= CHAT_MSG_MAX then
+        msgParts[1] = cleanMsg
+    else
+        local remaining = cleanMsg
+        while #remaining > 0 do
+            if #remaining <= CHAT_MSG_MAX then
+                msgParts[#msgParts + 1] = remaining
+                break
+            end
+            local splitAt = CHAT_MSG_MAX
+            local spacePos = remaining:sub(1, splitAt):match(".*() ")
+            if spacePos and spacePos > 100 then
+                splitAt = spacePos
+            end
+            msgParts[#msgParts + 1] = remaining:sub(1, splitAt)
+            remaining = remaining:sub(splitAt + 1)
+        end
+    end
+
+    -- Build native chat command lines: for each channel, add all message parts
     local macroLines = {}
     for _, channel in ipairs(channels) do
+        local prefix
         if channel == "Say" then
-            macroLines[#macroLines + 1] = "/s " .. msg
+            prefix = "/s "
         elseif channel == "Yell" then
-            macroLines[#macroLines + 1] = "/y " .. msg
+            prefix = "/y "
         elseif channel == "Party" then
-            macroLines[#macroLines + 1] = "/p " .. msg
+            prefix = "/p "
         elseif channel == "Raid" then
-            macroLines[#macroLines + 1] = "/rw " .. msg
+            prefix = "/rw "
         elseif channel == "Guild" then
-            macroLines[#macroLines + 1] = "/g " .. msg
+            prefix = "/g "
         elseif channel == "Print" then
-            -- Print can't use /run for long messages; use /echo if available
-            macroLines[#macroLines + 1] = "/run print(\"Macro sent\")"
+            prefix = nil  -- handled separately
         else
-            -- Numbered channel: Trade, Services, General etc.
             local lookupName = channel
             if channel == "Service" then lookupName = "Services" end
             local chanId = GetChannelName(lookupName)
             if chanId and chanId > 0 then
-                macroLines[#macroLines + 1] = "/" .. chanId .. " " .. msg
+                prefix = "/" .. chanId .. " "
             end
+        end
+
+        if prefix then
+            for _, part in ipairs(msgParts) do
+                macroLines[#macroLines + 1] = prefix .. part
+            end
+        elseif channel == "Print" then
+            macroLines[#macroLines + 1] = '/run print("' .. cleanMsg:sub(1, 200):gsub('"', '\\"') .. '")'
         end
     end
 
@@ -1088,9 +1122,6 @@ function Module:SyncKeybindButton()
     self.keybindButton:SetAttribute("type", "macro")
     self.keybindButton:SetAttribute("macrotext", fullMacrotext)
     self.keybindDisabledReason = nil
-
-    -- Debug logging
-    print(IBTools.colorString .. " [Macros] msg length: " .. #msg .. ", macrotext: " .. #fullMacrotext .. " chars")
 end
 
 --- Called after the keybind button is clicked. Prints confirmation, updates stats,
@@ -1824,7 +1855,6 @@ function Module:DrawMacroWindow()
     local addBtn = StdUi:Button(window, 100, btnHeight, "Add Macro")
     addBtn:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 10, 45)
     addBtn:SetScript("OnClick", function()
-        print("|cff00d4ff[IBMacros]|r Add clicked")
         self:OpenMacroEditor(nil)
     end)
     addBtn:SetFrameLevel(window:GetFrameLevel() + 10)
@@ -1832,7 +1862,6 @@ function Module:DrawMacroWindow()
     local editBtn = StdUi:Button(window, 100, btnHeight, "Edit Macro")
     editBtn:SetPoint("LEFT", addBtn, "RIGHT", btnSpacing, 0)
     editBtn:SetScript("OnClick", function()
-        print("|cff00d4ff[IBMacros]|r Edit clicked, selected:", self.selectedMacroId)
         if self.selectedMacroId then
             self:OpenMacroEditor(self.selectedMacroId)
         end
@@ -1999,8 +2028,6 @@ end
 --- Opens the macro editor for creating or editing a macro.
 --- If macroId is nil, opens in "Add" mode; otherwise "Edit" mode.
 function Module:OpenMacroEditor(macroId)
-    print("|cff00d4ff[IBMacros]|r OpenMacroEditor called, id:", macroId)
-
     -- Hide existing editor if shown (prevents stale state)
     if self.editorWindow and self.editorWindow:IsShown() then
         self.editorWindow:Hide()
@@ -2008,35 +2035,12 @@ function Module:OpenMacroEditor(macroId)
 
     -- Lazy-create the editor window
     if not self.editorWindow then
-        print("|cff00d4ff[IBMacros]|r Creating editor window...")
-        local ok, err = pcall(function() self:DrawMacroEditor() end)
-        if not ok then
-            print("|cffff3333[IBMacros] DrawMacroEditor ERROR:|r", err)
-            return
-        end
-        print("|cff00d4ff[IBMacros]|r Editor window created:", self.editorWindow and "OK" or "NIL")
-    end
-
-    if not self.editorWindow then
-        print("|cffff3333[IBMacros] Editor window is nil after creation!|r")
-        return
+        self:DrawMacroEditor()
     end
 
     -- Populate fields and show
-    local ok2, err2 = pcall(function() self:PopulateEditorFields(macroId) end)
-    if not ok2 then
-        print("|cffff3333[IBMacros] PopulateEditorFields ERROR:|r", err2)
-        return
-    end
-
+    self:PopulateEditorFields(macroId)
     self.editorWindow:Show()
-    local w, h = self.editorWindow:GetSize()
-    local p, _, rp, x, y = self.editorWindow:GetPoint()
-    print("|cff00d4ff[IBMacros]|r Editor shown, visible:", self.editorWindow:IsShown(),
-        "size:", math.floor(w).."x"..math.floor(h),
-        "pos:", p, rp, math.floor(x or 0), math.floor(y or 0),
-        "strata:", self.editorWindow:GetFrameStrata(),
-        "level:", self.editorWindow:GetFrameLevel())
 end
 
 --- Builds the editor window UI. Called once, reused by OpenMacroEditor.
