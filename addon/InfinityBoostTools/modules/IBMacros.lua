@@ -1042,9 +1042,57 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Valid macro — let OnKeybindPostClick handle sending via Lua
-    self.keybindButton:SetAttribute("type", nil)
-    self.keybindButton:SetAttribute("macrotext", nil)
+    -- Build macrotext for SecureActionButtonTemplate (up to 1023 chars).
+    -- Uses /run to evaluate localvars and build the message, then sends
+    -- via SendChatMessage within the secure macro context.
+    -- This bypasses the Lua API 255-char SendChatMessage limit because
+    -- the macro engine processes /run commands with a 1023-char line limit.
+    local localvars = (macro.localvars or ""):gsub("\n", " ")
+    local macrotext = macro.macrotext or ""
+    local channels = macro.channels or { macro.channel or "Trade" }
+
+    -- Build the message expression using InterpolateMacroText (same as CompileMacro)
+    local msgExpr
+    if macrotext == "" then
+        msgExpr = '""'
+    else
+        local escaped = self:InterpolateMacroText(macrotext)
+        msgExpr = '"' .. escaped .. '"'
+    end
+
+    -- Build send calls for each channel
+    local sendParts = {}
+    for i, channel in ipairs(channels) do
+        local sendLine = self:BuildSendLine(channel)
+        if i == 1 then
+            sendParts[#sendParts + 1] = sendLine
+        else
+            -- Stagger subsequent channels by 0.5s
+            local delay = 0.5 * (i - 1)
+            sendParts[#sendParts + 1] = "C_Timer.After(" .. delay .. ",function() " .. sendLine .. " end)"
+        end
+    end
+
+    -- Assemble the full /run script as a single line
+    local scriptParts = {}
+    if localvars ~= "" then
+        scriptParts[#scriptParts + 1] = localvars
+    end
+    scriptParts[#scriptParts + 1] = "local m=" .. msgExpr
+    scriptParts[#scriptParts + 1] = table.concat(sendParts, " ")
+    local fullScript = "/run " .. table.concat(scriptParts, " ")
+
+    -- Log length for debugging (remove after confirming it works)
+    print(IBTools.colorString .. " [Macros] macrotext length: " .. #fullScript .. " (max 1023)")
+
+    if #fullScript > 1023 then
+        self.keybindButton:SetAttribute("type", nil)
+        self.keybindDisabledReason = "Macro script exceeds 1023 chars (" .. #fullScript .. ")"
+        return
+    end
+
+    self.keybindButton:SetAttribute("type", "macro")
+    self.keybindButton:SetAttribute("macrotext", fullScript)
     self.keybindDisabledReason = nil
 end
 
@@ -1069,71 +1117,8 @@ function Module:OnKeybindPostClick()
         return
     end
 
-    -- Evaluate localvars + macrotext to build the final message with resolved links
-    local msg, err = self:DryRunPreview(macro.localvars, macro.macrotext)
-    if err or not msg or msg == "" then
-        print(IBTools.colorString .. " [Macros] Error generating message: " .. tostring(err))
-        return
-    end
-
-    -- SendChatMessage from addon Lua cannot send hyperlink escape codes —
-    -- the server rejects them as invalid. Strip escape codes, keeping only
-    -- the visible display text (e.g. |cffffff00|H...|h[Achievement Name]|h|r → [Achievement Name])
-    local cleanMsg = msg:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|r", "")
-
-    -- Split at word boundaries if over 255 chars
-    local parts = {}
-    if #cleanMsg <= CHAT_MSG_MAX then
-        parts[1] = cleanMsg
-    else
-        local remaining = cleanMsg
-        while #remaining > 0 do
-            if #remaining <= CHAT_MSG_MAX then
-                parts[#parts + 1] = remaining
-                break
-            end
-            local splitAt = CHAT_MSG_MAX
-            -- Find last space within the limit for a clean break
-            local spacePos = remaining:sub(1, splitAt):match(".*() ")
-            if spacePos and spacePos > 100 then
-                splitAt = spacePos
-            end
-            parts[#parts + 1] = remaining:sub(1, splitAt)
-            remaining = remaining:sub(splitAt + 1)
-        end
-    end
-
-    -- Send to configured channels
-    local channels = macro.channels or { macro.channel or "Trade" }
-    for i = 1, #channels do
-        local channel = channels[i]
-        local delay = 0.5 * (i - 1)
-
-        local function SendIt()
-            for _, part in ipairs(parts) do
-                if channel == "Say" then
-                    SendChatMessage(part, "SAY")
-                elseif channel == "Print" then
-                    print(part)
-                else
-                    local lookupName = channel
-                    if channel == "Service" then lookupName = "Services" end
-                    lookupName = lookupName:gsub('"', '')
-                    local chanId = GetChannelName(lookupName)
-                    if chanId and chanId > 0 then
-                        SendChatMessage(part, "CHANNEL", nil, chanId)
-                    end
-                end
-            end
-        end
-
-        if delay > 0 then
-            C_Timer.After(delay, SendIt)
-        else
-            SendIt()
-        end
-    end
-
+    -- Message was sent by the SecureActionButton's macro engine (type="macro").
+    -- We just handle post-send: stats, cooldown, confirmation.
     local msg = self:GeneratePreviewText(macro.macrotext) or macro.macrotext
 
     -- Daily reset check before incrementing (Story 1.13)
