@@ -1042,44 +1042,55 @@ function Module:SyncKeybindButton()
         return
     end
 
-    -- Mega Macro approach: use a separate "Clicky" SecureActionButton that holds
-    -- the full /run script as macrotext (up to 1023 chars). The keybind button
-    -- uses /click to dispatch to the Clicky. This bypasses the 255-char-per-line
-    -- limit that applies when the macro parser processes macrotext directly.
-    --
-    -- Flow: keybind press → keybind button macrotext="/click IBMacroClicky"
-    --       → Clicky button macrotext="/run [full script]" → executed via RunMacroText
-
-    -- Compile the full /run script using the existing CompileMacro function
+    -- Use the keybind button directly with native chat commands as macrotext.
+    -- No /click indirection, no /run — just /s or /2 with the resolved message.
+    -- Native chat commands support hyperlinks and up to 1023 chars per line.
+    -- The message is evaluated at sync time (macro selection), not at click time.
     local channels = macro.channels or { macro.channel or "Trade" }
-    local compiled = self:CompileMacro(macro.localvars, macro.macrotext, channels)
-    local fullScript = "/run " .. compiled
 
-    -- Get or create the Clicky frame (reused across syncs)
-    local clickyName = "IBMacroClicky"
-    local clicky = _G[clickyName]
-    if not clicky then
-        clicky = CreateFrame("Button", clickyName, UIParent, "SecureActionButtonTemplate")
-        clicky:SetAttribute("type", "macro")
-        -- Must stay shown for /click to dispatch — invisible via size/position
-        clicky:SetSize(1, 1)
-        clicky:SetPoint("CENTER", UIParent, "CENTER", -10000, -10000)
-        clicky:SetAlpha(0)
-        clicky:RegisterForClicks("AnyDown", "AnyUp")
-        clicky:Show()
+    -- Evaluate localvars + macrotext to build the resolved message
+    local msg, evalErr = self:DryRunPreview(macro.localvars, macro.macrotext)
+    if evalErr or not msg or msg == "" then
+        self.keybindButton:SetAttribute("type", nil)
+        self.keybindDisabledReason = "Macro evaluation error: " .. tostring(evalErr)
+        return
     end
 
-    -- Set the full script on the Clicky (no 255 limit on SetAttribute)
-    clicky:SetAttribute("macrotext", fullScript)
+    -- Build native chat command lines for each channel
+    local macroLines = {}
+    for _, channel in ipairs(channels) do
+        if channel == "Say" then
+            macroLines[#macroLines + 1] = "/s " .. msg
+        elseif channel == "Yell" then
+            macroLines[#macroLines + 1] = "/y " .. msg
+        elseif channel == "Party" then
+            macroLines[#macroLines + 1] = "/p " .. msg
+        elseif channel == "Raid" then
+            macroLines[#macroLines + 1] = "/rw " .. msg
+        elseif channel == "Guild" then
+            macroLines[#macroLines + 1] = "/g " .. msg
+        elseif channel == "Print" then
+            -- Print can't use /run for long messages; use /echo if available
+            macroLines[#macroLines + 1] = "/run print(\"Macro sent\")"
+        else
+            -- Numbered channel: Trade, Services, General etc.
+            local lookupName = channel
+            if channel == "Service" then lookupName = "Services" end
+            local chanId = GetChannelName(lookupName)
+            if chanId and chanId > 0 then
+                macroLines[#macroLines + 1] = "/" .. chanId .. " " .. msg
+            end
+        end
+    end
 
-    -- Keybind button dispatches to the Clicky via /click
-    local keyDownOrUp = GetCVar("ActionButtonUseKeyDown") == "1" and " LeftButton 1" or ""
+    local fullMacrotext = table.concat(macroLines, "\n")
+
     self.keybindButton:SetAttribute("type", "macro")
-    self.keybindButton:SetAttribute("macrotext", "/click " .. clickyName .. keyDownOrUp)
+    self.keybindButton:SetAttribute("macrotext", fullMacrotext)
     self.keybindDisabledReason = nil
 
-    -- Debug logging (remove after confirming)
-    print(IBTools.colorString .. " [Macros] script length: " .. #fullScript .. " chars")
+    -- Debug logging
+    print(IBTools.colorString .. " [Macros] msg length: " .. #msg .. ", macrotext: " .. #fullMacrotext .. " chars")
 end
 
 --- Called after the keybind button is clicked. Prints confirmation, updates stats,
