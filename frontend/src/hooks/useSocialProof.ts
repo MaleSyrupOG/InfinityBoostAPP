@@ -42,7 +42,9 @@ export function useSocialProof() {
       const purchase = purchases[indexRef.current % purchases.length]
       indexRef.current++
 
-      toast(`\u{1F6E1}\uFE0F ${purchase.name} just bought a ${purchase.service}!`, TOAST_STYLE)
+      const name = (purchase.name || 'Someone').slice(0, 30)
+      const service = (purchase.service || 'a boost').slice(0, 60)
+      toast(`\u{1F6E1}\uFE0F ${name} just bought a ${service}!`, TOAST_STYLE)
     }
 
     const initialTimer = setTimeout(() => {

@@ -61,7 +61,6 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 FRONTEND_URL = _settings.frontend_url
 
 
@@ -157,7 +156,7 @@ async def _process_advertiser_tier(
                             "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
                             "new_rate": new_tier_info.get("rate", 0),
                         },
-                        headers={"X-Bot-Key": BOT_API_KEY},
+                        headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
                     )
             except Exception as e:
@@ -214,7 +213,7 @@ async def _process_customer_loyalty_tier(
                             "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
                             "discount_percentage": new_tier_info.get("discount_percentage", 0),
                         },
-                        headers={"X-Bot-Key": BOT_API_KEY},
+                        headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
                     )
             except Exception as e:
@@ -276,7 +275,6 @@ async def _process_customer_milestones(
             # WebSocket notification
             try:
                 await manager.send_personal(
-                    str(order.customer_id),
                     {
                         "type": "milestone",
                         "data": {
@@ -288,6 +286,7 @@ async def _process_customer_milestones(
                             "description": milestone_info.get("description", ""),
                         },
                     },
+                    customer.discord_id,
                 )
             except Exception as e:
                 logger.warning("Failed to send milestone WebSocket for %s: %s", customer.discord_username, e)
@@ -306,7 +305,7 @@ async def _process_customer_milestones(
                             "description": milestone_info.get("description", ""),
                             "icon": milestone_info.get("icon", ""),
                         },
-                        headers={"X-Bot-Key": BOT_API_KEY},
+                        headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
                     )
             except Exception as e:
@@ -378,7 +377,7 @@ async def notify_bot_order_complete(order_number: str, customer_discord_id: str,
                     "discord_channel_id": discord_channel_id,
                     "frontend_url": FRONTEND_URL
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of order completion: %s", order_number)
@@ -411,7 +410,7 @@ async def notify_bot_order_created(
                     "region": region,
                     "verification_code": verification_code,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of new order: %s, status: %s", order_number, response.status_code)
@@ -433,68 +432,45 @@ async def list_orders(
     db: AsyncSession = Depends(get_db)
 ):
     """List orders. Customers see their own, staff see all (unless my_orders/booster_orders=true)."""
-    query = select(Order).options(
-        selectinload(Order.customer),
-        selectinload(Order.service),
-        selectinload(Order.booster),
+    # Build shared access + filter conditions
+    def _build_access_and_filters(q):
+        if booster_orders:
+            q = q.where(Order.booster_id == user.id)
+        elif my_orders:
+            q = q.where(Order.customer_id == user.id)
+        elif has_role(user, "admin"):
+            pass  # Admins see all
+        else:
+            conditions = [Order.customer_id == user.id]
+            if has_role(user, "booster"):
+                conditions.append(or_(
+                    Order.booster_id == user.id,
+                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING]),
+                ))
+            if has_role(user, "advertiser"):
+                conditions.append(Order.advertiser_id == user.id)
+            q = q.where(or_(*conditions))
+        if status:
+            q = q.where(Order.status == status)
+        if date_from:
+            q = q.where(Order.created_at >= date_from)
+        if date_to:
+            q = q.where(Order.created_at < date_to + timedelta(days=1))
+        if game_id:
+            q = q.where(Order.game_id == game_id)
+        return q
+
+    query = _build_access_and_filters(
+        select(Order).options(
+            selectinload(Order.customer),
+            selectinload(Order.service),
+            selectinload(Order.booster),
+        )
     )
 
-    # Explicit filter params take priority over role-based defaults
-    if booster_orders:
-        query = query.where(Order.booster_id == user.id)
-    elif my_orders:
-        query = query.where(Order.customer_id == user.id)
-    # Otherwise, filter by role
-    elif has_role(user, "admin"):
-        pass  # Admins see all
-    else:
-        conditions = [Order.customer_id == user.id]
-        if has_role(user, "booster"):
-            conditions.append(or_(
-                Order.booster_id == user.id,
-                and_(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING])),
-            ))
-        if has_role(user, "advertiser"):
-            conditions.append(Order.advertiser_id == user.id)
-        query = query.where(or_(*conditions))
-
-    if status:
-        query = query.where(Order.status == status)
-    if date_from:
-        query = query.where(Order.created_at >= date_from)
-    if date_to:
-        # date inputs send "YYYY-MM-DD" parsed as midnight; include the entire day
-        query = query.where(Order.created_at < date_to + timedelta(days=1))
-    if game_id:
-        query = query.where(Order.game_id == game_id)
-
-    # Count total (without selectinload for counting)
-    count_query = select(Order)
-    if booster_orders:
-        count_query = count_query.where(Order.booster_id == user.id)
-    elif my_orders:
-        count_query = count_query.where(Order.customer_id == user.id)
-    elif has_role(user, "admin"):
-        pass  # Admins see all
-    else:
-        conditions = [Order.customer_id == user.id]
-        if has_role(user, "booster"):
-            conditions.append(or_(
-                Order.booster_id == user.id,
-                and_(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING])),
-            ))
-        if has_role(user, "advertiser"):
-            conditions.append(Order.advertiser_id == user.id)
-        count_query = count_query.where(or_(*conditions))
-    if status:
-        count_query = count_query.where(Order.status == status)
-    if date_from:
-        count_query = count_query.where(Order.created_at >= date_from)
-    if date_to:
-        count_query = count_query.where(Order.created_at < date_to + timedelta(days=1))
-    if game_id:
-        count_query = count_query.where(Order.game_id == game_id)
-    count_result = await db.execute(select(func.count()).select_from(count_query.subquery()))
+    count_result = await db.execute(
+        select(func.count()).select_from(_build_access_and_filters(select(Order)).subquery())
+    )
     total = count_result.scalar() or 0
 
     # Paginate
@@ -1553,7 +1529,7 @@ async def cancel_order(
                 db,
                 action=AuditAction.REFUND_ISSUED,
                 user_id=str(current_user.id),
-                user_name=current_user.username,
+                user_name=current_user.discord_username,
                 user_role=current_user.role.value if current_user.role else None,
                 resource_type="order",
                 resource_id=str(order.id),
@@ -1578,7 +1554,7 @@ async def cancel_order(
                 db,
                 action=AuditAction.REFUND_ISSUED,
                 user_id=str(current_user.id),
-                user_name=current_user.username,
+                user_name=current_user.discord_username,
                 user_role=current_user.role.value if current_user.role else None,
                 resource_type="order",
                 resource_id=str(order.id),
@@ -1950,7 +1926,7 @@ async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, tot
                     "total_gold": total_gold,
                     "service_name": service_name
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of roll start: %s", order_number)
@@ -1969,7 +1945,7 @@ async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll
                     "winner_discord_id": winner_discord_id,
                     "roll_value": roll_value
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of roll winner: %s", order_number)
@@ -2477,10 +2453,11 @@ def _verify_bot_key(request: Request):
     x_bot_key = request.headers.get("X-Bot-Key")
     if not x_bot_key:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+    current_settings = get_settings()
+    if secrets.compare_digest(x_bot_key, current_settings.bot_api_key):
         return True
     # During key rotation, accept previous key as fallback
-    previous_key = _settings.previous_bot_api_key
+    previous_key = current_settings.previous_bot_api_key
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
     raise HTTPException(status_code=401, detail="Not authenticated")

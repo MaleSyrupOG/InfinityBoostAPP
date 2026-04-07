@@ -12,45 +12,6 @@ import io
 logger = logging.getLogger(__name__)
 
 
-class APIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def list_orders(self, status: str = None, limit: int = 100) -> list:
-        try:
-            params = {"limit": limit}
-            if status:
-                params["status"] = status
-            async with self._session.get(
-                "/bot/orders",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
-                return []
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return []
-
-    async def update_order(self, order_number: str, update_data: dict) -> bool:
-        try:
-            async with self._session.patch(
-                f"/bot/orders/{order_number}",
-                json=update_data,
-            ) as resp:
-                return resp.status == 200
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
-
-
 class AuditLogger:
     """Utility class for logging admin actions."""
 
@@ -137,7 +98,7 @@ class UtilitiesCog(BaseCog):
 
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient(bot)
+        self.api = bot.shared_api
         self.audit_logger = AuditLogger(bot)
         self.order_status_message_id = None
 

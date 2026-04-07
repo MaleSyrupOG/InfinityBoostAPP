@@ -30,13 +30,12 @@ from app.permissions import require_permission, MANAGE_RECRUITMENT
 router = APIRouter(tags=["Booster Applications"])
 
 _settings = get_settings()
-BOT_API_KEY = _settings.bot_api_key
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 
 def verify_bot_key(x_bot_key: str = Header(...)):
     """Verify bot API key."""
-    if not secrets.compare_digest(x_bot_key, BOT_API_KEY):
+    if not secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         raise HTTPException(status_code=401, detail="Invalid bot API key")
     return True
 
@@ -116,7 +115,7 @@ async def submit_application(
                     "raiderio_url": application.raiderio_url,
                     "warcraftlogs_url": application.warcraftlogs_url,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:
@@ -339,7 +338,7 @@ async def review_application(
                     "admin_notes": data.admin_notes,
                     "discord_message_id": application.discord_message_id
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:

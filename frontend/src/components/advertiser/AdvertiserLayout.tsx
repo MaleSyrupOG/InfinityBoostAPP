@@ -23,8 +23,9 @@ function AdvertiserLayout() {
     return <Navigate to="/" replace />
   }
 
+  const advertiserRoleId = import.meta.env.VITE_ADVERTISER_ROLE_ID
   const hasAdvertiserAccess = hasRole(user, 'advertiser') || hasRole(user, 'admin') ||
-    parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
+    (advertiserRoleId ? parseDiscordRoles(user?.discord_roles).includes(advertiserRoleId) : false)
 
   if (!hasAdvertiserAccess) {
     return <Navigate to="/" replace />

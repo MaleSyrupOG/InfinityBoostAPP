@@ -63,17 +63,27 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
             if (newWorker.state === 'activated' && navigator.serviceWorker.controller) {
               // Show a non-blocking notification instead of forcing a reload
               const banner = document.createElement('div')
-              banner.innerHTML = `
-                <div style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:99999;
-                  background:rgba(15,10,26,0.95);border:1px solid rgba(139,92,246,0.3);border-radius:12px;
-                  padding:12px 20px;display:flex;align-items:center;gap:12px;color:#fff;font-family:inherit;
-                  backdrop-filter:blur(8px);box-shadow:0 4px 20px rgba(0,0,0,0.5);">
-                  <span>A new version is available</span>
-                  <button onclick="window.location.reload()" style="background:#8b5cf6;color:#fff;
-                    border:none;padding:6px 16px;border-radius:8px;cursor:pointer;font-size:14px;">
-                    Reload
-                  </button>
-                </div>`
+              const inner = document.createElement('div')
+              Object.assign(inner.style, {
+                position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)',
+                zIndex: '99999', background: 'rgba(15,10,26,0.95)',
+                border: '1px solid rgba(139,92,246,0.3)', borderRadius: '12px',
+                padding: '12px 20px', display: 'flex', alignItems: 'center', gap: '12px',
+                color: '#fff', fontFamily: 'inherit',
+                backdropFilter: 'blur(8px)', boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
+              })
+              const span = document.createElement('span')
+              span.textContent = 'A new version is available'
+              const button = document.createElement('button')
+              button.textContent = 'Reload'
+              Object.assign(button.style, {
+                background: '#8b5cf6', color: '#fff', border: 'none',
+                padding: '6px 16px', borderRadius: '8px', cursor: 'pointer', fontSize: '14px',
+              })
+              button.addEventListener('click', () => window.location.reload())
+              inner.appendChild(span)
+              inner.appendChild(button)
+              banner.appendChild(inner)
               document.body.appendChild(banner)
             }
           })

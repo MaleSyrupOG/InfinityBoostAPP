@@ -12,61 +12,6 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 
-class AdvertiserAPIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def create_order(self, order_data: dict) -> dict | None:
-        """Create an order with advertiser_id set."""
-        try:
-            async with self._session.post(
-                "/bot/orders",
-                json=order_data,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    error_text = await resp.text()
-                    logger.error("API Error: %s - %s", resp.status, error_text)
-                    return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def get_advertiser_orders(self, discord_id: str) -> list:
-        """Get orders created by this advertiser."""
-        try:
-            async with self._session.get(
-                f"/bot/advertiser/orders/{discord_id}",
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
-                return []
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return []
-
-    async def get_advertiser_earnings(self, discord_id: str) -> dict | None:
-        """Get earnings summary for advertiser."""
-        try:
-            async with self._session.get(
-                f"/bot/advertiser/earnings/{discord_id}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-
 class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     """Modal for advertisers to book orders for customers."""
 
@@ -254,7 +199,7 @@ class Advertiser(BaseCog):
 
     def __init__(self, bot):
         self.bot = bot
-        self.api = AdvertiserAPIClient(bot)
+        self.api = bot.shared_api
 
     def is_advertiser(self, member: discord.Member) -> bool:
         """Check if member has the Advertiser role."""

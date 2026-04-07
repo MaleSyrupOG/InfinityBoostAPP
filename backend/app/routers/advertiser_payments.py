@@ -25,7 +25,6 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(
     prefix="/advertiser-payments",

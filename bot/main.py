@@ -34,6 +34,8 @@ class WoWBoostBot(commands.Bot):
             help_command=None
         )
         self.api_client: BackendAPIClient | None = None
+        self.shared_api = None
+        self.applications_api = None
 
     async def setup_hook(self):
         # Create and start the shared HTTP client for backend communication
@@ -42,6 +44,11 @@ class WoWBoostBot(commands.Bot):
             bot_api_key=Config.BOT_API_KEY,
         )
         await self.api_client.start()
+
+        # Shared API clients — eliminates per-cog APIClient duplication
+        from shared_api import SharedAPIClient, ApplicationsAPIClient
+        self.shared_api = SharedAPIClient(self)
+        self.applications_api = ApplicationsAPIClient(self)
 
         # Register global tree error handler (responds to every interaction)
         setup_error_handler(self)
@@ -245,11 +252,13 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     )
                     await interaction.channel.send(embed=confirmed_embed)
 
-                    # Disable the button
+                    # Disable the button — reconstruct view for DynamicItem compatibility
                     self.item.disabled = True
                     self.item.label = "Payment Confirmed"
                     self.item.emoji = None
-                    await interaction.message.edit(view=self.item.view)
+                    new_view = discord.ui.View(timeout=None)
+                    new_view.add_item(self.item)
+                    await interaction.message.edit(view=new_view)
 
                     await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
                     logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
@@ -846,7 +855,7 @@ async def handle_new_advertiser_application(request):
                 embed.add_field(name="Discord", value=f"<@{discord_id}>", inline=True)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
-                embed.add_field(name="Experience", value=experience_level.replace('_', ' ').title(), inline=True)
+                embed.add_field(name="Experience", value=(experience_level or "Unknown").replace('_', ' ').title(), inline=True)
                 embed.add_field(name="Availability", value=f"{availability} hrs/week", inline=True)
                 embed.add_field(name="Languages", value=", ".join(languages) if languages else "Not specified", inline=True)
 

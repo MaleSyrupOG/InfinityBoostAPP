@@ -454,7 +454,7 @@ async def sla_monitoring_task():
                             "created_at": notification.created_at.isoformat(),
                         },
                     },
-                    str(admin.id),
+                    admin.discord_id,
                 )
         except Exception as e:
             audit_logger.error(f"[SLA] Failed to create admin notifications: {e}")
@@ -657,6 +657,7 @@ async def expired_assignment_task():
     from app.database import async_session
     from app.services.assembly_service import AssemblyService
     from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+    from app.models.user import User
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
@@ -698,21 +699,28 @@ async def expired_assignment_task():
 
                     await assembly.expire_invitation(db, locked_ob)
                     booster_id_str = str(locked_ob.booster_id)
+                    # Look up booster's discord_id for WebSocket notification
+                    booster_result = await db.execute(
+                        select(User).where(User.id == locked_ob.booster_id)
+                    )
+                    booster_user = booster_result.scalar_one_or_none()
+                    booster_discord_id = booster_user.discord_id if booster_user else None
                     order.booster_id = None
                     order.roll_winner_id = None
 
                     await db.commit()
 
                     # Notify booster of expiry
-                    await manager.send_personal({
-                        "type": "notification",
-                        "data": {
-                            "notification_type": "assignment_expired",
-                            "title": "Assignment Expired",
-                            "message": f"Your assignment for order {order.order_number} has expired.",
-                            "order_id": str(order.id),
-                        }
-                    }, booster_id_str)
+                    if booster_discord_id:
+                        await manager.send_personal({
+                            "type": "notification",
+                            "data": {
+                                "notification_type": "assignment_expired",
+                                "title": "Assignment Expired",
+                                "message": f"Your assignment for order {order.order_number} has expired.",
+                                "order_id": str(order.id),
+                            }
+                        }, booster_discord_id)
 
                     # Broadcast order update so it reappears in queue
                     await manager.broadcast({
@@ -1386,6 +1394,14 @@ async def health_check(request: Request, detail: bool = Query(False)):
     except Exception:
         return JSONResponse(
             {"detail": "Invalid authentication token"},
+            status_code=401,
+        )
+    # Check token blacklist (revoked tokens)
+    from app.services.auth import is_token_blacklisted
+    jti = payload.get("jti")
+    if jti and await is_token_blacklisted(jti):
+        return JSONResponse(
+            {"detail": "Token has been revoked"},
             status_code=401,
         )
     # JWT contains discord_id in "sub", not a role claim — look up user from DB

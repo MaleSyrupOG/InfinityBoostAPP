@@ -182,13 +182,14 @@ export default function OrdersTab() {
   // Sync panel order from fresh data after mutations
   // -------------------------------------------------------------------------
 
+  const panelOrderId = panelOrder?.id ?? null
   useEffect(() => {
-    if (!panelOrder) return
-    const fresh = orders.find((o) => o.id === panelOrder.id)
+    if (!panelOrderId) return
+    const fresh = orders.find((o) => o.id === panelOrderId)
     if (fresh) {
       setPanelOrder(fresh)
     }
-  }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [orders, panelOrderId])
 
   // -------------------------------------------------------------------------
   // Cross-page invalidation helper

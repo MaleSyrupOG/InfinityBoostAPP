@@ -26,7 +26,6 @@ from app.permissions import require_permission, MANAGE_PAYMENTS
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
 
@@ -41,7 +40,10 @@ async def list_transactions(
     db: AsyncSession = Depends(get_db)
 ):
     """List all transactions (admin only)."""
-    query = select(Transaction).options(selectinload(Transaction.order))
+    query = select(Transaction).options(
+        selectinload(Transaction.order).selectinload(Order.service),
+        selectinload(Transaction.order).selectinload(Order.customer),
+    )
 
     if order_id:
         query = query.where(Transaction.order_id == order_id)
@@ -58,6 +60,15 @@ async def list_transactions(
 
     result = await db.execute(query)
     transactions = result.scalars().all()
+
+    # Batch-load confirmers to avoid N+1
+    confirmer_ids = {t.confirmed_by for t in transactions if t.confirmed_by}
+    confirmers_map = {}
+    if confirmer_ids:
+        confirmer_result = await db.execute(
+            select(User).where(User.id.in_(confirmer_ids))
+        )
+        confirmers_map = {u.id: u for u in confirmer_result.scalars().all()}
 
     # Build response with order info
     response_list = []
@@ -85,32 +96,18 @@ async def list_transactions(
             "confirmed_by_discord_username": None
         }
 
-        # Get confirmer's Discord username
+        # Get confirmer's Discord username (batch loaded below)
         if t.confirmed_by:
-            confirmer_result = await db.execute(
-                select(User).where(User.id == t.confirmed_by)
-            )
-            confirmer = confirmer_result.scalar_one_or_none()
+            confirmer = confirmers_map.get(t.confirmed_by)
             if confirmer:
                 t_dict["confirmed_by_discord_username"] = confirmer.discord_username
 
-        # Get order details
+        # Get order details from eagerly loaded relations
         if t.order:
-            # Get service name
-            service_result = await db.execute(
-                select(Service).where(Service.id == t.order.service_id)
-            )
-            service = service_result.scalar_one_or_none()
-            if service:
-                t_dict["service_name"] = service.name
-
-            # Get customer discord_id
-            customer_result = await db.execute(
-                select(User).where(User.id == t.order.customer_id)
-            )
-            customer = customer_result.scalar_one_or_none()
-            if customer:
-                t_dict["customer_discord_id"] = customer.discord_id
+            if t.order.service:
+                t_dict["service_name"] = t.order.service.name
+            if t.order.customer:
+                t_dict["customer_discord_id"] = t.order.customer.discord_id
 
         response_list.append(TransactionWithOrderResponse(**t_dict))
 
@@ -249,7 +246,7 @@ async def create_transaction(
                             "realm_received": data.realm_received,
                             "service_name": service.name if service else None
                         },
-                        headers={"X-Bot-Key": BOT_API_KEY},
+                        headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0
                     )
                     logger.info("Webhook response: %s - %s", response.status_code, response.text)

@@ -1,4 +1,3 @@
-import json
 import logging
 from urllib.parse import urlparse
 
@@ -7,116 +6,9 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands, ui
 from config import Config
+from shared_api import ApplicationsAPIClient
 
 logger = logging.getLogger(__name__)
-
-
-class APIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def submit_application(self, data: dict) -> tuple[dict | None, str | None]:
-        """Submit a booster application. Returns (result, error_message)."""
-        try:
-            async with self._session.post(
-                "/bot/booster-applications",
-                json=data,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json(), None
-                else:
-                    error_text = await resp.text()
-                    logger.error("Application API Error: %s - %s", resp.status, error_text)
-                    # Try to extract a user-friendly error message
-                    try:
-                        error_data = json.loads(error_text)
-                        if "detail" in error_data:
-                            if isinstance(error_data["detail"], list):
-                                # Validation errors
-                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                return None, "\n".join(errors)
-                            else:
-                                return None, error_data["detail"]
-                    except Exception:
-                        pass
-                    return None, "Failed to submit application"
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None, "An error occurred. Please try again or contact an admin."
-
-    async def check_application_status(self, discord_id: str) -> dict | None:
-        """Check if user has already applied."""
-        try:
-            async with self._session.get(
-                f"/booster-applications/check/{discord_id}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def list_applications(self, status: str = None) -> list:
-        """List all applications (admin)."""
-        try:
-            params = {}
-            if status:
-                params["status"] = status
-            async with self._session.get(
-                "/admin/booster-applications",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return []
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return []
-
-    async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
-        """Review an application (admin)."""
-        try:
-            data = {"approved": approved}
-            if admin_notes:
-                data["admin_notes"] = admin_notes
-            async with self._session.patch(
-                f"/bot/booster-applications/{app_id}/review",
-                json=data,
-                params={"admin_discord_id": admin_discord_id},
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    error = await resp.text()
-                    logger.error("Review API Error: %s - %s", resp.status, error)
-                    return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def update_message_id(self, app_id: str, message_id: str) -> bool:
-        """Update the Discord message ID for an application."""
-        try:
-            async with self._session.patch(
-                f"/bot/booster-applications/{app_id}/message",
-                json={"discord_message_id": message_id},
-            ) as resp:
-                if resp.status == 200:
-                    return True
-                else:
-                    error = await resp.text()
-                    logger.error("Update message ID API Error: %s - %s", resp.status, error)
-                    return False
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
@@ -160,7 +52,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
         required=False
     )
 
-    def __init__(self, api: APIClient, region: str, specialties: list[str], payment_pref: str):
+    def __init__(self, api: ApplicationsAPIClient, region: str, specialties: list[str], payment_pref: str):
         super().__init__()
         self.api = api
         self.region = region
@@ -212,7 +104,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             "payment_preference": self.payment_pref
         }
 
-        result, error = await self.api.submit_application(data)
+        result, error = await self.api.submit_booster_application(data)
 
         if result:
             embed = discord.Embed(
@@ -275,7 +167,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             logger.info("[Applications] Successfully posted application to %s", channel.name)
 
             # Save the message ID for later deletion when reviewed
-            await self.api.update_message_id(application["id"], str(message.id))
+            await self.api.update_booster_message_id(application["id"], str(message.id))
             logger.info("[Applications] Saved message ID %s for application %s", message.id, application["id"])
         except Exception as e:
             logger.error("[Applications] Error posting to channel: %s", e)
@@ -339,7 +231,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
         required=False
     )
 
-    def __init__(self, application_id: str, api: APIClient, approved: bool):
+    def __init__(self, application_id: str, api: ApplicationsAPIClient, approved: bool):
         super().__init__()
         self.application_id = application_id
         self.api = api
@@ -348,7 +240,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
 
-        result = await self.api.review_application(
+        result = await self.api.review_booster_application(
             self.application_id,
             self.approved,
             str(interaction.user.id),
@@ -445,7 +337,7 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
 class SpecialtySelectView(ui.View):
     """View for selecting specialties before showing the main form."""
 
-    def __init__(self, api: APIClient):
+    def __init__(self, api: ApplicationsAPIClient):
         super().__init__(timeout=300)
         self.api = api
         self.specialties = []
@@ -521,14 +413,14 @@ def is_admin():
 class ApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient(bot)
+        self.api = bot.applications_api
 
     @app_commands.command(name="apply-booster", description="Apply to become a booster")
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_booster(self, interaction: discord.Interaction):
         """Start the booster application process."""
         # Check if already applied
-        status = await self.api.check_application_status(str(interaction.user.id))
+        status = await self.api.check_booster_status(str(interaction.user.id))
 
         if status and status.get("has_applied"):
             current_status = status.get("status", "pending")
@@ -591,7 +483,7 @@ class ApplicationsCog(BaseCog):
         """View booster applications (admin only)."""
         await interaction.response.defer(ephemeral=True)
 
-        applications = await self.api.list_applications(status)
+        applications = await self.api.list_booster_applications(status)
 
         if not applications:
             await interaction.followup.send("No applications found.", ephemeral=True)
@@ -629,95 +521,6 @@ class ApplicationsCog(BaseCog):
 # =============================================================================
 # ADVERTISER APPLICATION SYSTEM
 # =============================================================================
-
-class AdvertiserAPIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def submit_application(self, data: dict) -> tuple[dict | None, str | None]:
-        """Submit an advertiser application. Returns (result, error_message)."""
-        try:
-            async with self._session.post(
-                "/bot/advertiser-applications",
-                json=data,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json(), None
-                else:
-                    error_text = await resp.text()
-                    logger.error("Advertiser Application API Error: %s - %s", resp.status, error_text)
-                    try:
-                        error_data = json.loads(error_text)
-                        if "detail" in error_data:
-                            if isinstance(error_data["detail"], list):
-                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
-                                return None, "\n".join(errors)
-                            else:
-                                return None, error_data["detail"]
-                    except Exception:
-                        pass
-                    return None, "Failed to submit application"
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None, "An error occurred. Please try again or contact an admin."
-
-    async def check_application_status(self, discord_id: str) -> dict | None:
-        """Check if user has already applied as advertiser."""
-        try:
-            async with self._session.get(
-                f"/advertiser-applications/check/{discord_id}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def review_application(self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
-        """Review an advertiser application (admin)."""
-        try:
-            data = {"approved": approved}
-            if admin_notes:
-                data["admin_notes"] = admin_notes
-            async with self._session.patch(
-                f"/bot/advertiser-applications/{app_id}/review",
-                json=data,
-                params={"admin_discord_id": admin_discord_id},
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    error = await resp.text()
-                    logger.error("Review API Error: %s - %s", resp.status, error)
-                    return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def update_message_id(self, app_id: str, message_id: str) -> bool:
-        """Update the Discord message ID for an advertiser application."""
-        try:
-            async with self._session.patch(
-                f"/bot/advertiser-applications/{app_id}/message",
-                json={"discord_message_id": message_id},
-            ) as resp:
-                if resp.status == 200:
-                    return True
-                else:
-                    error = await resp.text()
-                    logger.error("Update message ID API Error: %s - %s", resp.status, error)
-                    return False
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
-
 
 class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
     """Modal for advertiser application form."""
@@ -759,7 +562,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
         required=True
     )
 
-    def __init__(self, api: AdvertiserAPIClient, region: str, experience_level: str, availability: str):
+    def __init__(self, api: ApplicationsAPIClient, region: str, experience_level: str, availability: str):
         super().__init__()
         self.api = api
         self.region = region
@@ -788,7 +591,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
             "why_join": self.why_join.value
         }
 
-        result, error = await self.api.submit_application(data)
+        result, error = await self.api.submit_advertiser_application(data)
 
         if result:
             embed = discord.Embed(
@@ -850,7 +653,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
             message = await channel.send(embed=embed, view=view)
             logger.info("[AdvertiserApplications] Successfully posted application to %s", channel.name)
 
-            await self.api.update_message_id(application["id"], str(message.id))
+            await self.api.update_advertiser_message_id(application["id"], str(message.id))
             logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["id"])
         except Exception as e:
             logger.error("[AdvertiserApplications] Error posting to channel: %s", e)
@@ -913,7 +716,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
         required=False
     )
 
-    def __init__(self, application_id: str, api: AdvertiserAPIClient, approved: bool):
+    def __init__(self, application_id: str, api: ApplicationsAPIClient, approved: bool):
         super().__init__()
         self.application_id = application_id
         self.api = api
@@ -922,7 +725,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
 
-        result = await self.api.review_application(
+        result = await self.api.review_advertiser_application(
             self.application_id,
             self.approved,
             str(interaction.user.id),
@@ -1013,7 +816,7 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
 class AdvertiserSelectView(ui.View):
     """View for selecting options before showing the advertiser application form."""
 
-    def __init__(self, api: AdvertiserAPIClient):
+    def __init__(self, api: ApplicationsAPIClient):
         super().__init__(timeout=300)
         self.api = api
         self.region = "EU"
@@ -1068,14 +871,14 @@ class AdvertiserSelectView(ui.View):
 class AdvertiserApplicationsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = AdvertiserAPIClient(bot)
+        self.api = bot.applications_api
 
     @app_commands.command(name="apply-advertiser", description="Apply to become an advertiser")
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_advertiser(self, interaction: discord.Interaction):
         """Start the advertiser application process."""
         # Check if already applied
-        status = await self.api.check_application_status(str(interaction.user.id))
+        status = await self.api.check_advertiser_status(str(interaction.user.id))
 
         if status and status.get("is_advertiser"):
             embed = discord.Embed(

@@ -27,7 +27,6 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(
     prefix="/booster-payments",
@@ -40,7 +39,7 @@ def _verify_bot_key(request: Request):
     x_bot_key = request.headers.get("X-Bot-Key")
     if not x_bot_key:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+    if secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         return True
     # During key rotation, accept previous key as fallback
     previous_key = _settings.previous_bot_api_key
@@ -896,7 +895,7 @@ async def notify_bot_payment_initiated(
                     "order_numbers": order_numbers,
                     "admin_name": admin_name,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
             logger.info("Notified bot of payment initiation: %s", payment_code)
@@ -921,7 +920,7 @@ async def notify_bot_payment_confirmed(
                     "order_numbers": order_numbers,
                     "payment_code": payment_code
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of payment confirmation: %s", payment_code)
@@ -948,7 +947,7 @@ async def notify_bot_payment_confirmed_admin(
                     "payment_code": payment_code,
                     "orders_updated": orders_updated,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
             logger.info("Notified admin of payment confirmation: %s", payment_code)
@@ -975,7 +974,7 @@ async def notify_bot_payment_flagged(
                     "payment_code": payment_code,
                     "reason": reason,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
             logger.info("Notified admin of flagged payment: %s", payment_code)

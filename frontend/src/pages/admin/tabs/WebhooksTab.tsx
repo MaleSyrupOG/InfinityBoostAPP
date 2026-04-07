@@ -2,22 +2,28 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { useAuth } from '../../../context/AuthContext'
 
 export default function WebhooksTab() {
   const queryClient = useQueryClient()
   const { addToast } = useToast()
+  const { isAuthenticated, user } = useAuth()
   const [webhookPanel, setWebhookPanel] = useState<'create' | 'edit' | 'detail' | 'deliveries' | null>(null)
   const [selectedWebhook, setSelectedWebhook] = useState<any>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
+  const isAdmin = isAuthenticated && user?.role === 'admin'
+
   const { data: webhooksData, isLoading } = useQuery({
     queryKey: ['webhooks'],
     queryFn: () => adminApi.getWebhooks(),
+    enabled: isAdmin,
   })
 
   const { data: eventTypesData } = useQuery({
     queryKey: ['webhook-event-types'],
     queryFn: () => adminApi.getWebhookEventTypes(),
+    enabled: isAdmin,
   })
 
   const { data: deliveriesData } = useQuery({

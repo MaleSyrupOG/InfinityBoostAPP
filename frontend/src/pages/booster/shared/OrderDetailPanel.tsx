@@ -43,10 +43,23 @@ export default function OrderDetailPanel({
   const completeButtonRef = useRef<HTMLButtonElement>(null)
   const [showStepConfirm, setShowStepConfirm] = useState(false)
   const [showCompleteConfirm, setShowCompleteConfirm] = useState(false)
+  const [pendingUpload, setPendingUpload] = useState<{ orderId: string; file: File } | null>(null)
+  const [captionInput, setCaptionInput] = useState('')
 
   const handleFileUpload = async (orderId: string, file: File) => {
-    const caption = prompt('Add a caption (optional):')
-    uploadScreenshotMutation.mutate({ orderId, file, caption: caption || undefined })
+    setPendingUpload({ orderId, file })
+    setCaptionInput('')
+  }
+
+  const submitUpload = () => {
+    if (!pendingUpload) return
+    uploadScreenshotMutation.mutate({
+      orderId: pendingUpload.orderId,
+      file: pendingUpload.file,
+      caption: captionInput.trim() || undefined,
+    })
+    setPendingUpload(null)
+    setCaptionInput('')
   }
 
   return (
@@ -362,6 +375,31 @@ export default function OrderDetailPanel({
               Max 5MB per image. Customer will be notified.
             </p>
           </div>
+
+          {/* Caption input for pending upload */}
+          {pendingUpload && (
+            <div className="mb-4 p-3 bg-midnight-light rounded-lg border border-midnight-purple/30">
+              <p className="text-sm text-gray-300 mb-2">Add a caption (optional):</p>
+              <input
+                type="text"
+                value={captionInput}
+                onChange={(e) => setCaptionInput(e.target.value)}
+                placeholder="e.g. Boss kill screenshot"
+                className="w-full px-3 py-2 bg-midnight-deep rounded border border-midnight-purple/20 text-white text-sm mb-2"
+                maxLength={200}
+                onKeyDown={(e) => { if (e.key === 'Enter') submitUpload() }}
+                autoFocus
+              />
+              <div className="flex gap-2">
+                <button onClick={submitUpload} className="btn-primary text-sm px-4 py-1.5">
+                  Upload
+                </button>
+                <button onClick={() => setPendingUpload(null)} className="btn-secondary text-sm px-4 py-1.5">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Screenshots Grid */}
           {screenshots.length > 0 && (

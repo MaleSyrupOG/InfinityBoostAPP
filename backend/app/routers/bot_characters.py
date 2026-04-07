@@ -22,7 +22,6 @@ from app.services.character_service import (
 logger = logging.getLogger(__name__)
 
 _settings = get_settings()
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/bot/characters", tags=["Bot Character Linking"])
 
@@ -31,7 +30,7 @@ def _verify_bot_key(request: Request) -> bool:
     x_bot_key = request.headers.get("X-Bot-Key")
     if not x_bot_key:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+    if secrets.compare_digest(x_bot_key, get_settings().bot_api_key):
         return True
     previous_key = _settings.previous_bot_api_key
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):

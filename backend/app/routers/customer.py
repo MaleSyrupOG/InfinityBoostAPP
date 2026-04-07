@@ -36,7 +36,6 @@ from app.services.customer_milestone_service import (
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/customer", tags=["Customer"])
 
@@ -777,7 +776,7 @@ async def create_review(
                         "comment": review.comment,
                         "customer_name": user.discord_username,
                     },
-                    headers={"X-Bot-Key": BOT_API_KEY},
+                    headers={"X-Bot-Key": get_settings().bot_api_key},
                     timeout=10.0
                 )
         except httpx.HTTPError as e:

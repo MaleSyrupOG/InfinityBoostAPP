@@ -96,7 +96,9 @@ api.interceptors.response.use(
         })
       }
 
-      const newToken = await refreshPromise
+      // Capture promise ref before finally() can clear it
+      const pendingRefresh = refreshPromise
+      const newToken = await pendingRefresh
       if (newToken) {
         originalRequest.headers.Authorization = `Bearer ${newToken}`
         return api(originalRequest)

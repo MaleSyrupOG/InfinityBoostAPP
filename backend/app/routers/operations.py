@@ -249,6 +249,7 @@ async def create_shift(
         max_orders=data.max_orders,
         notes=data.notes
     )
+    await db.commit()
 
     return {
         "id": str(shift.id),
@@ -279,6 +280,7 @@ async def update_shift(
     shift = await operations_service.update_shift(
         db, shift_id, **data.model_dump(exclude_none=True)
     )
+    await db.commit()
 
     return {"message": "Shift updated", "id": str(shift.id)}
 
@@ -301,6 +303,7 @@ async def delete_shift(
     success = await operations_service.delete_shift(db, shift_id)
     if not success:
         raise HTTPException(status_code=404, detail="Shift not found")
+    await db.commit()
 
     return {"message": "Shift deleted"}
 
@@ -328,6 +331,7 @@ async def get_auto_assign_config(
 ):
     """Get auto-assign configuration."""
     config = await operations_service.get_auto_assign_config(db)
+    await db.commit()
     return {
         "is_enabled": config.is_enabled,
         "weights": {
@@ -363,6 +367,7 @@ async def update_auto_assign_config(
     config = await operations_service.update_auto_assign_config(
         db, current_user.id, **data.model_dump(exclude_none=True)
     )
+    await db.commit()
 
     return {"message": "Configuration updated", "is_enabled": config.is_enabled}
 
@@ -1194,6 +1199,7 @@ async def create_sla_config(
         notify_admin_on_warning=data.notify_admin_on_warning,
         notify_admin_on_breach=data.notify_admin_on_breach
     )
+    await db.commit()
 
     return {"message": "SLA config saved", "id": str(config.id)}
 

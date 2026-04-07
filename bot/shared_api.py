@@ -1,0 +1,575 @@
+"""Shared API client consolidating all bot-to-backend HTTP methods.
+
+Eliminates per-cog APIClient duplication. Each cog uses `self.api = bot.shared_api`
+or domain-specific clients like `bot.applications_api`, `bot.advertiser_api`.
+
+All methods delegate to the shared aiohttp session from BackendAPIClient.
+"""
+
+import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class SharedAPIClient:
+    """Consolidated API client for all common bot endpoints."""
+
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
+
+    # ======================== Orders ========================
+
+    async def list_orders(
+        self,
+        status: str = None,
+        limit: int = None,
+        customer_discord_id: str = None,
+    ) -> list:
+        """GET /bot/orders — unified list with optional filters."""
+        try:
+            params = {}
+            if status:
+                params["status"] = status
+            if limit is not None:
+                params["limit"] = limit
+            if customer_discord_id:
+                params["customer_discord_id"] = customer_discord_id
+            async with self._session.get("/bot/orders", params=params) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
+                return []
+        except Exception as e:
+            logger.error("API connection error (list_orders): %s", e)
+            return []
+
+    async def get_order(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}"""
+        try:
+            async with self._session.get(f"/bot/orders/{order_number}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_order): %s", e)
+            return None
+
+    async def create_order(self, order_data: dict) -> dict | None:
+        """POST /bot/orders"""
+        try:
+            async with self._session.post("/bot/orders", json=order_data) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    logger.error("API Error: %s - %s", resp.status, await resp.text())
+                    return None
+        except Exception as e:
+            logger.error("API connection error (create_order): %s", e)
+            return None
+
+    async def update_order(self, order_number: str, update_data: dict) -> bool:
+        """PATCH /bot/orders/{order_number}"""
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}", json=update_data
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            logger.error("API connection error (update_order): %s", e)
+            return False
+
+    async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
+        """POST /bot/orders/{order_id}/mark-cancellation-dm-sent"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_id}/mark-cancellation-dm-sent"
+            ) as resp:
+                return resp.status == 200
+        except Exception as e:
+            logger.error("API connection error (mark_cancellation_dm_sent): %s", e)
+            return False
+
+    # ======================== Games & Services ========================
+
+    async def fetch_games(self) -> list:
+        """GET /games"""
+        try:
+            async with self._session.get("/games") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return []
+        except Exception as e:
+            logger.error("API connection error (fetch_games): %s", e)
+            return []
+
+    async def fetch_services(self, game_id: str = None) -> list:
+        """GET /services — optionally filtered by game."""
+        try:
+            params = {"active_only": "true"}
+            if game_id:
+                params["game_id"] = game_id
+            async with self._session.get("/services", params=params) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return []
+        except Exception as e:
+            logger.error("API connection error (fetch_services): %s", e)
+            return []
+
+    # ======================== Boosters ========================
+
+    async def toggle_booster_availability(self, discord_id: str) -> dict | None:
+        """POST /bot/boosters/{discord_id}/toggle-availability"""
+        try:
+            async with self._session.post(
+                f"/bot/boosters/{discord_id}/toggle-availability"
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (toggle_booster_availability): %s", e)
+            return None
+
+    async def get_booster_info(self, discord_id: str) -> dict | None:
+        """GET /bot/boosters/{discord_id}"""
+        try:
+            async with self._session.get(f"/bot/boosters/{discord_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_booster_info): %s", e)
+            return None
+
+    async def get_booster_orders(self, discord_id: str, status: str = None) -> list:
+        """GET /bot/boosters/{discord_id}/orders"""
+        try:
+            params = {}
+            if status:
+                params["status"] = status
+            async with self._session.get(
+                f"/bot/boosters/{discord_id}/orders", params=params
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data if isinstance(data, list) else data.get("orders", [])
+                return []
+        except Exception as e:
+            logger.error("API connection error (get_booster_orders): %s", e)
+            return []
+
+    # ======================== Transactions ========================
+
+    async def create_transaction(self, data: dict) -> dict | None:
+        """POST /bot/transactions"""
+        try:
+            async with self._session.post("/bot/transactions", json=data) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    logger.error("Transaction API Error: %s", await resp.text())
+                    return None
+        except Exception as e:
+            logger.error("API connection error (create_transaction): %s", e)
+            return None
+
+    async def get_transactions(self, order_number: str) -> dict | None:
+        """GET /bot/transactions/{order_number}"""
+        try:
+            async with self._session.get(
+                f"/bot/transactions/{order_number}"
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_transactions): %s", e)
+            return None
+
+    # ======================== Payments ========================
+
+    async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict:
+        """POST /booster-payments/bot/confirm"""
+        try:
+            async with self._session.post(
+                "/booster-payments/bot/confirm",
+                params={"discord_id": discord_id, "payment_code": payment_code},
+            ) as resp:
+                return await resp.json()
+        except Exception as e:
+            logger.error("API connection error (confirm_booster_payment): %s", e)
+            return {"success": False, "error": str(e)}
+
+    async def get_pending_payments(self, discord_id: str) -> dict:
+        """GET /booster-payments/bot/pending/{discord_id}"""
+        try:
+            async with self._session.get(
+                f"/booster-payments/bot/pending/{discord_id}"
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return {"pending": []}
+        except Exception as e:
+            logger.error("API connection error (get_pending_payments): %s", e)
+            return {"pending": []}
+
+    async def check_all_paid(self, order_number: str) -> bool:
+        """GET /booster-payments/bot/all-paid/{order_number}"""
+        try:
+            async with self._session.get(
+                f"/booster-payments/bot/all-paid/{order_number}"
+            ) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("all_paid", False)
+                return False
+        except Exception as e:
+            logger.error("API connection error (check_all_paid): %s", e)
+            return False
+
+    # ======================== Rolls ========================
+
+    async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
+        """POST /bot/orders/{order_number}/start-roll"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/start-roll",
+                json={"roll_duration_minutes": duration_minutes},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (start_roll): %s", e)
+            return None
+
+    async def roll_on_order(
+        self, order_number: str, discord_id: str, metadata: dict = None
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/roll"""
+        try:
+            payload = {"discord_id": discord_id}
+            if metadata:
+                payload["metadata"] = metadata
+            async with self._session.post(
+                f"/bot/orders/{order_number}/roll", json=payload
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                elif resp.status == 400:
+                    data = await resp.json()
+                    return {"error": data.get("detail", "Roll failed")}
+                return None
+        except Exception as e:
+            logger.error("API connection error (roll_on_order): %s", e)
+            return None
+
+    async def get_order_rolls(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}/rolls"""
+        try:
+            async with self._session.get(
+                f"/bot/orders/{order_number}/rolls"
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_order_rolls): %s", e)
+            return None
+
+    async def end_roll(self, order_number: str) -> dict | None:
+        """POST /bot/orders/{order_number}/end-roll"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/end-roll"
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (end_roll): %s", e)
+            return None
+
+    # ======================== Assembly (Multi-Booster) ========================
+
+    async def invite_boosters(
+        self, order_number: str, discord_ids: list[str], roles: dict[str, str] | None = None
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/invite"""
+        try:
+            payload: dict = {"booster_discord_ids": discord_ids}
+            if roles is not None:
+                payload["roles"] = roles
+            async with self._session.post(
+                f"/bot/orders/{order_number}/invite", json=payload
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.error("invite_boosters %s failed (%s): %s", order_number, resp.status, await resp.text())
+                return None
+        except Exception as e:
+            logger.error("API connection error (invite_boosters): %s", e)
+            return None
+
+    async def accept_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/accept/{order_booster_id}"""
+        try:
+            async with self._session.post(f"/bot/assembly/accept/{order_booster_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.error("accept_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
+                return None
+        except Exception as e:
+            logger.error("API connection error (accept_invitation): %s", e)
+            return None
+
+    async def decline_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/decline/{order_booster_id}"""
+        try:
+            async with self._session.post(f"/bot/assembly/decline/{order_booster_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.error("decline_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
+                return None
+        except Exception as e:
+            logger.error("API connection error (decline_invitation): %s", e)
+            return None
+
+    async def leave_group(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/leave/{order_booster_id}"""
+        try:
+            async with self._session.post(f"/bot/assembly/leave/{order_booster_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.error("leave_group %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
+                return None
+        except Exception as e:
+            logger.error("API connection error (leave_group): %s", e)
+            return None
+
+    async def start_order(self, order_number: str, lead_discord_id: str) -> dict | None:
+        """POST /bot/orders/{order_number}/start"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/start",
+                json={"lead_discord_id": lead_discord_id},
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.error("start_order %s failed (%s): %s", order_number, resp.status, await resp.text())
+                return None
+        except Exception as e:
+            logger.error("API connection error (start_order): %s", e)
+            return None
+
+    async def get_group(self, order_number: str) -> dict | None:
+        """GET /bot/orders/{order_number}/group"""
+        try:
+            async with self._session.get(f"/bot/orders/{order_number}/group") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_group): %s", e)
+            return None
+
+    async def get_timed_out(self) -> dict | None:
+        """GET /bot/assembly/timed-out"""
+        try:
+            async with self._session.get("/bot/assembly/timed-out") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_timed_out): %s", e)
+            return None
+
+    async def mark_timeout_notified(self, order_id: str) -> dict | None:
+        """POST /bot/assembly/timeout-notify/{order_id}"""
+        try:
+            async with self._session.post(f"/bot/assembly/timeout-notify/{order_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                logger.warning("mark_timeout_notified returned %d for order %s", resp.status, order_id)
+                return None
+        except Exception as e:
+            logger.error("API connection error (mark_timeout_notified): %s", e)
+            return None
+
+    async def get_expired(self) -> dict | None:
+        """GET /bot/assembly/expired"""
+        try:
+            async with self._session.get("/bot/assembly/expired") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_expired): %s", e)
+            return None
+
+    async def expire_invitation(self, order_booster_id: str) -> dict | None:
+        """POST /bot/assembly/expire/{order_booster_id}"""
+        try:
+            async with self._session.post(f"/bot/assembly/expire/{order_booster_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (expire_invitation): %s", e)
+            return None
+
+    # ======================== Advertiser ========================
+
+    async def get_advertiser_orders(self, discord_id: str) -> list:
+        """GET /bot/advertiser/orders/{discord_id}"""
+        try:
+            async with self._session.get(f"/bot/advertiser/orders/{discord_id}") as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    return data.get("orders", [])
+                return []
+        except Exception as e:
+            logger.error("API connection error (get_advertiser_orders): %s", e)
+            return []
+
+    async def get_advertiser_earnings(self, discord_id: str) -> dict | None:
+        """GET /bot/advertiser/earnings/{discord_id}"""
+        try:
+            async with self._session.get(f"/bot/advertiser/earnings/{discord_id}") as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error (get_advertiser_earnings): %s", e)
+            return None
+
+
+class ApplicationsAPIClient:
+    """API client for booster and advertiser application endpoints."""
+
+    def __init__(self, bot):
+        self._bot = bot
+
+    @property
+    def _session(self):
+        return self._bot.api_client.session
+
+    async def submit_booster_application(self, data: dict) -> tuple[dict | None, str | None]:
+        """POST /bot/booster-applications — returns (result, error_message)."""
+        return await self._submit("/bot/booster-applications", data)
+
+    async def submit_advertiser_application(self, data: dict) -> tuple[dict | None, str | None]:
+        """POST /bot/advertiser-applications — returns (result, error_message)."""
+        return await self._submit("/bot/advertiser-applications", data)
+
+    async def _submit(self, path: str, data: dict) -> tuple[dict | None, str | None]:
+        try:
+            async with self._session.post(path, json=data) as resp:
+                if resp.status == 200:
+                    return await resp.json(), None
+                else:
+                    error_text = await resp.text()
+                    logger.error("Application API Error: %s - %s", resp.status, error_text)
+                    try:
+                        error_data = json.loads(error_text)
+                        if "detail" in error_data:
+                            if isinstance(error_data["detail"], list):
+                                errors = [e.get("msg", str(e)) for e in error_data["detail"]]
+                                return None, "\n".join(errors)
+                            else:
+                                return None, error_data["detail"]
+                    except Exception:
+                        pass
+                    return None, "Failed to submit application"
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return None, "An error occurred. Please try again or contact an admin."
+
+    async def check_booster_status(self, discord_id: str) -> dict | None:
+        """GET /booster-applications/check/{discord_id}"""
+        return await self._check(f"/booster-applications/check/{discord_id}")
+
+    async def check_advertiser_status(self, discord_id: str) -> dict | None:
+        """GET /advertiser-applications/check/{discord_id}"""
+        return await self._check(f"/advertiser-applications/check/{discord_id}")
+
+    async def _check(self, path: str) -> dict | None:
+        try:
+            async with self._session.get(path) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return None
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return None
+
+    async def list_booster_applications(self, status: str = None) -> list:
+        """GET /admin/booster-applications"""
+        try:
+            params = {}
+            if status:
+                params["status"] = status
+            async with self._session.get("/admin/booster-applications", params=params) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                return []
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return []
+
+    async def review_booster_application(
+        self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None
+    ) -> dict | None:
+        """PATCH /bot/booster-applications/{app_id}/review"""
+        return await self._review(f"/bot/booster-applications/{app_id}/review", approved, admin_discord_id, admin_notes)
+
+    async def review_advertiser_application(
+        self, app_id: str, approved: bool, admin_discord_id: str, admin_notes: str = None
+    ) -> dict | None:
+        """PATCH /bot/advertiser-applications/{app_id}/review"""
+        return await self._review(f"/bot/advertiser-applications/{app_id}/review", approved, admin_discord_id, admin_notes)
+
+    async def _review(self, path: str, approved: bool, admin_discord_id: str, admin_notes: str = None) -> dict | None:
+        try:
+            data = {"approved": approved}
+            if admin_notes:
+                data["admin_notes"] = admin_notes
+            async with self._session.patch(
+                path, json=data, params={"admin_discord_id": admin_discord_id}
+            ) as resp:
+                if resp.status == 200:
+                    return await resp.json()
+                else:
+                    logger.error("Review API Error: %s - %s", resp.status, await resp.text())
+                    return None
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return None
+
+    async def update_booster_message_id(self, app_id: str, message_id: str) -> bool:
+        """PATCH /bot/booster-applications/{app_id}/message"""
+        return await self._update_msg(f"/bot/booster-applications/{app_id}/message", message_id)
+
+    async def update_advertiser_message_id(self, app_id: str, message_id: str) -> bool:
+        """PATCH /bot/advertiser-applications/{app_id}/message"""
+        return await self._update_msg(f"/bot/advertiser-applications/{app_id}/message", message_id)
+
+    async def _update_msg(self, path: str, message_id: str) -> bool:
+        try:
+            async with self._session.patch(
+                path, json={"discord_message_id": message_id}
+            ) as resp:
+                if resp.status == 200:
+                    return True
+                else:
+                    logger.error("Update message_id API Error: %s", await resp.text())
+                    return False
+        except Exception as e:
+            logger.error("API connection error: %s", e)
+            return False

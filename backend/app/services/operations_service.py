@@ -76,7 +76,7 @@ class OperationsService:
             notes=notes
         )
         db.add(shift)
-        await db.commit()
+        await db.flush()
         await db.refresh(shift)
         return shift
 
@@ -98,7 +98,7 @@ class OperationsService:
             if hasattr(shift, key) and value is not None:
                 setattr(shift, key, value)
 
-        await db.commit()
+        await db.flush()
         await db.refresh(shift)
         return shift
 
@@ -112,7 +112,7 @@ class OperationsService:
             return False
 
         await db.delete(shift)
-        await db.commit()
+        await db.flush()
         return True
 
     async def get_available_boosters_for_shift(
@@ -163,7 +163,7 @@ class OperationsService:
         if not config:
             config = AutoAssignConfig()
             db.add(config)
-            await db.commit()
+            await db.flush()
             await db.refresh(config)
 
         return config
@@ -182,7 +182,7 @@ class OperationsService:
                 setattr(config, key, value)
 
         config.updated_by = admin_id
-        await db.commit()
+        await db.flush()
         await db.refresh(config)
         return config
 
@@ -773,7 +773,7 @@ class OperationsService:
             if max_concurrent is not None:
                 capacity.max_concurrent_orders = max_concurrent
 
-        await db.commit()
+        await db.flush()
         await db.refresh(capacity)
         return capacity
 
@@ -813,7 +813,7 @@ class OperationsService:
         )
         capacity.current_concurrent = concurrent_result.scalar() or 0
 
-        await db.commit()
+        await db.flush()
 
         # Check limits
         if capacity.max_daily_orders and capacity.current_daily >= capacity.max_daily_orders:
@@ -841,7 +841,7 @@ class OperationsService:
         if capacity:
             capacity.current_daily += 1
             capacity.current_weekly += 1
-            await db.commit()
+            await db.flush()
 
     async def get_booster_capacity(
         self,
@@ -947,7 +947,7 @@ class OperationsService:
                 if hasattr(config, key) and value is not None:
                     setattr(config, key, value)
 
-        await db.commit()
+        await db.flush()
         await db.refresh(config)
         return config
 

@@ -41,7 +41,6 @@ from app.websocket import manager
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(
     prefix="/admin",
@@ -348,9 +347,10 @@ async def create_admin_order(
 async def assign_booster(
     order_id: UUID,
     booster_id: UUID,
+    background_tasks: BackgroundTasks,
     version: int | None = Query(None, description="Order version for optimistic concurrency control"),
     admin: User = require_permission(MANAGE_ORDERS),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Assign a booster to an order."""
     # Get order with service eagerly loaded
@@ -492,7 +492,7 @@ async def assign_booster(
         except Exception:
             logger.warning("Discord DM notification failed for booster %s", booster_name, exc_info=True)
 
-    asyncio.create_task(_send_assign_dm())
+    background_tasks.add_task(_send_assign_dm)
 
     return {"message": f"Booster {booster_name} assigned to order {ws_order_number}"}
 
@@ -808,7 +808,7 @@ async def record_transaction(
                             "realm_received": data.realm_received,
                             "service_name": service.name if service else None
                         },
-                        headers={"X-Bot-Key": BOT_API_KEY},
+                        headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0
                     )
         except httpx.HTTPError as e:
@@ -1284,7 +1284,7 @@ async def ban_user(
                     "ban": ban,
                     "reason": reason or f"{'Banned' if ban else 'Unbanned'} via web admin panel"
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:
@@ -1343,7 +1343,7 @@ async def delete_user(
                     "discord_username": discord_username,
                     "reason": "User deleted via web admin panel"
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:
@@ -1555,7 +1555,7 @@ async def _notify_bot_payment_confirmed(
                     "gold_amount": gold_amount,
                     "service_name": service_name,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
     except httpx.HTTPError as e:
@@ -1579,7 +1579,7 @@ async def _notify_bot_payment_rejected(
                     "rejection_reason": rejection_reason,
                     "gold_amount": gold_amount,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
     except httpx.HTTPError as e:

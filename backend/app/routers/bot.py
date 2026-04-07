@@ -45,19 +45,17 @@ BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(prefix="/bot", tags=["Bot Integration"])
 
-# Bot API key from centralized settings (no insecure fallback)
-BOT_API_KEY = _settings.bot_api_key
-
 
 def verify_bot_key(request: Request):
     x_bot_key = request.headers.get("X-Bot-Key")
     if not x_bot_key:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    current_settings = get_settings()
     # Use constant-time comparison to prevent timing attacks
-    if secrets.compare_digest(x_bot_key, BOT_API_KEY):
+    if secrets.compare_digest(x_bot_key, current_settings.bot_api_key):
         return True
     # During key rotation, accept previous key as fallback
-    previous_key = _settings.previous_bot_api_key
+    previous_key = current_settings.previous_bot_api_key
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
     raise HTTPException(status_code=401, detail="Not authenticated")

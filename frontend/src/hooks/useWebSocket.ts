@@ -70,6 +70,9 @@ export function useOrderWebSocket() {
     setNotifications(prev => prev.filter(n => n.id !== id))
   }, [])
 
+  // Stable ref for reconnection — declared before connect so the closure can reference it
+  const connectRef = useRef<() => void>(() => {})
+
   const connect = useCallback(() => {
     const token = localStorage.getItem('token')
     // Don't open WebSocket for unauthenticated visitors
@@ -245,7 +248,7 @@ export function useOrderWebSocket() {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttemptsRef.current), 30000)
         reconnectAttemptsRef.current += 1
         reconnectTimeoutRef.current = setTimeout(() => {
-          connect()
+          connectRef.current()
         }, delay)
       }
     }
@@ -258,8 +261,11 @@ export function useOrderWebSocket() {
     wsRef.current = ws
   }, [queryClient, addNotification])
 
+  // Keep ref current after each render
+  connectRef.current = connect
+
   useEffect(() => {
-    connect()
+    connectRef.current()
 
     return () => {
       if (reconnectTimeoutRef.current) {
@@ -269,7 +275,7 @@ export function useOrderWebSocket() {
         wsRef.current.close()
       }
     }
-  }, [connect])
+  }, [])
 
   return {
     socket: wsRef.current,

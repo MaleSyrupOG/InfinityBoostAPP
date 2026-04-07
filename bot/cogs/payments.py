@@ -9,33 +9,10 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 
-class PaymentsAPIClient:
-    """Thin wrapper delegating HTTP to the shared bot session for payment endpoints."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def confirm_payout(self, discord_id: str, payment_code: str) -> dict | None:
-        """Confirm a booster payout via the backend bot endpoint."""
-        try:
-            async with self._session.post(
-                "/booster-payments/bot/confirm",
-                params={"discord_id": discord_id, "payment_code": payment_code},
-            ) as resp:
-                return await resp.json()
-        except Exception as e:
-            logger.error("API connection error (confirm_payout): %s", e)
-            return None
-
-
 class PaymentsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = PaymentsAPIClient(bot)
+        self.api = bot.shared_api
 
     @app_commands.command(name="confirm-payout", description="Confirm you received a payout")
     @app_commands.checks.cooldown(1, 60.0)
@@ -43,7 +20,7 @@ class PaymentsCog(BaseCog):
     async def confirm_payout(self, interaction: discord.Interaction, code: str):
         await interaction.response.defer(ephemeral=True)
 
-        result = await self.api.confirm_payout(str(interaction.user.id), code)
+        result = await self.api.confirm_booster_payment(str(interaction.user.id), code)
 
         if result is None:
             await interaction.followup.send(

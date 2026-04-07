@@ -17,7 +17,6 @@ from app.websocket import manager
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 FRONTEND_URL = _settings.frontend_url
 
 
@@ -356,7 +355,7 @@ async def send_discord_notification(
                     "status": status,
                     "service_name": service_name
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:
@@ -381,7 +380,7 @@ async def send_order_complete_notification(
                     "discord_channel_id": discord_channel_id,
                     "frontend_url": FRONTEND_URL
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:
@@ -404,7 +403,7 @@ async def send_review_reminder(
                     "service_name": service_name,
                     "frontend_url": FRONTEND_URL,
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0,
             )
     except httpx.HTTPError as e:
@@ -486,7 +485,7 @@ async def send_discord_gift_card_notification(
                     "recipient_name": recipient_name,
                     "frontend_url": f"{FRONTEND_URL}/gift-cards"
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
     except httpx.HTTPError as e:

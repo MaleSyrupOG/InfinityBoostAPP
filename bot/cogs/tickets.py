@@ -12,159 +12,6 @@ import random
 logger = logging.getLogger(__name__)
 
 
-class APIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def list_orders(self, customer_discord_id: str = None, status: str = None) -> list:
-        try:
-            params = {}
-            if customer_discord_id:
-                params["customer_discord_id"] = customer_discord_id
-            if status:
-                params["status"] = status
-
-            async with self._session.get(
-                "/bot/orders",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
-                return []
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return []
-
-    async def get_order(self, order_number: str) -> dict | None:
-        try:
-            async with self._session.get(
-                f"/bot/orders/{order_number}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def update_order(self, order_number: str, update_data: dict) -> bool:
-        try:
-            async with self._session.patch(
-                f"/bot/orders/{order_number}",
-                json=update_data,
-            ) as resp:
-                return resp.status == 200
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
-
-    async def toggle_booster_availability(self, discord_id: str) -> dict | None:
-        """Toggle booster availability status."""
-        try:
-            async with self._session.post(
-                f"/bot/boosters/{discord_id}/toggle-availability",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
-        """Start roll period for an order."""
-        try:
-            async with self._session.post(
-                f"/bot/orders/{order_number}/start-roll",
-                json={"roll_duration_minutes": duration_minutes},
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def roll_on_order(self, order_number: str, discord_id: str, metadata: dict = None) -> dict | None:
-        """Booster rolls on an order. Returns roll value and all current rolls."""
-        try:
-            payload = {"discord_id": discord_id}
-            if metadata:
-                payload["metadata"] = metadata
-
-            async with self._session.post(
-                f"/bot/orders/{order_number}/roll",
-                json=payload,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                elif resp.status == 400:
-                    data = await resp.json()
-                    return {"error": data.get("detail", "Roll failed")}
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def get_order_rolls(self, order_number: str) -> dict | None:
-        """Get all rolls for an order."""
-        try:
-            async with self._session.get(
-                f"/bot/orders/{order_number}/rolls",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def end_roll(self, order_number: str) -> dict | None:
-        """End roll period and determine winner (highest roll wins)."""
-        try:
-            async with self._session.post(
-                f"/bot/orders/{order_number}/end-roll",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def check_all_paid(self, order_number: str) -> bool:
-        """Check if all payouts for an order are confirmed."""
-        try:
-            async with self._session.get(
-                f"/booster-payments/bot/all-paid/{order_number}",
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("all_paid", False)
-                return False
-        except Exception as e:
-            logger.error("API connection error (check_all_paid): %s", e)
-            return False
-
-    async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
-        """Mark that cancellation DM has been sent for an order."""
-        try:
-            async with self._session.post(
-                f"/bot/orders/{order_id}/mark-cancellation-dm-sent",
-            ) as resp:
-                return resp.status == 200
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
-
-
 def is_booster_or_admin():
     """Check if user is a booster or admin."""
     async def predicate(interaction: discord.Interaction) -> bool:
@@ -370,8 +217,8 @@ class TicketsCog(BaseCog):
             )
             return
 
-        await self.close_ticket_channel(interaction.channel, interaction.user)
         await interaction.response.send_message("Closing ticket...", ephemeral=True)
+        asyncio.create_task(self.close_ticket_channel(interaction.channel, interaction.user))
 
     async def close_ticket_channel(self, channel: discord.TextChannel, closed_by: discord.User):
         # Remove from active tickets
@@ -415,6 +262,17 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Close Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # Only staff can close tickets
+        member = interaction.guild.get_member(interaction.user.id)
+        is_staff = member and member.guild_permissions.administrator
+        if Config.ADMIN_ROLE_ID and member:
+            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        if Config.BOOSTER_ROLE_ID and member:
+            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
+        if not is_staff:
+            await interaction.response.send_message("Only staff members can close tickets.", ephemeral=True)
+            return
+
         embed = discord.Embed(
             title="Close Ticket?",
             description="Are you sure you want to close this ticket?",
@@ -425,6 +283,16 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Add User", style=discord.ButtonStyle.secondary, emoji="➕", custom_id="add_user_btn")
     async def add_user(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # Only staff can add users to tickets
+        member = interaction.guild.get_member(interaction.user.id)
+        is_staff = member and member.guild_permissions.administrator
+        if Config.ADMIN_ROLE_ID and member:
+            is_staff = is_staff or any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
+        if Config.BOOSTER_ROLE_ID and member:
+            is_staff = is_staff or any(role.id == Config.BOOSTER_ROLE_ID for role in member.roles)
+        if not is_staff:
+            await interaction.response.send_message("Only staff members can add users to tickets.", ephemeral=True)
+            return
         modal = AddUserModal(interaction.channel)
         await interaction.response.send_modal(modal)
 
@@ -544,8 +412,8 @@ class ConfirmCloseView(discord.ui.View):
 
     @discord.ui.button(label="Yes, Close", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.cog.close_ticket_channel(self.channel, interaction.user)
         await interaction.response.send_message("Closing...", ephemeral=True)
+        asyncio.create_task(self.cog.close_ticket_channel(self.channel, interaction.user))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -624,7 +492,7 @@ class OrderRollView(discord.ui.View):
         self.bot = bot
         self.order = order
         self.cog = cog
-        self.api = APIClient(bot)
+        self.api = bot.shared_api
         self.rolls: list[dict] = []  # Stores roll data from API {discord_id, username, roll_value}
         self.rolled_discord_ids: set[str] = set()  # Track who has rolled locally for quick checks
         self.roll_started = False
@@ -940,7 +808,7 @@ class OrderRollView(discord.ui.View):
 class BoosterCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient(bot)
+        self.api = bot.shared_api
         self.posted_orders: set[str] = set()  # Track orders already posted for roll
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
         self.check_orders_task.start()

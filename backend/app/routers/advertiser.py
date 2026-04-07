@@ -29,7 +29,6 @@ from app.services.commission_service import format_rate_display
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(prefix="/advertiser", tags=["Advertiser"])
 
@@ -708,7 +707,7 @@ async def create_order_for_customer(
                     "character_realm": order.character_realm,
                     "region": order.region.value
                 },
-                headers={"X-Bot-Key": BOT_API_KEY},
+                headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
             logger.info("Notified bot of advertiser order: %s, status: %s", order.order_number, response.status_code)

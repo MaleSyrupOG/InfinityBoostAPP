@@ -10,6 +10,7 @@ import time
 import discord
 from discord.ext import commands
 
+from cogs.base import BaseCog
 from config import Config
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ AVAILABLE_STATUSES = {discord.Status.online, discord.Status.idle}
 UNAVAILABLE_STATUSES = {discord.Status.offline, discord.Status.dnd, discord.Status.invisible}
 
 
-class PresenceCog(commands.Cog):
+class PresenceCog(BaseCog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         # Pending offline toggles: discord_id → asyncio.Task

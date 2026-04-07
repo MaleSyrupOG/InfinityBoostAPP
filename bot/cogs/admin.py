@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import discord
@@ -8,131 +9,6 @@ from config import Config
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
-
-
-class APIClient:
-    """Thin wrapper delegating HTTP to the shared bot session."""
-
-    def __init__(self, bot):
-        self._bot = bot
-
-    @property
-    def _session(self):
-        return self._bot.api_client.session
-
-    async def list_orders(self, status: str = None, limit: int = 50) -> list:
-        try:
-            params = {"limit": limit}
-            if status:
-                params["status"] = status
-
-            async with self._session.get(
-                "/bot/orders",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
-                return []
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return []
-
-    async def get_order(self, order_number: str) -> dict | None:
-        try:
-            async with self._session.get(
-                f"/bot/orders/{order_number}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def update_order(self, order_number: str, update_data: dict) -> bool:
-        try:
-            async with self._session.patch(
-                f"/bot/orders/{order_number}",
-                json=update_data,
-            ) as resp:
-                return resp.status == 200
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return False
-
-    async def create_transaction(self, data: dict) -> dict | None:
-        """Create a payment transaction record."""
-        try:
-            async with self._session.post(
-                "/bot/transactions",
-                json=data,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
-                    error = await resp.text()
-                    logger.error("Transaction API Error: %s", error)
-                    return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def get_transactions(self, order_number: str) -> dict | None:
-        """Get transactions for an order."""
-        try:
-            async with self._session.get(
-                f"/bot/transactions/{order_number}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def toggle_booster_availability(self, discord_id: str) -> dict | None:
-        """Toggle booster availability status."""
-        try:
-            async with self._session.post(
-                f"/bot/boosters/{discord_id}/toggle-availability",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def get_booster_info(self, discord_id: str) -> dict | None:
-        """Get booster information."""
-        try:
-            async with self._session.get(
-                f"/bot/boosters/{discord_id}",
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
-
-    async def get_booster_orders(self, discord_id: str, status: str = None) -> dict | None:
-        """Get orders assigned to a booster."""
-        try:
-            params = {}
-            if status:
-                params["status"] = status
-            async with self._session.get(
-                f"/bot/boosters/{discord_id}/orders",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except Exception as e:
-            logger.error("API connection error: %s", e)
-            return None
 
 
 def is_admin():
@@ -168,7 +44,7 @@ def is_staff():
 class AdminCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
-        self.api = APIClient(bot)
+        self.api = bot.shared_api
 
     admin_group = app_commands.Group(
         name="admin",
@@ -285,15 +161,15 @@ class AdminCog(BaseCog):
         )
 
         status_emoji = {
-            "pending": "???",
-            "confirmed": "???",
-            "in_progress": "????",
-            "completed": "???",
-            "cancelled": "???"
+            "pending": "\u23f3",
+            "confirmed": "\u2705",
+            "in_progress": "\U0001f504",
+            "completed": "\U0001f389",
+            "cancelled": "\u274c"
         }
 
         for order in orders[:15]:
-            emoji = status_emoji.get(order["status"], "???")
+            emoji = status_emoji.get(order["status"], "\u2753")
             booster = "Unassigned" if not order.get("booster_id") else "Assigned"
             embed.add_field(
                 name=f"{emoji} {order['order_number']}",
@@ -563,20 +439,20 @@ class AdminCog(BaseCog):
         )
 
         embed.add_field(name="Total Orders", value=str(total_orders), inline=True)
-        embed.add_field(name="Pending", value=f"??? {pending}", inline=True)
-        embed.add_field(name="Confirmed", value=f"??? {confirmed}", inline=True)
-        embed.add_field(name="In Progress", value=f"???? {in_progress}", inline=True)
-        embed.add_field(name="Completed", value=f"??? {completed}", inline=True)
+        embed.add_field(name="Pending", value=f"\u23f3 {pending}", inline=True)
+        embed.add_field(name="Confirmed", value=f"\u2705 {confirmed}", inline=True)
+        embed.add_field(name="In Progress", value=f"\U0001f504 {in_progress}", inline=True)
+        embed.add_field(name="Completed", value=f"\U0001f389 {completed}", inline=True)
         embed.add_field(name="\u200b", value="\u200b", inline=True)
 
         embed.add_field(
             name="Total Gold Earned",
-            value=f"???? {total_gold:,}g",
+            value=f"\U0001f4b0 {total_gold:,}g",
             inline=True
         )
         embed.add_field(
             name="Gold Received",
-            value=f"???? {total_revenue:,}g",
+            value=f"\U0001f4b0 {total_revenue:,}g",
             inline=True
         )
 
@@ -628,7 +504,6 @@ class AdminCog(BaseCog):
             try:
                 ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
                 if ticket_channel:
-                    # Send cancellation message to the ticket
                     cancel_embed = discord.Embed(
                         title="Order Cancelled",
                         description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
@@ -638,13 +513,13 @@ class AdminCog(BaseCog):
                         cancel_embed.add_field(name="Reason", value=reason, inline=False)
                     await ticket_channel.send(embed=cancel_embed)
 
-                    # Schedule channel deletion after 60 seconds
-                    import asyncio
-                    await asyncio.sleep(60)
-                    try:
-                        await ticket_channel.delete(reason=f"Order {order_number} cancelled")
-                    except (discord.NotFound, discord.Forbidden):
-                        pass
+                    async def _delete_after_delay():
+                        await asyncio.sleep(60)
+                        try:
+                            await ticket_channel.delete(reason=f"Order {order_number} cancelled")
+                        except (discord.NotFound, discord.Forbidden):
+                            pass
+                    asyncio.create_task(_delete_after_delay())
             except Exception as e:
                 logger.error("Error deleting ticket channel: %s", e)
 
@@ -767,12 +642,13 @@ class AdminCog(BaseCog):
                     completion_embed.set_footer(text="Thank you for using Infinity Boost!")
                     await ticket_channel.send(embed=completion_embed)
 
-                    import asyncio
-                    await asyncio.sleep(60)
-                    try:
-                        await ticket_channel.delete(reason=f"Order {order_number} completed")
-                    except (discord.NotFound, discord.Forbidden):
-                        pass
+                    async def _delete_after_delay():
+                        await asyncio.sleep(60)
+                        try:
+                            await ticket_channel.delete(reason=f"Order {order_number} completed")
+                        except (discord.NotFound, discord.Forbidden):
+                            pass
+                    asyncio.create_task(_delete_after_delay())
             except Exception as e:
                 logger.error("Error deleting ticket channel: %s", e)
 

@@ -30,7 +30,6 @@ from app.websocket import manager
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
-BOT_API_KEY = _settings.bot_api_key
 
 router = APIRouter(tags=["Customer Experience"])
 
@@ -526,7 +525,7 @@ async def update_order_tracking(
                         "total_steps": TOTAL_STEPS,
                         "booster_name": user.discord_username,
                     },
-                    headers={"X-Bot-Key": BOT_API_KEY},
+                    headers={"X-Bot-Key": get_settings().bot_api_key},
                     timeout=10.0
                 )
     except httpx.HTTPError as e:
@@ -748,7 +747,7 @@ async def upload_order_screenshot(
                         "image_url": image_url,
                         "image_filename": filename,
                     },
-                    headers={"X-Bot-Key": BOT_API_KEY},
+                    headers={"X-Bot-Key": get_settings().bot_api_key},
                     timeout=10.0
                 )
     except httpx.HTTPError as e:
