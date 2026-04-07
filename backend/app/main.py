@@ -13,7 +13,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, cast, String
 from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
@@ -315,8 +315,8 @@ async def sla_monitoring_task():
                 AuditLog.resource_id == order_id,
                 AuditLog.created_at > dedup_cutoff,
             ).filter(
-                AuditLog.details["breach_type"].astext == breach_type,
-                AuditLog.details["alert_status"].astext == alert_status,
+                cast(AuditLog.details["breach_type"], String) == breach_type,
+                cast(AuditLog.details["alert_status"], String) == alert_status,
             )
         )
         return result.scalars().first() is not None
@@ -561,7 +561,7 @@ async def retry_failed_sla_alerts():
                         AuditLog.action == AuditAction.SLA_ALERT_SENT,
                         AuditLog.created_at > cutoff,
                     ).filter(
-                        AuditLog.details["delivery_status"].astext == "pending_retry",
+                        cast(AuditLog.details["delivery_status"], String) == "pending_retry",
                     )
                 )
                 pending = result.scalars().all()
