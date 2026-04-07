@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+
+    <title>__BRAND_NAME__ | __BRAND_TAGLINE__</title>
+    <meta name="title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
+    <meta name="description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP rating boost, leveling, and achievements. Pay with gold, 100% safe and legit." />
+    <meta name="author" content="__BRAND_NAME__" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://__FRONTEND_DOMAIN__/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://__FRONTEND_DOMAIN__/" />
+    <meta property="og:title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
+    <meta property="og:description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!" />
+    <meta property="og:image" content="https://__FRONTEND_DOMAIN__/og-image.png" />
+    <meta property="og:image:width" content="1080" />
+    <meta property="og:image:height" content="1920" />
+    <meta property="og:site_name" content="__BRAND_NAME__" />
+    <meta property="og:locale" content="en_US" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://__FRONTEND_DOMAIN__/" />
+    <meta name="twitter:title" content="__BRAND_NAME__ | __BRAND_TAGLINE__" />
+    <meta name="twitter:description" content="__BRAND_TAGLINE__. Mythic+ dungeons, raid carries, PvP boost, leveling. Pay with gold, 100% safe!" />
+    <meta name="twitter:image" content="https://__FRONTEND_DOMAIN__/og-image.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+    <link rel="preconnect" href="https://cdn.discordapp.com" crossorigin />
+    <link rel="dns-prefetch" href="https://cdn.discordapp.com" />
+
+    <meta name="theme-color" content="__THEME_COLOR__" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="__BRAND_SHORT__" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="__BRAND_NAME__" />
+    <meta name="msapplication-TileColor" content="__THEME_COLOR__" />
+    <meta name="msapplication-tap-highlight" content="no" />
+
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/pwa-192x192.png" />
+    <link rel="apple-touch-startup-image" href="/pwa-192x192.png" />
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "__BRAND_NAME__",
+      "url": "https://__FRONTEND_DOMAIN__",
+      "logo": "https://__FRONTEND_DOMAIN__/logo.png",
+      "description": "__BRAND_TAGLINE__",
+      "sameAs": ["__DISCORD_INVITE__"],
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "customer service",
+        "availableLanguage": "English"
+      }
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "__BRAND_NAME__",
+      "url": "https://__FRONTEND_DOMAIN__",
+      "description": "__BRAND_TAGLINE__"
+    }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

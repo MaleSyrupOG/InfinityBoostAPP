@@ -1,0 +1,49 @@
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+ARG VITE_API_URL
+ARG VITE_WS_URL
+ARG VITE_DISCORD_CLIENT_ID
+ARG VITE_DISCORD_REDIRECT_URI
+ARG VITE_VAPID_PUBLIC_KEY
+ARG VITE_ADVERTISER_ROLE_ID
+
+ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_WS_URL=$VITE_WS_URL
+ENV VITE_DISCORD_CLIENT_ID=$VITE_DISCORD_CLIENT_ID
+ENV VITE_DISCORD_REDIRECT_URI=$VITE_DISCORD_REDIRECT_URI
+ENV VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY
+ENV VITE_ADVERTISER_ROLE_ID=$VITE_ADVERTISER_ROLE_ID
+
+COPY package.json ./
+RUN npm install
+
+COPY . .
+
+# Inject tenant brand assets and generated files (copied into build context by scaffold)
+COPY .tenant-inject/ /tmp/tenant-inject/
+RUN cp /tmp/tenant-inject/logo.png ./public/logo.png && \
+    cp /tmp/tenant-inject/favicon.ico ./public/favicon.ico && \
+    cp /tmp/tenant-inject/og-image.png ./public/og-image.png && \
+    cp /tmp/tenant-inject/pwa-192.png ./public/pwa-192x192.png && \
+    cp /tmp/tenant-inject/pwa-512.png ./public/pwa-512x512.png && \
+    cp /tmp/tenant-inject/index.html ./index.html && \
+    cp /tmp/tenant-inject/manifest.json ./public/manifest.json && \
+    rm -rf /tmp/tenant-inject
+
+RUN npm run build
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+RUN npm install -g serve
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+
+COPY --from=builder --chown=appuser:appgroup /app/dist ./dist
+COPY --chown=appuser:appgroup serve.json ./dist/serve.json
+
+USER appuser
+EXPOSE 3000
+CMD ["serve", "-s", "dist", "-l", "3000"]

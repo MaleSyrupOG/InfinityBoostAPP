@@ -1,0 +1,54 @@
+# Example tenant configuration — copy and modify for each new client
+# See docs/superpowers/specs/2026-04-08-whitelabel-scaffold-design.md for full schema
+
+tenant_id: example
+
+brand:
+  name: "Example Boost"
+  short_name: "Example"
+  tagline: "Premium WoW Boosting Services"
+  support_email: "support@example.com"
+  discord_invite: "https://discord.gg/example"
+
+domain:
+  frontend: "exampleboost.com"
+  api: "api.exampleboost.com"
+
+theme:
+  primary_color: "#ff4444"
+  accent_color: "#cc0000"
+  bg_color: "#080812"
+  card_color: "#0f0e1c"
+  gold_color: "#FFD100"
+  theme_color: "#d4a017"
+
+discord:
+  bot_token: "${EXAMPLE_BOT_TOKEN}"
+  client_id: "000000000000000000"
+  client_secret: "${EXAMPLE_CLIENT_SECRET}"
+  guild_id: "000000000000000000"
+  admin_role_id: "000000000000000000"
+  booster_role_id: "000000000000000000"
+  advertiser_role_id: "000000000000000000"
+  channels:
+    orders: "000000000000000000"
+    tickets_category: "000000000000000000"
+    applications: "000000000000000000"
+    advertiser_applications: "000000000000000000"
+    payout: "000000000000000000"
+    order_status: "000000000000000000"
+    audit_log: "000000000000000000"
+    transcript: "000000000000000000"
+    create_order: "000000000000000000"
+    dispute_category: "000000000000000000"
+
+secrets:
+  db_password: "${EXAMPLE_DB_PASSWORD}"
+  secret_key: "${EXAMPLE_SECRET_KEY}"
+  bot_api_key: "${EXAMPLE_BOT_API_KEY}"
+  vapid_private_key: "${EXAMPLE_VAPID_PRIVATE}"
+  vapid_public_key: "${EXAMPLE_VAPID_PUBLIC}"
+
+ports:
+  backend: 8010
+  frontend: 3010
