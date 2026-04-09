@@ -1,0 +1,118 @@
+import logging
+import time
+from aiohttp import web
+from webhook_handlers import (
+    handle_order_complete,
+    handle_order_created,
+    handle_booster_payout,
+    handle_notification,
+    handle_new_application,
+    handle_application_result,
+    handle_new_advertiser_application,
+    handle_advertiser_application_result,
+    handle_new_review,
+    handle_screenshot_uploaded,
+    handle_tracking_update,
+    handle_dispute_created,
+    handle_dispute_resolved,
+    handle_user_ban,
+    handle_user_kick,
+    handle_roll_winner,
+    handle_payment_initiated,
+    handle_payment_confirmed,
+    handle_payout_confirmed_admin,
+    handle_payment_stale,
+    handle_payment_flagged,
+    handle_advertiser_payout,
+    handle_advertiser_payment_confirmed,
+    handle_sla_alert,
+    handle_stuck_order,
+    handle_recovery_scan,
+    handle_review_reminder,
+    handle_role_change,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class WebhookRateLimiter:
+    """Simple in-memory sliding-window rate limiter for webhook requests."""
+
+    def __init__(self, max_requests: int = 100, window_seconds: int = 60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._requests: dict[str, list[float]] = {}
+
+    def is_allowed(self, client_ip: str) -> bool:
+        now = time.time()
+        timestamps = self._requests.get(client_ip)
+        if timestamps is None:
+            timestamps = []
+            self._requests[client_ip] = timestamps
+        # Prune expired entries
+        cutoff = now - self.window_seconds
+        self._requests[client_ip] = timestamps = [
+            t for t in timestamps if t > cutoff
+        ]
+        if not timestamps:
+            del self._requests[client_ip]
+            # Empty after pruning — allow the request and re-insert
+            self._requests[client_ip] = [now]
+            return True
+        if len(timestamps) >= self.max_requests:
+            return False
+        timestamps.append(now)
+        return True
+
+
+_webhook_rate_limiter = WebhookRateLimiter()
+
+
+@web.middleware
+async def rate_limit_middleware(request: web.Request, handler):
+    """Enforce per-IP rate limiting on all webhook requests."""
+    client_ip = request.remote or "unknown"
+    if not _webhook_rate_limiter.is_allowed(client_ip):
+        return web.json_response({"error": "Rate limit exceeded"}, status=429)
+    return await handler(request)
+
+
+async def start_webhook_server():
+    """Start the webhook server."""
+    app = web.Application(middlewares=[rate_limit_middleware])
+    app.router.add_post("/webhook/order-complete", handle_order_complete)
+    app.router.add_post("/webhook/order-created", handle_order_created)
+    app.router.add_post("/webhook/booster-payout", handle_booster_payout)
+    app.router.add_post("/webhook/notification", handle_notification)
+    app.router.add_post("/webhook/new-application", handle_new_application)
+    app.router.add_post("/webhook/application-result", handle_application_result)
+    app.router.add_post("/webhook/new-advertiser-application", handle_new_advertiser_application)
+    app.router.add_post("/webhook/advertiser-application-result", handle_advertiser_application_result)
+    app.router.add_post("/webhook/new-review", handle_new_review)
+    app.router.add_post("/webhook/screenshot-uploaded", handle_screenshot_uploaded)
+    app.router.add_post("/webhook/tracking-update", handle_tracking_update)
+    app.router.add_post("/webhook/dispute-created", handle_dispute_created)
+    app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
+    app.router.add_post("/webhook/user-ban", handle_user_ban)
+    app.router.add_post("/webhook/user-kick", handle_user_kick)
+    app.router.add_post("/webhook/roll-winner", handle_roll_winner)
+    app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)
+    app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)
+    app.router.add_post("/webhook/payout-confirmed-admin", handle_payout_confirmed_admin)
+    app.router.add_post("/webhook/payment-stale", handle_payment_stale)
+    app.router.add_post("/webhook/payment-flagged", handle_payment_flagged)
+    app.router.add_post("/webhook/advertiser-payout", handle_advertiser_payout)
+    app.router.add_post("/webhook/advertiser-payment-confirmed", handle_advertiser_payment_confirmed)
+    app.router.add_post("/webhook/sla-alert", handle_sla_alert)
+    app.router.add_post("/webhook/stuck-order", handle_stuck_order)
+    app.router.add_post("/webhook/recovery-scan", handle_recovery_scan)
+    app.router.add_post("/webhook/review-reminder", handle_review_reminder)
+    app.router.add_post("/webhook/role-change", handle_role_change)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+    # Binds to 0.0.0.0 intentionally: required for Docker inter-container networking.
+    # Access is restricted via BOT_API_KEY authentication on every handler.
+    site = web.TCPSite(runner, "0.0.0.0", 8080)
+    await site.start()
+    logger.info("[Webhook] Server started on port 8080")
