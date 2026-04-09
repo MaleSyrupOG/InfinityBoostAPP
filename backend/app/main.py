@@ -18,7 +18,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
 from app.config import get_settings
-from app.logging_config import setup_logging
+from app.logging_config import PIIRedactionFilter, setup_logging
 from app.errors import register_exception_handlers
 from app.middleware import BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip
 
@@ -46,6 +46,7 @@ audit_log_path = LOGS_DIR / "audit.log"
 from logging.handlers import RotatingFileHandler
 audit_handler = RotatingFileHandler(audit_log_path, maxBytes=50 * 1024 * 1024, backupCount=5)
 audit_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
+audit_handler.addFilter(PIIRedactionFilter())
 audit_logger.addHandler(audit_handler)
 import os
 os.chmod(audit_log_path, 0o600)
