@@ -12,9 +12,10 @@ Architecture:
 - NullPool eliminates connection-pool reuse issues that cause stale
   prepared-statement caches in asyncpg after schema resets.
 - Seed data (users, services) is committed once at session start.
-- Each test gets its own session (function-scoped).  API endpoints that
-  call ``session.commit()`` write to the real database.  Data created by
-  tests accumulates (each test uses unique IDs to avoid collisions).
+- Each test runs inside a SAVEPOINT that is rolled back after the test
+  completes, providing full isolation without accumulating data.
+- ``session.commit()`` inside endpoints commits only the SAVEPOINT,
+  and a fresh nested transaction is started automatically.
 """
 
 from __future__ import annotations
@@ -26,22 +27,24 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 import pytest_asyncio
+import sqlalchemy
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 # Disable bot webhook in test environment to prevent background tasks from failing
 os.environ["BOT_WEBHOOK_URL"] = ""
-os.environ["BOT_API_KEY"] = ""
+os.environ["BOT_API_KEY"] = "test-bot-api-key-12345"
 
 from app.config import get_settings
 get_settings.cache_clear()
 _test_settings = get_settings()
 _test_settings.bot_webhook_url = ""
-_test_settings.bot_api_key = ""
+_test_settings.bot_api_key = "test-bot-api-key-12345"
 
 from app.database import Base, get_db
-from app.models import User, UserRole, Service, ServiceCategory  # noqa: F401
+import app.models  # noqa: F401 — import all models to register with Base.metadata
+from app.models import User, UserRole, Service, ServiceCategory
 from app.services.auth import create_access_token
 
 
@@ -100,6 +103,8 @@ async def db_engine():
         await conn.execute(text("DROP SCHEMA public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
+        # Create sequences that Alembic migrations add outside of SQLAlchemy models
+        await conn.execute(text("CREATE SEQUENCE IF NOT EXISTS order_number_seq START WITH 1 INCREMENT BY 1"))
 
     yield engine
 
@@ -108,6 +113,35 @@ async def db_engine():
         await conn.execute(text("DROP SCHEMA public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Rate limiter reset (prevents 429s accumulating across tests)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiters():
+    """Clear all in-memory rate limiter state before each test."""
+    from app.middleware import (
+        rate_limit_auth,
+        rate_limit_strict,
+        rate_limit_submissions,
+        rate_limit_uploads,
+        rate_limit_orders,
+        rate_limit_admin_mutations,
+        rate_limit_payment_mutations,
+    )
+    for limiter in (
+        rate_limit_auth,
+        rate_limit_strict,
+        rate_limit_submissions,
+        rate_limit_uploads,
+        rate_limit_orders,
+        rate_limit_admin_mutations,
+        rate_limit_payment_mutations,
+    ):
+        limiter._hits.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -261,15 +295,42 @@ async def test_service(_seed_data):
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def db_session(session_factory, _seed_data):
-    """Provide a database session for each test.
+async def db_session(db_engine, _seed_data):
+    """Provide a database session with SAVEPOINT rollback for test isolation.
+
+    Each test runs inside a nested transaction (SAVEPOINT).  When the test
+    finishes the savepoint is rolled back, undoing any data the test created
+    while preserving the session-scoped seed data.
+
+    API endpoints that call ``session.commit()`` only commit the savepoint,
+    not the outer transaction, because we intercept ``after_transaction_end``
+    to restart a fresh nested transaction whenever a commit/rollback occurs.
 
     Depends on _seed_data to ensure users/services exist before any test.
-    With NullPool each session opens a fresh connection; no stale caches.
-    Endpoint commits persist; tests that create data should use unique IDs.
     """
-    async with session_factory() as session:
-        yield session
+    conn = await db_engine.connect()
+    txn = await conn.begin()
+
+    session = AsyncSession(bind=conn, expire_on_commit=False)
+    # Start a SAVEPOINT; commits inside the test commit only this savepoint
+    nested = await conn.begin_nested()
+
+    # When the SAVEPOINT is committed/rolled-back inside a test (e.g. via
+    # session.commit()), automatically start a fresh one so subsequent
+    # statements still run inside a SAVEPOINT.
+    @sqlalchemy.event.listens_for(session.sync_session, "after_transaction_end")
+    def _restart_savepoint(sess, trans):
+        nonlocal nested
+        if conn.closed:
+            return
+        if not nested.is_active:
+            nested = conn.sync_connection.begin_nested()
+
+    yield session
+
+    await session.close()
+    await txn.rollback()
+    await conn.close()
 
 
 # ---------------------------------------------------------------------------

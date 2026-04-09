@@ -58,6 +58,7 @@ async def _create_test_booster(db_session, suffix: str) -> User:
         discord_id=f"test_booster_{suffix}_{uuid.uuid4().hex[:6]}",
         discord_username=f"TestBooster_{suffix}",
         role=UserRole.BOOSTER,
+        roles=["customer", "booster"],
         created_at=now,
     )
     db_session.add(user)
@@ -389,6 +390,7 @@ class TestAssemblyService:
             discord_id=f"test_booster2_{uuid.uuid4().hex[:8]}",
             discord_username="TestBooster2",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -444,6 +446,7 @@ class TestAssemblyService:
             discord_id=f"member_{uuid.uuid4().hex[:8]}",
             discord_username="MemberBooster",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -695,6 +698,7 @@ class TestDualWriteAPI:
             discord_id=f"accepted_{uuid.uuid4().hex[:8]}",
             discord_username="AcceptedMember",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -712,6 +716,7 @@ class TestDualWriteAPI:
             discord_id=f"invited_{uuid.uuid4().hex[:8]}",
             discord_username="InvitedMember",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -814,8 +819,11 @@ class TestAdminOrderCreation:
         assert body["required_boosters"] == 1
         assert body["assembly_status"] is None
         assert body["order_number"].startswith("WOW-")
-        assert body["verification_code"].startswith("PAY-")
         assert body["payout_per_booster"] == 65000  # floor(100000 * 0.65 / 1)
+        # verification_code is only in OrderDetailResponse, verify via detail endpoint
+        detail = await admin_client.get(f"/orders/{body['id']}")
+        assert detail.status_code == 200
+        assert detail.json()["verification_code"].startswith("PAY-")
 
     async def test_admin_create_multi_booster_order(
         self, admin_client, db_session, test_service
@@ -913,7 +921,7 @@ class TestAdminOrderCreation:
     async def test_admin_create_order_generates_codes(
         self, admin_client, test_service
     ):
-        """order_number and payment_code are generated."""
+        """order_number and verification_code are generated."""
         payload = self._order_payload(test_service.id)
         resp = await admin_client.post("/admin/orders", json=payload)
         assert resp.status_code == 200, resp.text
@@ -921,9 +929,13 @@ class TestAdminOrderCreation:
         body = resp.json()
         assert body["order_number"] is not None
         assert len(body["order_number"]) > 0
-        assert body["verification_code"] is not None
-        assert body["verification_code"].startswith("PAY-")
-        assert len(body["verification_code"]) == 10  # PAY- + 6 chars
+        # verification_code is only in OrderDetailResponse
+        detail = await admin_client.get(f"/orders/{body['id']}")
+        assert detail.status_code == 200
+        detail_body = detail.json()
+        assert detail_body["verification_code"] is not None
+        assert detail_body["verification_code"].startswith("PAY-")
+        assert len(detail_body["verification_code"]) == 10  # PAY- + 6 chars
 
     async def test_admin_create_order_inactive_service_rejected(
         self, admin_client, db_session
@@ -1040,6 +1052,7 @@ class TestAssemblyStateTracking:
             discord_id=f"test_assembly_{suffix}_{uuid.uuid4().hex[:6]}",
             discord_username=f"AssemblyBooster_{suffix}",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             is_available=True,
             created_at=_utc_now_naive(),
@@ -1416,6 +1429,7 @@ class TestEnrichedInviteEndpoint:
             discord_id=f"enr_inv_{suffix}_{uuid.uuid4().hex[:6]}",
             discord_username=f"EnrInv_{suffix}",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             is_available=True,
             created_at=_utc_now_naive(),
@@ -1692,6 +1706,7 @@ class TestAcceptDeclineEnhanced:
             discord_id=f"test_ade_{suffix}_{uuid.uuid4().hex[:6]}",
             discord_username=f"ADE_Booster_{suffix}",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             is_available=True,
             created_at=_utc_now_naive(),

@@ -45,10 +45,10 @@ def test_commission_all_tiers():
     gold = 100_000
     expected = {
         2500: 25_000,   # Bronze 25%
-        2700: 27_000,   # Silver 27%
-        3000: 30_000,   # Gold 30%
-        3300: 33_000,   # Platinum 33%
-        3500: 35_000,   # Diamond 35%
+        3000: 30_000,   # Silver 30%
+        3500: 35_000,   # Gold 35%
+        3800: 38_000,   # Platinum 38%
+        4000: 40_000,   # Diamond 40%
     }
     for bp, expected_commission in expected.items():
         assert calculate_commission(gold, bp) == expected_commission
@@ -64,19 +64,19 @@ def test_get_rate_bp_bronze():
 
 
 def test_get_rate_bp_silver():
-    assert get_rate_bp(AdvertiserTier.SILVER) == 2700
+    assert get_rate_bp(AdvertiserTier.SILVER) == 3000
 
 
 def test_get_rate_bp_gold():
-    assert get_rate_bp(AdvertiserTier.GOLD) == 3000
+    assert get_rate_bp(AdvertiserTier.GOLD) == 3500
 
 
 def test_get_rate_bp_platinum():
-    assert get_rate_bp(AdvertiserTier.PLATINUM) == 3300
+    assert get_rate_bp(AdvertiserTier.PLATINUM) == 3800
 
 
 def test_get_rate_bp_diamond():
-    assert get_rate_bp(AdvertiserTier.DIAMOND) == 3500
+    assert get_rate_bp(AdvertiserTier.DIAMOND) == 4000
 
 
 # ---------------------------------------------------------------------------
@@ -89,16 +89,16 @@ def test_format_rate_display_bronze():
 
 
 def test_format_rate_display_silver():
-    assert format_rate_display(2700) == "27.00%"
-
-
-def test_format_rate_display_gold():
     assert format_rate_display(3000) == "30.00%"
 
 
+def test_format_rate_display_gold():
+    assert format_rate_display(3500) == "35.00%"
+
+
 def test_format_rate_display_platinum():
-    assert format_rate_display(3300) == "33.00%"
+    assert format_rate_display(3800) == "38.00%"
 
 
 def test_format_rate_display_diamond():
-    assert format_rate_display(3500) == "35.00%"
+    assert format_rate_display(4000) == "40.00%"

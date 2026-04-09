@@ -96,6 +96,7 @@ class TestReorderValidation:
             discord_id=f"test_other_{uuid.uuid4().hex[:8]}",
             discord_username="OtherCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),

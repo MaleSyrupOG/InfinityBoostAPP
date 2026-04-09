@@ -34,6 +34,7 @@ from app.models.booster_payment import BoosterPayment, PaymentStatus
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.booster_character import BoosterCharacter, LinkedBy
+from app.models.partner import ApiPartner
 
 __all__ = [
     "User", "UserRole", "AdvertiserTier",
@@ -69,4 +70,6 @@ __all__ = [
     "AdvertiserPayment", "AdvertiserPaymentStatus",
     # Booster Characters (addon-Discord linking)
     "BoosterCharacter", "LinkedBy",
+    # API Partners
+    "ApiPartner",
 ]

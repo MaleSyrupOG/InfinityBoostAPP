@@ -64,6 +64,7 @@ async def _create_booster_user(db_session, discord_id: str, username: str) -> Us
         discord_id=discord_id,
         discord_username=username,
         role=UserRole.BOOSTER,
+        roles=["customer", "booster"],
         is_guild_member=True,
         is_available=True,
         created_at=_utc_now_naive(),

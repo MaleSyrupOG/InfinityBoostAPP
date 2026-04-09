@@ -356,6 +356,7 @@ class TestStatusTransitions:
             discord_id=f"other_booster_{uuid.uuid4().hex[:8]}",
             discord_username="OtherBooster",
             role=UserRole.BOOSTER,
+            roles=["customer", "booster"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -547,7 +548,7 @@ class TestVerificationCode:
     async def test_order_creation_generates_verification_code(
         self, customer_client, test_service
     ):
-        """POST /orders returns response with verification_code matching PAY-XXXXXX format."""
+        """Order creation generates a verification_code visible via GET /orders/{id}."""
         payload = {
             "service_id": str(test_service.id),
             "character_name": "VerifyChar",
@@ -557,7 +558,11 @@ class TestVerificationCode:
         }
         resp = await customer_client.post("/orders", json=payload)
         assert resp.status_code == 200, resp.text
-        body = resp.json()
+        order_id = resp.json()["id"]
+        # Fetch order detail (OrderDetailResponse includes verification_code)
+        detail_resp = await customer_client.get(f"/orders/{order_id}")
+        assert detail_resp.status_code == 200
+        body = detail_resp.json()
         assert "verification_code" in body
         assert body["verification_code"].startswith("PAY-")
         assert len(body["verification_code"]) == 10  # PAY- + 6 chars
@@ -577,7 +582,10 @@ class TestVerificationCode:
             }
             resp = await customer_client.post("/orders", json=payload)
             assert resp.status_code == 200, resp.text
-            codes.add(resp.json()["verification_code"])
+            order_id = resp.json()["id"]
+            detail_resp = await customer_client.get(f"/orders/{order_id}")
+            assert detail_resp.status_code == 200
+            codes.add(detail_resp.json()["verification_code"])
         assert len(codes) == 5, f"Expected 5 unique codes, got {len(codes)}"
 
     async def test_verification_code_format(
@@ -595,7 +603,10 @@ class TestVerificationCode:
         }
         resp = await customer_client.post("/orders", json=payload)
         assert resp.status_code == 200, resp.text
-        code = resp.json()["verification_code"]
+        order_id = resp.json()["id"]
+        detail_resp = await customer_client.get(f"/orders/{order_id}")
+        assert detail_resp.status_code == 200
+        code = detail_resp.json()["verification_code"]
         assert re.match(r"^PAY-[A-HJ-NP-Z2-9]{6}$", code), f"Code {code} contains forbidden characters"
 
     async def test_order_detail_includes_verification_code(
@@ -611,18 +622,21 @@ class TestVerificationCode:
         assert "verification_code" in body
         assert body["verification_code"] == order.verification_code
 
-    async def test_order_lookup_includes_verification_code(
+    async def test_order_lookup_returns_order(
         self, customer_client, db_session, customer_user, test_service
     ):
-        """GET /orders/lookup/{order_number} returns verification_code."""
+        """GET /orders/lookup/{order_number} returns the order (verification_code via detail endpoint)."""
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id
         )
         resp = await customer_client.get(f"/orders/lookup/{order.order_number}")
         assert resp.status_code == 200
         body = resp.json()
-        assert "verification_code" in body
-        assert body["verification_code"] == order.verification_code
+        assert body["order_number"] == order.order_number
+        # verification_code is available via GET /orders/{id} (OrderDetailResponse)
+        detail_resp = await customer_client.get(f"/orders/{body['id']}")
+        assert detail_resp.status_code == 200
+        assert detail_resp.json()["verification_code"] == order.verification_code
 
 
 # ---------------------------------------------------------------------------

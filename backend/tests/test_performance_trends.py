@@ -41,6 +41,7 @@ async def _make_booster(db_session, *, total_completed: int = 0) -> User:
         discord_id=f"trend_booster_{uuid.uuid4().hex[:8]}",
         discord_username=f"TrendBooster_{uuid.uuid4().hex[:4]}",
         role=UserRole.BOOSTER,
+        roles=["customer", "booster"],
         is_guild_member=True,
         is_available=True,
         total_completed=total_completed,

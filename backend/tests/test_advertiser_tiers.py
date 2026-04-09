@@ -122,6 +122,7 @@ async def _create_advertiser(db_session, discord_id: str, tier=AdvertiserTier.BR
         discord_id=discord_id,
         discord_username=f"Adv_{discord_id[-6:]}",
         role=UserRole.ADVERTISER,
+        roles=["customer", "advertiser"],
         advertiser_tier=tier,
         total_advertised_gold=total_gold,
         is_guild_member=True,

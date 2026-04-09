@@ -89,6 +89,7 @@ async def _create_booster_user(db_session, suffix: str) -> User:
         discord_id=f"reassign_booster_{suffix}_{uuid.uuid4().hex[:6]}",
         discord_username=f"ReassignTarget{suffix}",
         role=UserRole.BOOSTER,
+        roles=["customer", "booster"],
         is_guild_member=True,
         is_available=True,
         created_at=_utc_now_naive(),

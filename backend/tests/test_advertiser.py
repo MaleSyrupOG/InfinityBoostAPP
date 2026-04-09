@@ -169,6 +169,7 @@ async def test_commission_pipeline_empty(db_session, test_app):
         discord_id="fresh_adv_empty_pipeline",
         discord_username="FreshAdvEmpty",
         role=UserRole.ADVERTISER,
+        roles=["customer", "advertiser"],
         is_guild_member=True,
     )
     db_session.add(fresh_adv)
@@ -650,6 +651,7 @@ async def test_get_tier_progress_max_tier(
         discord_id="max_tier_adv_65",
         discord_username="MaxTierAdv",
         role=UserRole.ADVERTISER,
+        roles=["customer", "advertiser"],
         is_guild_member=True,
         advertiser_tier=AdvertiserTier.PLATINUM,
     )
@@ -689,6 +691,7 @@ async def test_get_tier_progress_grace_period(
         discord_id="grace_adv_65",
         discord_username="GraceAdv",
         role=UserRole.ADVERTISER,
+        roles=["customer", "advertiser"],
         is_guild_member=True,
         advertiser_tier=AdvertiserTier.SILVER,
     )
@@ -724,6 +727,7 @@ async def test_get_tier_history_empty(
         discord_id="fresh_history_adv_65",
         discord_username="FreshHistAdv",
         role=UserRole.ADVERTISER,
+        roles=["customer", "advertiser"],
         is_guild_member=True,
     )
     db_session.add(fresh_adv)

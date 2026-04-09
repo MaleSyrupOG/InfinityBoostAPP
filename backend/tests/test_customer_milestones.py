@@ -94,8 +94,9 @@ async def milestone_customer(db_session: AsyncSession):
         discord_id=f"milestone_customer_{uuid.uuid4().hex[:8]}",
         discord_username="MilestoneTestCustomer",
         role=UserRole.CUSTOMER,
+        roles=["customer"],
         is_guild_member=True,
-        affiliate_balance=0,
+        loyalty_balance=0,
         created_at=_utc_now_naive(),
         updated_at=_utc_now_naive(),
     )
@@ -156,6 +157,7 @@ class TestCheckAndAwardMilestones:
             discord_id=f"jump_{uuid.uuid4().hex[:8]}",
             discord_username="JumpCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -210,6 +212,7 @@ class TestCheckAndAwardMilestones:
                 discord_id=f"inactive_{uuid.uuid4().hex[:8]}",
                 discord_username="InactiveTestCustomer",
                 role=UserRole.CUSTOMER,
+                roles=["customer"],
                 is_guild_member=True,
                 created_at=_utc_now_naive(),
                 updated_at=_utc_now_naive(),
@@ -242,6 +245,7 @@ class TestCheckAndAwardMilestones:
             discord_id=f"audit_{uuid.uuid4().hex[:8]}",
             discord_username="AuditTestCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -264,17 +268,18 @@ class TestCheckAndAwardMilestones:
 
 class TestApplyMilestoneReward:
     @pytest.mark.asyncio(loop_scope="session")
-    async def test_bonus_gold_adds_to_affiliate_balance(
+    async def test_bonus_gold_adds_to_loyalty_balance(
         self, db_session: AsyncSession, seed_milestone_configs,
     ):
-        """bonus_gold reward adds to User.affiliate_balance."""
+        """bonus_gold reward adds to User.loyalty_balance."""
         gold_user = User(
             id=uuid.uuid4(),
             discord_id=f"gold_{uuid.uuid4().hex[:8]}",
             discord_username="GoldRewardCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
-            affiliate_balance=100,
+            loyalty_balance=100,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
         )
@@ -296,7 +301,7 @@ class TestApplyMilestoneReward:
         await db_session.commit()
 
         await db_session.refresh(gold_user)
-        assert gold_user.affiliate_balance == 600  # 100 + 500
+        assert gold_user.loyalty_balance == 600  # 100 + 500
         assert achievement.reward_applied is True
 
     @pytest.mark.asyncio(loop_scope="session")
@@ -309,8 +314,9 @@ class TestApplyMilestoneReward:
             discord_id=f"recog_{uuid.uuid4().hex[:8]}",
             discord_username="RecogCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
-            affiliate_balance=200,
+            loyalty_balance=200,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
         )
@@ -332,7 +338,7 @@ class TestApplyMilestoneReward:
         await db_session.commit()
 
         await db_session.refresh(recog_user)
-        assert recog_user.affiliate_balance == 200  # Unchanged
+        assert recog_user.loyalty_balance == 200  # Unchanged
         assert achievement.reward_applied is True
 
 
@@ -465,6 +471,7 @@ class TestMilestonePushNotifications:
             discord_id=f"push_customer_{uuid.uuid4().hex[:8]}",
             discord_username="PushTestCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -527,8 +534,9 @@ class TestMilestonePushNotifications:
             discord_id=f"batch_{uuid.uuid4().hex[:8]}",
             discord_username="BatchPushCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
-            affiliate_balance=0,
+            loyalty_balance=0,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
         )
@@ -586,6 +594,7 @@ class TestMilestonePushNotifications:
             discord_id=f"fail_{uuid.uuid4().hex[:8]}",
             discord_username="FailPushCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -642,6 +651,7 @@ class TestMilestonePushNotifications:
             discord_id=f"nopush_{uuid.uuid4().hex[:8]}",
             discord_username="NoPushCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),
@@ -702,6 +712,7 @@ class TestMilestonePushNotifications:
             discord_id=f"fmt_{uuid.uuid4().hex[:8]}",
             discord_username="FormatPushCustomer",
             role=UserRole.CUSTOMER,
+            roles=["customer"],
             is_guild_member=True,
             created_at=_utc_now_naive(),
             updated_at=_utc_now_naive(),

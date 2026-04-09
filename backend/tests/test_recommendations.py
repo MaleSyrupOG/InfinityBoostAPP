@@ -67,6 +67,7 @@ async def _make_booster(
         discord_id=f"rec_booster_{uuid.uuid4().hex[:8]}",
         discord_username=f"RecBooster_{uuid.uuid4().hex[:4]}",
         role=UserRole.BOOSTER,
+        roles=["customer", "booster"],
         is_guild_member=True,
         is_available=is_available,
         total_completed=total_completed,
