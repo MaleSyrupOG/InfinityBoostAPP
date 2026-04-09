@@ -1985,24 +1985,30 @@ async def start_roll(
     )
     order.roll_ends_at = _utc_now_naive() + timedelta(minutes=data.roll_duration_minutes)
 
+    # Save fields before commit to avoid MissingGreenlet on lazy-load
+    saved_order_id = str(order.id)
+    saved_order_number = order.order_number
+    saved_roll_ends_at = order.roll_ends_at
+    saved_total_gold = order.total_gold
+    service_name = order.service.name if order.service else "[Unknown Service]"
+
     await db.commit()
     await db.refresh(order)
 
     await manager.broadcast({
         "type": "rolling_update",
         "data": {
-            "order_id": str(order.id),
-            "order_number": order.order_number,
+            "order_id": saved_order_id,
+            "order_number": saved_order_number,
         }
     })
 
     # Notify bot to announce roll in Discord
-    service_name = order.service.name if order.service else "[Unknown Service]"
     background_tasks.add_task(
         notify_bot_roll_started,
-        order.order_number,
-        order.roll_ends_at,
-        order.total_gold,
+        saved_order_number,
+        saved_roll_ends_at,
+        saved_total_gold,
         service_name
     )
 
@@ -2048,17 +2054,22 @@ async def roll_on_order(
         roll_value=roll_value
     )
     db.add(new_roll)
+
+    # Save fields before commit to avoid MissingGreenlet on expired attributes
+    saved_order_id = str(order.id)
+    saved_order_number = order.order_number
+
     await db.commit()
 
     await manager.broadcast({
         "type": "rolling_update",
         "data": {
-            "order_id": str(order.id),
-            "order_number": order.order_number,
+            "order_id": saved_order_id,
+            "order_number": saved_order_number,
         }
     })
 
-    # Refresh to get updated rolls
+    # Reload order with relationships for response
     await db.refresh(order)
     result = await db.execute(
         select(Order)

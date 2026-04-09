@@ -7,6 +7,7 @@ frontend error handling (``error.response?.data?.detail``).
 """
 
 import logging
+import uuid
 from enum import Enum
 from typing import Any
 
@@ -128,16 +129,23 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def unhandled_exception_handler(
         request: Request, exc: Exception
     ) -> JSONResponse:
+        error_id = uuid.uuid4().hex[:12]
         logger.error(
-            "Unhandled exception on %s %s",
+            "Unhandled exception [%s] on %s %s: %s",
+            error_id,
             request.method,
             request.url.path,
+            exc,
             exc_info=True,
         )
+        # Include error_id so support can correlate client reports with server logs.
+        # Expose exception class name (safe) but never the message (may leak internals).
+        exc_category = type(exc).__name__
         body = _build_error_body(
             ErrorType.INTERNAL_ERROR,
-            "Internal server error",
+            f"Internal server error ({exc_category})",
         )
+        body["error"]["error_id"] = error_id
         return JSONResponse(status_code=500, content=body)
 
 
