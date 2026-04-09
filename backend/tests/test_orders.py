@@ -565,7 +565,7 @@ class TestVerificationCode:
         body = detail_resp.json()
         assert "verification_code" in body
         assert body["verification_code"].startswith("PAY-")
-        assert len(body["verification_code"]) == 10  # PAY- + 6 chars
+        assert len(body["verification_code"]) == 12  # PAY- + 8 chars
 
     async def test_verification_code_is_unique(
         self, customer_client, test_service
@@ -591,7 +591,7 @@ class TestVerificationCode:
     async def test_verification_code_format(
         self, customer_client, test_service
     ):
-        """Code matches ^PAY-[A-Z2-9]{6}$ regex (no O/0/I/1/L)."""
+        """Code matches ^PAY-[A-Z2-9]{8}$ regex (no O/0/I/1/L)."""
         import re
 
         payload = {
@@ -607,7 +607,7 @@ class TestVerificationCode:
         detail_resp = await customer_client.get(f"/orders/{order_id}")
         assert detail_resp.status_code == 200
         code = detail_resp.json()["verification_code"]
-        assert re.match(r"^PAY-[A-HJ-NP-Z2-9]{6}$", code), f"Code {code} contains forbidden characters"
+        assert re.match(r"^PAY-[A-HJ-NP-Z2-9]{8}$", code), f"Code {code} contains forbidden characters"
 
     async def test_order_detail_includes_verification_code(
         self, customer_client, db_session, customer_user, test_service

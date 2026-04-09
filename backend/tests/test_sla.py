@@ -140,7 +140,18 @@ class TestSLAConfigCRUD:
         assert "id" in body
 
     async def test_list_sla_configs(self, admin_client):
-        """Admin can list SLA configs; at least one exists from prior test."""
+        """Admin can list SLA configs after creating one."""
+        # Create a config first (SAVEPOINT rollback means prior test data is gone)
+        await admin_client.post(
+            "/operations/sla/config",
+            json={
+                "max_assignment_time": 30,
+                "max_start_time": 60,
+                "max_completion_time": 240,
+                "warning_threshold": 70,
+                "critical_threshold": 85,
+            },
+        )
         resp = await admin_client.get("/operations/sla/config")
         assert resp.status_code == 200
         body = resp.json()
