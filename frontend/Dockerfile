@@ -16,9 +16,9 @@ ENV VITE_DISCORD_CLIENT_ID=$VITE_DISCORD_CLIENT_ID
 ENV VITE_DISCORD_REDIRECT_URI=$VITE_DISCORD_REDIRECT_URI
 ENV VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY
 
-# Install dependencies (delete lock file to resolve platform-specific optional deps for Alpine/musl)
-COPY package.json ./
-RUN npm install
+# Install dependencies (copy both package.json and lock for reproducible builds)
+COPY package.json package-lock.json ./
+RUN npm ci
 
 # Copy application code
 COPY . .
@@ -31,8 +31,8 @@ FROM node:20-alpine@sha256:b88333c42c23fbd91596ebd7fd10de239cedab9617de04142dde7
 
 WORKDIR /app
 
-# Install serve for static file serving
-RUN npm install -g serve
+# Install serve for static file serving (pinned version)
+RUN npm install -g serve@14.2.4
 
 # Create non-root user
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
