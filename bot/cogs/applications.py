@@ -169,6 +169,10 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
             # Save the message ID for later deletion when reviewed
             await self.api.update_booster_message_id(application["id"], str(message.id))
             logger.info("[Applications] Saved message ID %s for application %s", message.id, application["id"])
+        except discord.Forbidden:
+            logger.error("[Applications] No permission to post to applications channel")
+        except discord.HTTPException as e:
+            logger.error("[Applications] Discord error posting to channel: %s", e)
         except Exception as e:
             logger.error("[Applications] Error posting to channel: %s", e)
 
@@ -316,6 +320,10 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                             logger.info("[Applications] Sent welcome DM to %s", member)
                         except discord.Forbidden:
                             logger.warning("[Applications] Could not DM %s - DMs disabled", member)
+                except discord.Forbidden:
+                    logger.error("[Applications] No permission to assign role")
+                except discord.HTTPException as e:
+                    logger.error("[Applications] Discord error assigning role/sending DM: %s", e)
                 except Exception as e:
                     logger.error("[Applications] Error assigning role/sending DM: %s", e)
 
@@ -655,6 +663,10 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
 
             await self.api.update_advertiser_message_id(application["id"], str(message.id))
             logger.info("[AdvertiserApplications] Saved message ID %s for application %s", message.id, application["id"])
+        except discord.Forbidden:
+            logger.error("[AdvertiserApplications] No permission to post to applications channel")
+        except discord.HTTPException as e:
+            logger.error("[AdvertiserApplications] Discord error posting to channel: %s", e)
         except Exception as e:
             logger.error("[AdvertiserApplications] Error posting to channel: %s", e)
 
@@ -797,6 +809,10 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                             logger.info("[AdvertiserApplications] Sent welcome DM to %s", member)
                         except discord.Forbidden:
                             logger.warning("[AdvertiserApplications] Could not DM %s - DMs disabled", member)
+                except discord.Forbidden:
+                    logger.error("[AdvertiserApplications] No permission to assign role")
+                except discord.HTTPException as e:
+                    logger.error("[AdvertiserApplications] Discord error assigning role/sending DM: %s", e)
                 except Exception as e:
                     logger.error("[AdvertiserApplications] Error assigning role/sending DM: %s", e)
 

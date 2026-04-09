@@ -744,6 +744,8 @@ class RecruitmentCog(BaseCog):
                     except discord.HTTPException as e:
                         logger.warning("[Recruitment] Failed to DM booster %s for expiry: %s", booster_discord_id, e)
 
+        except discord.HTTPException as e:
+            logger.error("[Recruitment] Discord error checking expired invitations: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[Recruitment] Error checking expired invitations: %s", e, exc_info=True)
 
@@ -829,6 +831,8 @@ class RecruitmentCog(BaseCog):
                     order_number, filled, required,
                 )
 
+        except discord.HTTPException as e:
+            logger.error("[Recruitment] Discord error checking assembly timeouts: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[Recruitment] Error checking assembly timeouts: %s", e, exc_info=True)
 

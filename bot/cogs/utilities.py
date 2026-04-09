@@ -52,6 +52,10 @@ class AuditLogger:
 
         try:
             await channel.send(embed=embed)
+        except discord.Forbidden:
+            logger.warning("[AuditLog] No permission to send to audit channel")
+        except discord.HTTPException as e:
+            logger.error("[AuditLog] Discord error: %s", e)
         except Exception as e:
             logger.error("[AuditLog] Error: %s", e)
 
@@ -205,6 +209,12 @@ class UtilitiesCog(BaseCog):
         try:
             msg = await transcript_channel.send(embed=embed, file=file)
             return msg
+        except discord.Forbidden:
+            logger.warning("[Transcript] No permission to send to transcript channel")
+            return None
+        except discord.HTTPException as e:
+            logger.error("[Transcript] Discord error saving: %s", e)
+            return None
         except Exception as e:
             logger.error("[Transcript] Error saving: %s", e)
             return None
@@ -311,6 +321,8 @@ class UtilitiesCog(BaseCog):
                 msg = await channel.send(embed=embed)
                 self.order_status_message_id = msg.id
 
+        except discord.HTTPException as e:
+            logger.error("[OrderStatus] Discord error: %s", e)
         except Exception as e:
             logger.error("[OrderStatus] Error: %s", e)
 
@@ -391,6 +403,8 @@ class UtilitiesCog(BaseCog):
                         f"Send a message to keep it open!"
                     )
 
+        except discord.HTTPException as e:
+            logger.error("[InactiveTickets] Discord error: %s", e)
         except Exception as e:
             logger.error("[InactiveTickets] Error: %s", e)
 
@@ -440,6 +454,8 @@ class UtilitiesCog(BaseCog):
                         except discord.HTTPException as e:
                             logger.error("[PaymentDeadline] Failed to DM customer for %s: %s", order["order_number"], e)
 
+        except discord.HTTPException as e:
+            logger.error("[PaymentDeadline] Discord error: %s", e)
         except Exception as e:
             logger.error("[PaymentDeadline] Error: %s", e)
 

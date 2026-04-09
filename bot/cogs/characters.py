@@ -4,10 +4,12 @@ Provides commands for boosters/advertisers to link their WoW character
 to their Discord account, enabling all addon integration features.
 """
 
+import asyncio
 import logging
-import time
 import re
+import time
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -73,6 +75,13 @@ class CharactersCog(BaseCog):
                     ephemeral=True,
                 )
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Character lookup API error: %s", e)
+            await interaction.followup.send(
+                "Failed to check character status. Try again later.",
+                ephemeral=True,
+            )
+            return None
         except Exception as e:
             logger.error("Character lookup error: %s", e)
             await interaction.followup.send(
@@ -157,6 +166,11 @@ class CharactersCog(BaseCog):
                     logger.error("Link failed: %s %s", resp.status, error)
                     detail = (await resp.json()).get("detail", "Failed to link character.")
                     await interaction.followup.send(detail, ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Link character API error: %s", e)
+            await interaction.followup.send(
+                "Failed to link character. Try again later.", ephemeral=True
+            )
         except Exception as e:
             logger.error("Link character error: %s", e)
             await interaction.followup.send(
@@ -235,6 +249,11 @@ class CharactersCog(BaseCog):
                     logger.error("Verify failed: %s %s", resp.status, error)
                     detail = (await resp.json()).get("detail", "Verification failed.")
                     await interaction.followup.send(detail, ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Verify character API error: %s", e)
+            await interaction.followup.send(
+                "Verification failed. Try again later.", ephemeral=True
+            )
         except Exception as e:
             logger.error("Verify character error: %s", e)
             await interaction.followup.send(
@@ -309,6 +328,11 @@ class CharactersCog(BaseCog):
                     await interaction.followup.send(
                         "Failed to retrieve character info.", ephemeral=True
                     )
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("My-character API error: %s", e)
+            await interaction.followup.send(
+                "Failed to retrieve character info.", ephemeral=True
+            )
         except Exception as e:
             logger.error("My-character error: %s", e)
             await interaction.followup.send(
@@ -429,6 +453,11 @@ class CharactersCog(BaseCog):
                     await interaction.followup.send(
                         "Failed to link character.", ephemeral=True
                     )
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Admin link API error: %s", e)
+            await interaction.followup.send(
+                "Failed to link character.", ephemeral=True
+            )
         except Exception as e:
             logger.error("Admin link error: %s", e)
             await interaction.followup.send(
@@ -505,6 +534,11 @@ class CharactersCog(BaseCog):
                 else:
                     detail = (await resp.json()).get("detail", "Failed.")
                     await interaction.followup.send(detail, ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Set payment alt API error: %s", e)
+            await interaction.followup.send(
+                "Failed to set payment alt.", ephemeral=True
+            )
         except Exception as e:
             logger.error("Set payment alt error: %s", e)
             await interaction.followup.send(
@@ -537,6 +571,12 @@ class CharactersCog(BaseCog):
                     "Failed to check character status.", ephemeral=True
                 )
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Character lookup API error (payment alt check): %s", e)
+            await interaction.followup.send(
+                "Failed to check character status.", ephemeral=True
+            )
+            return None
         except Exception as e:
             logger.error("Character lookup error: %s", e)
             await interaction.followup.send(

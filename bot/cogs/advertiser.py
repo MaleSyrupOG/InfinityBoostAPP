@@ -165,6 +165,10 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
                             region=region
                         )
                         logger.info("[Advertiser] Created payment ticket for %s", result["order_number"])
+            except discord.Forbidden:
+                logger.error("[Advertiser] No permission to create payment ticket")
+            except discord.HTTPException as e:
+                logger.error("[Advertiser] Discord error creating payment ticket: %s", e)
             except Exception as e:
                 logger.error("[Advertiser] Could not create payment ticket: %s", e)
 

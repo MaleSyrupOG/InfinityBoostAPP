@@ -1,6 +1,9 @@
 import discord
 import asyncio
 import logging
+
+import aiohttp
+
 from config import Config
 
 logger = logging.getLogger(__name__)
@@ -112,6 +115,12 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                 else:
                     error_msg = result.get("error") or result.get("detail") or "Unknown error"
                     await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("[Payout] Confirm button API error: %s", e)
+            await interaction.followup.send("Could not reach the server. Please try `/confirm-payout` instead.", ephemeral=True)
+        except discord.HTTPException as e:
+            logger.error("[Payout] Confirm button Discord error: %s", e, exc_info=True)
+            await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
         except Exception as e:
             logger.error("[Payout] Confirm button error: %s", e, exc_info=True)
             await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)

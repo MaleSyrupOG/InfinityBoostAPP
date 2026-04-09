@@ -1,10 +1,12 @@
+import asyncio
 import logging
+from datetime import datetime
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
-from datetime import datetime
 from config import Config
 from validation import validate_order_number
 
@@ -486,6 +488,9 @@ class OrdersCog(BaseCog):
                     await interaction.followup.send(embed=embed, ephemeral=True)
                 else:
                     await interaction.followup.send("Could not get your referral code. Please try again.", ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Referral code API connection error: %s", e)
+            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
         except Exception as e:
             logger.error("Error getting referral code: %s", e)
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
@@ -521,6 +526,9 @@ class OrdersCog(BaseCog):
                     await interaction.followup.send("Invalid referral code. Please check and try again.", ephemeral=True)
                 else:
                     await interaction.followup.send("Could not apply referral code. Please try again.", ephemeral=True)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Referral apply API connection error: %s", e)
+            await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
         except Exception as e:
             logger.error("Error applying referral code: %s", e)
             await interaction.followup.send("An error occurred. Please try again.", ephemeral=True)
@@ -734,6 +742,8 @@ class CreateOrderView(discord.ui.View):
             modal = CustomOrderModal(self.cog)
             await interaction.response.send_modal(modal)
             logger.info("[CustomOrder] Modal sent to %s", interaction.user.id)
+        except discord.HTTPException as e:
+            logger.error("[CustomOrder] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[CustomOrder] Error: %s", e, exc_info=True)
             try:
@@ -875,6 +885,10 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
                     f"A payment ticket has been created for you: {payment_channel.mention}",
                     ephemeral=True
                 )
+        except discord.Forbidden:
+            logger.error("[CustomOrderModal] No permission to create payment ticket")
+        except discord.HTTPException as e:
+            logger.error("[CustomOrderModal] Discord error creating payment ticket: %s", e)
         except Exception as e:
             logger.error("[CustomOrderModal] Error creating payment ticket: %s", e)
 
@@ -1092,6 +1106,10 @@ class OrderModalWithService(discord.ui.Modal):
                     f"A payment ticket has been created for you: {payment_channel.mention}",
                     ephemeral=True
                 )
+        except discord.Forbidden:
+            logger.error("[OrderModalWithService] No permission to create payment ticket")
+        except discord.HTTPException as e:
+            logger.error("[OrderModalWithService] Discord error creating payment ticket: %s", e)
         except Exception as e:
             logger.error("[OrderModalWithService] Error creating payment ticket: %s", e)
 
@@ -1232,6 +1250,10 @@ class ScheduleBoostModal(discord.ui.Modal, title="Schedule Your Boost"):
                         f"A payment ticket has been created for you: {payment_channel.mention}",
                         ephemeral=True
                     )
+            except discord.Forbidden:
+                logger.error("[ScheduleBoostModal] No permission to create payment ticket")
+            except discord.HTTPException as e:
+                logger.error("[ScheduleBoostModal] Discord error creating payment ticket: %s", e)
             except Exception as e:
                 logger.error("[ScheduleBoostModal] Error creating payment ticket: %s", e)
         else:
@@ -1380,6 +1402,10 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
                     f"A payment ticket has been created for you: {payment_channel.mention}",
                     ephemeral=True
                 )
+        except discord.Forbidden:
+            logger.error("[OrderModal] No permission to create payment ticket")
+        except discord.HTTPException as e:
+            logger.error("[OrderModal] Discord error creating payment ticket: %s", e)
         except Exception as e:
             logger.error("[OrderModal] Error creating payment ticket: %s", e)
 

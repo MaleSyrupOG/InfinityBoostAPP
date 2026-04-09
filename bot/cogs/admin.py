@@ -520,6 +520,10 @@ class AdminCog(BaseCog):
                         except (discord.NotFound, discord.Forbidden):
                             pass
                     asyncio.create_task(_delete_after_delay())
+            except discord.Forbidden:
+                logger.warning("No permission to manage ticket channel for cancelled order")
+            except discord.HTTPException as e:
+                logger.error("Discord error managing ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error deleting ticket channel: %s", e)
 
@@ -649,6 +653,10 @@ class AdminCog(BaseCog):
                         except (discord.NotFound, discord.Forbidden):
                             pass
                     asyncio.create_task(_delete_after_delay())
+            except discord.Forbidden:
+                logger.warning("No permission to manage ticket channel for completed order")
+            except discord.HTTPException as e:
+                logger.error("Discord error managing ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error deleting ticket channel: %s", e)
 
@@ -729,6 +737,10 @@ class AdminCog(BaseCog):
                     customer_id = order.get("customer_discord_id")
                     if customer_id:
                         await ticket_channel.send(f"<@{customer_id}> The price has been set! Please proceed with payment.")
+            except discord.Forbidden:
+                logger.warning("No permission to update ticket channel for price set")
+            except discord.HTTPException as e:
+                logger.error("Discord error updating ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error updating ticket channel: %s", e)
 

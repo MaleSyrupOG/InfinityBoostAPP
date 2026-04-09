@@ -4,11 +4,13 @@ Generates [IBOrder:1], [IBRoster:1], [IBWhisper:1] encoded strings
 from order data. Supports multi-order bulk export with deduplication.
 """
 
-import json
+import asyncio
 import base64
+import json
 import logging
 from io import BytesIO
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -45,6 +47,9 @@ class OrderExportCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Fetch order %s API error: %s", order_number, e)
+            return None
         except Exception as e:
             logger.error("Fetch order %s error: %s", order_number, e)
             return None
@@ -56,6 +61,9 @@ class OrderExportCog(BaseCog):
                     data = await resp.json()
                     return data if isinstance(data, list) else data.get("boosters", [])
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Fetch boosters %s API error: %s", order_number, e)
+            return []
         except Exception as e:
             logger.error("Fetch boosters %s error: %s", order_number, e)
             return []

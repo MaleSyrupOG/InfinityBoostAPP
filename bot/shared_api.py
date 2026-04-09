@@ -6,8 +6,11 @@ or domain-specific clients like `bot.applications_api`, `bot.advertiser_api`.
 All methods delegate to the shared aiohttp session from BackendAPIClient.
 """
 
+import asyncio
 import json
 import logging
+
+import aiohttp
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,9 @@ class SharedAPIClient:
                     data = await resp.json()
                     return data.get("orders", [])
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (list_orders): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error (list_orders): %s", e)
             return []
@@ -55,6 +61,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_order): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_order): %s", e)
             return None
@@ -68,6 +77,9 @@ class SharedAPIClient:
                 else:
                     logger.error("API Error: %s - %s", resp.status, await resp.text())
                     return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (create_order): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (create_order): %s", e)
             return None
@@ -79,6 +91,9 @@ class SharedAPIClient:
                 f"/bot/orders/{order_number}", json=update_data
             ) as resp:
                 return resp.status == 200
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (update_order): %s", e)
+            return False
         except Exception as e:
             logger.error("API connection error (update_order): %s", e)
             return False
@@ -90,6 +105,9 @@ class SharedAPIClient:
                 f"/bot/orders/{order_id}/mark-cancellation-dm-sent"
             ) as resp:
                 return resp.status == 200
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (mark_cancellation_dm_sent): %s", e)
+            return False
         except Exception as e:
             logger.error("API connection error (mark_cancellation_dm_sent): %s", e)
             return False
@@ -103,6 +121,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (fetch_games): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error (fetch_games): %s", e)
             return []
@@ -117,6 +138,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (fetch_services): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error (fetch_services): %s", e)
             return []
@@ -132,6 +156,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (toggle_booster_availability): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (toggle_booster_availability): %s", e)
             return None
@@ -143,6 +170,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_booster_info): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_booster_info): %s", e)
             return None
@@ -160,6 +190,9 @@ class SharedAPIClient:
                     data = await resp.json()
                     return data if isinstance(data, list) else data.get("orders", [])
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_booster_orders): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error (get_booster_orders): %s", e)
             return []
@@ -175,6 +208,9 @@ class SharedAPIClient:
                 else:
                     logger.error("Transaction API Error: %s", await resp.text())
                     return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (create_transaction): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (create_transaction): %s", e)
             return None
@@ -188,6 +224,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_transactions): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_transactions): %s", e)
             return None
@@ -202,6 +241,9 @@ class SharedAPIClient:
                 params={"discord_id": discord_id, "payment_code": payment_code},
             ) as resp:
                 return await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (confirm_booster_payment): %s", e)
+            return {"success": False, "error": str(e)}
         except Exception as e:
             logger.error("API connection error (confirm_booster_payment): %s", e)
             return {"success": False, "error": str(e)}
@@ -215,6 +257,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return {"pending": []}
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_pending_payments): %s", e)
+            return {"pending": []}
         except Exception as e:
             logger.error("API connection error (get_pending_payments): %s", e)
             return {"pending": []}
@@ -229,6 +274,9 @@ class SharedAPIClient:
                     data = await resp.json()
                     return data.get("all_paid", False)
                 return False
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (check_all_paid): %s", e)
+            return False
         except Exception as e:
             logger.error("API connection error (check_all_paid): %s", e)
             return False
@@ -245,6 +293,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (start_roll): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (start_roll): %s", e)
             return None
@@ -266,6 +317,9 @@ class SharedAPIClient:
                     data = await resp.json()
                     return {"error": data.get("detail", "Roll failed")}
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (roll_on_order): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (roll_on_order): %s", e)
             return None
@@ -279,6 +333,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_order_rolls): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_order_rolls): %s", e)
             return None
@@ -292,6 +349,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (end_roll): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (end_roll): %s", e)
             return None
@@ -313,6 +373,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.error("invite_boosters %s failed (%s): %s", order_number, resp.status, await resp.text())
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (invite_boosters): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (invite_boosters): %s", e)
             return None
@@ -325,6 +388,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.error("accept_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (accept_invitation): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (accept_invitation): %s", e)
             return None
@@ -337,6 +403,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.error("decline_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (decline_invitation): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (decline_invitation): %s", e)
             return None
@@ -349,6 +418,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.error("leave_group %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (leave_group): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (leave_group): %s", e)
             return None
@@ -364,6 +436,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.error("start_order %s failed (%s): %s", order_number, resp.status, await resp.text())
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (start_order): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (start_order): %s", e)
             return None
@@ -375,6 +450,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_group): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_group): %s", e)
             return None
@@ -386,6 +464,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_timed_out): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_timed_out): %s", e)
             return None
@@ -398,6 +479,9 @@ class SharedAPIClient:
                     return await resp.json()
                 logger.warning("mark_timeout_notified returned %d for order %s", resp.status, order_id)
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (mark_timeout_notified): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (mark_timeout_notified): %s", e)
             return None
@@ -409,6 +493,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_expired): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_expired): %s", e)
             return None
@@ -420,6 +507,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (expire_invitation): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (expire_invitation): %s", e)
             return None
@@ -434,6 +524,9 @@ class SharedAPIClient:
                     data = await resp.json()
                     return data.get("orders", [])
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_advertiser_orders): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error (get_advertiser_orders): %s", e)
             return []
@@ -445,6 +538,9 @@ class SharedAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_advertiser_earnings): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error (get_advertiser_earnings): %s", e)
             return None
@@ -487,6 +583,9 @@ class ApplicationsAPIClient:
                     except Exception:
                         pass
                     return None, "Failed to submit application"
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error: %s", e)
+            return None, "An error occurred. Please try again or contact an admin."
         except Exception as e:
             logger.error("API connection error: %s", e)
             return None, "An error occurred. Please try again or contact an admin."
@@ -505,6 +604,9 @@ class ApplicationsAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (check): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error: %s", e)
             return None
@@ -519,6 +621,9 @@ class ApplicationsAPIClient:
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (list_booster_applications): %s", e)
+            return []
         except Exception as e:
             logger.error("API connection error: %s", e)
             return []
@@ -548,6 +653,9 @@ class ApplicationsAPIClient:
                 else:
                     logger.error("Review API Error: %s - %s", resp.status, await resp.text())
                     return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (review): %s", e)
+            return None
         except Exception as e:
             logger.error("API connection error: %s", e)
             return None
@@ -570,6 +678,9 @@ class ApplicationsAPIClient:
                 else:
                     logger.error("Update message_id API Error: %s", await resp.text())
                     return False
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (update_msg): %s", e)
+            return False
         except Exception as e:
             logger.error("API connection error: %s", e)
             return False

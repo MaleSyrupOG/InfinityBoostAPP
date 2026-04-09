@@ -1,8 +1,12 @@
 import discord
 import asyncio
+import json
 import logging
 import os
+
+import aiohttp
 from aiohttp import web
+
 from config import Config
 from views import FeedbackView, PayoutConfirmView
 
@@ -113,6 +117,9 @@ async def handle_order_complete(request):
                     break
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Order complete bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Order complete error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -183,6 +190,12 @@ async def handle_order_created(request):
         else:
             return web.json_response({"error": "Failed to create payment ticket"}, status=500)
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Order created bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    except discord.HTTPException as e:
+        logger.error("[Webhook] Order created Discord error: %s", e, exc_info=True)
+        return web.json_response({"error": "Discord API error"}, status=500)
     except Exception as e:
         logger.error("[Webhook] Error creating payment ticket: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -237,6 +250,9 @@ async def handle_booster_payout(request):
                 logger.error("[Webhook] Failed to DM booster: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Booster payout bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Booster payout error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -313,6 +329,9 @@ async def handle_notification(request):
             logger.error("[Webhook] Failed to send notification DM: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Notification bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Notification error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -392,6 +411,12 @@ async def handle_new_application(request):
                 logger.info("[Webhook] Posted application to channel %s", Config.BOOSTER_APPLICATIONS_CHANNEL_ID)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] New application bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    except discord.HTTPException as e:
+        logger.error("[Webhook] New application Discord error: %s", e, exc_info=True)
+        return web.json_response({"error": "Discord API error"}, status=500)
     except Exception as e:
         logger.error("[Webhook] New application error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -534,6 +559,9 @@ async def handle_application_result(request):
                 logger.error("[Webhook] Failed to send rejection DM: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Application result bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Application result error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -606,12 +634,20 @@ async def handle_new_advertiser_application(request):
                             logger.info("[Webhook] Saved message ID %s for advertiser application %s", message.id, application_id)
                         else:
                             logger.warning("[Webhook] Failed to save message ID: HTTP %s", resp.status)
+                except aiohttp.ClientError as e:
+                    logger.warning("[Webhook] Failed to save message ID (connection): %s", e)
                 except Exception as e:
                     logger.error("[Webhook] Failed to save message ID: %s", e)
 
                 logger.info("[Webhook] Posted advertiser application to channel %s", Config.ADVERTISER_APPLICATIONS_CHANNEL_ID)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] New advertiser application bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    except discord.HTTPException as e:
+        logger.error("[Webhook] New advertiser application Discord error: %s", e, exc_info=True)
+        return web.json_response({"error": "Discord API error"}, status=500)
     except Exception as e:
         logger.error("[Webhook] New advertiser application error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -759,6 +795,9 @@ async def handle_advertiser_application_result(request):
                 logger.error("[Webhook] Failed to send advertiser rejection DM: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Advertiser application result bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Advertiser application result error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -838,6 +877,9 @@ async def handle_new_review(request):
             logger.error("[Webhook] Failed to send review notification: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] New review bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] New review error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -916,6 +958,9 @@ async def handle_screenshot_uploaded(request):
             logger.error("[Webhook] Failed to send screenshot notification: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Screenshot upload bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Screenshot upload error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -984,6 +1029,9 @@ async def handle_tracking_update(request):
             logger.error("[Webhook] Failed to send tracking update: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Tracking update bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Tracking update error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1149,6 +1197,9 @@ async def handle_dispute_created(request):
             logger.error("[Webhook] Error creating dispute channel: %s", e)
             return web.json_response({"error": "Internal server error"}, status=500)
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Dispute creation bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Dispute creation error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1212,6 +1263,9 @@ async def handle_user_ban(request):
                 return web.json_response({"error": "Insufficient permissions to unban"}, status=403)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] User ban bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] User ban error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1260,6 +1314,9 @@ async def handle_user_kick(request):
             return web.json_response({"error": "Insufficient permissions to kick"}, status=403)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] User kick bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] User kick error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1405,6 +1462,9 @@ async def handle_dispute_resolved(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Dispute resolution bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Dispute resolution error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1490,6 +1550,9 @@ async def handle_payment_initiated(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Payment initiated bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Payment initiated error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1589,6 +1652,9 @@ async def handle_payment_confirmed(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Payment confirmed bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Payment confirmed error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1638,6 +1704,9 @@ async def handle_payout_confirmed_admin(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Payout confirmed admin bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Payout confirmed admin error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1712,6 +1781,9 @@ async def handle_payment_stale(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Stale payment bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Stale payment error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1762,6 +1834,9 @@ async def handle_payment_flagged(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Payment flagged bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Payment flagged error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1811,6 +1886,9 @@ async def handle_advertiser_payout(request):
                 logger.error("[Webhook] Failed to DM advertiser: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Advertiser payout bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Advertiser payout error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1866,6 +1944,9 @@ async def handle_advertiser_payment_confirmed(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Advertiser payment confirmed bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Advertiser payment confirmed error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -1972,6 +2053,9 @@ async def handle_roll_winner(request):
             "ticket_channel_id": str(ticket_channel.id) if ticket_channel else None
         })
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Roll winner bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Roll winner error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -2143,6 +2227,9 @@ async def handle_sla_alert(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] SLA alert bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] SLA alert error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -2214,6 +2301,9 @@ async def handle_stuck_order(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Stuck order alert bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Stuck order alert error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -2259,6 +2349,9 @@ async def handle_recovery_scan(request):
 
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Recovery scan bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Recovery scan error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -2304,6 +2397,9 @@ async def handle_review_reminder(request):
                 logger.error("[Webhook] Failed to send review reminder: %s", e)
 
         return web.json_response({"success": True})
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Review reminder bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Review reminder error: %s", e)
         return web.json_response({"error": "Internal server error"}, status=500)
@@ -2374,6 +2470,9 @@ async def handle_role_change(request):
         logger.info("[Webhook] Discord roles synced for %s: %s \u2192 %s", discord_id, old_roles, new_roles)
         return web.json_response({"success": True})
 
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Role change bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Role change error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)

@@ -7,6 +7,7 @@ import asyncio
 import logging
 import time
 
+import aiohttp
 import discord
 from discord.ext import commands
 
@@ -76,6 +77,8 @@ class PresenceCog(BaseCog):
                     return await self._set_availability(discord_id, available, retries + 1)
                 elif resp.status != 404:
                     logger.warning("[Presence] Failed to set availability for %s: HTTP %s", discord_id, resp.status)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("[Presence] API connection error setting availability for %s: %s", discord_id, e)
         except Exception as e:
             logger.warning("[Presence] API error setting availability for %s: %s", discord_id, e)
 

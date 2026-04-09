@@ -4,11 +4,13 @@ Generates [IBDiscord:1] encoded strings from live service prices
 that boosters can import into the WoW addon.
 """
 
-import json
+import asyncio
 import base64
+import json
 import logging
 from io import BytesIO
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -67,6 +69,9 @@ class MacroExportCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Fetch services API error: %s", e)
+            return []
         except Exception as e:
             logger.error("Fetch services error: %s", e)
             return []

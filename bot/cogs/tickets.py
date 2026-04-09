@@ -1,13 +1,14 @@
+import asyncio
 import logging
+import random
 
+import aiohttp
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog
 from config import Config
 from validation import validate_order_number
-import asyncio
-import random
 
 logger = logging.getLogger(__name__)
 
@@ -233,6 +234,8 @@ class TicketsCog(BaseCog):
                 utilities_cog = self.bot.get_cog('UtilitiesCog')
                 if utilities_cog:
                     await utilities_cog.save_transcript(channel, closed_by)
+        except discord.HTTPException as e:
+            logger.error("[Tickets] Discord error saving transcript: %s", e)
         except Exception as e:
             logger.error("[Tickets] Error saving transcript: %s", e)
 
@@ -856,6 +859,10 @@ class BoosterCog(BaseCog):
                                 await asyncio.sleep(30)
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
                                 await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                        except (discord.NotFound, discord.Forbidden) as e:
+                            logger.warning("[OrderCheck] Cannot delete payment ticket for pre-assigned order: %s", e)
+                        except discord.HTTPException as e:
+                            logger.error("[OrderCheck] Discord error deleting payment ticket: %s", e)
                         except Exception as e:
                             logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
 
@@ -967,12 +974,18 @@ class BoosterCog(BaseCog):
 
                                 # Clear the channel ID so the new ticket can be set
                                 await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                    except (discord.NotFound, discord.Forbidden) as e:
+                        logger.warning("[OrderCheck] Cannot delete payment ticket for roll: %s", e)
+                    except discord.HTTPException as e:
+                        logger.error("[OrderCheck] Discord error deleting payment ticket for roll: %s", e)
                     except Exception as e:
                         logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
 
                 await self.post_order_for_roll(guild, order)
                 self.posted_orders.add(order["order_number"])
                 logger.info("[OrderCheck] Successfully posted order %s for roll", order["order_number"])
+        except discord.HTTPException as e:
+            logger.error("[OrderCheck] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[OrderCheck] Error: %s", e, exc_info=True)
 
@@ -1036,6 +1049,8 @@ class BoosterCog(BaseCog):
                                 logger.info("[CancellationCheck] Deleted ticket channel for %s", order_number)
                             except (discord.NotFound, discord.Forbidden):
                                 pass
+                    except discord.HTTPException as e:
+                        logger.error("[CancellationCheck] Discord error processing channel for %s: %s", order_number, e)
                     except Exception as e:
                         logger.error("[CancellationCheck] Error processing channel for %s: %s", order_number, e)
 
@@ -1097,6 +1112,8 @@ class BoosterCog(BaseCog):
                     await self.api.mark_cancellation_dm_sent(order_id)
                     logger.info("[CancellationCheck] Marked cancellation DM as sent for %s", order_number)
 
+        except discord.HTTPException as e:
+            logger.error("[CancellationCheck] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[CancellationCheck] Error: %s", e, exc_info=True)
 
@@ -1143,6 +1160,10 @@ class BoosterCog(BaseCog):
                         # Clear channel ID on the order
                         await self.api.update_order(order["order_number"], {"discord_channel_id": None})
                         logger.info("[PayoutCleanup] Auto-deleted ticket for %s — all payouts confirmed", order["order_number"])
+                    except (discord.NotFound, discord.Forbidden) as e:
+                        logger.warning("[PayoutCleanup] Cannot delete ticket for %s: %s", order["order_number"], e)
+                    except discord.HTTPException as e:
+                        logger.warning("[PayoutCleanup] Discord error deleting ticket for %s: %s", order["order_number"], e)
                     except Exception as e:
                         logger.warning("[PayoutCleanup] Failed to delete ticket for %s: %s", order["order_number"], e)
         except Exception as e:
@@ -1465,6 +1486,10 @@ class BoosterCog(BaseCog):
                     logger.error("Tracking update failed: %s", error_text)
                     await interaction.followup.send("Failed to update tracking.", ephemeral=True)
                     return
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Tracking API connection error: %s", e)
+            await interaction.followup.send("Failed to update tracking.", ephemeral=True)
+            return
         except Exception as e:
             logger.error("Error updating tracking: %s", e)
             await interaction.followup.send("Failed to update tracking.", ephemeral=True)
@@ -1496,6 +1521,8 @@ class BoosterCog(BaseCog):
                     track_embed.add_field(name="Current Step", value=step_display, inline=True)
                     track_embed.set_footer(text=f"Updated by {interaction.user.display_name}")
                     await ticket_channel.send(embed=track_embed)
+            except discord.HTTPException as e:
+                logger.error("Discord error sending tracking to ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error sending to ticket channel: %s", e)
 
@@ -1560,6 +1587,10 @@ class BoosterCog(BaseCog):
                 if resp.status != 200:
                     await interaction.followup.send("Failed to post progress update.", ephemeral=True)
                     return
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Progress API connection error: %s", e)
+            await interaction.followup.send("Failed to post progress update.", ephemeral=True)
+            return
         except Exception as e:
             logger.error("Error posting progress: %s", e)
             await interaction.followup.send("Failed to post progress update.", ephemeral=True)
@@ -1581,6 +1612,8 @@ class BoosterCog(BaseCog):
                         progress_embed.add_field(name="Progress", value=f"{progress_bar} {percent}%", inline=True)
                     progress_embed.set_footer(text=f"Posted by {interaction.user.display_name}")
                     await ticket_channel.send(embed=progress_embed)
+            except discord.HTTPException as e:
+                logger.error("Discord error sending progress to ticket channel: %s", e)
             except Exception as e:
                 logger.error("Error sending to ticket channel: %s", e)
 

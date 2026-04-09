@@ -5,11 +5,13 @@ that collectors can import into the addon's Mail Sender.
 Supports multi-order bulk export with per-booster aggregation.
 """
 
-import json
+import asyncio
 import base64
+import json
 import logging
 from io import BytesIO
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -40,6 +42,9 @@ class PayoutExportCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Fetch order %s API error: %s", order_number, e)
+            return None
         except Exception as e:
             logger.error("Fetch order %s error: %s", order_number, e)
             return None
@@ -51,6 +56,9 @@ class PayoutExportCog(BaseCog):
                     data = await resp.json()
                     return data if isinstance(data, list) else data.get("boosters", [])
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("Fetch boosters %s API error: %s", order_number, e)
+            return []
         except Exception as e:
             logger.error("Fetch boosters %s error: %s", order_number, e)
             return []
@@ -62,6 +70,8 @@ class PayoutExportCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return None
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            return None
         except Exception:
             return None
 

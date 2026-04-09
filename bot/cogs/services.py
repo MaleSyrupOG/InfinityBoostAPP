@@ -1,5 +1,7 @@
+import asyncio
 import logging
 
+import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -35,6 +37,9 @@ class ServicesCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error fetching games: %s", e)
+            return []
         except Exception as e:
             logger.error("Error fetching games: %s", e)
             return []
@@ -55,6 +60,9 @@ class ServicesCog(BaseCog):
                 if resp.status == 200:
                     return await resp.json()
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error fetching services: %s", e)
+            return []
         except Exception as e:
             logger.error("Error fetching services: %s", e)
             return []
@@ -72,6 +80,9 @@ class ServicesCog(BaseCog):
                     # Filter to only active bundles
                     return [b for b in bundles if b.get("is_active", True)]
                 return []
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error fetching bundles: %s", e)
+            return []
         except Exception as e:
             logger.error("Error fetching bundles: %s", e)
             return []
