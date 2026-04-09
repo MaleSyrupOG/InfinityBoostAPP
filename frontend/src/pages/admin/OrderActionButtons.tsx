@@ -1,0 +1,127 @@
+import { Order } from '../../services/api'
+import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield } from 'lucide-react'
+
+interface OrderActionButtonsProps {
+  order: Order
+  hasPaymentSubmission: boolean
+  canRecordManualPayment: boolean
+  canAssign: boolean
+  canReassign: boolean
+  canComplete: boolean
+  canCancel: boolean
+  completeOrderIsPending: boolean
+  onConfirmPayment: () => void
+  onRejectPayment: () => void
+  onRecordPayment: () => void
+  onAssignBooster: () => void
+  onReassignBooster: () => void
+  onComplete: () => void
+  onCancel: () => void
+  onPartialReview: () => void
+  onOverrideStatus: () => void
+}
+
+export default function OrderActionButtons({
+  order,
+  hasPaymentSubmission,
+  canRecordManualPayment,
+  canAssign,
+  canReassign,
+  canComplete,
+  canCancel,
+  completeOrderIsPending,
+  onConfirmPayment,
+  onRejectPayment,
+  onRecordPayment,
+  onAssignBooster,
+  onReassignBooster,
+  onComplete,
+  onCancel,
+  onPartialReview,
+  onOverrideStatus,
+}: OrderActionButtonsProps) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {hasPaymentSubmission && (
+        <>
+          <button
+            onClick={onConfirmPayment}
+            className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+          >
+            <CheckCircle size={14} />
+            Confirm Payment
+          </button>
+          <button
+            onClick={onRejectPayment}
+            className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+          >
+            <XCircle size={14} />
+            Reject Payment
+          </button>
+        </>
+      )}
+      {canRecordManualPayment && (
+        <button
+          onClick={onRecordPayment}
+          className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <CreditCard size={14} />
+          Record Payment
+        </button>
+      )}
+      {canAssign && (
+        <button
+          onClick={onAssignBooster}
+          className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <UserPlus size={14} />
+          Assign Booster
+        </button>
+      )}
+      {canReassign && (
+        <button
+          onClick={onReassignBooster}
+          className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <RefreshCw size={14} />
+          Reassign Booster
+        </button>
+      )}
+      {canComplete && (
+        <button
+          onClick={onComplete}
+          disabled={completeOrderIsPending}
+          className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+        >
+          <CheckCircle size={14} />
+          Complete
+        </button>
+      )}
+      {canCancel && (
+        <button
+          onClick={onCancel}
+          className="text-sm border border-red-500 text-red-400 px-4 py-2 rounded font-medium hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
+        >
+          <XCircle size={14} />
+          Cancel
+        </button>
+      )}
+      {order.status === 'in_progress' && (
+        <button
+          onClick={onPartialReview}
+          className="text-sm border border-yellow-500 text-yellow-400 px-4 py-2 rounded font-medium hover:bg-yellow-500/20 transition-colors flex items-center gap-1.5"
+        >
+          <Shield size={14} />
+          Review Partial
+        </button>
+      )}
+      <button
+        onClick={onOverrideStatus}
+        className="text-sm border border-orange-500 text-orange-400 px-4 py-2 rounded font-medium hover:bg-orange-500/20 transition-colors flex items-center gap-1.5"
+      >
+        <Shield size={14} />
+        Override Status
+      </button>
+    </div>
+  )
+}

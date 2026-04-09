@@ -1,13 +1,18 @@
 import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
-import { ArrowLeft, UserPlus, RefreshCw, CheckCircle, XCircle, CreditCard, Shield } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
+import { useOrderDetailMutations } from './useOrderDetailMutations'
+import OrderActionButtons from './OrderActionButtons'
+import AssignBoosterForm from './AssignBoosterForm'
+import ReassignBoosterForm from './ReassignBoosterForm'
+import PartialCompletionReview from './PartialCompletionReview'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -62,7 +67,6 @@ export default function OrderDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { user, isAuthenticated } = useAuth()
-  const queryClient = useQueryClient()
   const { addToast } = useToast()
 
   // UI state
@@ -132,212 +136,30 @@ export default function OrderDetail() {
   const transitionHistory: OrderTransitionHistory[] = historyData?.data || []
 
   // -------------------------------------------------------------------------
-  // Cross-page invalidation
-  // -------------------------------------------------------------------------
-
-  function invalidateAll() {
-    queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-    queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
-    queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
-    queryClient.invalidateQueries({ queryKey: ['order-history', id] })
-  }
-
-  // -------------------------------------------------------------------------
   // Mutations
   // -------------------------------------------------------------------------
 
-  const completeOrderMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.complete(orderId),
-    onSuccess: () => {
-      invalidateAll()
-      addToast({ type: 'success', title: 'Order completed' })
-    },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Complete failed', message: error.message })
-    },
-  })
-
-  const recordPaymentMutation = useMutation({
-    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number }) =>
-      adminApi.recordTransaction({ ...data, type: 'payment' }),
-    onSuccess: () => {
-      invalidateAll()
-      setShowPaymentForm(false)
-      addToast({ type: 'success', title: 'Payment recorded' })
-    },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment failed', message: error.message })
-    },
-  })
-
-  const assignBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId, version }: { orderId: string; boosterId: string; version?: number }) =>
-      adminApi.assignBooster(orderId, boosterId, version),
-    onSuccess: () => {
-      invalidateAll()
-      setShowAssignForm(false)
-      addToast({ type: 'success', title: 'Booster assigned' })
-    },
-    onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Assign failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const cancelOrderMutation = useMutation({
-    mutationFn: (orderId: string) =>
-      ordersApi.cancel(orderId),
-    onSuccess: () => {
-      invalidateAll()
-      setCancelTarget(null)
-      addToast({ type: 'success', title: 'Order cancelled' })
-    },
-    onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Cancel failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const confirmPaymentMutation = useMutation({
-    mutationFn: (orderId: string) => adminApi.confirmPayment(orderId),
-    onSuccess: () => {
-      invalidateAll()
-      setConfirmPaymentTarget(null)
-      addToast({ type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
-    },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
-    },
-  })
-
-  const rejectPaymentMutation = useMutation({
-    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
-      adminApi.rejectPayment(orderId, reason),
-    onSuccess: () => {
-      invalidateAll()
-      setShowRejectForm(false)
-      setRejectReason('')
-      addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
-    },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Reject payment failed', message: error.message })
-    },
-  })
-
-  const overrideStatusMutation = useMutation({
-    mutationFn: ({ orderId, status, reason, version }: { orderId: string; status: string; reason: string; version: number }) =>
-      adminApi.overrideOrderStatus(orderId, status, reason, version),
-    onSuccess: () => {
-      invalidateAll()
-      setShowOverrideForm(false)
-      setOverrideStatus('')
-      setOverrideReason('')
-      setOverrideConfirmPending(false)
-      addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
-    },
-    onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-        setOverrideConfirmPending(false)
-      } else {
-        addToast({ type: 'error', title: 'Override failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const reassignBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId, reason, version }: { orderId: string; boosterId: string; reason: string; version: number }) =>
-      adminApi.reassignBooster(orderId, boosterId, reason, version),
-    onSuccess: () => {
-      invalidateAll()
-      setShowReassignForm(false)
-      setReassignBoosterId('')
-      setReassignReason('')
-      addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
-    },
-    onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Reassign failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const removeBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
-      adminApi.removeBooster(orderId, boosterId),
-    onSuccess: () => {
-      invalidateAll()
-      setRemoveBoosterTarget(null)
-      addToast({ type: 'success', title: 'Booster removed', message: 'The booster has been removed from the group' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Remove failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const extendTimeoutMutation = useMutation({
-    mutationFn: ({ orderId, minutes }: { orderId: string; minutes: number }) =>
-      adminApi.extendAssemblyTimeout(orderId, minutes),
-    onSuccess: () => {
-      invalidateAll()
-      addToast({ type: 'success', title: 'Timeout extended', message: 'Assembly timeout has been extended' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Extend failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const partialApproveMutation = useMutation({
-    mutationFn: (orderId: string) =>
-      adminApi.partialApproveAssembly(orderId),
-    onSuccess: () => {
-      invalidateAll()
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'success', title: 'Partial approve', message: 'Assembly approved with current team' })
-    },
-    onError: (error: any) => {
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'error', title: 'Approve failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const partialCompletionMutation = useMutation({
-    mutationFn: ({ orderId, decision, reason, version }: { orderId: string; decision: 'complete' | 'reassign' | 'continue'; reason: string; version: number }) =>
-      adminApi.reviewPartialCompletion(orderId, decision, reason, version),
-    onSuccess: (_data, variables) => {
-      invalidateAll()
-      setShowPartialReview(false)
-      if (variables.decision === 'reassign') {
-        // Pre-populate reassign reason and open the form
-        setReassignReason(variables.reason)
-        setShowReassignForm(true)
-        addToast({ type: 'success', title: 'Review recorded', message: 'Now select a new booster to reassign.' })
-      } else {
-        addToast({ type: 'success', title: 'Review recorded', message: 'Partial completion review has been recorded' })
-      }
-      setPartialDecision('continue')
-      setPartialReason('')
-    },
-    onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Review failed', message: error.response?.data?.detail || error.message })
-      }
-    },
+  const mutations = useOrderDetailMutations({
+    orderId: id,
+    addToast,
+    setShowPaymentForm,
+    setCancelTarget,
+    setConfirmPaymentTarget,
+    setShowRejectForm,
+    setRejectReason,
+    setShowOverrideForm,
+    setOverrideStatus,
+    setOverrideReason,
+    setOverrideConfirmPending,
+    setShowAssignForm,
+    setShowReassignForm,
+    setReassignBoosterId,
+    setReassignReason,
+    setRemoveBoosterTarget,
+    setShowPartialApproveConfirm,
+    setShowPartialReview,
+    setPartialDecision,
+    setPartialReason,
   })
 
   // -------------------------------------------------------------------------
@@ -419,92 +241,28 @@ export default function OrderDetail() {
             </p>
           </div>
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap gap-2">
-            {hasPaymentSubmission && (
-              <>
-                <button
-                  onClick={() => setConfirmPaymentTarget(order)}
-                  className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-                >
-                  <CheckCircle size={14} />
-                  Confirm Payment
-                </button>
-                <button
-                  onClick={() => {
-                    setShowRejectForm(!showRejectForm)
-                    if (showRejectForm) setRejectReason('')
-                  }}
-                  className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-                >
-                  <XCircle size={14} />
-                  Reject Payment
-                </button>
-              </>
-            )}
-            {canRecordManualPayment && (
-              <button
-                onClick={() => setShowPaymentForm(!showPaymentForm)}
-                className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-              >
-                <CreditCard size={14} />
-                Record Payment
-              </button>
-            )}
-            {canAssign && (
-              <button
-                onClick={() => setShowAssignForm(!showAssignForm)}
-                className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-              >
-                <UserPlus size={14} />
-                Assign Booster
-              </button>
-            )}
-            {canReassign && (
-              <button
-                onClick={() => setShowReassignForm(!showReassignForm)}
-                className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-              >
-                <RefreshCw size={14} />
-                Reassign Booster
-              </button>
-            )}
-            {canComplete && (
-              <button
-                onClick={() => completeOrderMutation.mutate(order.id)}
-                disabled={completeOrderMutation.isPending}
-                className="text-sm bg-wow-gold text-black px-4 py-2 rounded font-medium hover:bg-wow-gold/80 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-              >
-                <CheckCircle size={14} />
-                Complete
-              </button>
-            )}
-            {canCancel && (
-              <button
-                onClick={() => setCancelTarget(order)}
-                className="text-sm border border-red-500 text-red-400 px-4 py-2 rounded font-medium hover:bg-red-500/20 transition-colors flex items-center gap-1.5"
-              >
-                <XCircle size={14} />
-                Cancel
-              </button>
-            )}
-            {order.status === 'in_progress' && (
-              <button
-                onClick={() => setShowPartialReview(!showPartialReview)}
-                className="text-sm border border-yellow-500 text-yellow-400 px-4 py-2 rounded font-medium hover:bg-yellow-500/20 transition-colors flex items-center gap-1.5"
-              >
-                <Shield size={14} />
-                Review Partial
-              </button>
-            )}
-            <button
-              onClick={() => setShowOverrideForm(!showOverrideForm)}
-              className="text-sm border border-orange-500 text-orange-400 px-4 py-2 rounded font-medium hover:bg-orange-500/20 transition-colors flex items-center gap-1.5"
-            >
-              <Shield size={14} />
-              Override Status
-            </button>
-          </div>
+          <OrderActionButtons
+            order={order}
+            hasPaymentSubmission={hasPaymentSubmission}
+            canRecordManualPayment={canRecordManualPayment}
+            canAssign={canAssign}
+            canReassign={canReassign}
+            canComplete={canComplete}
+            canCancel={canCancel}
+            completeOrderIsPending={mutations.completeOrderMutation.isPending}
+            onConfirmPayment={() => setConfirmPaymentTarget(order)}
+            onRejectPayment={() => {
+              setShowRejectForm(!showRejectForm)
+              if (showRejectForm) setRejectReason('')
+            }}
+            onRecordPayment={() => setShowPaymentForm(!showPaymentForm)}
+            onAssignBooster={() => setShowAssignForm(!showAssignForm)}
+            onReassignBooster={() => setShowReassignForm(!showReassignForm)}
+            onComplete={() => mutations.completeOrderMutation.mutate(order.id)}
+            onCancel={() => setCancelTarget(order)}
+            onPartialReview={() => setShowPartialReview(!showPartialReview)}
+            onOverrideStatus={() => setShowOverrideForm(!showOverrideForm)}
+          />
         </div>
 
         {/* Main content grid */}
@@ -577,11 +335,11 @@ export default function OrderDetail() {
                         const val = e.target.value
                         if (val) {
                           setExtendMinutes('')
-                          extendTimeoutMutation.mutate({ orderId: order.id, minutes: parseInt(val) })
+                          mutations.extendTimeoutMutation.mutate({ orderId: order.id, minutes: parseInt(val) })
                         }
                       }}
                       className="bg-wow-card border border-wow-gold/30 text-wow-gold rounded px-2 py-1 text-sm"
-                      disabled={extendTimeoutMutation.isPending}
+                      disabled={mutations.extendTimeoutMutation.isPending}
                     >
                       <option value="" disabled>Extend Timeout</option>
                       <option value="30">+30 minutes</option>
@@ -592,7 +350,7 @@ export default function OrderDetail() {
                       <button
                         onClick={() => setShowPartialApproveConfirm(true)}
                         className="bg-green-700 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"
-                        disabled={partialApproveMutation.isPending}
+                        disabled={mutations.partialApproveMutation.isPending}
                       >
                         Approve Partial
                       </button>
@@ -697,7 +455,7 @@ export default function OrderDetail() {
                 if (totalGoldValue && parseInt(totalGoldValue) !== order.total_gold) {
                   data.total_gold = parseInt(totalGoldValue)
                 }
-                recordPaymentMutation.mutate(data)
+                mutations.recordPaymentMutation.mutate(data)
               }}
               className="grid grid-cols-1 sm:grid-cols-2 gap-4"
             >
@@ -728,10 +486,10 @@ export default function OrderDetail() {
                 </button>
                 <button
                   type="submit"
-                  disabled={recordPaymentMutation.isPending}
+                  disabled={mutations.recordPaymentMutation.isPending}
                   className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
-                  {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
+                  {mutations.recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
                 </button>
               </div>
             </form>
@@ -769,7 +527,7 @@ export default function OrderDetail() {
               onSubmit={(e) => {
                 e.preventDefault()
                 if (rejectReason.trim()) {
-                  rejectPaymentMutation.mutate({ orderId: order.id, reason: rejectReason.trim() })
+                  mutations.rejectPaymentMutation.mutate({ orderId: order.id, reason: rejectReason.trim() })
                 }
               }}
             >
@@ -801,10 +559,10 @@ export default function OrderDetail() {
                 </button>
                 <button
                   type="submit"
-                  disabled={rejectPaymentMutation.isPending || !rejectReason.trim()}
+                  disabled={mutations.rejectPaymentMutation.isPending || !rejectReason.trim()}
                   className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
-                  {rejectPaymentMutation.isPending ? 'Rejecting...' : 'Confirm Rejection'}
+                  {mutations.rejectPaymentMutation.isPending ? 'Rejecting...' : 'Confirm Rejection'}
                 </button>
               </div>
             </form>
@@ -893,293 +651,48 @@ export default function OrderDetail() {
 
         {/* Inline Assign Booster Form */}
         {showAssignForm && order && (
-          <div className="card p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Assign Booster</h2>
-              <button
-                onClick={() => setShowAssignForm(false)}
-                className="text-xs text-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-
-            {recommendationsData?.data && (
-              <div className="bg-midnight-deep rounded-lg p-3 mb-4 text-sm">
-                <p className="text-gray-400">
-                  Service: <span className="text-white">{recommendationsData.data.service_name || 'Unknown'}</span>
-                  {recommendationsData.data.service_category && (
-                    <span className="ml-2 text-xs px-2 py-0.5 bg-gray-700 rounded">{recommendationsData.data.service_category}</span>
-                  )}
-                </p>
-                <p className="text-gray-400">
-                  Available: <span className="text-green-400">{recommendationsData.data.total_available}</span>
-                </p>
-              </div>
-            )}
-
-            {recommendationsLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-16 bg-wow-accent/50 animate-pulse rounded-lg" />
-                ))}
-              </div>
-            ) : recommendationsData?.data?.recommendations.length === 0 ? (
-              <div className="text-center py-6 text-gray-400 text-sm">No boosters available</div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {recommendationsData?.data?.recommendations.map((rec, index) => (
-                  <div
-                    key={rec.booster_id}
-                    className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
-                      rec.flags.top_choice
-                        ? 'bg-green-500/10 border border-green-500/30'
-                        : rec.is_eligible
-                          ? 'bg-wow-accent hover:bg-wow-accent/80'
-                          : 'bg-gray-800/50 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3 min-w-0">
-                      <div className="text-sm font-bold text-gray-500 w-5 shrink-0">#{index + 1}</div>
-                      {rec.booster_avatar ? (
-                        <img src={rec.booster_avatar} alt="" className="w-8 h-8 rounded-full shrink-0" />
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
-                          <span className="text-gray-400 text-sm">{rec.booster_name?.[0]?.toUpperCase()}</span>
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-sm truncate">{rec.booster_name}</span>
-                          {rec.flags.top_choice && (
-                            <span className="text-xs px-1.5 py-0.5 bg-green-500/20 text-green-400 rounded">Top</span>
-                          )}
-                          {rec.has_specialty && (
-                            <span className="text-xs px-1.5 py-0.5 bg-purple-500/20 text-purple-400 rounded">Spec</span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                          <span>Score: {rec.score}</span>
-                          <span>Rating: {rec.rating ? rec.rating.toFixed(1) : 'N/A'}</span>
-                          <span className={rec.flags.capacity_warning ? 'text-orange-400' : ''}>{rec.current_orders}/{rec.max_concurrent}</span>
-                        </div>
-                        {!rec.is_eligible && (
-                          <div className="text-xs text-red-400 mt-0.5">
-                            {rec.at_capacity && 'At capacity'}
-                            {rec.below_min_rating && 'Below min rating'}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => assignBoosterMutation.mutate({ orderId: order.id, boosterId: rec.booster_id, version: order.version })}
-                      disabled={!rec.is_eligible || assignBoosterMutation.isPending}
-                      className={`px-3 py-1.5 rounded text-xs font-semibold shrink-0 transition-colors ${
-                        rec.is_eligible
-                          ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                          : 'bg-gray-700 text-gray-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {assignBoosterMutation.isPending ? '...' : 'Assign'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <AssignBoosterForm
+            order={order}
+            recommendationsData={recommendationsData}
+            recommendationsLoading={recommendationsLoading}
+            assignBoosterMutation={mutations.assignBoosterMutation}
+            onClose={() => setShowAssignForm(false)}
+          />
         )}
 
         {/* Inline Reassign Booster Form */}
         {showReassignForm && order && (
-          <div className="card p-5 border border-purple-500/30">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-purple-400 uppercase tracking-wider">Reassign Booster</h2>
-              <button
-                onClick={() => {
-                  setShowReassignForm(false)
-                  setReassignBoosterId('')
-                  setReassignReason('')
-                }}
-                className="text-xs text-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-            <p className="text-xs text-yellow-400/80 mb-4">
-              This will reset the order to CONFIRMED status and notify both boosters.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (reassignBoosterId && reassignReason.trim()) {
-                  reassignBoosterMutation.mutate({
-                    orderId: order.id,
-                    boosterId: reassignBoosterId,
-                    reason: reassignReason.trim(),
-                    version: order.version,
-                  })
-                }
-              }}
-              className="space-y-4"
-            >
-              <div>
-                <label htmlFor="reassign-booster" className="block text-xs text-gray-400 mb-1">
-                  Select New Booster
-                </label>
-                <select
-                  id="reassign-booster"
-                  aria-label="New booster"
-                  value={reassignBoosterId}
-                  onChange={(e) => setReassignBoosterId(e.target.value)}
-                  className="input w-full"
-                  required
-                >
-                  <option value="">Select a booster...</option>
-                  {boosters
-                    .filter((b) => b.id !== order.booster_id)
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.discord_username}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="reassign-reason" className="block text-xs text-gray-400 mb-1">
-                  Reason (required, max 500 characters)
-                </label>
-                <textarea
-                  id="reassign-reason"
-                  aria-label="Reassignment reason"
-                  aria-required="true"
-                  value={reassignReason}
-                  onChange={(e) => setReassignReason(e.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  className="input w-full"
-                  placeholder="Explain why the booster is being reassigned..."
-                  required
-                />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowReassignForm(false)
-                    setReassignBoosterId('')
-                    setReassignReason('')
-                  }}
-                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={reassignBoosterMutation.isPending || !reassignBoosterId || !reassignReason.trim()}
-                  className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-                >
-                  {reassignBoosterMutation.isPending ? 'Reassigning...' : 'Confirm Reassignment'}
-                </button>
-              </div>
-            </form>
-          </div>
+          <ReassignBoosterForm
+            order={order}
+            boosters={boosters}
+            reassignBoosterId={reassignBoosterId}
+            setReassignBoosterId={setReassignBoosterId}
+            reassignReason={reassignReason}
+            setReassignReason={setReassignReason}
+            reassignBoosterMutation={mutations.reassignBoosterMutation}
+            onClose={() => {
+              setShowReassignForm(false)
+              setReassignBoosterId('')
+              setReassignReason('')
+            }}
+          />
         )}
 
         {/* Inline Partial Completion Review Form */}
         {showPartialReview && order && order.status === 'in_progress' && (
-          <div className="card p-6">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-sm font-semibold text-yellow-400 uppercase tracking-wider">Review Partial Completion</h2>
-              <button
-                onClick={() => {
-                  setShowPartialReview(false)
-                  setPartialDecision('continue')
-                  setPartialReason('')
-                }}
-                className="text-xs text-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (partialReason.trim()) {
-                  if (partialDecision === 'reassign') {
-                    // Record the partial-completion review decision first, then open reassign form
-                    partialCompletionMutation.mutate({
-                      orderId: order.id,
-                      decision: 'reassign',
-                      reason: partialReason.trim(),
-                      version: order.version,
-                    })
-                  } else {
-                    partialCompletionMutation.mutate({
-                      orderId: order.id,
-                      decision: partialDecision,
-                      reason: partialReason.trim(),
-                      version: order.version,
-                    })
-                  }
-                }
-              }}
-              className="space-y-4"
-            >
-              <div className="space-y-2">
-                <label className="block text-xs text-gray-400 mb-1">Decision</label>
-                {(['complete', 'reassign', 'continue'] as const).map((d) => (
-                  <label key={d} className="flex items-center gap-2 text-sm text-white cursor-pointer">
-                    <input
-                      type="radio"
-                      name="partial-decision"
-                      value={d}
-                      checked={partialDecision === d}
-                      onChange={() => setPartialDecision(d)}
-                      className="accent-wow-gold"
-                    />
-                    {d === 'complete' && 'Mark as Complete'}
-                    {d === 'reassign' && 'Reassign to Another Booster'}
-                    {d === 'continue' && 'Approve Continuation'}
-                  </label>
-                ))}
-              </div>
-              <div>
-                <label htmlFor="partial-reason" className="block text-xs text-gray-400 mb-1">
-                  Reason (required, max 500 characters)
-                </label>
-                <textarea
-                  id="partial-reason"
-                  value={partialReason}
-                  onChange={(e) => setPartialReason(e.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  className="input w-full"
-                  placeholder="Explain the review decision..."
-                  required
-                />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPartialReview(false)
-                    setPartialDecision('continue')
-                    setPartialReason('')
-                  }}
-                  className="text-sm bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={partialCompletionMutation.isPending || !partialReason.trim()}
-                  className="text-sm bg-yellow-600 hover:bg-yellow-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
-                >
-                  {partialCompletionMutation.isPending ? 'Submitting...' : partialDecision === 'reassign' ? 'Open Reassign Form' : 'Submit Review'}
-                </button>
-              </div>
-            </form>
-          </div>
+          <PartialCompletionReview
+            order={order}
+            partialDecision={partialDecision}
+            setPartialDecision={setPartialDecision}
+            partialReason={partialReason}
+            setPartialReason={setPartialReason}
+            partialCompletionMutation={mutations.partialCompletionMutation}
+            onClose={() => {
+              setShowPartialReview(false)
+              setPartialDecision('continue')
+              setPartialReason('')
+            }}
+          />
         )}
       </div>
 
@@ -1188,7 +701,7 @@ export default function OrderDetail() {
         isOpen={confirmPaymentTarget !== null}
         onConfirm={() => {
           if (confirmPaymentTarget) {
-            confirmPaymentMutation.mutate(confirmPaymentTarget.id)
+            mutations.confirmPaymentMutation.mutate(confirmPaymentTarget.id)
           }
         }}
         onCancel={() => setConfirmPaymentTarget(null)}
@@ -1196,7 +709,7 @@ export default function OrderDetail() {
         message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to CONFIRMED status.`}
         confirmLabel="Confirm Payment"
         variant="warning"
-        isPending={confirmPaymentMutation.isPending}
+        isPending={mutations.confirmPaymentMutation.isPending}
       />
 
       {/* Cancel Confirmation */}
@@ -1204,7 +717,7 @@ export default function OrderDetail() {
         isOpen={cancelTarget !== null}
         onConfirm={() => {
           if (cancelTarget) {
-            cancelOrderMutation.mutate(cancelTarget.id)
+            mutations.cancelOrderMutation.mutate(cancelTarget.id)
           }
         }}
         onCancel={() => setCancelTarget(null)}
@@ -1213,7 +726,7 @@ export default function OrderDetail() {
         confirmLabel="Cancel Order"
         variant="danger"
         requireConfirmText="CANCEL"
-        isPending={cancelOrderMutation.isPending}
+        isPending={mutations.cancelOrderMutation.isPending}
       />
 
       {/* Override Status Confirmation */}
@@ -1221,7 +734,7 @@ export default function OrderDetail() {
         isOpen={overrideConfirmPending}
         onConfirm={() => {
           if (order && overrideStatus && overrideReason.trim()) {
-            overrideStatusMutation.mutate({
+            mutations.overrideStatusMutation.mutate({
               orderId: order.id,
               status: overrideStatus,
               reason: overrideReason.trim(),
@@ -1234,14 +747,14 @@ export default function OrderDetail() {
         message={`Override order ${order?.order_number ?? ''} from "${statusConfig[order?.status ?? '']?.label ?? order?.status}" to "${statusConfig[overrideStatus]?.label ?? overrideStatus}"? This bypasses normal transition validation.`}
         confirmLabel="Confirm Override"
         variant="warning"
-        isPending={overrideStatusMutation.isPending}
+        isPending={mutations.overrideStatusMutation.isPending}
       />
 
       <ConfirmAction
         isOpen={removeBoosterTarget !== null}
         onConfirm={() => {
           if (order && removeBoosterTarget) {
-            removeBoosterMutation.mutate({ orderId: order.id, boosterId: removeBoosterTarget.id })
+            mutations.removeBoosterMutation.mutate({ orderId: order.id, boosterId: removeBoosterTarget.id })
           }
         }}
         onCancel={() => setRemoveBoosterTarget(null)}
@@ -1249,13 +762,13 @@ export default function OrderDetail() {
         message={`Remove ${removeBoosterTarget?.name ?? 'this booster'} from the group? The slot will become vacant.`}
         confirmLabel="Remove"
         variant="danger"
-        isPending={removeBoosterMutation.isPending}
+        isPending={mutations.removeBoosterMutation.isPending}
       />
       <ConfirmAction
         isOpen={showPartialApproveConfirm}
         onConfirm={() => {
           if (order) {
-            partialApproveMutation.mutate(order.id)
+            mutations.partialApproveMutation.mutate(order.id)
           }
         }}
         onCancel={() => setShowPartialApproveConfirm(false)}
@@ -1263,7 +776,7 @@ export default function OrderDetail() {
         message={`Approve assembly with ${filledSlots}/${order?.required_boosters ?? 0} slots filled? The required booster count will be reduced and pending invitations will be declined.`}
         confirmLabel="Approve Partial"
         variant="warning"
-        isPending={partialApproveMutation.isPending}
+        isPending={mutations.partialApproveMutation.isPending}
       />
     </>
   )
