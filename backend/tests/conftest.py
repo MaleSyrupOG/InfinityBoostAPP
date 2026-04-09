@@ -36,11 +36,19 @@ from sqlalchemy.pool import NullPool
 os.environ["BOT_WEBHOOK_URL"] = ""
 os.environ["BOT_API_KEY"] = "test-bot-api-key-12345"
 
+# Forward TEST_REDIS_URL to the config key the app reads (REDIS_URL).
+# Without this, the app connects to localhost:6379 which fails in CI/tunnel setups.
+if os.environ.get("TEST_REDIS_URL"):
+    os.environ["REDIS_URL"] = os.environ["TEST_REDIS_URL"]
+
 from app.config import get_settings
 get_settings.cache_clear()
 _test_settings = get_settings()
 _test_settings.bot_webhook_url = ""
 _test_settings.bot_api_key = "test-bot-api-key-12345"
+
+# Redis: the lazy proxy in app.redis reads settings on first access,
+# so the REDIS_URL override above is automatically picked up.
 
 from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
@@ -94,7 +102,10 @@ async def db_engine():
             f"Use a dedicated test database (e.g. infinityboost_test)."
         )
 
-    engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=NullPool)
+    engine = create_async_engine(
+        TEST_DATABASE_URL, echo=False, poolclass=NullPool,
+        connect_args={"timeout": 300, "command_timeout": 120},
+    )
 
     # Fresh schema every test run.  DROP SCHEMA CASCADE removes tables *and*
     # PostgreSQL enum types; plain metadata.drop_all leaves enum types behind
