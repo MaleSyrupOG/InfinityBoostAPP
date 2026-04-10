@@ -1336,10 +1336,31 @@ app.include_router(partner_admin_router)
 
 # Serve uploaded files — authenticated endpoint for dispute evidence
 # Public static file mounts for uploaded assets (disputes are authenticated separately below)
-for _subdir in ("services", "games", "bundles", "screenshots"):
+for _subdir in ("services", "games", "bundles"):
     _path = UPLOAD_DIR / _subdir
     _path.mkdir(parents=True, exist_ok=True)
     app.mount(f"/uploads/{_subdir}", StaticFiles(directory=str(_path)), name=f"uploads-{_subdir}")
+
+# Screenshots require authentication (may contain sensitive in-game data)
+(UPLOAD_DIR / "screenshots").mkdir(parents=True, exist_ok=True)
+
+
+@app.get("/uploads/screenshots/{filename}")
+async def serve_screenshot(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Serve order screenshots only to authenticated users."""
+    from fastapi.responses import FileResponse
+    import re as _re
+    if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,10}$", filename):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    filepath = UPLOAD_DIR / "screenshots" / filename
+    if not filepath.resolve().is_relative_to((UPLOAD_DIR / "screenshots").resolve()):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if not filepath.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(filepath)
 
 
 @app.get("/uploads/disputes/{filename}")
@@ -1355,11 +1376,12 @@ async def serve_dispute_evidence(
     """
     from fastapi.responses import FileResponse
 
-    # Prevent path traversal — validate BEFORE any filesystem access
-    if ".." in filename or "/" in filename or "\\" in filename:
+    # Validate filename is a UUID with extension (rejects path traversal, encoded dots, etc.)
+    import re as _re
+    if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,10}$", filename):
         raise HTTPException(status_code=400, detail="Invalid filename")
     filepath = UPLOAD_DIR / "disputes" / filename
-    # Verify resolved path is under the expected directory
+    # Belt-and-suspenders: verify resolved path is under the expected directory
     if not filepath.resolve().is_relative_to((UPLOAD_DIR / "disputes").resolve()):
         raise HTTPException(status_code=400, detail="Invalid filename")
     if not filepath.is_file():

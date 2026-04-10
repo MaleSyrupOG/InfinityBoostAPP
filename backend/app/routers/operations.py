@@ -1018,14 +1018,16 @@ async def add_dispute_evidence(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # Save file
+    # Save file atomically: write to temp, then rename to prevent TOCTOU
     upload_dir = "/app/uploads/disputes"
     os.makedirs(upload_dir, exist_ok=True)
     filename = f"{uuid.uuid4()}.{ext}"
     filepath = os.path.join(upload_dir, filename)
+    tmp_path = filepath + ".tmp"
 
-    async with aiofiles.open(filepath, "wb") as f:
+    async with aiofiles.open(tmp_path, "wb") as f:
         await f.write(content)
+    os.rename(tmp_path, filepath)
 
     file_url = f"/uploads/disputes/{filename}"
 
