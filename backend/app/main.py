@@ -1475,10 +1475,14 @@ async def websocket_orders(websocket: WebSocket):
     # before any data frames can be exchanged.
     await websocket.accept()
 
-    # Wait for the auth message with a short timeout.
+    # Wait for the auth message with a short timeout and size limit.
     import json as _json
+    _WS_MAX_AUTH_SIZE = 8192  # 8KB max for auth frame
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+        if len(raw) > _WS_MAX_AUTH_SIZE:
+            await websocket.close(code=4001)
+            return
         msg = _json.loads(raw)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
     except Exception:
@@ -1499,6 +1503,17 @@ async def websocket_orders(websocket: WebSocket):
     if not user_id:
         await websocket.close(code=4001)
         return
+
+    # Check if access token has been revoked (logout)
+    from app.services.auth import is_token_blacklisted
+    jti = payload.get("jti")
+    if jti:
+        try:
+            if await is_token_blacklisted(jti):
+                await websocket.close(code=4001)
+                return
+        except Exception:
+            pass  # Redis down — allow connection, token expiry is the fallback
 
     # Query DB to verify user exists and is not banned
     # Note: JWT sub contains discord_id (string), not UUID user ID
@@ -1525,9 +1540,13 @@ async def websocket_orders(websocket: WebSocket):
     # Authentication passed — register with broadcast manager.
     # No data is sent to the client until this point.
     await manager.connect(websocket, user_id)
+    _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
     try:
         while True:
-            await websocket.receive_text()
+            data = await websocket.receive_text()
+            if len(data) > _WS_MAX_MSG_SIZE:
+                await websocket.close(code=1009)  # Message Too Big
+                break
     except WebSocketDisconnect:
         manager.disconnect(websocket, user_id)
 
