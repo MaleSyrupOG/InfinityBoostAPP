@@ -654,11 +654,8 @@ async def create_dispute(
     )
     order = result.scalar_one_or_none()
 
-    if not order:
+    if not order or (order.customer_id != current_user.id and not has_role(current_user, "admin")):
         raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.customer_id != current_user.id and not has_role(current_user, "admin"):
-        raise HTTPException(status_code=403, detail="Not your order")
 
     # Only allow disputes on confirmed, in-progress, or completed orders
     from app.models.order import OrderStatus

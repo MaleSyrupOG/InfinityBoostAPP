@@ -179,7 +179,26 @@ async def update_admin_permissions(
         if p not in valid:
             raise HTTPException(status_code=400, detail=f"Unknown permission: {p}")
 
+    old_permissions = list(user.admin_permissions or [])
     user.admin_permissions = data.permissions
+    await db.commit()
+
+    # Audit log: permission changes are security-sensitive and must be tracked
+    from app.services.audit_service import log_audit_event
+    from app.models.audit import AuditAction
+    await log_audit_event(
+        db,
+        action=AuditAction.ADMIN_SETTING_CHANGED,
+        user=admin,
+        resource_type="admin_permissions",
+        resource_id=str(user.id),
+        resource_name=user.discord_username,
+        details={
+            "old_permissions": old_permissions,
+            "new_permissions": data.permissions,
+            "target_user": str(user.id),
+        },
+    )
     await db.commit()
 
     return {"message": "Permissions updated", "permissions": data.permissions}
