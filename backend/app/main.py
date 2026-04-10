@@ -1108,6 +1108,15 @@ async def lifespan(app: FastAPI):
     # Suppress successful health-check requests from uvicorn access logs
     logging.getLogger("uvicorn.access").addFilter(HealthCheckFilter())
 
+    # Startup — validate critical secrets before accepting traffic.
+    _s = get_settings()
+    if len(_s.secret_key) < 32:
+        raise RuntimeError("SECRET_KEY must be at least 32 characters (use: openssl rand -hex 32)")
+    if len(_s.bot_api_key) < 16:
+        raise RuntimeError("BOT_API_KEY must be at least 16 characters")
+    if _s.previous_secret_key and not _s.secret_key_rotated_at:
+        logger.warning("[SECURITY] previous_secret_key is set but secret_key_rotated_at is empty — old key accepted indefinitely")
+
     # Startup — verify DB connectivity without running create_all.
     # Schema management is handled exclusively by Alembic migrations.
     from app.database import engine as _db_engine

@@ -35,10 +35,11 @@ class Settings(BaseSettings):
 
     # JWT (REQUIRED - generate with: openssl rand -hex 32)
     secret_key: str
-    # For zero-downtime key rotation: set previous_secret_key to the old key,
-    # deploy, then clear it within access_token_expire_minutes (15 min).
-    # Leaving it set indefinitely means tokens signed with the old key are accepted forever.
+    # For zero-downtime key rotation: set previous_secret_key to the old key
+    # AND set secret_key_rotated_at to the current UTC ISO timestamp.
+    # The previous key is only accepted for access_token_expire_minutes after rotation.
     previous_secret_key: str = ""
+    secret_key_rotated_at: str = ""  # ISO 8601 UTC timestamp of last rotation
     algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     access_token_expire_minutes: int = 15  # Short-lived access tokens (refresh via refresh_token)
     refresh_token_expire_days: int = 7

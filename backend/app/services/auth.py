@@ -18,6 +18,28 @@ logger = logging.getLogger("app")
 
 settings = get_settings()
 
+
+def _is_previous_key_valid() -> bool:
+    """Check if previous_secret_key is still within the rotation window.
+
+    Returns True only if previous_secret_key is set AND the rotation
+    timestamp is within access_token_expire_minutes of now.
+    """
+    if not settings.previous_secret_key:
+        return False
+    if not settings.secret_key_rotated_at:
+        # No timestamp means indefinite — log warning but allow (backward compat)
+        return True
+    try:
+        rotated = datetime.fromisoformat(settings.secret_key_rotated_at)
+        if rotated.tzinfo is None:
+            rotated = rotated.replace(tzinfo=timezone.utc)
+        window = timedelta(minutes=settings.access_token_expire_minutes)
+        return datetime.now(timezone.utc) - rotated < window
+    except (ValueError, TypeError):
+        logger.error("[SECURITY] Invalid secret_key_rotated_at value: %s", settings.secret_key_rotated_at)
+        return False
+
 # Use auto_error=False to get None instead of 403 when no credentials
 security = HTTPBearer(auto_error=False)
 
@@ -61,7 +83,7 @@ async def validate_refresh_token(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
     except InvalidTokenError:
-        if settings.previous_secret_key:
+        if _is_previous_key_valid():
             try:
                 payload = jwt.decode(token, settings.previous_secret_key, algorithms=[settings.algorithm])
             except InvalidTokenError:
@@ -124,8 +146,8 @@ def decode_token(token: str) -> dict:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         return payload
     except InvalidTokenError:
-        # During key rotation, try previous key as fallback
-        if settings.previous_secret_key:
+        # During key rotation, try previous key within the rotation window
+        if _is_previous_key_valid():
             try:
                 payload = jwt.decode(token, settings.previous_secret_key, algorithms=[settings.algorithm])
                 return payload
