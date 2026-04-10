@@ -84,11 +84,14 @@ class RouteRateLimiter:
         recent.append(now)
         self._hits[ip] = recent
 
-        # Lazy eviction when at capacity
-        if len(self._hits) > self.max_entries:
+        # Proactive eviction: remove expired entries when near capacity (80%)
+        if len(self._hits) > self.max_entries * 0.8:
             stale = [k for k, v in self._hits.items() if all(t <= cutoff for t in v)]
             for k in stale:
                 del self._hits[k]
+            # Hard cap: if still over limit after eviction, reject
+            if len(self._hits) > self.max_entries:
+                raise HTTPException(status_code=429, detail="Rate limit exceeded")
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -106,7 +109,7 @@ def _extract_client_ip(request: Request) -> str:
 
 # Pre-configured limiters for common tiers.
 # These are per-route, per-IP, independent of the global BoundedRateLimiter.
-rate_limit_auth = RouteRateLimiter(requests_per_minute=10)
+rate_limit_auth = RouteRateLimiter(requests_per_minute=5)
 rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
 rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
 rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
