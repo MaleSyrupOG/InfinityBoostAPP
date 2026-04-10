@@ -116,6 +116,7 @@ rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
 rate_limit_orders = RouteRateLimiter(requests_per_minute=5)
 rate_limit_admin_mutations = RouteRateLimiter(requests_per_minute=30)
 rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
+rate_limit_bot_api = RouteRateLimiter(requests_per_minute=120)  # Bot API: higher limit, still bounded
 
 # ---------------------------------------------------------------------------
 # BoundedRateLimiter
@@ -227,6 +228,8 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     # /webhook/ is for internal webhook delivery.
     # All other paths (including /admin/, /orders, /booster-payments/) go through
     # the global limiter. Per-route limiters handle tighter caps on mutations.
+    # /health is for monitoring probes (unauthenticated, must be fast).
+    # /bot/ and /webhook/ are API-key authenticated with their own rate limit.
     _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/")
 
     async def dispatch(
