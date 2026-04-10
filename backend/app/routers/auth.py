@@ -257,10 +257,16 @@ async def update_me(
     db: AsyncSession = Depends(get_db)
 ):
     """Update current user's profile."""
-    # Users can update their own profile fields
     if updates.battle_tag is not None:
         user.battle_tag = updates.battle_tag
     if updates.email is not None:
+        if updates.email != user.email:
+            logger.info(
+                "[SECURITY] Email change for user %s: %s -> %s",
+                user.discord_id,
+                user.email or "(none)",
+                updates.email,
+            )
         user.email = updates.email
     if updates.email_order_updates is not None:
         user.email_order_updates = updates.email_order_updates
