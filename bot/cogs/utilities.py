@@ -507,39 +507,60 @@ class UtilitiesCog(BaseCog):
 
     # ==================== RECRUITMENT ====================
 
-    @app_commands.command(name="recruit", description="Share a recruitment embed to attract new boosters and advertisers")
+    @app_commands.command(name="recruit", description="Get a recruitment message you can copy-paste anywhere")
+    @app_commands.choices(target=[
+        app_commands.Choice(name="Boosters", value="booster"),
+        app_commands.Choice(name="Advertisers", value="advertiser"),
+        app_commands.Choice(name="Customers", value="customer"),
+    ])
     @app_commands.guild_only()
-    async def recruit(self, interaction: discord.Interaction):
-        """Generate a shareable recruitment embed."""
-        embed = discord.Embed(
-            title="Join Infinity Boost",
-            description=(
-                "We're a professional gold-only WoW boosting community. "
-                "Tracked orders, verified payouts, Discord-integrated live tracking."
+    async def recruit(self, interaction: discord.Interaction, target: app_commands.Choice[str]):
+        """Generate a copyable recruitment message for pasting in other servers/DMs."""
+        messages = {
+            "booster": (
+                "**Infinity Boost — Recruiting Boosters**\n\n"
+                "Gold-only boosting community looking for skilled players.\n\n"
+                "- **65% cut** on every order\n"
+                "- Tracked orders, verified payouts (payment codes, no trust trading)\n"
+                "- Set your own hours, pick from a queue\n"
+                "- M+, PvP, Leveling, Achievements\n\n"
+                "Apply: https://infinityboost.me/join-team\n"
+                "Discord: https://discord.gg/sNNhdhGRXB"
             ),
-            color=discord.Color.gold(),
-            url="https://infinityboost.me",
-        )
-        embed.add_field(
-            name="Boosters — Earn 65% per order",
-            value=(
-                "Pick orders from a queue, set your own hours.\n"
-                "M+, PvP, Leveling, Achievements.\n"
-                "[Apply as Booster](https://infinityboost.me/join-team)"
+            "advertiser": (
+                "**Infinity Boost — Earn Gold Without Boosting**\n\n"
+                "Looking for advertisers — find customers, earn commission on every sale.\n\n"
+                "- No boosting required, just find people who need services\n"
+                "- Tiered commission (Bronze to Diamond — the more you sell, the higher your rate)\n"
+                "- Professional platform with tracked orders\n\n"
+                "Apply: https://infinityboost.me/become-advertiser\n"
+                "Discord: https://discord.gg/sNNhdhGRXB"
             ),
-            inline=True,
-        )
-        embed.add_field(
-            name="Advertisers — Earn commission",
-            value=(
-                "Find customers, earn gold on every sale.\n"
-                "Tiered commission: Bronze to Diamond.\n"
-                "[Apply as Advertiser](https://infinityboost.me/become-advertiser)"
+            "customer": (
+                "**Infinity Boost — WoW Boosting, Gold Only**\n\n"
+                "Professional boosting services paid with in-game gold. No real money.\n\n"
+                "- M+ 10-20 Timed | PvP Rating 1600-2100 | Leveling | Achievements\n"
+                "- Tracked orders with live progress\n"
+                "- Verified boosters with ratings\n"
+                "- Dispute protection if anything goes wrong\n\n"
+                "Browse: https://infinityboost.me/services\n"
+                "Discord: https://discord.gg/sNNhdhGRXB"
             ),
-            inline=True,
+        }
+        text = messages[target.value]
+        # Send as a code block so the user can easily copy the raw text
+        await interaction.response.send_message(
+            f"**Copy-paste this anywhere** (right-click the text block → Copy Text):\n\n"
+            f"{text}\n\n"
+            f"───────────────────────\n"
+            f"*Raw version for easy copying:*",
+            ephemeral=True,
         )
-        embed.set_footer(text="infinityboost.me — Gold only, no real money")
-        await interaction.response.send_message(embed=embed)
+        # Follow up with a plain-text version in a code block for easy copying
+        await interaction.followup.send(
+            f"```\n{text.replace('**', '').replace('*', '')}\n```",
+            ephemeral=True,
+        )
 
 
 async def setup(bot):
