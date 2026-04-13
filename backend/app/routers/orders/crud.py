@@ -83,7 +83,7 @@ async def get_recent_purchases(
     return purchases
 
 
-@router.get("", response_model=OrderListResponse)
+@router.get("/", response_model=OrderListResponse)
 async def list_orders(
     status: OrderStatus | None = None,
     my_orders: bool = Query(False, description="If true, only show orders where user is the customer"),
@@ -231,7 +231,7 @@ async def lookup_order(
     return OrderResponse.model_validate(order)
 
 
-@router.post("", response_model=OrderResponse)
+@router.post("/", response_model=OrderResponse)
 async def create_order(
     data: OrderCreate,
     request: Request,
