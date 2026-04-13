@@ -505,6 +505,43 @@ class UtilitiesCog(BaseCog):
         )
 
 
+    # ==================== RECRUITMENT ====================
+
+    @app_commands.command(name="recruit", description="Share a recruitment embed to attract new boosters and advertisers")
+    @app_commands.guild_only()
+    async def recruit(self, interaction: discord.Interaction):
+        """Generate a shareable recruitment embed."""
+        embed = discord.Embed(
+            title="Join Infinity Boost",
+            description=(
+                "We're a professional gold-only WoW boosting community. "
+                "Tracked orders, verified payouts, Discord-integrated live tracking."
+            ),
+            color=discord.Color.gold(),
+            url="https://infinityboost.me",
+        )
+        embed.add_field(
+            name="Boosters — Earn 65% per order",
+            value=(
+                "Pick orders from a queue, set your own hours.\n"
+                "M+, PvP, Leveling, Achievements.\n"
+                "[Apply as Booster](https://infinityboost.me/join-team)"
+            ),
+            inline=True,
+        )
+        embed.add_field(
+            name="Advertisers — Earn commission",
+            value=(
+                "Find customers, earn gold on every sale.\n"
+                "Tiered commission: Bronze to Diamond.\n"
+                "[Apply as Advertiser](https://infinityboost.me/become-advertiser)"
+            ),
+            inline=True,
+        )
+        embed.set_footer(text="infinityboost.me — Gold only, no real money")
+        await interaction.response.send_message(embed=embed)
+
+
 async def setup(bot):
     cog = UtilitiesCog(bot)
     await bot.add_cog(cog)
