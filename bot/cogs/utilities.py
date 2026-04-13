@@ -548,8 +548,9 @@ class UtilitiesCog(BaseCog):
             ),
         }
         text = messages[target.value]
+        plain = text.replace('**', '').replace('*', '')
         await interaction.response.send_message(
-            f"**Copy-paste this anywhere** (right-click the text block → Copy Text):\n\n{text}",
+            f"Select the text below and copy it:\n```\n{plain}\n```",
             ephemeral=True,
         )
 
