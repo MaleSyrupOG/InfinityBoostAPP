@@ -12,6 +12,54 @@ from views import FeedbackView, PayoutConfirmView
 
 logger = logging.getLogger(__name__)
 
+_RETRY_MAX = 3
+_RETRY_BACKOFF_BASE = 1  # seconds: 1, 2, 4
+
+
+async def _api_call_with_retry(
+    session,
+    method: str,
+    url: str,
+    **kwargs,
+):
+    """Execute an aiohttp request with exponential-backoff retry on 5xx / connection errors.
+
+    - Max ``_RETRY_MAX`` attempts (initial + retries).
+    - Backoff: 1 s, 2 s, 4 s.
+    - 4xx responses are returned immediately (no retry).
+    - On exhaustion the last response is returned, or the last exception is raised.
+    """
+    last_exc: BaseException | None = None
+    for attempt in range(_RETRY_MAX):
+        try:
+            resp = await getattr(session, method)(url, **kwargs)
+            if resp.status < 500:
+                return resp
+            # 5xx — worth retrying
+            logger.warning(
+                "[Retry] %s %s returned %s (attempt %d/%d)",
+                method.upper(), url, resp.status, attempt + 1, _RETRY_MAX,
+            )
+            # Release the response body so the connection can be reused
+            await resp.read()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logger.warning(
+                "[Retry] %s %s connection error: %s (attempt %d/%d)",
+                method.upper(), url, exc, attempt + 1, _RETRY_MAX,
+            )
+            last_exc = exc
+            resp = None  # noqa: F841 — ensure resp is unset for final check
+
+        if attempt < _RETRY_MAX - 1:
+            delay = _RETRY_BACKOFF_BASE * (2 ** attempt)
+            await asyncio.sleep(delay)
+
+    # Exhausted retries
+    if last_exc is not None:
+        raise last_exc
+    return resp  # type: ignore[possibly-undefined]  # last 5xx response
+
+
 # Module-level bot reference — set via set_bot() from main.py
 _bot = None
 
@@ -626,15 +674,17 @@ async def handle_new_advertiser_application(request):
 
                 # Save message ID for later deletion when reviewed
                 try:
-                    async with _bot.api_client.session.patch(
+                    resp = await _api_call_with_retry(
+                        _bot.api_client.session,
+                        "patch",
                         f"/bot/advertiser-applications/{application_id}/message",
                         json={"discord_message_id": str(message.id)},
-                    ) as resp:
-                        if resp.status == 200:
-                            logger.info("[Webhook] Saved message ID %s for advertiser application %s", message.id, application_id)
-                        else:
-                            logger.warning("[Webhook] Failed to save message ID: HTTP %s", resp.status)
-                except aiohttp.ClientError as e:
+                    )
+                    if resp.status == 200:
+                        logger.info("[Webhook] Saved message ID %s for advertiser application %s", message.id, application_id)
+                    else:
+                        logger.warning("[Webhook] Failed to save message ID: HTTP %s", resp.status)
+                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                     logger.warning("[Webhook] Failed to save message ID (connection): %s", e)
                 except Exception as e:
                     logger.error("[Webhook] Failed to save message ID: %s", e)

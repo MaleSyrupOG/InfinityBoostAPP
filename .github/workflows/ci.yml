@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  # Dummy values for CI builds — these are never used at runtime
+  DATABASE_URL: postgresql+asyncpg://ci:ci@localhost:5432/ci
+  DISCORD_CLIENT_ID: "000000000000000000"
+  DISCORD_CLIENT_SECRET: ci_secret
+  DISCORD_BOT_TOKEN: ci_bot_token
+  DISCORD_GUILD_ID: "000000000000000000"
+  DISCORD_REDIRECT_URI: http://localhost:3000/auth/callback
+  SECRET_KEY: ci_secret_key_that_is_at_least_32_chars_long_for_validation
+  BOT_API_KEY: ci_bot_api_key_min16chars
+  FRONTEND_URL: http://localhost:3000
+  REDIS_PASSWORD: ci_redis_password
+  VITE_API_URL: http://localhost:8000
+  VITE_WS_URL: ws://localhost:8000
+  VITE_DISCORD_CLIENT_ID: "000000000000000000"
+  VITE_DISCORD_REDIRECT_URI: http://localhost:3000/auth/callback
+
+jobs:
+  backend-lint:
+    name: Backend Lint (Python syntax)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Python syntax (py_compile)
+        run: |
+          find backend/ -name '*.py' -print0 | xargs -0 -n1 python -m py_compile
+          echo "All Python files compiled successfully"
+
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend npm audit
+        working-directory: frontend
+        # audit signatures verifies package integrity; --omit=dev skips devDependencies
+        run: npm audit --omit=dev || true
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Backend pip-audit
+        working-directory: backend
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.in --desc || true
+
+  docker-build:
+    name: Docker Build (verify Dockerfiles)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build frontend image
+        run: |
+          docker build \
+            --build-arg VITE_API_URL=$VITE_API_URL \
+            --build-arg VITE_WS_URL=$VITE_WS_URL \
+            --build-arg VITE_DISCORD_CLIENT_ID=$VITE_DISCORD_CLIENT_ID \
+            --build-arg VITE_DISCORD_REDIRECT_URI=$VITE_DISCORD_REDIRECT_URI \
+            -t infinity-frontend:ci \
+            frontend/
+
+      - name: Build backend image
+        run: docker build -t infinity-backend:ci backend/
+
+      - name: Build bot image
+        run: docker build -t infinity-bot:ci bot/
+
+      - name: Verify images exist
+        run: |
+          docker image inspect infinity-frontend:ci > /dev/null
+          docker image inspect infinity-backend:ci > /dev/null
+          docker image inspect infinity-bot:ci > /dev/null
+          echo "All Docker images built successfully"

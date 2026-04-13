@@ -20,6 +20,9 @@ class OrdersCog(BaseCog):
         # Register persistent view
         self.bot.add_view(CreateOrderView(self))
 
+    def cog_unload(self) -> None:
+        logger.info("[Orders] OrdersCog unloading")
+
     async def create_payment_ticket(
         self,
         guild: discord.Guild,

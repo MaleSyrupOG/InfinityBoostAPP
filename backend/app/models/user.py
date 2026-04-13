@@ -90,7 +90,7 @@ class User(Base):
     referral_code: Mapped[str | None] = mapped_column(
         String(20), unique=True, nullable=True, default=generate_referral_code
     )
-    referred_by_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    referred_by_code: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
 
     # Booster profile fields
     booster_bio: Mapped[str | None] = mapped_column(Text, nullable=True)

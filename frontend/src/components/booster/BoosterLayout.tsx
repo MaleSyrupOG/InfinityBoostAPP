@@ -1,6 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { SectionErrorBoundary } from '../ErrorBoundary'
 import { hasRole } from '../../services/api/auth'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import BoosterSidebar from './BoosterSidebar'
@@ -38,9 +39,11 @@ function BoosterLayout() {
         <BoosterBreadcrumb />
 
         <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
-          <Suspense fallback={<BoosterPageSkeleton />}>
-            <Outlet />
-          </Suspense>
+          <SectionErrorBoundary sectionName="Booster">
+            <Suspense fallback={<BoosterPageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </SectionErrorBoundary>
         </main>
       </div>
     </div>

@@ -55,7 +55,7 @@ function BoosterHeader({ onOpenMobile }: BoosterHeaderProps) {
         <div className="flex items-center gap-3">
           <Link to="/" className="flex items-center gap-2">
             <img
-              src="/logo.png"
+              src="/logo.webp"
               alt="Infinity Boost"
               className="w-8 h-8"
             />

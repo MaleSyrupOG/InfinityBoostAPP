@@ -4,10 +4,16 @@ Provides :func:`setup_logging` which configures the root logger with a
 consistent format and a :class:`PIIRedactionFilter` that scrubs sensitive
 data (emails, IPs, tokens, credentials, Discord usernames) from log
 output before it reaches any handler.
+
+In production (non-debug) mode, logs are emitted as single-line JSON
+objects with ``timestamp``, ``level``, ``logger``, and ``message`` fields
+for consumption by structured log aggregators (Loki, ELK, CloudWatch, etc.).
 """
 
+import json
 import logging
 import re
+from datetime import datetime, timezone
 from typing import Sequence
 
 # ---------------------------------------------------------------------------
@@ -98,19 +104,45 @@ class PIIRedactionFilter(logging.Filter):
         return True
 
 
+class JSONFormatter(logging.Formatter):
+    """Emit each log record as a single-line JSON object.
+
+    Fields: ``timestamp`` (ISO-8601 UTC), ``level``, ``logger``, ``message``.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        # Let filters (PII redaction) run before we serialize
+        message = record.getMessage()
+        log_entry = {
+            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": message,
+        }
+        if record.exc_info and record.exc_info[1] is not None:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_entry, default=str)
+
+
 def setup_logging(debug: bool = False) -> None:
     """Configure the root logger with a consistent format and PII redaction.
 
     Parameters
     ----------
     debug:
-        If ``True``, sets the root logger to ``DEBUG``.  Otherwise
-        ``INFO``.
+        If ``True``, sets the root logger to ``DEBUG`` and uses the
+        human-readable console format.  Otherwise ``INFO`` with structured
+        JSON output suitable for log aggregation pipelines.
 
     This replaces any existing root handlers with a single
-    :class:`logging.StreamHandler` that uses the project-standard format:
+    :class:`logging.StreamHandler`.
 
-        ``YYYY-MM-DD HH:MM:SS LEVEL    [module] message``
+    In **debug** mode the handler uses the human-readable format::
+
+        YYYY-MM-DD HH:MM:SS LEVEL    [module] message
+
+    In **production** mode (``debug=False``) the handler uses
+    :class:`JSONFormatter` which emits one JSON object per line.
 
     The :class:`PIIRedactionFilter` is attached to the handler so all log
     output -- regardless of which logger emits it -- passes through PII
@@ -127,10 +159,15 @@ def setup_logging(debug: bool = False) -> None:
     # Build the handler
     handler = logging.StreamHandler()
     handler.setLevel(logging.DEBUG if debug else logging.INFO)
-    formatter = logging.Formatter(
-        fmt="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
+
+    if debug:
+        formatter = logging.Formatter(
+            fmt="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+    else:
+        formatter = JSONFormatter()
+
     handler.setFormatter(formatter)
     handler.addFilter(PIIRedactionFilter())
 

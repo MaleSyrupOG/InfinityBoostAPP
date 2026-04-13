@@ -15,6 +15,7 @@ aiohttp==3.13.5
 redis==7.4.0
 cryptography==46.0.7
 filetype==1.2.0
+prometheus-client==0.22.1
 
 # Testing
 pytest==9.0.3

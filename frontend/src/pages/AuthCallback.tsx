@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { authApi, marketingApi } from '../services/api'
 import { getStoredReferralCode, clearStoredReferralCode } from '../hooks/useReferral'
 import { validateOAuthState } from '../utils/security'
+import { DISCORD_INVITE_URL } from '../constants'
 
 function AuthCallback() {
   const [searchParams] = useSearchParams()
@@ -85,7 +86,7 @@ function AuthCallback() {
             </p>
             <div className="space-y-4">
               <a
-                href="https://discord.gg/sNNhdhGRXB"
+                href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-primary inline-flex items-center gap-2"

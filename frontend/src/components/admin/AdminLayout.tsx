@@ -1,6 +1,7 @@
 import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
+import { SectionErrorBoundary } from '../ErrorBoundary'
 import { hasRole } from '../../services/api/auth'
 import { WebSocketProvider } from '../../context/WebSocketContext'
 import { ToastProvider } from './shared/ToastProvider'
@@ -45,9 +46,11 @@ function AdminLayout() {
           <AdminBreadcrumb />
 
           <main className="flex-1 overflow-y-auto p-6" data-lenis-prevent="true">
-            <Suspense fallback={<PageSkeleton />}>
-              <Outlet />
-            </Suspense>
+            <SectionErrorBoundary sectionName="Admin">
+              <Suspense fallback={<PageSkeleton />}>
+                <Outlet />
+              </Suspense>
+            </SectionErrorBoundary>
           </main>
         </div>
       </div>

@@ -9,7 +9,7 @@ interface SEOProps {
 }
 
 const BASE_URL = 'https://infinityboost.me';
-const DEFAULT_IMAGE = `${BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.png`;
+const DEFAULT_IMAGE = `${BASE_URL}/WoW_The_War_Within_Clash_Alleria_Wallpaper_Logo_1080x1920.webp`;
 
 /** Escape < to prevent </script> injection in inline JSON-LD blocks */
 function safeJsonLd(data: Record<string, unknown>): string {

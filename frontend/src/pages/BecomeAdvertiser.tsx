@@ -7,6 +7,7 @@ import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
 import { buildOAuthState } from '../utils/security'
+import { DISCORD_INVITE_URL } from '../constants'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -354,7 +355,7 @@ function BecomeAdvertiser() {
                 Join our Discord server to unlock access to the advertiser application.
               </p>
               <a
-                href="https://discord.gg/sNNhdhGRXB"
+                href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-primary inline-flex items-center gap-2 px-8 py-3"

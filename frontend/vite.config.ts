@@ -45,7 +45,7 @@ export default defineConfig({
       },
     },
     // Increase chunk size warning limit
-    chunkSizeWarningLimit: 500,
+    chunkSizeWarningLimit: 250,
     // Use esbuild for minification (Vite default)
     minify: 'esbuild',
   },

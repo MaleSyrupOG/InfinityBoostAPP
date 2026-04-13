@@ -27,7 +27,7 @@ class Transaction(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     order_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE")
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), index=True
     )
 
     type: Mapped[TransactionType] = mapped_column(Enum(TransactionType))

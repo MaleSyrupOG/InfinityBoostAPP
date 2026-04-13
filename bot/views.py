@@ -1,10 +1,13 @@
 import discord
 import asyncio
 import logging
+import re
 
 import aiohttp
 
 from config import Config
+
+_PAYMENT_CODE_RE = re.compile(r"^PAY-[A-Z0-9]{6,20}$")
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +63,31 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
             await interaction.followup.send("This confirmation button is not for you.", ephemeral=True)
             return
 
+        # Validate payment code format before making API call
+        if not _PAYMENT_CODE_RE.match(self.payment_code):
+            logger.warning("[Payout] Invalid payment code format: %s", self.payment_code)
+            await interaction.followup.send(
+                "Invalid payment code format. Expected PAY-XXXXXX. Please try `/confirm-payout` instead.",
+                ephemeral=True,
+            )
+            return
+
         try:
+            timeout = aiohttp.ClientTimeout(total=10)
             async with _bot.api_client.session.post(
                 "/booster-payments/bot/confirm",
                 params={"discord_id": discord_id, "payment_code": self.payment_code},
+                timeout=timeout,
             ) as resp:
+                if resp.status == 429:
+                    retry_after = resp.headers.get("Retry-After", "a few seconds")
+                    logger.warning("[Payout] Rate limited on confirm for %s (retry-after: %s)", self.payment_code, retry_after)
+                    await interaction.followup.send(
+                        f"Too many requests. Please wait {retry_after} and try again.",
+                        ephemeral=True,
+                    )
+                    return
+
                 result = await resp.json()
                 if resp.status == 200 and result.get("success"):
                     amount = result.get("amount", 0)

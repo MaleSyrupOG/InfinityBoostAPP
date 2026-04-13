@@ -8,6 +8,7 @@ import { InstallPrompt } from './InstallPrompt'
 import { NotificationPrompt } from './NotificationPrompt'
 import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
+import { DISCORD_INVITE_URL } from '../constants'
 import { buildOAuthState } from '../utils/security'
 import { hasRole } from '../services/api/auth'
 
@@ -79,7 +80,7 @@ function Layout() {
             <div className="flex items-center gap-3">
               <Link to="/" className="flex items-center gap-2">
                 <img
-                  src="/logo.png"
+                  src="/logo.webp"
                   alt="Infinity Boost"
                   className="w-8 h-8 sm:w-10 sm:h-10 transition-transform duration-500 hover:rotate-[360deg]"
                 />
@@ -331,7 +332,7 @@ function Layout() {
                 </p>
                 <div className="space-y-4">
                   <a
-                    href="https://discord.gg/sNNhdhGRXB"
+                    href={DISCORD_INVITE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-primary inline-flex items-center gap-2"
@@ -369,7 +370,7 @@ function Layout() {
             {/* Column 1: Logo + tagline */}
             <div>
               <Link to="/" className="flex items-center gap-2 mb-3">
-                <img src="/logo.png" alt="Infinity Boost" className="w-8 h-8" />
+                <img src="/logo.webp" alt="Infinity Boost" className="w-8 h-8" />
                 <div className="flex items-center space-x-1">
                   <span className="text-wow-gold text-lg font-bold">Infinity</span>
                   <span className="text-midnight-ethereal text-lg font-bold">Boost</span>
@@ -379,7 +380,7 @@ function Layout() {
                 Professional WoW boosting services. Pay with in-game gold only.
               </p>
               <a
-                href="https://discord.gg/sNNhdhGRXB"
+                href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 text-midnight-silver/60 hover:text-wow-gold transition-colors text-sm"
@@ -419,7 +420,7 @@ function Layout() {
                 Join our Discord server for support, updates, and to connect with other players.
               </p>
               <a
-                href="https://discord.gg/sNNhdhGRXB"
+                href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-secondary text-xs px-4 py-2 inline-flex items-center gap-1.5"

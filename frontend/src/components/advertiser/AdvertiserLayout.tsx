@@ -2,6 +2,7 @@ import { useState, Suspense } from 'react'
 import { Outlet, Navigate } from 'react-router'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
+import { SectionErrorBoundary } from '../ErrorBoundary'
 import { hasRole } from '../../services/api/auth'
 import AdvertiserSidebar from './AdvertiserSidebar'
 import AdvertiserHeader from './AdvertiserHeader'
@@ -47,9 +48,11 @@ function AdvertiserLayout() {
 
         <main className="flex-1 overflow-y-auto p-6 space-y-6" data-lenis-prevent="true">
           <TierCard />
-          <Suspense fallback={<AdvertiserPageSkeleton />}>
-            <Outlet />
-          </Suspense>
+          <SectionErrorBoundary sectionName="Advertiser">
+            <Suspense fallback={<AdvertiserPageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </SectionErrorBoundary>
         </main>
       </div>
     </div>

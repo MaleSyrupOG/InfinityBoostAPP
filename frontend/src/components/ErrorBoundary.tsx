@@ -49,4 +49,44 @@ class ErrorBoundary extends Component<Props, State> {
   }
 }
 
+/**
+ * Lightweight error boundary for dashboard sections.
+ * Shows inline recovery UI instead of full-page error.
+ */
+class SectionErrorBoundary extends Component<Props & { sectionName?: string }, State> {
+  constructor(props: Props & { sectionName?: string }) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error: Error): State {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error(`SectionErrorBoundary [${this.props.sectionName ?? 'unknown'}]:`, error, info.componentStack)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      if (this.props.fallback) return this.props.fallback
+      return (
+        <div className="flex flex-col items-center justify-center p-8 rounded-xl bg-midnight-elevated border border-red-500/20">
+          <p className="text-sm text-red-400 mb-3">
+            {this.props.sectionName ? `${this.props.sectionName} failed to load` : 'This section failed to load'}
+          </p>
+          <button
+            onClick={() => this.setState({ hasError: false, error: null })}
+            className="px-4 py-1.5 text-sm bg-midnight-card hover:bg-midnight-card/80 text-gray-300 rounded-lg transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export default ErrorBoundary
+export { SectionErrorBoundary }

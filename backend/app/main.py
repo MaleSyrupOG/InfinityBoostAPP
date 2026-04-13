@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.logging_config import PIIRedactionFilter, setup_logging
 from app.errors import register_exception_handlers
 from app.middleware import BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip
+from app.metrics import REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, generate_latest, CONTENT_TYPE_LATEST
 
 settings = get_settings()
 
@@ -1295,6 +1296,34 @@ app.add_middleware(HTTPSRedirectMiddleware)
 # Add audit logging middleware
 app.add_middleware(AuditLogMiddleware)
 
+# Metrics middleware — track request count, duration, and active connections.
+# Skips /metrics itself to avoid self-instrumentation loops.
+@app.middleware("http")
+async def metrics_middleware(request: Request, call_next):
+    if request.url.path == "/metrics":
+        return await call_next(request)
+    ACTIVE_CONNECTIONS.inc()
+    start = time.monotonic()
+    response = None
+    try:
+        response = await call_next(request)
+        return response
+    finally:
+        duration = time.monotonic() - start
+        endpoint = request.url.path
+        status_code = response.status_code if response is not None else 500
+        REQUEST_COUNT.labels(
+            method=request.method,
+            endpoint=endpoint,
+            status_code=status_code,
+        ).inc()
+        REQUEST_DURATION.labels(
+            method=request.method,
+            endpoint=endpoint,
+        ).observe(duration)
+        ACTIVE_CONNECTIONS.dec()
+
+
 # Add rate limiting middleware (300 requests per minute per IP, 50K entry cap)
 app.add_middleware(BoundedRateLimiter, requests_per_minute=300, max_entries=50_000)
 
@@ -1479,6 +1508,12 @@ async def health_check(request: Request, detail: bool = Query(False)):
         },
         status_code=status_code,
     )
+
+
+@app.get("/metrics")
+async def metrics():
+    """Prometheus metrics endpoint."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.websocket("/ws/orders")

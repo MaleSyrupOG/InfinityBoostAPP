@@ -10,6 +10,7 @@ import { SEO } from '../components/SEO'
 import ReviewMarquee from '../components/ReviewMarquee'
 import BoosterProfiles from '../components/BoosterProfiles'
 import { useSocialProof } from '../hooks/useSocialProof'
+import { DISCORD_INVITE_URL } from '../constants'
 
 function CountUpStat({ value, label }: { value: string; label: string }) {
   const [display, setDisplay] = useState(value)
@@ -201,7 +202,7 @@ function Home() {
                 Browse Services
               </Link>
               <a
-                href="https://discord.gg/sNNhdhGRXB"
+                href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn-secondary text-base sm:text-lg px-6 sm:px-8 py-3 shadow-lg shadow-midnight-purple/20 inline-flex items-center justify-center gap-2"
@@ -366,7 +367,7 @@ function Home() {
                     Get support, find deals, and connect with our community of players and boosters.
                   </p>
                   <a
-                    href="https://discord.gg/sNNhdhGRXB"
+                    href={DISCORD_INVITE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg font-semibold text-white transition-colors"
