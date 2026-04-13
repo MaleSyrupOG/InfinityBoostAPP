@@ -199,7 +199,16 @@ async def get_order(
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
-    return OrderDetailResponse.model_validate(order)
+    resp = OrderDetailResponse.model_validate(order)
+    if order.service:
+        resp.service_name = order.service.name
+    if order.customer:
+        resp.customer_discord_username = order.customer.discord_username
+        resp.customer_discord_avatar = order.customer.discord_avatar
+    if order.booster:
+        resp.booster_discord_username = order.booster.discord_username
+        resp.booster_discord_avatar = order.booster.discord_avatar
+    return resp
 
 
 @router.get("/lookup/{order_number}", response_model=OrderResponse)
