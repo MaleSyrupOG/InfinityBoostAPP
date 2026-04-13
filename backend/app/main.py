@@ -100,7 +100,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob: https://cdn.discordapp.com https://api.infinityboost.me; "
-            "connect-src 'self' https://discord.com https://*.infinityboost.me http://*.infinityboost.me wss://*.infinityboost.me; "
+            "connect-src 'self' https://discord.com https://*.infinityboost.me wss://*.infinityboost.me; "
             "font-src 'self'; "
             "frame-ancestors 'none'; "
             "base-uri 'self'; "
@@ -1250,6 +1250,9 @@ app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
     lifespan=lifespan,
+    # Disable trailing-slash redirects — they use the internal http:// scheme
+    # which triggers mixed-content blocks when behind a TLS-terminating proxy.
+    redirect_slashes=False,
     # Disable API docs in production to avoid exposing the full API surface
     docs_url="/docs" if settings.debug else None,
     redoc_url="/redoc" if settings.debug else None,

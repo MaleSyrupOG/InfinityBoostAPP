@@ -261,10 +261,10 @@ export const ordersApi = {
   getRecentPurchases: () =>
     api.get<{ name: string; service: string }[]>('/orders/recent-purchases'),
   list: (params?: { status?: string; page?: number; page_size?: number; my_orders?: boolean; booster_orders?: boolean; game_id?: string; date_from?: string; date_to?: string }) =>
-    api.get('/orders', { params }),
+    api.get('/orders/', { params }),
   get: (id: string) => api.get(`/orders/${id}`),
   lookup: (orderNumber: string) => api.get(`/orders/lookup/${orderNumber}`),
-  create: (data: CreateOrderData) => api.post('/orders', data),
+  create: (data: CreateOrderData) => api.post('/orders/', data),
   update: (id: string, data: UpdateOrderData) => api.patch(`/orders/${id}`, data),
   complete: (id: string) => api.post(`/orders/${id}/complete`),
   // Queue
