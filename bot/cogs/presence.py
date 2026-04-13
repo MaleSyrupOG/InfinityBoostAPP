@@ -41,7 +41,7 @@ class PresenceCog(BaseCog):
         """Check if the user has booster role in the database (fallback for users without Discord role)."""
         try:
             async with self.bot.api_client.session.get(
-                f"/bot/boosters/{discord_id}/availability",
+                f"/bot/boosters/{discord_id}",
             ) as resp:
                 # If the endpoint returns 404, user is not a booster in DB
                 return resp.status != 404
