@@ -548,17 +548,8 @@ class UtilitiesCog(BaseCog):
             ),
         }
         text = messages[target.value]
-        # Send as a code block so the user can easily copy the raw text
         await interaction.response.send_message(
-            f"**Copy-paste this anywhere** (right-click the text block → Copy Text):\n\n"
-            f"{text}\n\n"
-            f"───────────────────────\n"
-            f"*Raw version for easy copying:*",
-            ephemeral=True,
-        )
-        # Follow up with a plain-text version in a code block for easy copying
-        await interaction.followup.send(
-            f"```\n{text.replace('**', '').replace('*', '')}\n```",
+            f"**Copy-paste this anywhere** (right-click the text block → Copy Text):\n\n{text}",
             ephemeral=True,
         )
 
