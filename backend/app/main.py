@@ -100,7 +100,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob: https://cdn.discordapp.com https://api.infinityboost.me; "
-            "connect-src 'self' https://discord.com wss://api.infinityboost.me; "
+            "connect-src 'self' https://discord.com https://*.infinityboost.me http://*.infinityboost.me wss://*.infinityboost.me; "
             "font-src 'self'; "
             "frame-ancestors 'none'; "
             "base-uri 'self'; "
