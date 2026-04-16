@@ -40,12 +40,19 @@ export default defineConfig({
             if (id.includes('axios') || id.includes('@tanstack/react-query')) {
               return 'vendor-utils'
             }
+            // Recharts is large (~380KB minified, ~113KB gzipped) and only
+            // used by admin/booster analytics dashboards. Splitting it out
+            // means non-analytics users never download it.
+            if (id.includes('recharts') || id.includes('d3-')) {
+              return 'vendor-charts'
+            }
           }
         },
       },
     },
-    // Increase chunk size warning limit
-    chunkSizeWarningLimit: 250,
+    // 250KB warns on the recharts/d3 chunk which is unavoidable; bumped to
+    // 400KB so we still get warnings for accidental bloat in other chunks.
+    chunkSizeWarningLimit: 400,
     // Use esbuild for minification (Vite default)
     minify: 'esbuild',
   },

@@ -45,6 +45,9 @@ class TicketsCog(BaseCog):
         """Register persistent views and schedule ticket reconstruction."""
         # Register TicketControlView as persistent (survives restarts)
         self.bot.add_view(TicketControlView(self))
+        # Stub view so old order-roll buttons stop showing "interaction failed"
+        # after a restart (live roll state is per-process and not recoverable).
+        self.bot.add_view(StaleOrderRollView())
         # Schedule reconstruction after bot is ready (can't block cog_load)
         asyncio.create_task(self._reconstruct_tickets())
 
@@ -487,6 +490,26 @@ class BoosterRollModal(discord.ui.Modal, title="Select Your Role"):
         await self.view.handle_roll(interaction, self.role.value)
 
 
+class StaleOrderRollView(discord.ui.View):
+    """Persistent stub registered on bot startup so existing roll buttons in
+    Discord don't show "interaction failed" after a restart. Live rolls live
+    in OrderRollView (per-order, in-memory); after restart that state is gone,
+    so the stub handles clicks gracefully instead of silently dropping them.
+    Same custom_id as OrderRollView's button so it intercepts old messages.
+    """
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
+    async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            "This roll is no longer active (the bot restarted). Wait for the order to be re-posted, "
+            "or contact an admin if it's still listed as pending.",
+            ephemeral=True,
+        )
+
+
 class OrderRollView(discord.ui.View):
     """View with Roll button for boosters to claim orders. Uses backend API for synchronized rolls."""
 
@@ -502,6 +525,11 @@ class OrderRollView(discord.ui.View):
         self.roll_task = None
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
+
+    async def on_timeout(self) -> None:
+        """Cancel any pending finish_roll task to avoid leaked background tasks."""
+        if self.roll_task and not self.roll_task.done():
+            self.roll_task.cancel()
 
     @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
     async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):

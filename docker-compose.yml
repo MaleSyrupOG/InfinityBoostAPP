@@ -86,7 +86,9 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      # python:3.12-slim ships wget; using it avoids the ~2-3s python startup
+      # cost on every probe, which made the previous urllib check slow.
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8000/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -171,6 +173,14 @@ services:
     volumes:
       - uploads_data:/app/uploads
     command: python main.py
+    healthcheck:
+      # Bot exposes /health via aiohttp on port 8080 (see webhook_server.py).
+      # 60s start_period covers Discord login + cog setup time.
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     deploy:
       resources:
         limits:
@@ -222,15 +232,26 @@ services:
     image: prom/prometheus:v3.4.1
     container_name: wow_pos_prometheus
     restart: unless-stopped
+    # BOT_API_KEY is written to a file Prometheus reads for bearer auth on
+    # /metrics scrapes. The `entrypoint` override keeps the official binary
+    # but writes the secret first so we don't have to bake it into a custom image.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        echo "$$BOT_API_KEY" > /etc/prometheus/bot_api_key &&
+        chmod 600 /etc/prometheus/bot_api_key &&
+        exec /bin/prometheus
+        --config.file=/etc/prometheus/prometheus.yml
+        --storage.tsdb.retention.time=30d
+        --web.enable-lifecycle
+    environment:
+      BOT_API_KEY: ${BOT_API_KEY}
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.retention.time=30d'
-      - '--web.enable-lifecycle'
     depends_on:
       backend:
         condition: service_healthy
@@ -251,7 +272,9 @@ services:
     container_name: wow_pos_grafana
     restart: unless-stopped
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-changeme}
+      # No fallback — fail-loud if GRAFANA_ADMIN_PASSWORD is unset rather than
+      # silently booting Grafana with a guessable default.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"

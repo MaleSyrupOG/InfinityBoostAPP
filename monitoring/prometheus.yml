@@ -2,9 +2,18 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+rule_files:
+  - "alert.rules.yml"
+
 scrape_configs:
   - job_name: 'backend'
     metrics_path: '/metrics'
+    # /metrics is now bearer-auth gated. The token is the same BOT_API_KEY
+    # the rest of the internal stack uses; injected via env in
+    # monitoring/prometheus.env (gitignored) and read by Prometheus on start.
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/bot_api_key
     static_configs:
       - targets: ['backend:8000']
 

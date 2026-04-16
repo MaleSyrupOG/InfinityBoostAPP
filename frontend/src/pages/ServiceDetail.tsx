@@ -2,7 +2,7 @@ import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
-import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order } from '../services/api'
+import { servicesApi, marketingApi, ordersApi, CATEGORY_DISPLAY, Service, ServiceOption, ChoiceItem, FlashSale, Order, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
@@ -22,8 +22,6 @@ const getDiscordRedirectUri = () => {
   }
   return `${window.location.origin}/auth/callback`
 }
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (!choices) return []

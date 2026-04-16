@@ -306,7 +306,9 @@ class OrderDetailResponse(OrderResponse):
     verification_code: str | None = None
     customer: UserResponse
     booster: UserResponse | None
-    service: ServiceResponse
+    # Service is nullable because services can be deleted while orders persist;
+    # without this guard the endpoint 500s when accessing legacy/orphaned orders.
+    service: ServiceResponse | None = None
     order_boosters: list[OrderBoosterResponse] = []
 
 

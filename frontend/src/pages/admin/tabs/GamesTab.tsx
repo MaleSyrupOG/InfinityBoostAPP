@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
-import { gamesApi, Game, CreateGameData } from '../../../services/api'
+import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function CardGridSkeleton({ count }: { count: number }) {
   return (

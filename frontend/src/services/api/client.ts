@@ -1,6 +1,8 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
 
-const API_URL = import.meta.env.VITE_API_URL || '/api'
+// Single source of truth for the backend base URL. Other modules MUST import
+// `API_URL` from here instead of re-deriving it from `import.meta.env`.
+export const API_URL = import.meta.env.VITE_API_URL || '/api'
 
 /** Resolve a backend-relative path (e.g. /uploads/screenshots/foo.jpg) to a full URL.
  *  Only allows URLs from the backend origin or known CDN domains. */

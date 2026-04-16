@@ -230,7 +230,9 @@ class BoundedRateLimiter(BaseHTTPMiddleware):
     # the global limiter. Per-route limiters handle tighter caps on mutations.
     # /health is for monitoring probes (unauthenticated, must be fast).
     # /bot/ and /webhook/ are API-key authenticated with their own rate limit.
-    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/")
+    # /metrics is bearer-auth gated (see main.py) and must be reachable by
+    # Prometheus scrapes which can exceed 300/min during bursts.
+    _EXEMPT_PREFIXES = ("/bot/", "/health", "/webhook/", "/metrics")
 
     async def dispatch(
         self, request: Request, call_next: Callable

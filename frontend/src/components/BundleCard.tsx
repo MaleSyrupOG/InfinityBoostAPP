@@ -1,7 +1,5 @@
-import { Bundle } from '../services/api'
+import { Bundle, API_URL } from '../services/api'
 import { Link } from 'react-router'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null

@@ -2,7 +2,7 @@
 // Domain modules live in ./api/ directory
 
 // Shared axios client
-export { api } from './api/client'
+export { api, API_URL } from './api/client'
 
 // Auth
 export { authApi } from './api/auth'

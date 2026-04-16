@@ -2,8 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import InfinityLoader from '../components/InfinityLoader'
 import { DISCORD_INVITE_URL } from '../constants'
 import type { Game } from '../services/api'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+import { API_URL } from '../services/api'
 
 function resolveImageUrl(url: string | null) {
   if (!url) return null

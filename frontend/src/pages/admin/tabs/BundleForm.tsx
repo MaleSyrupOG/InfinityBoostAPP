@@ -1,7 +1,5 @@
-import { Service, Game } from '../../../services/api'
+import { Service, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 interface BundleFormProps {
   isOpen: boolean

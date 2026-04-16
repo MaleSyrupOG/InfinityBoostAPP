@@ -2,7 +2,7 @@ import { useParams, Link, useNavigate } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { marketingApi, ordersApi } from '../services/api'
+import { marketingApi, ordersApi, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
@@ -10,8 +10,6 @@ import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null

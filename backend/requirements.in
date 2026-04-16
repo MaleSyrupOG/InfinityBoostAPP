@@ -6,7 +6,7 @@ pydantic==2.12.5
 pydantic-settings==2.13.1
 PyJWT==2.12.1
 httpx==0.28.1
-python-multipart==0.0.22
+python-multipart==0.0.26
 alembic==1.18.4
 websockets==14.2
 aiofiles==25.1.0
@@ -16,6 +16,10 @@ redis==7.4.0
 cryptography==46.0.7
 filetype==1.2.0
 prometheus-client==0.22.1
+
+# Transitive deps pinned for security (CVE fixes)
+requests==2.33.0
+pygments==2.20.0
 
 # Testing
 pytest==9.0.3

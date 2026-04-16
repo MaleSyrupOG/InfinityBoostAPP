@@ -357,7 +357,7 @@ class AdminCog(BaseCog):
         if total_gold is not None:
             embed.add_field(name="Price Override", value=f"Total changed to {total_gold:,}g", inline=False)
 
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
         # Notify customer
         try:
@@ -708,7 +708,7 @@ class AdminCog(BaseCog):
         embed.add_field(name="New Price", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Previous Price", value=f"{order['total_gold']:,}g", inline=True)
 
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
         # Update the payment ticket channel if it exists
         if order.get("discord_channel_id"):
@@ -825,7 +825,7 @@ class AdminCog(BaseCog):
         embed.add_field(name="Sent To", value=f"{booster_character}-{booster_realm}", inline=True)
         embed.add_field(name="Booster", value=f"<@{order['booster_discord_id']}>", inline=True)
 
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
         # Notify booster via DM
         try:

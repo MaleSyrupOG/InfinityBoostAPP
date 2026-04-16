@@ -76,19 +76,25 @@ jobs:
 
       - name: Frontend npm audit
         working-directory: frontend
-        # audit signatures verifies package integrity; --omit=dev skips devDependencies
-        run: npm audit --omit=dev || true
+        # --audit-level=high so moderate-and-below don't fail CI; raise to
+        # 'moderate' if you want stricter gating. Removed the unconditional
+        # `|| true` swallow so real high/critical CVEs now block merges.
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.in
 
       - name: Backend pip-audit
         working-directory: backend
+        # No `|| true` — vulnerable Python deps now fail the build.
+        # Add `--ignore-vuln <id>` per finding if you need a temporary bypass.
         run: |
           pip install pip-audit
-          pip-audit -r requirements.in --desc || true
+          pip-audit -r requirements.in --desc
 
   docker-build:
     name: Docker Build (verify Dockerfiles)

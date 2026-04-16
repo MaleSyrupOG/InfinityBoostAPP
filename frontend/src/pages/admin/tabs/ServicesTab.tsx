@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
-import { servicesApi, marketingApi, gamesApi, Service, Game, FlashSale } from '../../../services/api'
+import { servicesApi, marketingApi, gamesApi, Service, Game, FlashSale, API_URL } from '../../../services/api'
 import { ConfirmAction, useToast } from '../../../components/admin/shared'
 import CountdownTimer from '../../../components/CountdownTimer'
 import { useServicesTabMutations } from './useServicesTabMutations'
@@ -9,8 +9,6 @@ import ServiceImportPanel from './ServiceImportPanel'
 import ServiceForm from './ServiceForm'
 import BundleForm from './BundleForm'
 import FlashSaleForm from './FlashSaleForm'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },

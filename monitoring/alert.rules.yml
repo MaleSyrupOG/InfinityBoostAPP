@@ -1,0 +1,51 @@
+groups:
+  - name: infinity_boost_critical
+    interval: 30s
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend /metrics scrape failing for 1m"
+          description: "Prometheus cannot scrape backend:8000/metrics. Service may be down or auth misconfigured."
+
+      - alert: HighErrorRate
+        # 5xx rate > 5% of total requests, sustained 5m
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Backend 5xx rate above 5% over last 5m"
+          description: "Investigate recent deploys or upstream (DB/Redis) failures."
+
+      - alert: SlowResponses
+        # p95 latency > 2s sustained 10m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 response time > 2s for 10m"
+          description: "Check DB query times and async-task backlog."
+
+      - alert: ActiveConnectionsSpike
+        # ACTIVE_CONNECTIONS gauge above 200 sustained 5m suggests leak
+        expr: active_connections > 200
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Active connections gauge > 200 for 5m"
+          description: "Possible WebSocket/connection leak — verify cleanup paths."

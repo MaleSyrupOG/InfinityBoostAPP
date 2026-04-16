@@ -536,6 +536,30 @@ class TestOrderDetail:
         resp = await customer_client.get(f"/orders/{order.id}")
         assert resp.status_code == 403
 
+    async def test_get_order_detail_with_null_service_does_not_crash(
+        self, customer_client, db_session, customer_user, test_service
+    ):
+        """GET /orders/{id} must return 200 (not 500) for orders whose service was deleted.
+
+        Regression: OrderDetailResponse.service was non-nullable, causing a
+        Pydantic ValidationError -> 500 when an order's service had been
+        removed from the catalog. Real production has orphaned orders from
+        deactivated/deleted services.
+        """
+        # Create order pointing at a real service first, then null out service_id
+        # to simulate a deleted-service scenario without violating FK constraints.
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id
+        )
+        order.service_id = None
+        await db_session.flush()
+
+        resp = await customer_client.get(f"/orders/{order.id}")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["order_number"] == order.order_number
+        assert body.get("service") is None
+
 
 # ---------------------------------------------------------------------------
 # Verification Code Generation

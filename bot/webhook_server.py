@@ -77,9 +77,19 @@ async def rate_limit_middleware(request: web.Request, handler):
     return await handler(request)
 
 
+async def _health(_request):
+    """Liveness probe used by Docker healthcheck. No auth (private network only)."""
+    return web.json_response({"status": "ok"})
+
+
 async def start_webhook_server():
     """Start the webhook server."""
     app = web.Application(middlewares=[rate_limit_middleware])
+    # Health endpoint must be defined BEFORE the rate-limited routes hit
+    # — middleware applies to all paths, but the path "/health" is not in the
+    # webhook prefix so the rate limiter's allowance check is fine. Kept
+    # minimal: no DB or Discord calls — just confirms the HTTP server is alive.
+    app.router.add_get("/health", _health)
     app.router.add_post("/webhook/order-complete", handle_order_complete)
     app.router.add_post("/webhook/order-created", handle_order_created)
     app.router.add_post("/webhook/booster-payout", handle_booster_payout)

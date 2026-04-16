@@ -1,8 +1,6 @@
-import { Service, CreateServiceData, Game } from '../../../services/api'
+import { Service, CreateServiceData, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import type { Toast } from '../../../components/admin/shared'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },

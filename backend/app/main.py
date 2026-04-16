@@ -1514,8 +1514,20 @@ async def health_check(request: Request, detail: bool = Query(False)):
 
 
 @app.get("/metrics")
-async def metrics():
-    """Prometheus metrics endpoint."""
+async def metrics(request: Request):
+    """Prometheus metrics endpoint.
+
+    Gated behind ``Authorization: Bearer <BOT_API_KEY>`` so internal Prometheus
+    scrapes succeed but the public-facing tunnel cannot leak request counts,
+    endpoint paths, or load patterns to anonymous callers.
+    """
+    import secrets as _secrets
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        return Response(status_code=401)
+    token = auth[7:]
+    if not _secrets.compare_digest(token, get_settings().bot_api_key):
+        return Response(status_code=401)
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -1545,7 +1557,8 @@ async def websocket_orders(websocket: WebSocket):
             return
         msg = _json.loads(raw)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
-    except Exception:
+    except Exception as e:
+        logger.debug("WS auth frame parse failed: %s: %s", type(e).__name__, e)
         await websocket.close(code=4001)
         return
 
@@ -1556,7 +1569,8 @@ async def websocket_orders(websocket: WebSocket):
     try:
         payload = decode_token(token)
         user_id = payload.get("sub")
-    except Exception:
+    except Exception as e:
+        logger.debug("WS token decode failed: %s: %s", type(e).__name__, e)
         await websocket.close(code=4001)
         return
 
@@ -1572,8 +1586,13 @@ async def websocket_orders(websocket: WebSocket):
             if await is_token_blacklisted(jti):
                 await websocket.close(code=4001)
                 return
-        except Exception:
-            pass  # Redis down — allow connection, token expiry is the fallback
+        except Exception as e:
+            # Redis down — allow connection, token expiry is the fallback.
+            # Logged at WARNING so ops can detect silent fail-open windows.
+            logger.warning(
+                "WS blacklist check skipped (Redis unavailable): %s: %s",
+                type(e).__name__, e,
+            )
 
     # Query DB to verify user exists and is not banned
     # Note: JWT sub contains discord_id (string), not UUID user ID
@@ -1608,6 +1627,11 @@ async def websocket_orders(websocket: WebSocket):
                 await websocket.close(code=1009)  # Message Too Big
                 break
     except WebSocketDisconnect:
+        pass
+    finally:
+        # Always disconnect — previously the size-limit `break` path leaked
+        # the connection in active_connections (counted toward per-user cap
+        # and caused future broadcasts to a dead socket).
         manager.disconnect(websocket, user_id)
 
 
