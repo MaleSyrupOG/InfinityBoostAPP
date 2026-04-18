@@ -3,6 +3,8 @@ from fastapi import WebSocket, WebSocketDisconnect
 from typing import Dict, Set
 import json
 
+from app.metrics import ACTIVE_WEBSOCKETS
+
 logger = logging.getLogger(__name__)
 
 
@@ -58,6 +60,8 @@ class ConnectionManager:
         else:
             self.broadcast_connections.add(websocket)
 
+        ACTIVE_WEBSOCKETS.set(self._total_count())
+
     def disconnect(self, websocket: WebSocket, user_id: str | None = None):
         # Decrement IP counter
         client_ip = websocket.client.host if websocket.client else "unknown"
@@ -72,6 +76,8 @@ class ConnectionManager:
                 del self.active_connections[user_id]
         else:
             self.broadcast_connections.discard(websocket)
+
+        ACTIVE_WEBSOCKETS.set(self._total_count())
 
     async def send_personal(self, message: dict, user_id: str):
         """Send message to specific user's connections."""
