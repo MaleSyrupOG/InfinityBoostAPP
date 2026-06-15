@@ -19,8 +19,12 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 # Token format: IBV-CharName-Realm-Region-Faction-HexCode
+# The addon's GenerateVerifyToken() emits a 10-hex-char code ("%05x%05x", 40 bits
+# of entropy). Older addon builds used 6 hex chars. Accept 6-16 to stay compatible
+# with both and leave headroom for future entropy bumps without re-introducing the
+# version-skew bug where the bot rejected valid tokens as "Invalid token format".
 _TOKEN_PATTERN = re.compile(
-    r"^IBV-([^-]+)-([^-]+)-([^-]+)-([^-]+)-([0-9a-fA-F]{6,8})$"
+    r"^IBV-([^-]+)-([^-]+)-([^-]+)-([^-]+)-([0-9a-fA-F]{6,16})$"
 )
 
 
@@ -187,7 +191,7 @@ class CharactersCog(BaseCog):
     )
     @app_commands.checks.cooldown(1, 60.0)
     @app_commands.describe(
-        token="The verification token from the addon (e.g., IBV-Krase-Ragnaros-EU-Horde-a3f9x2)",
+        token="The verification token from the addon (e.g., IBV-Krase-Ragnaros-EU-Horde-68c7bd6219)",
     )
     async def verify_character(
         self, interaction: discord.Interaction, token: str
