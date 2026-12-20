@@ -6,7 +6,7 @@ import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User
 import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { formatDate, formatGold, formatRequestedTime, statusConfig, assemblyStatusConfig } from '../../utils/admin'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons from './OrderActionButtons'
@@ -284,6 +284,9 @@ export default function OrderDetail() {
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
                 <DetailRow label="Created" value={formatDate(order.created_at)} />
+                {order.scheduled_for && (
+                  <DetailRow label="Requested time" value={formatRequestedTime(order.scheduled_for)} />
+                )}
                 {order.payment_submitted_at && (
                   <DetailRow label="Payment Submitted">
                     <span className="text-sm text-blue-400 font-medium">

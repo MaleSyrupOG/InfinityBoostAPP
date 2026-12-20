@@ -399,6 +399,26 @@ async def get_order_boosters(
     return {"order_number": order_number, "boosters": boosters}
 
 
+@router.get("/stats/orders")
+async def bot_order_stats(
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Count all statuses in the same snapshot without loading individual orders."""
+    rows = await db.execute(
+        select(Order.status, func.count(Order.id), func.sum(Order.total_gold), func.sum(Order.gold_paid))
+        .group_by(Order.status)
+    )
+    counts = {status.value: 0 for status in OrderStatus}
+    completed_gold = gold_received = 0
+    for status, count, value, paid in rows:
+        counts[status.value] = count
+        gold_received += int(paid or 0)
+        if status == OrderStatus.COMPLETED:
+            completed_gold = int(value or 0)
+    return {"counts": counts, "completed_gold": completed_gold, "gold_received": gold_received}
+
+
 @router.get("/orders")
 async def list_bot_orders(
     status: str | None = None,

@@ -27,6 +27,11 @@ class SharedAPIClient:
 
     # ======================== Orders ========================
 
+    async def order_stats(self) -> dict:
+        async with self._session.get("/bot/stats/orders") as resp:
+            resp.raise_for_status()
+            return await resp.json()
+
     async def list_orders(
         self,
         status: str = None,

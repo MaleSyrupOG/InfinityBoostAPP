@@ -253,6 +253,7 @@ class OrderResponse(OrderBase):
     gold_paid: int
     discord_channel_id: str | None
     created_at: datetime
+    scheduled_for: datetime | None = None
     updated_at: datetime
     completed_at: datetime | None
     payment_submitted_at: datetime | None = None

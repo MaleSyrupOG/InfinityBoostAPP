@@ -36,6 +36,7 @@ export interface Order {
   notes: string | null
   discord_channel_id: string | null
   created_at: string
+  scheduled_for?: string | null
   updated_at: string
   completed_at: string | null
   payment_submitted_at: string | null

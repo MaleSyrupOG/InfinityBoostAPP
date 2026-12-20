@@ -64,7 +64,23 @@ async def test_bot_history_never_falls_back_to_all_customers(
     assert page1.json()["orders"] + page2.json()["orders"] == all_orders.json()["orders"][:2]
 
 
-async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_service, customer_user):
+async def test_bot_statistics_include_orders_in_every_state(db_session, bot_client, customer_user):
+    rows = []
+    for status in OrderStatus:
+        order = completed_order(customer_user, 10000)
+        order.status = status
+        order.gold_paid = 10000 if status == OrderStatus.COMPLETED else 0
+        rows.append(order)
+    db_session.add_all(rows)
+    await db_session.flush()
+    result = await bot_client.get("/bot/stats/orders")
+    assert result.status_code == 200
+    stats = result.json()
+    assert stats["counts"] == {status.value: 1 for status in OrderStatus}
+    assert stats["gold_received"] == stats["completed_gold"] == 10000
+
+
+async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_service, customer_user, admin_client):
     when = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
     payload = {
         "discord_id": customer_user.discord_id, "discord_username": "Test Customer",
@@ -77,6 +93,8 @@ async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_
     order = created.json()
     detail = await bot_client.get("/bot/orders/" + order["order_number"])
     assert detail.json()["scheduled_for"] == order["scheduled_for"] == when.replace(tzinfo=None).isoformat()
+    dashboard = await admin_client.get("/orders/" + order["id"])
+    assert dashboard.json()["scheduled_for"] == order["scheduled_for"]
     repriced = await bot_client.post("/bot/orders", json={**payload, "total_gold": test_service.price_eu + 1})
     assert repriced.status_code == 422
     for invalid in ("tomorrow", "2020-01-01T10:00:00+00:00", "2050-01-01T10:00:00"):

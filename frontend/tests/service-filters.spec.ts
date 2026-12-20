@@ -303,10 +303,8 @@ test.describe('Service filters (Story 1.3)', () => {
 
     // Apply
     await page.getByRole('button', { name: /apply/i }).click();
-    await page.waitForTimeout(300);
-
-    const url = new URL(page.url());
-    expect(url.searchParams.get('price_max')).toBe('60000');
+    await expect.poll(() => new URL(page.url()).searchParams.get('price_max')).toBe('60000');
+    await expect(page.getByRole('button', { name: /price range.*active/i })).toBeVisible();
   });
 
   test('filter pills show for active search filter', async ({ page }) => {

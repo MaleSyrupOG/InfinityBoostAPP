@@ -421,29 +421,24 @@ class AdminCog(BaseCog):
     async def view_stats(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        orders = await self.api.list_orders(limit=1000)
-
-        # Calculate stats
-        total_orders = len(orders)
-        pending = sum(1 for o in orders if o["status"] == "pending")
-        confirmed = sum(1 for o in orders if o["status"] == "confirmed")
-        in_progress = sum(1 for o in orders if o["status"] == "in_progress")
-        completed = sum(1 for o in orders if o["status"] == "completed")
-
-        total_gold = sum(o["total_gold"] for o in orders if o["status"] == "completed")
-        total_revenue = sum(o.get("gold_paid", 0) for o in orders)
+        stats = await self.api.order_stats()
+        counts = stats["counts"]
+        total_gold = stats["completed_gold"]
+        total_revenue = stats["gold_received"]
 
         embed = discord.Embed(
             title="Order Statistics",
             color=discord.Color.gold()
         )
 
-        embed.add_field(name="Total Orders", value=str(total_orders), inline=True)
-        embed.add_field(name="Pending", value=f"\u23f3 {pending}", inline=True)
-        embed.add_field(name="Confirmed", value=f"\u2705 {confirmed}", inline=True)
-        embed.add_field(name="In Progress", value=f"\U0001f504 {in_progress}", inline=True)
-        embed.add_field(name="Completed", value=f"\U0001f389 {completed}", inline=True)
-        embed.add_field(name="\u200b", value="\u200b", inline=True)
+        embed.add_field(name="Total Orders", value=str(sum(counts.values())), inline=True)
+        for state, icon in (
+            ("pending", "⏳"), ("confirmed", "✅"), ("rolling", "🎲"),
+            ("in_progress", "🔄"), ("completed", "🎉"), ("cancelled", "❌"),
+        ):
+            embed.add_field(
+                name=state.replace("_", " ").title(), value=f"{icon} {counts[state]}", inline=True,
+            )
 
         embed.add_field(
             name="Total Gold Earned",

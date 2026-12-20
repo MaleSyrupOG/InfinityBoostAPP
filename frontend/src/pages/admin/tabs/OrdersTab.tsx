@@ -6,7 +6,7 @@ import { ordersApi, adminApi, operationsApi, Order, User } from '../../../servic
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { formatDate, formatGold, formatRequestedTime, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 
@@ -557,6 +557,9 @@ export default function OrdersTab() {
                 <DetailRow label="Character" value={`${panelOrder.character_name}-${panelOrder.character_realm}`} />
                 <DetailRow label="Faction" value={panelOrder.faction.toUpperCase()} />
                 <DetailRow label="Region" value={panelOrder.region.toUpperCase()} />
+                {panelOrder.scheduled_for && (
+                  <DetailRow label="Requested time" value={formatRequestedTime(panelOrder.scheduled_for)} />
+                )}
                 {panelOrder.notes && <DetailRow label="Notes" value={panelOrder.notes} />}
               </div>
             </div>

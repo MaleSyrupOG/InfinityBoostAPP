@@ -46,6 +46,7 @@ function Services() {
 
   // Debounce search input -> sync to URL after 300ms
   useEffect(() => {
+    if (searchInput.trim() === search) return
     const timer = setTimeout(() => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev)
@@ -58,7 +59,7 @@ function Services() {
       })
     }, 300)
     return () => clearTimeout(timer)
-  }, [searchInput, setSearchParams])
+  }, [search, searchInput, setSearchParams])
 
   // Sync search input when URL changes externally (e.g. back button)
   useEffect(() => {

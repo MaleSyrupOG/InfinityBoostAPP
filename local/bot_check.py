@@ -120,7 +120,9 @@ async def main():
             reply = event.followup.send.call_args.kwargs
             assert reply["ephemeral"] and title in reply["embed"].title
             if command == "admin stats":
-                assert int(reply["embed"].fields[0].value) >= 2
+                totals = {field.name: int(field.value.split()[-1]) for field in reply["embed"].fields[:7]}
+                assert totals["Cancelled"] >= 2
+                assert totals.pop("Total Orders") == sum(totals.values())
             print(f"OK /{command}")
 
 

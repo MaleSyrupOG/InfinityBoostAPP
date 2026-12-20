@@ -8,6 +8,11 @@
  * - assemblyStatusConfig: OrdersTab (lines 16-21)
  */
 
+// The API stores requested times in UTC and returns an ISO timestamp without an offset.
+export function formatRequestedTime(value: string): string {
+  return value.slice(0, 16).replace('T', ' ') + ' UTC'
+}
+
 export function formatDate(dateString: string): string {
   return new Date(dateString).toLocaleDateString('en-US', {
     month: 'short',
