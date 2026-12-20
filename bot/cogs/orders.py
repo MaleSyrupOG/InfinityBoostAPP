@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 import aiohttp
 import discord
@@ -11,6 +11,11 @@ from config import Config
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
+
+STATUS_ICONS = {
+    "pending": "⏳", "confirmed": "✅", "rolling": "🎲",
+    "in_progress": "⚙️", "completed": "🏁", "cancelled": "❌",
+}
 
 
 class OrdersCog(BaseCog):
@@ -268,7 +273,9 @@ class OrdersCog(BaseCog):
     @app_commands.command(name="order", description="Create a new boost order")
     @app_commands.checks.cooldown(1, 30.0)
     async def create_order(self, interaction: discord.Interaction):
-        """Opens game selection → service selection → order modal"""
+        await self.show_catalog(interaction, scheduled=False)
+
+    async def show_catalog(self, interaction: discord.Interaction, *, scheduled: bool):
         await interaction.response.defer(ephemeral=True)
         games = await self.api.fetch_games()
 
@@ -284,7 +291,7 @@ class OrdersCog(BaseCog):
                 )
                 return
 
-            view = ServiceSelectView(self, services)
+            view = ServiceSelectView(self, services, scheduled=scheduled)
             embed = discord.Embed(
                 title="Select a Service",
                 description="Choose the service you want to order:",
@@ -294,7 +301,7 @@ class OrdersCog(BaseCog):
             return
 
         # Multiple games: show game selection first
-        view = GameSelectForOrderView(self, games)
+        view = GameSelectForOrderView(self, games, scheduled=scheduled)
         embed = discord.Embed(
             title="🎮 Select a Game",
             description="Choose the game you want to order a boost for:",
@@ -355,14 +362,7 @@ class OrdersCog(BaseCog):
         )
 
         for order in orders[:10]:
-            status_emoji = {
-                "pending": "???",
-                "confirmed": "???",
-                "in_progress": "????",
-                "completed": "???",
-                "cancelled": "???"
-            }.get(order["status"], "???")
-
+            status_emoji = STATUS_ICONS.get(order["status"], "•")
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
                 value=f"**{order['service_name']}**\n{order['total_gold']:,}g | {order['status'].replace('_', ' ').title()}",
@@ -482,7 +482,7 @@ class OrdersCog(BaseCog):
                         name="How It Works",
                         value=(
                             "1. Share your code with a friend\n"
-                            "2. They use `/referral apply <code>` before their first order\n"
+                            "2. They use `/apply-referral <code>` before their first order\n"
                             "3. You both get **50,000g** bonus when they complete their first order!"
                         ),
                         inline=False
@@ -619,21 +619,7 @@ class OrdersCog(BaseCog):
     @app_commands.command(name="schedule", description="Schedule a boost for a specific time")
     @app_commands.checks.cooldown(2, 15.0)
     async def schedule_boost(self, interaction: discord.Interaction):
-        """Show schedule boost options."""
-        embed = discord.Embed(
-            title="Schedule a Boost",
-            description=(
-                "Plan your boost ahead of time! Select a service below and specify when you want it.\n\n"
-                "**Benefits:**\n"
-                "- Lock in your preferred time slot\n"
-                "- Get a booster assigned in advance\n"
-                "- No waiting when boost time comes"
-            ),
-            color=discord.Color.blue()
-        )
-
-        view = ScheduleBoostView(self)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await self.show_catalog(interaction, scheduled=True)
 
     def create_order_embed(self, order: dict) -> discord.Embed:
         status_colors = {
@@ -644,28 +630,26 @@ class OrdersCog(BaseCog):
             "cancelled": discord.Color.red()
         }
 
-        status_emoji = {
-            "pending": "??? Pending Payment",
-            "confirmed": "??? Payment Confirmed",
-            "in_progress": "???? In Progress",
-            "completed": "??? Completed",
-            "cancelled": "??? Cancelled"
-        }
-
+        status = order["status"]
+        label = {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
+            status, status.replace("_", " ").title()
+        )
         embed = discord.Embed(
             title=f"Order {order['order_number']}",
             color=status_colors.get(order["status"], discord.Color.greyple())
         )
 
         embed.add_field(name="Service", value=order["service_name"], inline=True)
-        embed.add_field(name="Status", value=status_emoji.get(order["status"], order["status"]), inline=True)
+        embed.add_field(name="Status", value=f"{STATUS_ICONS.get(status, '•')} {label}", inline=True)
         embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
 
         embed.add_field(name="Character", value=order["character_name"], inline=True)
         embed.add_field(name="Realm", value=order["character_realm"], inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
 
-        if order.get("booster_id"):
+        if order.get("scheduled_for"):
+            embed.add_field(name="Requested time (UTC)", value=order["scheduled_for"][:16].replace("T", " "))
+        if order.get("booster_id") or order.get("booster_discord_id"):
             embed.add_field(name="Booster", value="Assigned", inline=True)
 
         required = order.get("required_boosters", 1)
@@ -857,7 +841,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         embed.add_field(name="Price", value="**To Be Discussed**", inline=True)
 
         next_steps = (
-            "1. A payment ticket has been created for you\n"
+            "1. Wait for staff to contact you about the price\n"
             "2. An admin will review your request and provide a quote\n"
             "3. Once you agree on the price, you can proceed with payment\n\n"
             f"Use `/my-status {order_number}` to check your order."
@@ -899,7 +883,8 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
 class GameSelectForOrderView(discord.ui.View):
     """Dropdown to select a game before browsing services for ordering."""
 
-    def __init__(self, cog, games: list):
+    def __init__(self, cog, games: list, *, scheduled: bool = False):
+        self.scheduled = scheduled
         super().__init__(timeout=300)
         self.cog = cog
 
@@ -936,7 +921,7 @@ class GameSelectForOrderView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=None)
             return
 
-        view = ServiceSelectView(self.cog, services)
+        view = ServiceSelectView(self.cog, services, scheduled=self.scheduled)
         embed = discord.Embed(
             title="Select a Service",
             description="Choose the service you want to order:",
@@ -948,7 +933,8 @@ class GameSelectForOrderView(discord.ui.View):
 class ServiceSelectView(discord.ui.View):
     """View with service selection dropdown."""
 
-    def __init__(self, cog, services: list):
+    def __init__(self, cog, services: list, *, scheduled: bool = False):
+        self.scheduled = scheduled
         super().__init__(timeout=300)
         self.cog = cog
         self.services = {s["id"]: s for s in services}
@@ -969,7 +955,7 @@ class ServiceSelectView(discord.ui.View):
         select = discord.ui.Select(
             placeholder="Choose a service...",
             options=options,
-            custom_id="service_select"
+            custom_id="scheduled_service_select" if scheduled else "service_select"
         )
         select.callback = self.service_selected
         self.add_item(select)
@@ -982,17 +968,24 @@ class ServiceSelectView(discord.ui.View):
             await interaction.response.send_message("Service not found.", ephemeral=True)
             return
 
-        modal = OrderModalWithService(self.cog, service)
+        modal = OrderModalWithService(self.cog, service, scheduled=self.scheduled)
         await interaction.response.send_modal(modal)
 
 
 class OrderModalWithService(discord.ui.Modal):
     """Order modal with pre-selected service."""
 
-    def __init__(self, cog, service: dict):
-        super().__init__(title=f"Order: {service['name'][:40]}")
+    def __init__(self, cog, service: dict, *, scheduled: bool = False):
+        prefix = "Schedule" if scheduled else "Order"
+        super().__init__(title=f"{prefix}: {service['name']}"[:45])
         self.cog = cog
         self.service = service
+        self.schedule_time = None
+        if scheduled:
+            self.schedule_time = discord.ui.TextInput(
+                label="Preferred date and time (UTC)", placeholder="YYYY-MM-DD HH:MM", max_length=16,
+            )
+            self.add_item(self.schedule_time)
 
     character = discord.ui.TextInput(
         label="Character Name",
@@ -1037,7 +1030,10 @@ class OrderModalWithService(discord.ui.Modal):
 
         # Get price based on region
         price_key = f"price_{region.lower()}"
-        total_gold = self.service.get(price_key, self.service.get("price_eu", 100000))
+        total_gold = self.service.get(price_key)
+        if not total_gold or total_gold < 0:
+            await interaction.followup.send("This service is unavailable in your region.", ephemeral=True)
+            return
 
         # Prepare order data for API
         order_data = {
@@ -1053,6 +1049,19 @@ class OrderModalWithService(discord.ui.Modal):
             "notes": self.notes.value or None,
             "total_gold": total_gold
         }
+
+        if self.schedule_time is not None:
+            try:
+                requested = datetime.strptime(self.schedule_time.value.strip(), "%Y-%m-%d %H:%M")
+                requested = requested.replace(tzinfo=timezone.utc)
+                if requested <= datetime.now(timezone.utc):
+                    raise ValueError
+            except ValueError:
+                await interaction.followup.send(
+                    "Use a future date in YYYY-MM-DD HH:MM format (UTC).", ephemeral=True,
+                )
+                return
+            order_data["scheduled_for"] = requested.isoformat()
 
         # Create order via API
         result = await self.cog.api.create_order(order_data)
@@ -1077,17 +1086,12 @@ class OrderModalWithService(discord.ui.Modal):
         embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
         embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
 
-        next_steps = (
-            "1. A payment ticket has been created for you\n"
-            "2. Trade gold to our designated character\n"
-            "3. Once payment is confirmed, your order will be posted for boosters\n\n"
-            f"Use `/my-status {order_number}` to check your order."
-        )
-
+        if result.get("scheduled_for"):
+            embed.add_field(name="Requested time (UTC)", value=result["scheduled_for"][:16].replace("T", " "))
         embed.add_field(
             name="Next Steps",
-            value=next_steps,
-            inline=False
+            value=f"Wait for payment instructions from staff. Check your order with `/my-status {order_number}`.",
+            inline=False,
         )
 
         await interaction.followup.send(embed=embed, ephemeral=True)
@@ -1115,152 +1119,6 @@ class OrderModalWithService(discord.ui.Modal):
             logger.error("[OrderModalWithService] Discord error creating payment ticket: %s", e)
         except Exception as e:
             logger.error("[OrderModalWithService] Error creating payment ticket: %s", e)
-
-
-class ScheduleBoostView(discord.ui.View):
-    """View with buttons to schedule boosts."""
-
-    SERVICES = {
-        "m15": {"name": "Mythic+15 Key", "price": 150000},
-        "m20": {"name": "Mythic+20 Key", "price": 400000},
-        "heroic_raid": {"name": "Heroic Raid Clear", "price": 300000},
-        "pvp_1800": {"name": "1800 PvP Rating", "price": 200000},
-    }
-
-    def __init__(self, cog):
-        super().__init__(timeout=120)
-        self.cog = cog
-
-        # Add service buttons
-        self.add_item(ScheduleBoostButton("M+15 Key", "m15", discord.ButtonStyle.primary, "🔑", 0))
-        self.add_item(ScheduleBoostButton("M+20 Key", "m20", discord.ButtonStyle.primary, "🔑", 0))
-        self.add_item(ScheduleBoostButton("Heroic Raid", "heroic_raid", discord.ButtonStyle.success, "⚔️", 1))
-        self.add_item(ScheduleBoostButton("1800 Rating", "pvp_1800", discord.ButtonStyle.danger, "🏆", 1))
-
-
-class ScheduleBoostButton(discord.ui.Button):
-    def __init__(self, label: str, service_key: str, style: discord.ButtonStyle, emoji: str, row: int):
-        super().__init__(label=label, style=style, emoji=emoji, row=row)
-        self.service_key = service_key
-
-    async def callback(self, interaction: discord.Interaction):
-        service = ScheduleBoostView.SERVICES[self.service_key]
-        modal = ScheduleBoostModal(self.view.cog, service["name"], service["price"])
-        await interaction.response.send_modal(modal)
-
-
-class ScheduleBoostModal(discord.ui.Modal, title="Schedule Your Boost"):
-    """Modal for scheduling a boost at a specific time."""
-
-    def __init__(self, cog, service_name: str, price: int):
-        super().__init__()
-        self.cog = cog
-        self.service_name = service_name
-        self.price = price
-
-    character = discord.ui.TextInput(
-        label="Character Name",
-        placeholder="Your character name",
-        required=True,
-        max_length=50
-    )
-
-    realm = discord.ui.TextInput(
-        label="Realm",
-        placeholder="Your realm (e.g., Illidan)",
-        required=True,
-        max_length=50
-    )
-
-    region = discord.ui.TextInput(
-        label="Region",
-        placeholder="EU, US, KR, or TW",
-        required=True,
-        max_length=5,
-        default="EU"
-    )
-
-    schedule_time = discord.ui.TextInput(
-        label="Preferred Date & Time (UTC)",
-        placeholder="e.g., 2025-01-15 18:00 or 'Tomorrow 8pm UTC'",
-        required=True,
-        max_length=100
-    )
-
-    notes = discord.ui.TextInput(
-        label="Notes (Optional)",
-        placeholder="Any special requests",
-        required=False,
-        style=discord.TextStyle.paragraph,
-        max_length=300
-    )
-
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-
-        region = self.region.value.upper().strip()
-        if region not in ["EU", "US", "KR", "TW"]:
-            await interaction.followup.send("Invalid region. Please use EU, US, KR, or TW.", ephemeral=True)
-            return
-
-        # Create order with scheduling info
-        order_data = {
-            "discord_id": str(interaction.user.id),
-            "discord_username": str(interaction.user),
-            "discord_avatar": str(interaction.user.display_avatar.url) if interaction.user.display_avatar else None,
-            "service_name": f"[SCHEDULED] {self.service_name}",
-            "character_name": self.character.value,
-            "character_realm": self.realm.value,
-            "region": region.lower(),
-            "faction": "horde",
-            "notes": f"Scheduled for: {self.schedule_time.value}" + (f"\n{self.notes.value}" if self.notes.value else ""),
-            "total_gold": self.price
-        }
-
-        result = await self.cog.api.create_order(order_data)
-
-        if result:
-            embed = discord.Embed(
-                title="Boost Scheduled!",
-                description=f"Your scheduled boost **{result['order_number']}** has been created.",
-                color=discord.Color.blue()
-            )
-            embed.add_field(name="Service", value=self.service_name, inline=True)
-            embed.add_field(name="Total", value=f"{self.price:,}g", inline=True)
-            embed.add_field(name="Scheduled For", value=self.schedule_time.value, inline=True)
-            embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
-            embed.add_field(
-                name="Next Steps",
-                value="We'll notify you before your scheduled boost. Please ensure you're available at the scheduled time.",
-                inline=False
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-
-            # Create payment ticket for the order
-            try:
-                payment_channel = await self.cog.create_payment_ticket(
-                    guild=interaction.guild,
-                    order_number=result['order_number'],
-                    customer=interaction.user,
-                    service_name=f"[SCHEDULED] {self.service_name}",
-                    total_gold=self.price,
-                    character_name=self.character.value,
-                    character_realm=self.realm.value,
-                    region=region
-                )
-                if payment_channel:
-                    await interaction.followup.send(
-                        f"A payment ticket has been created for you: {payment_channel.mention}",
-                        ephemeral=True
-                    )
-            except discord.Forbidden:
-                logger.error("[ScheduleBoostModal] No permission to create payment ticket")
-            except discord.HTTPException as e:
-                logger.error("[ScheduleBoostModal] Discord error creating payment ticket: %s", e)
-            except Exception as e:
-                logger.error("[ScheduleBoostModal] Error creating payment ticket: %s", e)
-        else:
-            await interaction.followup.send("Failed to create scheduled boost. Please try again.", ephemeral=True)
 
 
 class OrderModal(discord.ui.Modal, title="Create New Order"):
@@ -1370,7 +1228,7 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
 
         embed.add_field(name="Service", value=self.service.value, inline=True)
         embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
-        embed.add_field(name="Status", value="??? Pending Payment", inline=True)
+        embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
 
         next_steps = (
             "1. A staff member will contact you shortly\n"

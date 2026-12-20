@@ -85,6 +85,7 @@ def main():
     elif action == "check":
         ready()
         compose("exec", "-T", "backend", "python", "/app/smoke.py")
+        compose("exec", "-T", "bot", "python", "/app/bot_check.py")
         check_metrics()
     elif action == "config":
         compose("config", "--quiet")

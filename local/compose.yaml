@@ -83,6 +83,7 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - ./offline_bot.py:/app/offline_bot.py:ro
+      - ./bot_check.py:/app/bot_check.py:ro
     command: ["python", "-u", "offline_bot.py"]
     depends_on:
       backend: {condition: service_healthy}

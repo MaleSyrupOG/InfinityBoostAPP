@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
@@ -78,6 +79,7 @@ class BotOrderCreate(BaseModel):
     notes: str | None = Field(None, max_length=2000)
     total_gold: int = Field(..., gt=0, le=999_999_999)
     advertiser_discord_id: str | None = Field(None, max_length=50)
+    scheduled_for: str | None = Field(None, max_length=50)
 
 
 class BotOrderResponse(BaseModel):
@@ -97,6 +99,7 @@ class BotOrderResponse(BaseModel):
     required_boosters: int = 1
     assembly_status: str | None = None
     created_at: datetime
+    scheduled_for: datetime | None = None
 
 
 class BotOrderUpdate(BaseModel):
@@ -119,6 +122,16 @@ async def create_bot_order(
     _: bool = Depends(verify_bot_key)
 ):
     """Create an order from the Discord bot."""
+    scheduled_for = None
+    if data.scheduled_for is not None:
+        try:
+            requested = datetime.fromisoformat(data.scheduled_for)
+        except ValueError:
+            raise HTTPException(422, "Invalid schedule date")
+        if requested.tzinfo is None or requested <= datetime.now(timezone.utc):
+            raise HTTPException(422, "Provide a future time with a UTC offset")
+        scheduled_for = requested.astimezone(timezone.utc).replace(tzinfo=None)
+
     # Get or create user
     result = await db.execute(
         select(User).where(User.discord_id == data.discord_id)
@@ -195,6 +208,9 @@ async def create_bot_order(
     # defaulting to EU/Horde which would place orders in the wrong region.
     region = validate_enum(data.region.lower(), Region, "region")
     faction = validate_enum(data.faction.lower(), Faction, "faction")
+    if scheduled_for is not None:
+        if not service or not service.is_active or service.get_price(region.value) != data.total_gold:
+            raise HTTPException(422, "Select an active service at its current regional price")
 
     # For custom orders, include the service description in notes
     notes = data.notes
@@ -226,6 +242,7 @@ async def create_bot_order(
         character_realm=data.character_realm,
         region=region,
         faction=faction,
+        scheduled_for=scheduled_for,
         notes=notes,
         status=OrderStatus.PENDING
     )
@@ -253,6 +270,7 @@ async def create_bot_order(
         total_gold=order.total_gold,
         customer_discord_id=data.discord_id,
         service_name=data.service_name,
+        scheduled_for=order.scheduled_for,
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
@@ -321,6 +339,7 @@ async def get_bot_order(
         booster_discord_id=booster_discord_id,
         discord_channel_id=order.discord_channel_id,
         service_name=service_name,
+        scheduled_for=order.scheduled_for,
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
@@ -385,52 +404,37 @@ async def list_bot_orders(
     status: str | None = None,
     customer_discord_id: str | None = None,
     limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
     """List orders for bot."""
-    query = select(Order)
+    query = select(Order).options(
+        selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
+    )
 
     if status:
         status_enum = validate_enum(status.lower(), OrderStatus, "status")
         query = query.where(Order.status == status_enum)
 
-    if customer_discord_id:
-        user_result = await db.execute(
-            select(User).where(User.discord_id == customer_discord_id)
-        )
-        user = user_result.scalar_one_or_none()
-        if user:
-            query = query.where(Order.customer_id == user.id)
+    if customer_discord_id is not None:
+        # A first-time Discord user may have no local account yet. Only an
+        # omitted filter denotes the staff listing.
+        if not customer_discord_id.strip():
+            return {"orders": []}
+        query = query.where(Order.customer_id.in_(
+            select(User.id).where(User.discord_id == customer_discord_id)
+        ))
 
-    query = query.order_by(Order.created_at.desc()).limit(limit)
+    query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
     orders = result.scalars().all()
 
     response = []
     for order in orders:
-        customer_result = await db.execute(
-            select(User).where(User.id == order.customer_id)
-        )
-        customer = customer_result.scalar_one()
-
-        # Service might be NULL if it was deleted
-        service = None
-        if order.service_id:
-            service_result = await db.execute(
-                select(Service).where(Service.id == order.service_id)
-            )
-            service = service_result.scalar_one_or_none()
-
-        # Get booster discord_id if assigned
-        booster_discord_id = None
-        if order.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == order.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_discord_id = booster.discord_id
+        customer = order.customer
+        service = order.service
+        booster_discord_id = order.booster.discord_id if order.booster else None
 
         # Determine service name - check if it's a custom order
         if service:
@@ -449,6 +453,7 @@ async def list_bot_orders(
             "gold_paid": order.gold_paid,
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
+            "scheduled_for": order.scheduled_for,
             "booster_discord_id": booster_discord_id,
             "discord_channel_id": order.discord_channel_id,
             "service_name": service_name,

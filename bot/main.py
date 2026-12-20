@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 import asyncio
 import logging
+import math
 from datetime import datetime, timedelta, timezone
 from config import Config
 from api_client import BackendAPIClient
@@ -152,8 +153,9 @@ set_handlers_bot(bot)
 
 @bot.tree.command(name="ping", description="Check if the bot is responsive")
 async def ping(interaction: discord.Interaction):
-    latency = round(bot.latency * 1000)
-    await interaction.response.send_message(f"Pong! Latency: {latency}ms", ephemeral=True)
+    latency = bot.latency
+    status = f"Latency: {round(latency * 1000)}ms" if math.isfinite(latency) else "Measuring latency..."
+    await interaction.response.send_message(f"Pong! {status}", ephemeral=True)
 
 
 @bot.tree.command(name="help", description="Show available commands")
@@ -179,6 +181,7 @@ async def help_command(interaction: discord.Interaction):
         value=(
             "`/services` - Browse available services\n"
             "`/order` - Create a new order\n"
+            "`/schedule` - Request an order for a future time (UTC)\n"
             "`/my-status` - Check your order status\n"
             "`/my-orders` - View your order history\n"
             "`/profile` - View your loyalty status & stats\n"
@@ -202,6 +205,8 @@ async def help_command(interaction: discord.Interaction):
                 "`/my-earnings` - View your pending payments\n"
                 "`/confirm-payout` - Confirm payout receipt\n"
                 "`/link-character` - Link your WoW character\n"
+                "`/verify-character` - Verify a linked character\n"
+                "`/set-payment-alt` - Choose a payout character\n"
                 "`/my-character` - View your linked character\n"
                 "`/invite` - Invite boosters to a group order\n"
                 "`/start` - Start a group boost\n"
@@ -264,6 +269,7 @@ async def help_command(interaction: discord.Interaction):
         name="Support",
         value=(
             "`/ticket` - Create a support ticket\n"
+            "`/recruit` - Get a recruitment message\n"
             "`/ping` - Check bot responsiveness"
         ),
         inline=False

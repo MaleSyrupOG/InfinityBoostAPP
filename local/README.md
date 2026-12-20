@@ -42,7 +42,9 @@ En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/
 
 ## Pruebas
 
-`check` verifica la rotación de sesión, el catálogo, la recepción del bot, el código de pago, el aviso de pago y la cancelación por WebSocket. Deja un pedido de prueba cancelado. También comprueba la conexión de Grafana a Prometheus y sus dos objetivos.
+`check` verifica la rotación de sesión, el catálogo, la recepción del bot, el código de pago, el aviso de pago y la cancelación por WebSocket. También comprueba la conexión de Grafana a Prometheus y sus dos objetivos.
+
+La prueba del bot ejecuta once comandos con interacciones simuladas y la API local. Incluye la selección de servicio, un pedido inmediato y una solicitud con fecha futura en UTC. `/schedule` registra una hora solicitada, sin garantizar la disponibilidad de un booster. Los tres pedidos de prueba de `check` quedan cancelados. Discord permanece desconectado durante las pruebas automáticas.
 
 `test` ejecuta pytest en el proyecto separado `infinityboost-checks`, con PostgreSQL y Redis temporales. Las pruebas reinicializan la base de pruebas. No establezcas TEST_DATABASE_URL con datos que quieras conservar.
 

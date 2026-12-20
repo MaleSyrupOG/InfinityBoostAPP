@@ -1,5 +1,6 @@
 """Regression coverage for customer verification codes and per-booster accounting."""
 import json
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import uuid
 
@@ -41,6 +42,46 @@ def completed_order(customer, gold, size=1):
         faction=Faction.HORDE, region=Region.EU, required_boosters=size,
         verification_code=generate_payment_code(),
     )
+
+
+async def test_bot_history_never_falls_back_to_all_customers(
+    db_session, bot_client, customer_user, booster_user,
+):
+    mine = completed_order(customer_user, 10000)
+    other = completed_order(booster_user, 20000)
+    db_session.add_all([mine, other])
+    await db_session.flush()
+    for customer_id in ("999999999999999999", "", " "):
+        response = await bot_client.get("/bot/orders", params={"customer_discord_id": customer_id})
+        assert response.status_code == 200
+        assert response.json() == {"orders": []}
+    filtered = await bot_client.get("/bot/orders", params={"customer_discord_id": customer_user.discord_id})
+    assert [row["order_number"] for row in filtered.json()["orders"]] == [mine.order_number]
+    all_orders = await bot_client.get("/bot/orders")
+    assert {row["order_number"] for row in all_orders.json()["orders"]} >= {mine.order_number, other.order_number}
+    page1 = await bot_client.get("/bot/orders", params={"limit": 1})
+    page2 = await bot_client.get("/bot/orders", params={"limit": 1, "offset": 1})
+    assert page1.json()["orders"] + page2.json()["orders"] == all_orders.json()["orders"][:2]
+
+
+async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_service, customer_user):
+    when = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+    payload = {
+        "discord_id": customer_user.discord_id, "discord_username": "Test Customer",
+        "service_id": str(test_service.id), "service_name": test_service.name,
+        "character_name": "Testchar", "character_realm": "Silvermoon", "region": "eu",
+        "total_gold": test_service.price_eu, "scheduled_for": when.isoformat(),
+    }
+    created = await bot_client.post("/bot/orders", json=payload)
+    assert created.status_code == 200
+    order = created.json()
+    detail = await bot_client.get("/bot/orders/" + order["order_number"])
+    assert detail.json()["scheduled_for"] == order["scheduled_for"] == when.replace(tzinfo=None).isoformat()
+    repriced = await bot_client.post("/bot/orders", json={**payload, "total_gold": test_service.price_eu + 1})
+    assert repriced.status_code == 422
+    for invalid in ("tomorrow", "2020-01-01T10:00:00+00:00", "2050-01-01T10:00:00"):
+        result = await bot_client.post("/bot/orders", json={**payload, "scheduled_for": invalid})
+        assert result.status_code == 422
 
 
 def participation(order, booster, amount):

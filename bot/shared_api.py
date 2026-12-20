@@ -33,26 +33,26 @@ class SharedAPIClient:
         limit: int = None,
         customer_discord_id: str = None,
     ) -> list:
-        """GET /bot/orders — unified list with optional filters."""
-        try:
-            params = {}
-            if status:
-                params["status"] = status
-            if limit is not None:
-                params["limit"] = limit
-            if customer_discord_id:
-                params["customer_discord_id"] = customer_discord_id
-            async with self._session.get("/bot/orders", params=params) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("orders", [])
+        """Fetch reports in pages within the API's 200-row limit."""
+        filters = {}
+        if status:
+            filters["status"] = status
+        if customer_discord_id is not None:
+            if not customer_discord_id.strip():
                 return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (list_orders): %s", e)
-            return []
-        except Exception as e:
-            logger.error("API connection error (list_orders): %s", e)
-            return []
+            filters["customer_discord_id"] = customer_discord_id
+        target = limit if limit is not None else 50
+        orders = []
+        while len(orders) < target:
+            size = min(200, target - len(orders))
+            params = {**filters, "limit": size, "offset": len(orders)}
+            async with self._session.get("/bot/orders", params=params) as resp:
+                resp.raise_for_status()
+                page = (await resp.json())["orders"]
+            orders.extend(page)
+            if len(page) < size:
+                break
+        return orders
 
     async def get_order(self, order_number: str) -> dict | None:
         """GET /bot/orders/{order_number}"""
