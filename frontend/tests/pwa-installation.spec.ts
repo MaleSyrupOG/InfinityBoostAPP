@@ -129,6 +129,19 @@ test.describe('Offline Fallback', () => {
 // 5.4: InstallPrompt renders after 2s delay
 // ---------------------------------------------------------------------------
 
+async function sendInstallPrompt(page: Page) {
+  // Network idle can precede React mounting Layout. Only start measuring the
+  // prompt delay after its listener has acknowledged the cancelable event.
+  await expect.poll(() => page.evaluate(() => {
+    const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(),
+      userChoice: Promise.resolve({ outcome: 'dismissed' }),
+    })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })).toBe(true)
+}
+
 test.describe('InstallPrompt Component', () => {
   test('shows install prompt on beforeinstallprompt event', async ({ page }) => {
     const errors = collectErrors(page)
@@ -140,12 +153,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })
@@ -186,12 +194,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })
@@ -217,12 +220,7 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
 
     await page.waitForTimeout(3000)
 
@@ -240,12 +238,8 @@ test.describe('InstallPrompt Component', () => {
     await page.goto('/')
     await page.waitForLoadState('networkidle')
 
-    await page.evaluate(() => {
-      const event = new Event('beforeinstallprompt', { cancelable: true })
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).prompt = () => Promise.resolve()
-      ;(event as Event & { prompt: () => void; userChoice: Promise<unknown> }).userChoice = Promise.resolve({ outcome: 'dismissed' })
-      window.dispatchEvent(event)
-    })
+    await sendInstallPrompt(page)
+    expect(await page.evaluate(() => localStorage.getItem('pwa-install-dismissed'))).toBeNull()
 
     const prompt = page.locator('text=Install app')
     await expect(prompt).toBeVisible({ timeout: 5000 })
