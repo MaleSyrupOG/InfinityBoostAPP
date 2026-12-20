@@ -11,8 +11,10 @@ from datetime import datetime, timezone
 from unittest.mock import patch, AsyncMock
 
 import pytest
+from sqlalchemy import select
 
-from app.models.order import Order, OrderStatus, Faction, Region, _utc_now_naive
+from app.models.order import Order, OrderBooster, OrderStatus, Faction, Region, _utc_now_naive
+from app.models.transaction import Transaction, TransactionType
 from app.utils.code_generation import generate_payment_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -55,6 +57,41 @@ async def _create_order_in_db(
 
 class TestCancelOrder:
     """Tests for POST /orders/{order_id}/cancel endpoint."""
+
+    async def test_paid_cancellation_requires_admin_and_keeps_payment_until_refund(
+        self, db_session, customer_user, test_service, customer_client, admin_client
+    ):
+        """Cancelling a paid order and recording gold returned are distinct actions."""
+        order = await _create_order_in_db(db_session, customer_user.id, test_service.id)
+        order_id = order.id
+        await db_session.commit()
+        path = f"/orders/{order_id}"
+        transfer = {
+            "order_id": str(order_id), "gold_amount": 50000,
+            "character_received": "Localtest", "realm_received": "Silvermoon",
+        }
+        payment = await admin_client.post("/transactions", json={**transfer, "type": "payment"})
+        assert payment.status_code == 200, payment.text
+        assert (await customer_client.get(path)).json()["status"] == "confirmed"
+        assert (await customer_client.post(f"{path}/cancel")).status_code == 400
+        assert (await admin_client.post(f"{path}/cancel")).status_code == 403
+        cancelled = await admin_client.patch(path, json={"status": "cancelled"})
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["gold_paid"] == 50000
+        assert (await admin_client.patch(path, json={"status": "cancelled"})).status_code == 400
+        history = (await customer_client.get(f"{path}/history")).json()
+        changes = [(h["from_value"], h["actor_type"]) for h in history if h["to_value"] == "cancelled"]
+        assert changes == [("confirmed", "admin")]
+        assert await db_session.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order_id)) is None
+        movements = select(Transaction.type, Transaction.gold_amount).where(Transaction.order_id == order_id)
+        assert (await db_session.execute(movements)).all() == [(TransactionType.PAYMENT, 50000)]
+        refund = await admin_client.post("/transactions", json={**transfer, "type": "refund"})
+        assert refund.status_code == 200, refund.text
+        result = (await customer_client.get(path)).json()
+        assert result["status"] == "cancelled" and result["gold_paid"] == 0
+        assert (await db_session.execute(movements.order_by(Transaction.created_at))).all() == [
+            (TransactionType.PAYMENT, 50000), (TransactionType.REFUND, 50000)
+        ]
 
     async def test_cancel_pending_order_succeeds(
         self, db_session, customer_user, test_service, customer_client

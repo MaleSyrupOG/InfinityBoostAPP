@@ -254,6 +254,42 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 
 test.describe('Order Progress Tracker (Story 2.6)', () => {
 
+  for (const view of ['panel', 'detail']) {
+    test(`admin can cancel a paid order from the ${view} without issuing a refund`, async ({ page }) => {
+      await setupAdminAuth(page);
+      const { order, history } = await mockAdminApis(page, { status: 'confirmed', current_step: null });
+      history.splice(2);
+      const changes: string[] = [];
+      await page.route(`**/orders/${ORDER_ID}**`, async route => {
+        const request = route.request();
+        if (request.method() === 'GET') return route.fallback();
+        const path = new URL(request.url()).pathname;
+        changes.push(request.method() + ' ' + path.slice(path.indexOf('/orders/')));
+        if (request.method() !== 'PATCH' || request.postDataJSON().status !== 'cancelled') {
+          return route.fulfill({ status: 403, json: { detail: 'Customer only' } });
+        }
+        order.status = 'cancelled';
+        await route.fulfill({ json: order });
+      });
+      if (view === 'panel') {
+        await page.goto('/admin/orders');
+        await page.getByText('WOW-0060', { exact: true }).first().click();
+        await page.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+      } else {
+        await page.goto('/admin/orders/' + ORDER_ID);
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      }
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toContainText('Cancelling does not refund in-game gold.');
+      await dialog.getByRole('textbox').fill('CANCEL');
+      await dialog.getByRole('button', { name: 'Cancel Order', exact: true }).click();
+      await expect.poll(() => changes.length).toBe(1);
+      expect(changes).toEqual(['PATCH /orders/' + ORDER_ID]);
+      await expect(dialog).toBeHidden();
+      await expect(page.locator('span').filter({ hasText: /^Cancelled$/ }).first()).toBeVisible();
+    });
+  }
+
   test('admin panel shows the current stage separately and refreshes on a step event', async ({ page }) => {
     await setupAdminAuth(page);
     const { order } = await mockAdminApis(page, {

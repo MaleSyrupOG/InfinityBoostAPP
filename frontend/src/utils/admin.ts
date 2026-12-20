@@ -21,6 +21,14 @@ export function formatGold(amount: number): string {
   return amount.toLocaleString()
 }
 
+export function cancellationMessage(order: { order_number: string; gold_paid: number } | null): string {
+  if (!order) return ''
+  const prompt = `Cancel order ${order.order_number}? This action cannot be undone.`
+  return order.gold_paid > 0
+    ? `${prompt} Gold paid: ${formatGold(order.gold_paid)}g. Cancelling does not refund in-game gold.`
+    : prompt
+}
+
 export const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
   confirmed: { label: 'Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },

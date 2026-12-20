@@ -7,7 +7,7 @@ import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { cancellationMessage, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
 import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
@@ -728,7 +728,7 @@ export default function OrderDetail() {
         }}
         onCancel={() => setCancelTarget(null)}
         title="Cancel Order"
-        message={`Are you sure you want to cancel order ${cancelTarget?.order_number ?? ''}? This action cannot be undone.`}
+        message={cancellationMessage(cancelTarget)}
         confirmLabel="Cancel Order"
         variant="danger"
         requireConfirmText="CANCEL"

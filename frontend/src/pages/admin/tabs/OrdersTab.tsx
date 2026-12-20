@@ -7,7 +7,7 @@ import CurrentStage from '../../../components/admin/CurrentStage'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { cancellationMessage, formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
@@ -820,7 +820,7 @@ export default function OrdersTab() {
         }}
         onCancel={() => setCancelTarget(null)}
         title="Cancel Order"
-        message={`Are you sure you want to cancel order ${cancelTarget?.order_number ?? ''}? This action cannot be undone.`}
+        message={cancellationMessage(cancelTarget)}
         confirmLabel="Cancel Order"
         variant="danger"
         requireConfirmText="CANCEL"
