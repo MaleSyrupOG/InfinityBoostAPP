@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 

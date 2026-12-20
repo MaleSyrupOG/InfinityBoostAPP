@@ -1,5 +1,8 @@
 # Infinity Boost
 
+**Entorno local aislado** · [Guía de arranque y pruebas](local/README.md).
+En el equipo Windows ya preparado, abre `Iniciar-local.cmd` para iniciar la copia de desarrollo.
+
 A complete Point of Sale system for World of Warcraft boosting services with Discord bot integration and a modern web application. All payments are tracked in WoW gold only (in-game currency).
 
 **Live:** [infinityboost.me](https://infinityboost.me)

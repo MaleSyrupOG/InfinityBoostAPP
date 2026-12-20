@@ -50,6 +50,7 @@ export function useOrderDetailMutations({
   const queryClient = useQueryClient()
 
   function invalidateAll() {
+    queryClient.invalidateQueries({ queryKey: ['order', orderId] })
     queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
     queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
     queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })

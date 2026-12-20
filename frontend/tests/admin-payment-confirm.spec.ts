@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -30,6 +34,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -39,6 +46,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -115,13 +123,18 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
       body: JSON.stringify({
         total_orders: 1, pending_orders: 1, confirmed_orders: 0,
         in_progress_orders: 0, completed_orders: 0, cancelled_orders: 0,
-        total_gold: 50000, total_users: 2, total_boosters: 1,
+        total_gold_earned: 50000, orders_today: 1, total_users: 2, total_boosters: 1,
       }),
     });
   });
 
   // Mock orders list
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -154,9 +167,10 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
     await page.waitForLoadState('networkidle');
 
     // Verify payment submission panel is visible
-    await expect(page.getByText('Customer Payment Submission')).toBeVisible();
-    await expect(page.getByText('PAY-ABC123')).toBeVisible();
-    await expect(page.getByText('50,000g')).toBeVisible();
+    const panel = page.locator('.card').filter({ hasText: 'Customer Payment Submission' });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText('PAY-ABC123')).toBeVisible();
+    await expect(panel.getByText('50,000g')).toBeVisible();
 
     // Verify confirm/reject buttons are present
     await expect(page.getByRole('button', { name: /confirm payment/i })).toBeVisible();
@@ -278,7 +292,7 @@ test.describe('Admin Payment Confirm/Reject (Story 2.5)', () => {
 
     // Should show payment instructions again (resubmission flow)
     await expect(page.getByText('How to Pay:')).toBeVisible();
-    await expect(page.getByRole('button', { name: /mark payment submitted/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).toBeVisible();
 
     expect(errors).toEqual([]);
   });

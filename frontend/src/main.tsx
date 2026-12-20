@@ -10,6 +10,8 @@ import { AuthProvider } from './context/AuthContext'
 import { GameProvider } from './context/GameContext'
 import './index.css'
 
+const localDemo = import.meta.env.VITE_LOCAL_DEMO === 'true'
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -26,6 +28,14 @@ const queryClient = new QueryClient({
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
+    {localDemo && (
+      <div className="local-banner relative z-50 flex h-10 items-center justify-center gap-2 bg-amber-300 text-black text-xs sm:text-sm font-semibold">
+        <span>Local · Discord simulado</span>
+        <a className="rounded bg-black/85 px-3 py-1 text-white hover:bg-black" href="/api/local/profiles">
+          Cambiar perfil
+        </a>
+      </div>
+    )}
     <ReactLenis root>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
@@ -50,7 +60,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 )
 
 // Register service worker for PWA
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+if ('serviceWorker' in navigator && import.meta.env.PROD && !localDemo) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })

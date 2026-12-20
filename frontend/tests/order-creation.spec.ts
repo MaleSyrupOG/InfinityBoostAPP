@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -82,6 +86,7 @@ const MOCK_USER = {
   discord_username: 'TestUser',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -185,7 +190,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await mockApis(page);
 
     // Mock order creation endpoint
-    await page.route('**/orders', async (route) => {
+    await page.route('**/orders/', async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
           status: 200,
@@ -302,7 +307,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     await mockApis(page);
 
     // Mock order creation with a delayed response
-    await page.route('**/orders', async (route) => {
+    await page.route('**/orders/', async (route) => {
       if (route.request().method() === 'POST') {
         // Delay response to observe loading state
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -396,7 +401,7 @@ test.describe('Payment verification code display (Story 2.3)', () => {
     await setupAuth(page);
     await mockApis(page);
 
-    await page.route('**/orders', async (route) => {
+    await page.route('**/orders/', async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
           status: 200,
@@ -533,7 +538,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     created_at: '2026-03-01T00:00:00',
     updated_at: '2026-03-01T00:00:00',
     completed_at: null,
-    payment_submitted_at: null,
+    payment_submitted_at: null as string | null,
     roll_ends_at: null,
     roll_count: 0,
     assembly_status: null,
@@ -584,12 +589,12 @@ test.describe('Payment submission (Story 2.4)', () => {
 
     // Verify payment instructions are displayed
     await expect(page.getByText('How to Pay:')).toBeVisible();
-    await expect(page.getByText(/verification code/i)).toBeVisible();
-    await expect(page.getByText('PAY-ABC123')).toBeVisible();
-    await expect(page.getByText('80,000g')).toBeVisible();
+    await expect(page.getByText('Verification Code', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Payment verification code').getByText('PAY-ABC123')).toBeVisible();
+    await expect(page.getByText('80,000g', { exact: true }).first()).toBeVisible();
 
     // Verify the submit button is present
-    await expect(page.getByRole('button', { name: /mark payment submitted/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).toBeVisible();
   });
 
   test('mark payment submitted button updates UI', async ({ page }) => {
@@ -617,7 +622,7 @@ test.describe('Payment submission (Story 2.4)', () => {
     await expect(page.getByText('WOW-0100')).toBeVisible();
 
     // Click mark payment submitted
-    await page.getByRole('button', { name: /mark payment submitted/i }).click();
+    await page.getByRole('button', { name: /mark payment as submitted/i }).click();
 
     // Confirmation dialog should appear
     await expect(page.getByText(/are you sure/i)).toBeVisible();
@@ -627,7 +632,7 @@ test.describe('Payment submission (Story 2.4)', () => {
 
     // After confirmation, should show submitted state
     await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+    await expect(page.locator('p').filter({ hasText: /awaiting admin confirmation/i })).toBeVisible();
   });
 
   test('already submitted order shows submitted state', async ({ page }) => {
@@ -647,9 +652,9 @@ test.describe('Payment submission (Story 2.4)', () => {
 
     // Should show submitted state, not the submit button
     await expect(page.getByText(/payment submitted/i)).toBeVisible();
-    await expect(page.getByText(/awaiting admin confirmation/i)).toBeVisible();
+    await expect(page.locator('p').filter({ hasText: /awaiting admin confirmation/i })).toBeVisible();
 
     // Mark Payment Submitted button should NOT be visible
-    await expect(page.getByRole('button', { name: /mark payment submitted/i })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: /mark payment as submitted/i })).not.toBeVisible();
   });
 });

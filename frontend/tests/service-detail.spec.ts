@@ -48,6 +48,7 @@ const MOCK_SERVICE = {
 /** Intercept the service detail API and return mock data. */
 async function mockServiceApi(page: Page, serviceData = MOCK_SERVICE) {
   await page.route('**/services/**', async (route) => {
+    if (!['fetch', 'xhr'].includes(route.request().resourceType())) return route.fallback();
     const url = route.request().url();
     if (url.includes('/services/categories')) {
       await route.fallback();
@@ -74,14 +75,14 @@ test.describe('Service detail page (Story 1.2)', () => {
     await page.goto('/service/00000000-0000-0000-0000-000000000001');
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: /service not found/i })).toBeVisible();
-    const backLink = page.getByRole('link', { name: /view all services/i });
+    const backLink = page.getByRole('link', { name: /browse all services/i });
     await expect(backLink).toBeVisible();
   });
 
   test('back link preserves URL params in href', async ({ page }) => {
     await page.goto('/service/00000000-0000-0000-0000-000000000001?game=test-game&category=RAID');
     await page.waitForLoadState('networkidle');
-    const backLink = page.getByRole('link', { name: /view all services/i });
+    const backLink = page.getByRole('link', { name: /browse all services/i });
     await expect(backLink).toBeVisible();
     const href = await backLink.getAttribute('href');
     expect(href).toContain('game=test-game');
@@ -127,7 +128,7 @@ test.describe('Service detail page (Story 1.2)', () => {
     // Verify core service details render
     await expect(page.getByRole('heading', { name: 'Mythic+10 Carry' })).toBeVisible();
     await expect(page.getByText('Fast M+10 carry service')).toBeVisible();
-    await expect(page.getByText('Mythic+')).toBeVisible();
+    await expect(page.getByText('Mythic+', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('~2h')).toBeVisible();
 
     // Verify breadcrumb back link
@@ -142,11 +143,12 @@ test.describe('Service detail page (Story 1.2)', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([
-          { name: 'MYTHIC_PLUS', slug: 'mythic-plus', icon: 'sword', service_count: 1 },
+          { name: 'MYTHIC_PLUS', slug: MOCK_SERVICE.category, icon: 'sword', service_count: 1 },
         ]),
       });
     });
     await page.route('**/services?**', async (route) => {
+      if (!['fetch', 'xhr'].includes(route.request().resourceType())) return route.fallback();
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

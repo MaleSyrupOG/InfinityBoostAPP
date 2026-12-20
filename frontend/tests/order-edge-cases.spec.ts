@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 function isNetworkError(text: string): boolean {
   const networkPatterns = [
     'Failed to fetch', 'NetworkError', 'ERR_CONNECTION_REFUSED',
@@ -12,9 +16,10 @@ function isNetworkError(text: string): boolean {
   return networkPatterns.some((p) => lower.includes(p.toLowerCase()));
 }
 
-function collectErrors(page: Page) {
+function collectErrors(page: Page, expectConflict = false) {
   const errors: string[] = [];
   page.on('console', (msg: ConsoleMessage) => {
+    if (expectConflict && msg.text().includes('status of 409 (Conflict)')) return;
     if (msg.type() === 'error' && !isNetworkError(msg.text())) {
       errors.push(msg.text());
     }
@@ -28,6 +33,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -167,7 +175,12 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -213,7 +226,7 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
 
   test('override status with stale version shows conflict toast and refreshes', async ({ page }) => {
-    const errors = collectErrors(page);
+    const errors = collectErrors(page, true);
     await setupAdminAuth(page);
     const order = await mockAdminApis(page, { status: 'in_progress', version: 5 });
 
@@ -254,24 +267,20 @@ test.describe('Optimistic Concurrency — 409 Conflict Handling', () => {
     await statusSelect.selectOption('completed');
     await page.locator('#override-reason').fill('Completing manually');
 
-    // Submit the override (triggers the 409)
-    await page.getByRole('button', { name: /confirm override/i }).click();
-
-    // Verify conflict toast appears
-    await expect(page.getByText(/conflict/i)).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText(/modified by another admin/i)).toBeVisible({ timeout: 5000 });
-
-    // Verify data refresh was triggered (invalidateAll causes a re-fetch)
-    const refetchPromise = page.waitForRequest((req) =>
-      req.url().includes('/orders') && req.method() === 'GET',
+    await page.locator('form').getByRole('button', { name: /override status/i }).click();
+    const refetchPromise = page.waitForRequest(req =>
+      req.url().endsWith('/orders/' + ORDER_ID) && req.method() === 'GET'
     );
+    await page.getByRole('button', { name: /confirm override/i }).click();
+    await expect(page.getByText(/conflict/i)).toBeVisible();
+    await expect(page.getByText(/modified by another admin/i)).toBeVisible();
     await refetchPromise;
 
     expect(errors).toEqual([]);
   });
 
   test('reassign with stale version shows conflict toast', async ({ page }) => {
-    const errors = collectErrors(page);
+    const errors = collectErrors(page, true);
     await setupAdminAuth(page);
     const order = await mockAdminApis(page, { status: 'confirmed', booster_id: BOOSTER_ID, version: 2 });
 

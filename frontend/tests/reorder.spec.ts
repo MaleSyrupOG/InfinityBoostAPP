@@ -33,6 +33,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -114,7 +115,7 @@ async function setupDashboardMocks(page: Page, orders: Record<string, unknown>[]
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,

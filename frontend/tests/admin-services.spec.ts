@@ -1,5 +1,9 @@
 import { test, expect, type Page, type ConsoleMessage, type Route } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -29,6 +33,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -170,7 +177,7 @@ async function mockAdminApis(page: Page, services = ALL_SERVICES) {
   };
 
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 
@@ -287,7 +294,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
 
     // Mock the service endpoint to return an inactive service
     await page.route((url) => {
-      return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+      return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
     }, async (route) => {
       const url = route.request().url();
 
@@ -313,7 +320,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
 
     // Should show unavailable message
     await expect(page.getByText(/Service Unavailable/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/currently unavailable/i)).toBeVisible();
+    await expect(page.getByText(/no longer available/i)).toBeVisible();
 
     // Should NOT show order button
     await expect(page.getByRole('button', { name: /order/i })).not.toBeVisible();
@@ -325,7 +332,7 @@ test.describe('Disabled service at direct URL (Story 1.5 AC#4)', () => {
     const errors = collectErrors(page);
 
     await page.route((url) => {
-      return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+      return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
     }, async (route) => {
       const url = route.request().url();
 

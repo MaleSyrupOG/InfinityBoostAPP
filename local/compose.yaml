@@ -1,0 +1,189 @@
+name: infinityboost-local
+x-api: &api
+  image: ib-local-backend:dev
+  pull_policy: never
+  networks: [private]
+
+x-settings: &settings
+  BOT_API_KEY: ${IB_LOCAL_BOT:?Use local/manage.py}
+  SECRET_KEY: ${IB_LOCAL_JWT:?Use local/manage.py}
+  REDIS_URL: redis://:${IB_LOCAL_CACHE:?Use local/manage.py}@redis:6379/0
+  BOT_WEBHOOK_URL: http://bot:8080
+  FRONTEND_URL: http://127.0.0.1:13000
+  PYTHONDONTWRITEBYTECODE: "1"
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: ib_local
+      POSTGRES_USER: ib_owner
+      POSTGRES_PASSWORD: ${IB_LOCAL_OWNER:?Use local/manage.py}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ib_owner", "-d", "ib_local"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+    networks: [private]
+
+  redis:
+    image: redis:7.4-alpine
+    environment:
+      REDISCLI_AUTH: ${IB_LOCAL_CACHE:?Use local/manage.py}
+    command: ["redis-server", "--requirepass", "${IB_LOCAL_CACHE:?Use local/manage.py}"]
+    tmpfs: [/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 3s
+      retries: 25
+    networks: [private]
+
+  migrate:
+    <<: *api
+    environment:
+      <<: *settings
+      DATABASE_URL: postgresql+asyncpg://ib_owner:${IB_LOCAL_OWNER}@db:5432/ib_local
+      RUNTIME_PASSWORD: ${IB_LOCAL_APP:?Use local/manage.py}
+    volumes:
+      - ../backend/alembic:/app/alembic:ro
+      - ../backend/alembic.ini:/app/alembic.ini:ro
+      - ./seed.py:/app/seed.py:ro
+    command: ["sh", "-ec", "python -P -m alembic upgrade head && python seed.py"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  backend:
+    <<: *api
+    build: ../backend
+    environment:
+      <<: *settings
+      DATABASE_URL: postgresql+asyncpg://ib_app:${IB_LOCAL_APP}@db:5432/ib_local
+    volumes:
+      - ./demo.py:/app/demo.py:ro
+      - ./smoke.py:/app/smoke.py:ro
+      - uploads:/app/uploads
+    command: ["uvicorn", "demo:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 8s
+      timeout: 5s
+      retries: 20
+
+  bot:
+    build: ../bot
+    image: ib-local-bot:dev
+    environment:
+      API_URL: http://backend:8000
+      BOT_API_KEY: ${IB_LOCAL_BOT}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./offline_bot.py:/app/offline_bot.py:ro
+    command: ["python", "-u", "offline_bot.py"]
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health',timeout=3)"]
+      interval: 10s
+      retries: 12
+    networks: [private]
+
+  companion:
+    <<: *api
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../companion/companion_app.py:/app/companion_app.py:ro
+      - ./companion.py:/app/companion.py:ro
+    tmpfs: [/tmp]
+    command: ["python", "-u", "companion.py"]
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time; assert time.time()-float(open('/tmp/last-sync').read()) < 50"]
+      interval: 8s
+      retries: 5
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_LOCAL_DEMO: "true"
+        VITE_API_URL: /api
+        VITE_WS_URL: ws://127.0.0.1:13000
+    image: ib-local-frontend:dev
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1))"]
+      interval: 8s
+      retries: 18
+    networks: [private]
+
+  prometheus:
+    image: prom/prometheus:v3.4.1
+    environment:
+      IB_TOKEN: ${IB_LOCAL_BOT}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$IB_TOKEN" >/tmp/ib_key
+        sed 's@/etc/prometheus/bot_api_key@/tmp/ib_key@' /etc/prometheus/base.yml >/tmp/prometheus.yml
+        cp /etc/prometheus/alert.rules.yml /tmp/alert.rules.yml
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/base.yml:ro
+      - ../monitoring/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+      - metrics:/prometheus
+    networks: [private]
+
+  grafana:
+    image: grafana/grafana:12.4.3
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${IB_LOCAL_GRAFANA:?Use local/manage.py}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/infinity-boost-overview.json
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_SERVER_ROOT_URL: http://127.0.0.1:13001/
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - dashboards:/var/lib/grafana
+    networks: [private]
+
+  gateway:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:13000:13000"
+      - "127.0.0.1:13001:13001"
+      - "127.0.0.1:19090:19090"
+    networks: [private, loopback]
+    volumes:
+      - ./gateway.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./profiles.html:/usr/share/nginx/html/local/index.html:ro
+    depends_on:
+      backend: {condition: service_healthy}
+      frontend: {condition: service_healthy}
+      bot: {condition: service_healthy}
+      grafana: {condition: service_started}
+      prometheus: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:13000/api/health"]
+      interval: 6s
+      retries: 15
+
+networks:
+  private: {internal: true}
+  loopback: {}
+
+volumes:
+  postgres: {}
+  uploads: {}
+  metrics: {}
+  dashboards: {}

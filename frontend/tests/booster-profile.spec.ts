@@ -93,11 +93,11 @@ const MOCK_EMPTY_REVIEWS = {
 
 async function mockBoosterApi(
   page: Page,
-  boosterData = MOCK_BOOSTER,
+  boosterData: typeof MOCK_BOOSTER | typeof MOCK_NEW_BOOSTER = MOCK_BOOSTER,
   reviewsData: typeof MOCK_REVIEWS | typeof MOCK_EMPTY_REVIEWS = MOCK_REVIEWS,
 ) {
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     async (route: Route) => {
       const url = route.request().url();
 

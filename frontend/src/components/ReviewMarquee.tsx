@@ -39,7 +39,7 @@ export default function ReviewMarquee() {
     refetchInterval: 60_000,
   })
 
-  const converted = liveReviews ? toMarqueeReviews(liveReviews) : []
+  const converted = Array.isArray(liveReviews) ? toMarqueeReviews(liveReviews) : []
   const reviews: MarqueeReview[] = converted.length >= MIN_LIVE_REVIEWS ? converted : FALLBACK_REVIEWS
 
   // Duplicate 4x for seamless loop

@@ -1,0 +1,52 @@
+name: infinityboost-checks
+
+# Disposable data only. Do not mount these containers on the application network.
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: ib_test
+      POSTGRES_PASSWORD: local_checks_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ib_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:7.4-alpine
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  test:
+    build: ../backend
+    image: ib-local-checks:dev
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:local_checks_only@db:5432/ib_test
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:local_checks_only@db:5432/ib_test
+      TEST_REDIS_URL: redis://redis:6379/2
+      REDIS_URL: redis://redis:6379/2
+      SECRET_KEY: ephemeral-internal-test-key-for-this-container-only
+      BOT_API_KEY: ephemeral-internal-bot-testing-only
+      BOT_WEBHOOK_URL: ""
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../backend/tests:/app/tests:ro
+      - ../backend/app:/app/app:ro
+      - ../backend/alembic:/app/alembic:ro
+      - ../backend/alembic.ini:/app/alembic.ini:ro
+    command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
+
+networks:
+  default:
+    internal: true

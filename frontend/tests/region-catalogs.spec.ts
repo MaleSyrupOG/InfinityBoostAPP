@@ -26,6 +26,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -153,7 +156,7 @@ async function mockApis(page: Page) {
   }
 
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     handler,
   )
 }
@@ -277,7 +280,7 @@ test('admin service cards show multi-region prices', async ({ page }) => {
   }
 
   await page.route(
-    (url) => url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/'),
+    (url) => url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/'),
     handler,
   )
 

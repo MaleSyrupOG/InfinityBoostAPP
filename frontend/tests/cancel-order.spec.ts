@@ -6,6 +6,7 @@ const MOCK_USER = {
   discord_username: 'TestUser',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -160,6 +161,6 @@ test.describe('Cancel order (Story 2.8)', () => {
     await page.getByRole('button', { name: /yes, cancel order/i }).click();
 
     // Should show cancelled status
-    await expect(page.getByText(/cancelled/i)).toBeVisible();
+    await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
   });
 });

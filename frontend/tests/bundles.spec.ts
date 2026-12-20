@@ -1,5 +1,9 @@
 import { test, expect, type Page, type ConsoleMessage, type Route } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -29,6 +33,9 @@ const MOCK_ADMIN_USER = {
   discord_id: '999999999',
   discord_username: 'TestAdmin',
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
   avatar_url: null,
   created_at: '2026-01-01T00:00:00',
@@ -249,7 +256,7 @@ async function mockBundleApis(page: Page, bundles = ALL_BUNDLES) {
   };
 
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 

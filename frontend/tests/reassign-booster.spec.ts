@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 function isNetworkError(text: string): boolean {
   const networkPatterns = [
     'Failed to fetch', 'NetworkError', 'ERR_CONNECTION_REFUSED',
@@ -28,6 +32,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -169,7 +176,12 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,

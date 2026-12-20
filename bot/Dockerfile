@@ -7,7 +7,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # Create non-root user
-RUN useradd -m -u 1000 appuser
+RUN useradd -m -u 1000 appuser && install -d -o appuser -g appuser /app/uploads
 
 # Copy application code
 COPY --chown=appuser:appuser . .

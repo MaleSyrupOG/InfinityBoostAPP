@@ -88,7 +88,8 @@ test.describe('Service Worker', () => {
 
     const mainContent = await page.evaluate(() => {
       const scripts = Array.from(document.querySelectorAll('script[type="module"]'))
-      return scripts.map(s => s.getAttribute('src'))
+      // Vite may add a cache-busting query string after a hot update.
+      return scripts.map(s => s.getAttribute('src')?.split('?')[0])
     })
     expect(mainContent).toContain('/src/main.tsx')
   })

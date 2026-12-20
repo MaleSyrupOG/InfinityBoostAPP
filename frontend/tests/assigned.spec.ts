@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -42,6 +43,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -113,7 +115,7 @@ async function setupAssignedMocks(
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,

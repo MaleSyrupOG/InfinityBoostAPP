@@ -1,0 +1,54 @@
+import { expect, test } from '@playwright/test';
+
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.route('**/*', route =>
+    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
+  );
+});
+
+for (const role of ['admin', 'customer', 'booster', 'advertiser']) {
+  test(`Open the local ${role} profile`, async ({ page }) => {
+    await page.goto('/local/');
+    const me = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
+    await page.locator(`[data-role="${role}"]`).click();
+    expect((await (await me).json()).roles).toContain(role);
+    await expect(page).not.toHaveURL(/\/local\//);
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('link', { name: 'Cambiar perfil' }).click({ timeout: 3000 });
+    await expect(page.getByRole('heading', { name: 'Elige tu perfil de prueba' })).toBeVisible();
+    const nextRole = role === 'admin' ? 'customer' : 'admin';
+    const switched = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
+    await page.locator(`[data-role="${nextRole}"]`).click();
+    expect((await (await switched).json()).role).toBe(nextRole);
+  });
+}
+
+test('Customer receives the same payment code as the order API', async ({ page }) => {
+  await page.goto('/local/');
+  await page.locator('[data-role="customer"]').click();
+  await page.getByText('Browse Services', { exact: true }).first().click();
+  await page.getByText('Mythic+ 10 · Local', { exact: true }).first().click();
+  await page.getByRole('button', { name: /order now/i }).first().click();
+  await page.getByLabel(/character name/i).fill('Localtest');
+  await page.getByLabel(/realm/i).fill('Silvermoon');
+  await page.getByLabel(/class/i).selectOption('paladin');
+  const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/orders/'));
+  await page.getByRole('button', { name: /^order for/i }).click();
+  const response = await created;
+  expect(response.ok()).toBeTruthy();
+  const order = await response.json();
+  try {
+    expect(order.total_gold).toBe(50000);
+    expect(order.verification_code).toMatch(/^PAY-[A-Z0-9]{8}$/);
+    await expect(page.getByText('Order Created!', { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Payment verification code").getByText(order.verification_code, { exact: true })).toBeVisible();
+  } finally {
+    const cancelled = await page.evaluate(async id => {
+      const result = await fetch('/api/orders/' + id + '/cancel', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('token') },
+      });
+      return result.ok;
+    }, order.id);
+    expect(cancelled).toBe(true);
+  }
+});

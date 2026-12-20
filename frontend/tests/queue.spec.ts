@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -91,7 +92,7 @@ async function setupBoosterMocks(page: Page, queueOrders: unknown[] = []) {
   });
 
   // Mock booster order stats
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,
@@ -114,6 +115,7 @@ test.describe('QueuePage', () => {
         id: '00000000-0000-0000-0000-000000000091',
         order_number: 'WOW-0091',
         service_name: 'Raid Carry',
+        total_gold: 200000,
         payout_gold: 130000,
         region: 'us',
       }),
@@ -128,7 +130,7 @@ test.describe('QueuePage', () => {
     await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
     await expect(page.getByText('100,000g')).toBeVisible(); // total_gold
     await expect(page.getByText('65,000g')).toBeVisible();  // payout_gold
-    await expect(page.getByText('EU')).toBeVisible();
+    await expect(page.getByText(/^eu$/i)).toBeVisible();
 
     // Check second order card
     await expect(page.getByText('Raid Carry')).toBeVisible();
@@ -144,7 +146,7 @@ test.describe('QueuePage', () => {
     await page.goto('/booster/queue');
     await page.waitForSelector('text=Available Orders');
 
-    await expect(page.getByText('No Orders Available')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No Orders Available' })).toBeVisible();
     await expect(page.getByText('No orders available right now')).toBeVisible();
 
     expect(errors).toEqual([]);
@@ -200,9 +202,9 @@ test.describe('QueuePage', () => {
     await page.getByText('Mythic+ 10 Carry').click();
 
     // Detail panel should show order info
-    await expect(page.getByText('WOW-0090')).toBeVisible();
-    await expect(page.getByText('Your Payout:')).toBeVisible();
-    await expect(page.getByText('CONFIRMED')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'WOW-0090' })).toBeVisible();
+    await expect(page.getByText('Your Payout:', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('CONFIRMED', { exact: true }).first()).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -239,7 +241,7 @@ test.describe('QueuePage', () => {
       });
     });
 
-    await page.route('**/orders?*', async (route) => {
+    await page.route('**/orders/?*', async (route) => {
       if (!isApiRequest(route)) return route.fallback();
       await route.fulfill({
         status: 200,

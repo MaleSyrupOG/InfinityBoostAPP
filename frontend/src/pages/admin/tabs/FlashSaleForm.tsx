@@ -128,33 +128,33 @@ export default function FlashSaleForm({
         className="space-y-4"
       >
         <div>
-          <label className="block text-sm mb-1">Sale Name</label>
-          <input type="text" name="name" className="input" defaultValue={editingFlashSale?.name} placeholder="e.g., Weekend M+ Sale" required />
+          <label htmlFor="sale-name" className="block text-sm mb-1">Sale Name</label>
+          <input type="text" id="sale-name" name="name" className="input" defaultValue={editingFlashSale?.name} placeholder="e.g., Weekend M+ Sale" required />
         </div>
         <div>
-          <label className="block text-sm mb-1">Description (optional)</label>
-          <textarea name="description" className="input" rows={2} defaultValue={editingFlashSale?.description || ''} placeholder="Short description shown on the banner" />
+          <label htmlFor="sale-description" className="block text-sm mb-1">Description (optional)</label>
+          <textarea id="sale-description" name="description" className="input" rows={2} defaultValue={editingFlashSale?.description || ''} placeholder="Short description shown on the banner" />
         </div>
         <div>
-          <label className="block text-sm mb-1">Banner Image URL (optional)</label>
-          <input type="text" name="banner_image_url" className="input" defaultValue={editingFlashSale?.banner_image_url || ''} placeholder="https://example.com/banner.jpg" />
+          <label htmlFor="sale-banner_image_url" className="block text-sm mb-1">Banner Image URL (optional)</label>
+          <input type="text" id="sale-banner_image_url" name="banner_image_url" className="input" defaultValue={editingFlashSale?.banner_image_url || ''} placeholder="https://example.com/banner.jpg" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm mb-1">Discount Type</label>
-            <select name="discount_type" className="select" defaultValue={editingFlashSale?.discount_type || 'percentage'} required>
+            <label htmlFor="sale-discount_type" className="block text-sm mb-1">Discount Type</label>
+            <select id="sale-discount_type" name="discount_type" className="select" defaultValue={editingFlashSale?.discount_type || 'percentage'} required>
               <option value="percentage">Percentage (%)</option>
               <option value="flat">Flat (gold)</option>
             </select>
           </div>
           <div>
-            <label className="block text-sm mb-1">Discount Value</label>
-            <input type="number" name="discount_value" className="input" defaultValue={editingFlashSale?.discount_value} placeholder="e.g., 15" required />
+            <label htmlFor="sale-discount_value" className="block text-sm mb-1">Discount Value</label>
+            <input type="number" id="sale-discount_value" name="discount_value" className="input" defaultValue={editingFlashSale?.discount_value} placeholder="e.g., 15" required />
           </div>
         </div>
         <div>
-          <label className="block text-sm mb-1">Applies To</label>
-          <select name="applies_to" className="select" defaultValue={editingFlashSale?.applies_to || 'all'} required
+          <label htmlFor="sale-applies_to" className="block text-sm mb-1">Applies To</label>
+          <select id="sale-applies_to" name="applies_to" className="select" defaultValue={editingFlashSale?.applies_to || 'all'} required
             onChange={(e) => {
               const form = e.target.form
               if (!form) return
@@ -170,8 +170,8 @@ export default function FlashSaleForm({
           </select>
         </div>
         <div data-field="category-field" style={{ display: (editingFlashSale?.applies_to === 'category') ? '' : 'none' }}>
-          <label className="block text-sm mb-1">Category</label>
-          <select name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
+          <label htmlFor="sale-category" className="block text-sm mb-1">Category</label>
+          <select id="sale-category" name="category" className="select" defaultValue={editingFlashSale?.category || ''}>
             <option value="">Select category...</option>
             {DEFAULT_CATEGORIES.map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -202,20 +202,20 @@ export default function FlashSaleForm({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm mb-1">Start Time</label>
+            <label htmlFor="sale-starts_at" className="block text-sm mb-1">Start Time</label>
             <input
               type="datetime-local"
-              name="starts_at"
+              id="sale-starts_at" name="starts_at"
               className="input"
               defaultValue={editingFlashSale ? editingFlashSale.starts_at.slice(0, 16) : ''}
               required
             />
           </div>
           <div>
-            <label className="block text-sm mb-1">End Time</label>
+            <label htmlFor="sale-ends_at" className="block text-sm mb-1">End Time</label>
             <input
               type="datetime-local"
-              name="ends_at"
+              id="sale-ends_at" name="ends_at"
               className="input"
               defaultValue={editingFlashSale ? editingFlashSale.ends_at.slice(0, 16) : ''}
               required
@@ -224,12 +224,12 @@ export default function FlashSaleForm({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm mb-1">Max Uses (0 = unlimited)</label>
-            <input type="number" name="max_uses" className="input" defaultValue={0} min={0} />
+            <label htmlFor="sale-max_uses" className="block text-sm mb-1">Max Uses (0 = unlimited)</label>
+            <input type="number" id="sale-max_uses" name="max_uses" className="input" defaultValue={0} min={0} />
           </div>
           <div>
-            <label className="block text-sm mb-1">Show on Homepage</label>
-            <select name="show_on_homepage" className="select" defaultValue="true"
+            <label htmlFor="sale-show_on_homepage" className="block text-sm mb-1">Show on Homepage</label>
+            <select id="sale-show_on_homepage" name="show_on_homepage" className="select" defaultValue="true"
               onChange={(e) => {
                 const form = e.target.form
                 if (!form) return
@@ -243,13 +243,13 @@ export default function FlashSaleForm({
           </div>
         </div>
         <div data-field="priority-field">
-          <label className="block text-sm mb-1">Homepage Priority (higher = shown first)</label>
-          <input type="number" name="homepage_priority" className="input" defaultValue={0} />
+          <label htmlFor="sale-homepage_priority" className="block text-sm mb-1">Homepage Priority (higher = shown first)</label>
+          <input type="number" id="sale-homepage_priority" name="homepage_priority" className="input" defaultValue={0} />
         </div>
         {editingFlashSale && (
           <div>
-            <label className="block text-sm mb-1">Status</label>
-            <select name="is_active" className="select" defaultValue={editingFlashSale.is_active ? 'true' : 'false'}>
+            <label htmlFor="sale-is_active" className="block text-sm mb-1">Status</label>
+            <select id="sale-is_active" name="is_active" className="select" defaultValue={editingFlashSale.is_active ? 'true' : 'false'}>
               <option value="true">Active</option>
               <option value="false">Inactive</option>
             </select>

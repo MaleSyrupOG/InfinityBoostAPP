@@ -199,7 +199,7 @@ function AdminStatsBar() {
         <motion.div variants={itemVariants}>
           <StatCard
             label="Platform Earnings"
-            value={`${formatGold(stats.total_gold_earned)}g`}
+            value={Number.isFinite(stats.total_gold_earned) ? `${formatGold(stats.total_gold_earned)}g` : '—'}
             icon={Coins}
             color="text-green-400"
             helpText="Platform's net earnings (all-time) after booster and advertiser payouts."

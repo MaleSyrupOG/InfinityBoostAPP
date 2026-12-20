@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infinity Boost · Perfiles locales</title>
+<script>
+if (location.protocol === 'file:') location.replace('http://127.0.0.1:13000/api/local/profiles')
+if (location.protocol === 'http:' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistration('/').then(reg => reg?.unregister())
+}
+</script>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f6f5fc;background:#0b0b16;font:16px/1.55 system-ui;min-height:100vh;display:grid;place-items:center}
+main{width:min(94%,760px);padding:30px 18px}small{color:#f3be5b;font-weight:700;letter-spacing:2px}
+h1{font-size:clamp(28px,5vw,46px);margin:14px 0 0;letter-spacing:-.04em}p{color:#b4b5c9;margin:6px 0 26px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+button{color:inherit;font:inherit;background:#19192b;border:1px solid #33334d;border-radius:14px;padding:24px;text-align:left;cursor:pointer}
+button:hover,button:focus-visible{border-color:#e4b15d;background:#232136}b{display:block;color:#ffcf77;font-size:21px;margin-bottom:6px}
+footer{margin-top:24px;display:flex;gap:25px;flex-wrap:wrap}a{color:#c3b9ff}#error{color:#fc9895}
+</style>
+<main>
+<small>INFINITY BOOST &nbsp; / &nbsp; LOCAL</small>
+<h1>Elige tu perfil de prueba</h1>
+<p>Los pedidos y el oro son ficticios. El bot registra los avisos sin enviarlos a Discord.</p>
+<section>
+<button data-role="customer"><b>Cliente</b>Crear y consultar pedidos</button>
+<button data-role="booster"><b>Booster</b>Ver encargos y cobros</button>
+<button data-role="advertiser"><b>Anunciante</b>Consultar comisiones</button>
+<button data-role="admin"><b>Administrador</b>Gestionar pedidos y pagos</button>
+</section>
+<p id="error" role="alert"></p>
+<footer><a href="http://127.0.0.1:13000/">Inicio</a><a href="http://127.0.0.1:13001/d/ib-overview/infinity-boost-overview?from=now-15m&amp;to=now&amp;refresh=10s">Grafana</a><a href="http://127.0.0.1:19090/targets">Prometheus</a></footer>
+</main>
+<script>
+for(const button of document.querySelectorAll('button')){
+  button.onclick=async()=>{
+    try {
+      const role=button.dataset.role
+      const result=await fetch('/api/local/session/'+role,{method:'POST',headers:{'X-Local-Demo':'1'}})
+      if(!result.ok) throw Error()
+      const data=await result.json()
+      localStorage.setItem('token',data.access_token)
+      localStorage.setItem('refresh_token',data.refresh_token)
+      location.assign({admin:'/admin',booster:'/booster/orders',customer:'/services',advertiser:'/advertiser'}[role])
+    } catch {document.getElementById('error').textContent='No se pudo iniciar la sesión. Ejecuta Iniciar-local.cmd y abre http://127.0.0.1:13000/local/.'}
+  }
+}
+</script>
+</html>

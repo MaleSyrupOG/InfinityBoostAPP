@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -101,7 +102,7 @@ async function setupMyOrdersMocks(
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     const url = route.request().url();
     // Only return orders for the in_progress query; completed query gets empty list

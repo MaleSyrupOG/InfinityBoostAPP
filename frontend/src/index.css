@@ -536,4 +536,9 @@ body::after {
 }  
 .animate-marquee:hover {  
   animation-play-state: paused;  
-} 
+}
+
+/* Keep dashboard scrolling inside its panel when the local selector is present. */
+#root:has(> .local-banner) > .h-screen {
+  height: calc(100dvh - 2.5rem);
+}

@@ -33,6 +33,7 @@ const MOCK_BOOSTER = {
   discord_username: 'TestBooster',
   discord_avatar: null,
   role: 'booster',
+  roles: ['customer', 'booster'],
   is_guild_member: true,
 };
 
@@ -151,7 +152,7 @@ async function setupRollingMocks(
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) return route.fallback();
     await route.fulfill({
       status: 200,

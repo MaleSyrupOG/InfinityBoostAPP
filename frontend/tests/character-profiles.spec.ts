@@ -27,6 +27,7 @@ const MOCK_USER = {
   discord_username: 'TestUser',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 

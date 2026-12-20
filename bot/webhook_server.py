@@ -82,9 +82,9 @@ async def _health(_request):
     return web.json_response({"status": "ok"})
 
 
-async def start_webhook_server():
-    """Start the webhook server."""
-    app = web.Application(middlewares=[rate_limit_middleware])
+def create_webhook_app(*middlewares):
+    """Build the same webhook routes for the gateway and the isolated demo."""
+    app = web.Application(middlewares=[rate_limit_middleware, *middlewares])
     # Health endpoint must be defined BEFORE the rate-limited routes hit
     # — middleware applies to all paths, but the path "/health" is not in the
     # webhook prefix so the rate limiter's allowance check is fine. Kept
@@ -119,7 +119,11 @@ async def start_webhook_server():
     app.router.add_post("/webhook/review-reminder", handle_review_reminder)
     app.router.add_post("/webhook/role-change", handle_role_change)
 
-    runner = web.AppRunner(app)
+    return app
+
+
+async def start_webhook_server():
+    runner = web.AppRunner(create_webhook_app())
     await runner.setup()
     # Binds to 0.0.0.0 intentionally: required for Docker inter-container networking.
     # Access is restricted via BOT_API_KEY authentication on every handler.

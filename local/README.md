@@ -1,0 +1,60 @@
+# Infinity Boost en local
+
+## Para empezar en el Windows ya preparado
+
+1. Abre **Iniciar-local.cmd** en la raíz de la copia de desarrollo. Inicia los servicios en la distribución WSL 2 `InfinityBoost-Local`. La primera construcción necesita Internet para descargar imágenes y paquetes.
+2. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige **Cliente**. Entra en *Browse Services*, selecciona *Mythic+ 10 · Local*, pulsa *Order Now* e indica nombre, reino y clase. El pedido de ejemplo cuesta 50.000 de oro ficticio.
+3. Pulsa **Cambiar perfil** para acceder como administrador, anunciante o booster. El selector reemplaza la sesión de este origen. Para usar dos cuentas simultáneamente, usa una ventana privada además de la normal.
+4. Si el navegador carga una versión antigua, abre de nuevo el enlace del paso 2. El selector evita la caché de la PWA. El archivo `profiles.html` también redirige al servidor.
+
+| Servicio | Dirección | Qué comprobar |
+|---|---|---|
+| Web y API | [Inicio](http://127.0.0.1:13000/) · [Salud](http://127.0.0.1:13000/api/health) | Estado healthy |
+| Grafana | [Infinity Boost](http://127.0.0.1:13001/d/ib-overview/infinity-boost-overview?from=now-15m&to=now&refresh=10s) | Panel local de lectura sin contraseña. La edición requiere el usuario admin y el valor de IB_LOCAL_GRAFANA del archivo privado local/.env.runtime |
+| Prometheus | [Objetivos](http://127.0.0.1:19090/targets) | backend y prometheus en estado UP. Espera al menos dos muestras para ver las tasas |
+
+## Arranque, diagnóstico y parada
+
+Desde la raíz, en PowerShell 7, ejecuta el comando que necesites.
+
+```powershell
+.\local\windows.ps1 -Action up
+.\local\windows.ps1 -Action status
+.\local\windows.ps1 -Action check
+.\local\windows.ps1 -Action logs -Extra backend,bot,companion
+.\local\windows.ps1 -Action test
+.\local\windows.ps1 -Action down
+```
+
+Si tu PowerShell no admite scripts, también puedes ejecutar `wsl.exe -d InfinityBoost-Local -u root --exec /bin/sh local/engine.sh check`. Sustituye `check` por la acción que necesites. Si al reiniciar Windows se apaga WSL, abre el lanzador de nuevo. La acción `up` vuelve a publicar los tres puertos locales. El contenedor `migrate` termina con código 0 tras aplicar Alembic y preparar los datos.
+
+En otro Windows, prepara primero una distribución WSL 2 dedicada llamada `InfinityBoost-Local`, sin integración de Docker Desktop. En Alpine 3.22 instala `apk add --no-cache docker docker-cli-compose python3` como root. El lanzador inicia el motor en esa distribución. Conserva su disco virtual. Evita importar el entorno de producción o usar túneles hacia estos puertos.
+
+En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/docker.sock` y Compose v2, ejecuta `python3 local/manage.py up` y luego `python3 local/manage.py check`. Usa un motor dedicado. El proyecto se llama `infinityboost-local` y no utiliza contextos remotos. Usa la configuración de esta carpeta, independiente del Compose de la raíz.
+
+## Qué queda aislado
+
+- PostgreSQL 15 conserva datos en un volumen propio. Las migraciones usan el propietario y la API usa el rol de ejecución. Redis 7 guarda sesiones en memoria. Tras reiniciarlo vuelve a seleccionar perfil si hace falta.
+- Nginx solo publica en 127.0.0.1. El resto de los servicios están en una red interna. Cualquiera que acceda a estos puertos locales puede elegir un perfil de prueba, incluido administrador. No uses datos reales.
+- El bot carga los módulos de Discord y valida los avisos internos. Simula la entrega. No inicia sesión en Discord, sincroniza comandos ni publica mensajes en el servidor real. Para una prueba externa harían falta una aplicación y un servidor de Discord independientes.
+- Companion usa la sesión de cliente ficticia y se conecta por WebSocket y HTTP. Prepara los pedidos activos entre los últimos 50 en el formato de importación del addon, en `/tmp/orders.ib` dentro del contenedor. No usa el escritorio ni el portapapeles. El juego y el addon dentro de WoW quedan fuera de Docker.
+- No se ejecutan copias externas, despliegues, túneles ni OAuth real. Mantén privado `local/.env.runtime`. Conserva este archivo junto a los volúmenes. La acción `down` conserva la base, los archivos y los paneles.
+
+## Pruebas
+
+`check` verifica la rotación de sesión, el catálogo, la recepción del bot, el código de pago, el aviso de pago y la cancelación por WebSocket. Deja un pedido de prueba cancelado. También comprueba la conexión de Grafana a Prometheus y sus dos objetivos.
+
+`test` ejecuta pytest en el proyecto separado `infinityboost-checks`, con PostgreSQL y Redis temporales. Las pruebas reinicializan la base de pruebas. No establezcas TEST_DATABASE_URL con datos que quieras conservar.
+
+Para las pruebas web, desde `frontend`, con Node 22 instalado y los servicios locales iniciados, ejecuta lo siguiente.
+
+```sh
+npm ci
+npx playwright install chromium
+npx playwright test --config playwright.local.config.ts
+npx playwright test --config playwright.mock.config.ts
+```
+
+La primera batería usa la API local. La segunda levanta Vite en el puerto 49321 y simula respuestas con Chromium. Deja libres los puertos 49321 y 49322. El pipeline separa las pruebas, las compilaciones y las auditorías de cada componente.
+
+Antes de plantear un despliegue, valida las migraciones sobre una copia representativa sin datos personales, concilia los cobros históricos y prueba las integraciones externas en un servidor de ensayo. Esta rama no despliega servicios.

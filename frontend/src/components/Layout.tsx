@@ -13,7 +13,8 @@ import { buildOAuthState } from '../utils/security'
 import { hasRole } from '../services/api/auth'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
-const isLoginConfigured = Boolean(DISCORD_CLIENT_ID)
+const localDemo = import.meta.env.VITE_LOCAL_DEMO === 'true'
+const isLoginConfigured = localDemo || Boolean(DISCORD_CLIENT_ID)
 if (!isLoginConfigured && !import.meta.env.DEV) {
   // Fail loud in browser console rather than silently sending an empty
   // client_id to Discord (which produced "invalid OAuth2 redirect" 400s).
@@ -45,6 +46,10 @@ function Layout() {
   const isPreviewingRestricted = searchParams.get('preview') === 'restricted' && hasRole(user, 'admin')
 
   const handleLogin = async () => {
+    if (localDemo) {
+      window.location.assign('/local/')
+      return
+    }
     if (!isLoginConfigured) {
       toast.error('Login is not configured for this build. Please contact an admin.')
       return

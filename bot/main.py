@@ -36,7 +36,7 @@ class WoWBoostBot(commands.Bot):
         self.shared_api = None
         self.applications_api = None
 
-    async def setup_hook(self):
+    async def load_components(self):
         # Create and start the shared HTTP client for backend communication
         self.api_client = BackendAPIClient(
             base_url=Config.API_URL,
@@ -69,7 +69,9 @@ class WoWBoostBot(commands.Bot):
             except Exception as e:
                 logger.error("Failed to load cog %s: %s", cog, e, exc_info=True)
 
-        # Sync slash commands
+    async def setup_hook(self):
+        await self.load_components()
+        # Sync slash commands only when logged into Discord.
         if Config.GUILD_ID:
             guild = discord.Object(id=Config.GUILD_ID)
             self.tree.copy_global_to(guild=guild)

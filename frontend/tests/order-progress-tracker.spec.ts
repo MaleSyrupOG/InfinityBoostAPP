@@ -1,5 +1,9 @@
 import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket('**/ws/orders', () => {});
+});
+
 /**
  * Network errors are expected when running without a backend.
  */
@@ -35,6 +39,9 @@ const MOCK_ADMIN = {
   discord_username: 'TestAdmin',
   discord_avatar: null,
   role: 'admin',
+  roles: ['customer', 'admin'],
+  admin_permissions: ['*'],
+  has_seen_walkthrough: true,
   is_guild_member: true,
 };
 
@@ -44,6 +51,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -204,12 +212,17 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
       body: JSON.stringify({
         total_orders: 1, pending_orders: 0, confirmed_orders: 0,
         in_progress_orders: 1, completed_orders: 0, cancelled_orders: 0,
-        total_gold: 50000, total_users: 2, total_boosters: 1,
+        total_gold_earned: 50000, orders_today: 1, total_users: 2, total_boosters: 1,
       }),
     });
   });
 
-  await page.route('**/orders?*', async (route) => {
+  await page.route(`**/orders/${ORDER_ID}`, async (route) => {
+    if (!isApiRequest(route)) return route.fallback();
+    await route.fulfill({ json: order });
+  });
+
+  await page.route('**/orders/?*', async (route) => {
     if (!isApiRequest(route)) { await route.fallback(); return; }
     await route.fulfill({
       status: 200,
@@ -250,7 +263,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.waitForLoadState('networkidle');
 
     // Progress section heading visible
-    await expect(page.getByText('Progress')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
 
     // Key stages should be visible (compact mode uses role=list)
     const progressList = page.getByRole('list').first();
@@ -261,9 +274,9 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await expect(items).not.toHaveCount(0);
 
     // Specific stage labels should be visible
-    await expect(page.getByText('Pending Payment')).toBeVisible();
-    await expect(page.getByText('Payment Confirmed')).toBeVisible();
-    await expect(page.getByText('In Progress')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('In Progress', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -325,6 +338,7 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
     await page.getByLabel(/reason/i).fill('Boost completed manually');
 
     // Submit should not be disabled
+    await page.locator('form').getByRole('button', { name: /override status/i }).click();
     const submitBtn = page.getByRole('button', { name: /confirm override/i });
     await expect(submitBtn).toBeEnabled();
     await submitBtn.click();
@@ -388,8 +402,8 @@ test.describe('Order Progress Tracker (Story 2.6)', () => {
 
     // Progress tracker should be rendered (full mode, not compact)
     // Check for stage labels
-    await expect(page.getByText('Pending Payment')).toBeVisible();
-    await expect(page.getByText('Payment Confirmed')).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Pending Payment', { exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').getByText('Payment Confirmed', { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
   });

@@ -193,7 +193,7 @@ async function mockServicesApis(page: Page, services = MOCK_SERVICES) {
   // In dev: VITE_API_URL may point to api.infinityboost.me (production API)
   // or requests may go through the /api/ proxy on localhost.
   await page.route((url) => {
-    return url.hostname === 'api.infinityboost.me' || url.pathname.startsWith('/api/');
+    return url.origin === 'http://localhost:8000' || url.pathname.startsWith('/api/');
   }, handler);
 }
 

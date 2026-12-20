@@ -23,11 +23,9 @@ from pathlib import Path
 from threading import Thread, Event
 from urllib.parse import urlparse, parse_qs
 
-import pystray
 import requests
 import websockets
 import yaml
-from PIL import Image, ImageDraw
 
 logger = logging.getLogger("ib_companion")
 logging.basicConfig(
@@ -473,7 +471,7 @@ class WSClient:
         try:
             import aiohttp
             async with aiohttp.ClientSession() as session:
-                api_base = self._config.get("api_url", "").replace("wss://", "https://").replace("/ws/orders", "")
+                api_base = self._config.get("api_url", "").replace("wss://", "https://").replace("ws://", "http://").replace("/ws/orders", "")
                 async with session.get(
                     f"{api_base}/orders",
                     headers={"Authorization": f"Bearer {token}"},
@@ -509,7 +507,9 @@ class WSClient:
 # System Tray
 # ---------------------------------------------------------------------------
 
-def _create_tray_icon(color: str = "gray") -> Image.Image:
+def _create_tray_icon(color: str = "gray"):
+    from PIL import Image, ImageDraw
+
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -530,6 +530,7 @@ class TrayApp:
         self._stop_cb = stop_callback
         self._relogin_cb = relogin_callback
         self._status = "disconnected"
+        import pystray
         self._icon = pystray.Icon(
             "InfinityBoost Companion",
             _create_tray_icon("gray"),
@@ -538,6 +539,7 @@ class TrayApp:
         )
 
     def _build_menu(self, label: str):
+        import pystray
         return pystray.Menu(
             pystray.MenuItem(f"Status: {label}", lambda: None, enabled=False),
             pystray.Menu.SEPARATOR,

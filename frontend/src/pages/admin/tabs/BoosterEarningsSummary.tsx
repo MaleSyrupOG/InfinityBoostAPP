@@ -7,6 +7,8 @@ interface BoosterTotal {
   total_earnings: number
   total_paid: number
   total_unpaid: number
+  in_progress?: number
+  legacy_unpaid?: number
   order_count: number
   unpaid_order_ids: string[]
 }
@@ -76,8 +78,20 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading,
                   <span className="text-gray-400">Paid Out:</span>
                   <span className="text-green-400">{formatGold(booster.total_paid)}g</span>
                 </div>
+                {!!booster.in_progress && (
+                  <div className="flex justify-between text-gray-400">
+                    <span>In progress (estimate)</span>
+                    <span>{formatGold(booster.in_progress)}g</span>
+                  </div>
+                )}
+                {!!booster.legacy_unpaid && (
+                  <div className="flex justify-between text-amber-400">
+                    <span>Legacy orders · manual review</span>
+                    <span>{formatGold(booster.legacy_unpaid)}g</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-bold">
-                  <span className="text-gray-400">Unpaid:</span>
+                  <span className="text-gray-400">Ready to pay</span>
                   <span className={booster.total_unpaid > 0 ? 'text-red-400' : 'text-green-400'}>
                     {formatGold(booster.total_unpaid)}g
                   </span>

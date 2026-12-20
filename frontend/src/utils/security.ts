@@ -25,6 +25,10 @@ export function sanitizeReturnUrl(raw: string | null): string {
  * Throws on failure — callers must handle the error and show a user message.
  */
 export async function buildOAuthState(returnUrl: string): Promise<string> {
+  if (import.meta.env.VITE_LOCAL_DEMO === 'true') {
+    window.location.assign('/local/')
+    throw new Error('Discord is disabled in the local environment')
+  }
   const { authApi } = await import('../services/api/auth')
   const response = await authApi.generateOAuthState()
   const nonce = response.data.state

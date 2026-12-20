@@ -186,7 +186,7 @@ function ServiceDetail() {
                 ? 'The original service no longer exists.'
                 : 'This service may have been removed or doesn\'t exist.'}
             </p>
-            <Link to="/services" className="btn-primary">
+            <Link to={backUrl} className="btn-primary">
               Browse All Services
             </Link>
           </div>

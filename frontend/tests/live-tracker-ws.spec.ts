@@ -31,6 +31,7 @@ const MOCK_CUSTOMER = {
   discord_username: 'TestCustomer',
   discord_avatar: null,
   role: 'customer',
+  roles: ['customer'],
   is_guild_member: true,
 };
 
@@ -140,7 +141,7 @@ test.describe('LiveTracker WebSocket Integration', () => {
     await expect(page.getByText('Live Tracking')).toBeVisible({ timeout: 10000 });
 
     // Verify step name is shown
-    await expect(page.getByText('In Progress')).toBeVisible();
+    await expect(page.getByText('In Progress', { exact: true }).first()).toBeVisible();
 
     // Verify step description
     await expect(page.getByText('Your boost is underway')).toBeVisible();

@@ -103,7 +103,7 @@ export default function OrderDetail() {
   const { data: boostersData } = useQuery({
     queryKey: ['admin-boosters'],
     queryFn: () => adminApi.listBoosters(),
-    enabled: isAuthenticated && user?.role === 'admin' && showAssignForm,
+    enabled: isAuthenticated && user?.role === 'admin' && (showAssignForm || showReassignForm),
   })
 
   const order: Order | null = orderData?.data || null
