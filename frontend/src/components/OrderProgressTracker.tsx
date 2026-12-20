@@ -1,4 +1,5 @@
 import type { Order, OrderTransitionHistory } from '../services/api'
+import { formatUtcTime } from '../utils/orderTime'
 
 interface ProgressStage {
   key: string
@@ -34,16 +35,6 @@ function getTimestamp(
     }
   }
   return null
-}
-
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso)
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function buildStages(order: Order, history: OrderTransitionHistory[]): ProgressStage[] {
@@ -146,7 +137,7 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
             </div>
             {stage.timestamp && (
               <time dateTime={stage.timestamp} className="text-xs text-gray-500 flex-shrink-0">
-                {formatTimestamp(stage.timestamp)}
+                {formatUtcTime(stage.timestamp)}
               </time>
             )}
           </div>
@@ -202,7 +193,7 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
             </div>
             {stage.timestamp && (
               <time dateTime={stage.timestamp} className="text-[10px] text-gray-500 block">
-                {formatTimestamp(stage.timestamp)}
+                {formatUtcTime(stage.timestamp)}
               </time>
             )}
           </div>

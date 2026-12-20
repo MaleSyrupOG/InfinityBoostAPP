@@ -43,6 +43,28 @@ async def invoke(name, role=None):
     return event
 
 
+async def check_status_embed():
+    command = bot.tree.get_command("my-status")
+    order = {
+        "order_number": "WOW-0001", "status": "in_progress", "current_step": "preparing",
+        "character_name": "Test", "character_realm": "Silvermoon", "region": "eu",
+        "service_name": "Mythic+ 10", "total_gold": 50000, "customer_discord_id": str(interaction().user.id),
+    }
+    with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[order])), \
+            patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)):
+        for number in (None, order["order_number"]):
+            event = interaction()
+            await command.callback(command.binding, event, number)
+            reply = event.followup.send.call_args.kwargs
+            fields = {f.name: f.value for f in reply["embed"].fields}
+            assert reply["ephemeral"] and "In Progress" in fields["Status"]
+            assert fields["Current stage"] == "Preparing"
+        order["status"] = "cancelled"
+        result = await invoke("my-status")
+        assert all(f.name != "Current stage" for f in result.followup.send.call_args.kwargs["embed"].fields)
+    print("OK /my-status with and without order number")
+
+
 async def checkout(name):
     event = await invoke(name)
     view = event.followup.send.call_args.kwargs["view"]
@@ -96,6 +118,7 @@ async def main():
         raise RuntimeError("The offline local bot is required")
     async with bot:
         await bot.load_components()
+        await check_status_embed()
         ping = await invoke("ping")
         assert ping.response.send_message.call_args.kwargs.get("ephemeral")
         help_event = await invoke("help")

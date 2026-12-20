@@ -5,8 +5,10 @@ import { useAuth } from '../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
+import CurrentStage from '../../components/admin/CurrentStage'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { formatDate, formatGold, formatRequestedTime, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons from './OrderActionButtons'
@@ -225,11 +227,12 @@ export default function OrderDetail() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-3">
+            <h1 className="text-xl sm:text-2xl font-bold flex flex-wrap items-center gap-3">
               <span className="font-mono">{order.order_number}</span>
               <span className={`px-2.5 py-1 rounded text-sm font-medium ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
                 {cfg?.label ?? order.status}
               </span>
+              <CurrentStage order={order} />
               {order.assembly_status && assemblyStatusConfig[order.assembly_status] && (
                 <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[order.assembly_status].bg} ${assemblyStatusConfig[order.assembly_status].color}`}>
                   {assemblyStatusConfig[order.assembly_status].label}
@@ -283,14 +286,14 @@ export default function OrderDetail() {
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
-                <DetailRow label="Created" value={formatDate(order.created_at)} />
+                <DetailRow label="Created" value={formatUtcTime(order.created_at)} />
                 {order.scheduled_for && (
-                  <DetailRow label="Requested time" value={formatRequestedTime(order.scheduled_for)} />
+                  <DetailRow label="Requested time" value={formatUtcTime(order.scheduled_for)} />
                 )}
                 {order.payment_submitted_at && (
                   <DetailRow label="Payment Submitted">
                     <span className="text-sm text-blue-400 font-medium">
-                      <time dateTime={order.payment_submitted_at}>{formatDate(order.payment_submitted_at)}</time>
+                      <time dateTime={order.payment_submitted_at}>{formatUtcTime(order.payment_submitted_at)}</time>
                     </span>
                   </DetailRow>
                 )}
@@ -299,7 +302,7 @@ export default function OrderDetail() {
                     <span className="text-sm text-red-400">{order.payment_rejection_reason}</span>
                   </DetailRow>
                 )}
-                {order.completed_at && <DetailRow label="Completed" value={formatDate(order.completed_at)} green />}
+                {order.completed_at && <DetailRow label="Completed" value={formatUtcTime(order.completed_at)} green />}
                 {order.notes && <DetailRow label="Notes" value={order.notes} />}
               </div>
             </div>
@@ -515,7 +518,7 @@ export default function OrderDetail() {
               <div>
                 <span className="text-xs text-gray-400">Submitted</span>
                 <p className="text-white">
-                  <time dateTime={order.payment_submitted_at!}>{formatDate(order.payment_submitted_at!)}</time>
+                  <time dateTime={order.payment_submitted_at!}>{formatUtcTime(order.payment_submitted_at!)}</time>
                 </p>
               </div>
             </div>

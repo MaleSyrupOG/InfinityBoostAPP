@@ -124,11 +124,13 @@ class TestSequentialStepAdvancement:
     """Task 2 backend validation: WAITING -> PREPARING -> ... -> WAITING_COMPLETION."""
 
     async def test_full_step_sequence(
-        self, admin_client, booster_client, test_service
+        self, admin_client, booster_client, bot_client, test_service
     ):
         """Booster advances through all steps sequentially via PATCH /orders/{id}/tracking."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
+        details = (await admin_client.get(f"/orders/{order_id}")).json()
+        number = details["order_number"]
         steps = ["preparing", "in_progress", "final_stage", "wrapping_up", "waiting_completion"]
         for step in steps:
             resp = await booster_client.patch(
@@ -137,6 +139,15 @@ class TestSequentialStepAdvancement:
             )
             assert resp.status_code == 200, f"Failed to advance to {step}: {resp.text}"
             assert resp.json()["current_step"] == step
+            info = (await bot_client.get(f"/bot/orders/{number}")).json()
+            listing = (await bot_client.get("/bot/orders", params={
+                "customer_discord_id": info["customer_discord_id"],
+            })).json()["orders"]
+            matching = next(row for row in listing if row["id"] == order_id)
+            admin = (await admin_client.get(f"/orders/{order_id}")).json()
+            for record in (info, matching, admin):
+                assert record["status"] == "in_progress"
+                assert record["current_step"] == step
 
 
 class TestSkipStepRejection:

@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
 import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
-import { BOOST_STEPS, formatGold, formatDate, getStatusColor } from './boosterHelpers'
+import { BOOST_STEPS, formatGold, getStatusColor } from './boosterHelpers'
+import { formatUtcTime } from '../../../utils/orderTime'
 import RollCountdown from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
 import { resolveUploadUrl } from '../../../services/api/client'
@@ -123,7 +124,7 @@ export default function OrderDetailPanel({
           )}
           <div className="col-span-2">
             <span className="text-gray-500">Created:</span>
-            <div className="font-medium">{formatDate(selectedOrder.created_at)}</div>
+            <div className="font-medium">{formatUtcTime(selectedOrder.created_at)}</div>
           </div>
           {selectedOrder.notes && (
             <div className="col-span-2">
@@ -312,7 +313,7 @@ export default function OrderDetailPanel({
 
           {tracking?.step_updated_at && (
             <div className="text-xs text-gray-500 mt-4 text-center">
-              Last updated: {formatDate(tracking.step_updated_at)}
+              Last updated: {formatUtcTime(tracking.step_updated_at)}
             </div>
           )}
         </div>

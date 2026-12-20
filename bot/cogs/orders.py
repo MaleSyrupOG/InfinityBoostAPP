@@ -651,6 +651,13 @@ class OrdersCog(BaseCog):
             embed.add_field(name="Requested time (UTC)", value=order["scheduled_for"][:16].replace("T", " "))
         if order.get("booster_id") or order.get("booster_discord_id"):
             embed.add_field(name="Booster", value="Assigned", inline=True)
+        if status == "in_progress":
+            step = order.get("current_step") or "waiting"
+            stage = {
+                "waiting": "Waiting to Start",
+                "waiting_completion": "Waiting for Completion",
+            }.get(step, step.replace("_", " ").title())
+            embed.add_field(name="Current stage", value=stage, inline=True)
 
         required = order.get("required_boosters", 1)
         if required > 1:
@@ -664,7 +671,7 @@ class OrdersCog(BaseCog):
 
         created_at = order.get("created_at", "")
         if created_at:
-            embed.set_footer(text=f"Created: {created_at[:19]}")
+            embed.set_footer(text=f"Created {created_at[:19].replace('T', ' ')} UTC")
 
         return embed
 

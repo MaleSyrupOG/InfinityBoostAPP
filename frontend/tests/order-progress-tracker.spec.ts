@@ -254,6 +254,32 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 
 test.describe('Order Progress Tracker (Story 2.6)', () => {
 
+  test('admin panel shows the current stage separately and refreshes on a step event', async ({ page }) => {
+    await setupAdminAuth(page);
+    const { order } = await mockAdminApis(page, {
+      current_step: 'waiting', updated_at: '2026-03-01T12:44:00', booster_id: 'booster-001',
+    });
+    let sendUpdate: (() => void) | undefined;
+    await page.routeWebSocket('**/ws/orders', socket => {
+      sendUpdate = () => socket.send(JSON.stringify({
+        type: 'step_update', data: { order_id: ORDER_ID, step: 'preparing' },
+      }));
+    });
+    await page.goto('/admin/orders');
+    await page.getByText('WOW-0060', { exact: true }).first().click();
+    const stage = page.getByRole('status', { name: 'Current stage' });
+    await expect(stage).toContainText('Waiting to Start');
+    await expect(page.getByText('2026-03-01 11:00 UTC', { exact: true })).toBeVisible();
+    await expect(page.getByText('2026-03-01 12:44 UTC', { exact: true })).toHaveCount(0);
+    await expect.poll(() => !!sendUpdate).toBe(true);
+    order.current_step = 'preparing';
+    sendUpdate!();
+    await expect(stage).toContainText('Preparing');
+    await page.getByTitle('Open full page view').click();
+    await expect(page).toHaveURL(new RegExp('/admin/orders/' + ORDER_ID));
+    await expect(stage).toContainText('Preparing');
+  });
+
   test('admin order detail shows progress tracker with stages', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAdminAuth(page);

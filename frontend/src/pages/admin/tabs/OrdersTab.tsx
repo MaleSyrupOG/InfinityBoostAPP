@@ -2,11 +2,13 @@ import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
-import { ordersApi, adminApi, operationsApi, Order, User } from '../../../services/api'
+import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../../services/api'
+import CurrentStage from '../../../components/admin/CurrentStage'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { formatDate, formatGold, formatRequestedTime, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { formatUtcTime } from '../../../utils/orderTime'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 
@@ -44,7 +46,11 @@ interface TimelineStep {
   cancelled?: boolean
 }
 
-function buildTimeline(order: Order): TimelineStep[] {
+function buildTimeline(order: Order, history: OrderTransitionHistory[]): TimelineStep[] {
+  // Only actual status transitions can date milestones. Editing an order also changes updated_at.
+  const transitions = new Map(
+    history.filter(event => event.transition_type === 'status').map(event => [event.to_value, event.created_at])
+  )
   const steps: TimelineStep[] = [
     {
       label: 'Created',
@@ -54,19 +60,19 @@ function buildTimeline(order: Order): TimelineStep[] {
     },
     {
       label: 'Confirmed',
-      timestamp: order.status !== 'pending' && order.status !== 'cancelled' ? order.updated_at : null,
+      timestamp: transitions.get('confirmed') ?? null,
       active: order.status === 'confirmed',
       completed: ['confirmed', 'rolling', 'in_progress', 'completed'].includes(order.status),
     },
     {
       label: 'Assigned',
-      timestamp: order.booster_id ? order.updated_at : null,
+      timestamp: null,
       active: order.status === 'rolling',
       completed: ['in_progress', 'completed'].includes(order.status) && !!order.booster_id,
     },
     {
       label: 'In Progress',
-      timestamp: order.status === 'in_progress' || order.status === 'completed' ? order.updated_at : null,
+      timestamp: transitions.get('in_progress') ?? null,
       active: order.status === 'in_progress',
       completed: order.status === 'completed',
     },
@@ -75,7 +81,7 @@ function buildTimeline(order: Order): TimelineStep[] {
   if (order.status === 'cancelled') {
     steps.push({
       label: 'Cancelled',
-      timestamp: order.updated_at,
+      timestamp: transitions.get('cancelled') ?? null,
       active: true,
       completed: false,
       cancelled: true,
@@ -83,7 +89,7 @@ function buildTimeline(order: Order): TimelineStep[] {
   } else {
     steps.push({
       label: 'Completed',
-      timestamp: order.completed_at,
+      timestamp: order.completed_at ?? transitions.get('completed') ?? null,
       active: false,
       completed: order.status === 'completed',
     })
@@ -183,6 +189,11 @@ export default function OrdersTab() {
   // -------------------------------------------------------------------------
 
   const panelOrderId = panelOrder?.id ?? null
+  const { data: historyData } = useQuery({
+    queryKey: ['order-history', panelOrderId],
+    queryFn: () => ordersApi.getHistory(panelOrderId!),
+    enabled: !!panelOrderId,
+  })
   useEffect(() => {
     if (!panelOrderId) return
     const fresh = orders.find((o) => o.id === panelOrderId)
@@ -484,10 +495,11 @@ export default function OrdersTab() {
           <div className="space-y-6">
             {/* Top row: expand button + status */}
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className={`px-2.5 py-1 rounded text-sm font-medium ${statusConfig[panelOrder.status]?.bg ?? 'bg-gray-400/20'} ${statusConfig[panelOrder.status]?.color ?? 'text-gray-400'}`}>
                   {statusConfig[panelOrder.status]?.label ?? panelOrder.status}
                 </span>
+                <CurrentStage order={panelOrder} />
                 {panelOrder.assembly_status && assemblyStatusConfig[panelOrder.assembly_status] && (
                   <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[panelOrder.assembly_status].bg} ${assemblyStatusConfig[panelOrder.assembly_status].color}`}>
                     {assemblyStatusConfig[panelOrder.assembly_status].label}
@@ -507,7 +519,7 @@ export default function OrdersTab() {
             <div>
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Timeline</h3>
               <div className="space-y-0">
-                {buildTimeline(panelOrder).map((step, idx, arr) => {
+                {buildTimeline(panelOrder, historyData?.data ?? []).map((step, idx, arr) => {
                   const isLast = idx === arr.length - 1
                   return (
                     <div key={step.label} className="flex gap-3">
@@ -540,7 +552,7 @@ export default function OrdersTab() {
                           {step.label}
                         </p>
                         {step.timestamp && (
-                          <p className="text-xs text-gray-500 mt-0.5">{formatDate(step.timestamp)}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{formatUtcTime(step.timestamp)}</p>
                         )}
                       </div>
                     </div>
@@ -558,7 +570,7 @@ export default function OrdersTab() {
                 <DetailRow label="Faction" value={panelOrder.faction.toUpperCase()} />
                 <DetailRow label="Region" value={panelOrder.region.toUpperCase()} />
                 {panelOrder.scheduled_for && (
-                  <DetailRow label="Requested time" value={formatRequestedTime(panelOrder.scheduled_for)} />
+                  <DetailRow label="Requested time" value={formatUtcTime(panelOrder.scheduled_for)} />
                 )}
                 {panelOrder.notes && <DetailRow label="Notes" value={panelOrder.notes} />}
               </div>

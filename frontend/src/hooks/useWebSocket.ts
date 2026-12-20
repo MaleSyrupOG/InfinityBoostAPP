@@ -170,6 +170,7 @@ export function useOrderWebSocket() {
             break
 
           case 'step_update':
+            queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
             queryClient.invalidateQueries({ queryKey: ['tracking', message.data.order_id] })
             queryClient.invalidateQueries({ queryKey: ['eta', message.data.order_id] })
             queryClient.invalidateQueries({ queryKey: ['order-history', message.data.order_id] })

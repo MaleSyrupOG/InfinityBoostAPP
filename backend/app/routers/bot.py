@@ -86,6 +86,7 @@ class BotOrderResponse(BaseModel):
     id: str
     order_number: str
     status: str
+    current_step: BoostStep | None = None
     total_gold: int
     gold_paid: int = 0
     customer_discord_id: str
@@ -271,6 +272,7 @@ async def create_bot_order(
         customer_discord_id=data.discord_id,
         service_name=data.service_name,
         scheduled_for=order.scheduled_for,
+        current_step=order.current_step,
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
@@ -340,6 +342,7 @@ async def get_bot_order(
         discord_channel_id=order.discord_channel_id,
         service_name=service_name,
         scheduled_for=order.scheduled_for,
+        current_step=order.current_step,
         character_name=order.character_name,
         character_realm=order.character_realm,
         region=order.region.value,
@@ -474,6 +477,7 @@ async def list_bot_orders(
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
             "scheduled_for": order.scheduled_for,
+            "current_step": order.current_step,
             "booster_discord_id": booster_discord_id,
             "discord_channel_id": order.discord_channel_id,
             "service_name": service_name,
