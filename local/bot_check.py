@@ -57,12 +57,28 @@ async def check_status_embed():
             await command.callback(command.binding, event, number)
             reply = event.followup.send.call_args.kwargs
             fields = {f.name: f.value for f in reply["embed"].fields}
-            assert reply["ephemeral"] and "In Progress" in fields["Status"]
-            assert fields["Current stage"] == "Preparing"
-        order["status"] = "cancelled"
-        result = await invoke("my-status")
-        assert all(f.name != "Current stage" for f in result.followup.send.call_args.kwargs["embed"].fields)
-    print("OK /my-status with and without order number")
+            assert reply["ephemeral"] and fields["Status"].endswith(" Preparing"), fields["Status"]
+            assert "Current stage" not in fields
+        for status, step, expected in (
+            ("in_progress", "waiting", "Waiting to Start"),
+            ("in_progress", "preparing", "Preparing"),
+            ("in_progress", "in_progress", "In Progress"),
+            ("in_progress", "final_stage", "Final Stage"),
+            ("in_progress", "wrapping_up", "Wrapping Up"),
+            ("in_progress", "waiting_completion", "Waiting for Completion"),
+            ("pending", None, "Pending Payment"),
+            ("confirmed", "waiting", "Payment Confirmed"),
+            ("completed", "waiting_completion", "Completed"),
+            ("cancelled", "preparing", "Cancelled"),
+        ):
+            order.update(status=status, current_step=step)
+            result = await invoke("my-status")
+            fields = {f.name: f.value for f in result.followup.send.call_args.kwargs["embed"].fields}
+            assert fields["Status"].split(" ", 1)[1] == expected, fields["Status"]
+            history = await invoke("my-orders")
+            entry = history.followup.send.call_args.kwargs["embed"].fields[0]
+            assert entry.value.endswith(f" | {expected}"), entry.value
+    print("OK /my-status with and without order number and /my-orders at each boost stage")
 
 
 async def checkout(name):

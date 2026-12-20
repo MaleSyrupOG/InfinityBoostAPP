@@ -12,6 +12,7 @@ interface OrderDetailPanelProps {
   selectedOrder: Order
   userId: string
   tracking: LiveTracking | undefined
+  trackingLoading: boolean
   screenshots: any[]
   updateTrackingMutation: UseMutationResult<any, any, { orderId: string; step: string }>
   uploadScreenshotMutation: UseMutationResult<any, any, { orderId: string; file: File; caption?: string }>
@@ -28,6 +29,7 @@ export default function OrderDetailPanel({
   selectedOrder,
   userId,
   tracking,
+  trackingLoading,
   screenshots,
   updateTrackingMutation,
   uploadScreenshotMutation,
@@ -257,9 +259,15 @@ export default function OrderDetailPanel({
 
           {/* Step Progress Timeline */}
           {(() => {
+            if (trackingLoading) {
+              return <p role="status" className="text-sm text-gray-400">Loading progress…</p>
+            }
             const currentStepIndex = BOOST_STEPS.findIndex(
-              (s) => s.value === (tracking?.current_step || 'waiting')
+              (s) => s.value === tracking?.current_step
             )
+            if (currentStepIndex < 0) {
+              return <p role="alert" className="text-sm text-red-400">Progress unavailable. Refresh to try again.</p>
+            }
             const nextStep = BOOST_STEPS[currentStepIndex + 1]
             const showAdvance = nextStep && nextStep.value !== 'completed'
 

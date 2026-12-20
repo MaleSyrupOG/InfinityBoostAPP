@@ -17,6 +17,25 @@ STATUS_ICONS = {
     "in_progress": "⚙️", "completed": "🏁", "cancelled": "❌",
 }
 
+BOOST_STAGES = {
+    "waiting": "Waiting to Start",
+    "preparing": "Preparing",
+    "in_progress": "In Progress",
+    "final_stage": "Final Stage",
+    "wrapping_up": "Wrapping Up",
+    "waiting_completion": "Waiting for Completion",
+}
+
+
+def customer_status(order: dict) -> str:
+    """Show the booster's current step only while the order is active."""
+    status = order["status"]
+    if status == "in_progress":
+        return BOOST_STAGES.get(order.get("current_step") or "waiting", "In Progress")
+    return {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
+        status, status.replace("_", " ").title()
+    )
+
 
 class OrdersCog(BaseCog):
     def __init__(self, bot):
@@ -365,7 +384,7 @@ class OrdersCog(BaseCog):
             status_emoji = STATUS_ICONS.get(order["status"], "•")
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
-                value=f"**{order['service_name']}**\n{order['total_gold']:,}g | {order['status'].replace('_', ' ').title()}",
+                value=f"**{order['service_name']}**\n{order['total_gold']:,}g | {customer_status(order)}",
                 inline=True
             )
 
@@ -631,9 +650,7 @@ class OrdersCog(BaseCog):
         }
 
         status = order["status"]
-        label = {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
-            status, status.replace("_", " ").title()
-        )
+        label = customer_status(order)
         embed = discord.Embed(
             title=f"Order {order['order_number']}",
             color=status_colors.get(order["status"], discord.Color.greyple())
@@ -651,13 +668,6 @@ class OrdersCog(BaseCog):
             embed.add_field(name="Requested time (UTC)", value=order["scheduled_for"][:16].replace("T", " "))
         if order.get("booster_id") or order.get("booster_discord_id"):
             embed.add_field(name="Booster", value="Assigned", inline=True)
-        if status == "in_progress":
-            step = order.get("current_step") or "waiting"
-            stage = {
-                "waiting": "Waiting to Start",
-                "waiting_completion": "Waiting for Completion",
-            }.get(step, step.replace("_", " ").title())
-            embed.add_field(name="Current stage", value=stage, inline=True)
 
         required = order.get("required_boosters", 1)
         if required > 1:

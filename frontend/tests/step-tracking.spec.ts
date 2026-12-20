@@ -176,6 +176,35 @@ async function setupMyOrdersMocks(
 }
 
 test.describe('Step Tracking — Progress Timeline & Advance', () => {
+  test('does not offer an incorrect step while loading progress', async ({ page }) => {
+    await setupMyOrdersMocks(page, { tracking: makeMockTracking('preparing') });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/orders/${ORDER_ID}/tracking`, async route => {
+      await pending;
+      await route.fallback();
+    });
+    await page.goto('/booster/orders');
+    await page.getByText('Mythic+ 10 Carry').click();
+    try {
+      await expect(page.getByText('Update Progress')).toBeVisible();
+      await expect(page.getByText('Loading progress…')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
+      await expect(page.getByText('CURRENT', { exact: true })).toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByRole('button', { name: 'Advance to: In Progress' })).toBeVisible();
+  });
+
+  test('does not offer to restart an order if progress is unavailable', async ({ page }) => {
+    await setupMyOrdersMocks(page, { tracking: null });
+    await page.goto('/booster/orders');
+    await page.getByText('Mythic+ 10 Carry').click();
+    await expect(page.getByText(/Progress unavailable/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Advance to:/ })).toHaveCount(0);
+  });
+
   test('shows step progress timeline with correct states', async ({ page }) => {
     await setupMyOrdersMocks(page, { tracking: makeMockTracking('in_progress') });
     const errors = collectErrors(page);

@@ -27,7 +27,7 @@ export default function RollingPage() {
   })
 
   // Fetch tracking for selected order
-  const { data: trackingData } = useQuery({
+  const { data: trackingData, isLoading: trackingLoading } = useQuery({
     queryKey: ['tracking', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getTracking(selectedOrder!.id),
     enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
@@ -173,6 +173,7 @@ export default function RollingPage() {
             selectedOrder={selectedOrder}
             userId={user!.id}
             tracking={tracking}
+            trackingLoading={trackingLoading}
             screenshots={screenshots}
             updateTrackingMutation={updateTrackingMutation}
             uploadScreenshotMutation={uploadScreenshotMutation}
