@@ -117,7 +117,8 @@ jobs:
       - run: python3 local/manage.py test
 
   browser-tests:
-    runs-on: ubuntu-latest
+    # Playwright 1.59 ships browser builds for Noble, not Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -144,7 +145,7 @@ jobs:
         working-directory: frontend
         run: npx playwright test --config playwright.${{ matrix.mode }}.config.ts
       - name: Stop local services
-        if: always() && matrix.mode == 'local'
+        if: always() && matrix.mode == 'local' && hashFiles('local/.env.runtime') != ''
         run: python3 local/manage.py down
 
   docker-build:
