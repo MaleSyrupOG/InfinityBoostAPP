@@ -27,9 +27,69 @@ BOOST_STAGES = {
 }
 
 
+REFUND_LABELS = {
+    "pending": "Pending Refund",
+    "awaiting_confirmation": "Awaiting your confirmation",
+    "expired": "Code expired · ask for a replacement",
+    "refunded": "Refunded",
+}
+
+
+class RefundModal(discord.ui.Modal, title="Confirm refund"):
+    code = discord.ui.TextInput(label="Refund code", placeholder="REF-…", max_length=64)
+
+    def __init__(self, view):
+        super().__init__(timeout=300)
+        self.receipt = view
+        self.title = f"Received {view.amount:,}g? Confirm"
+
+    async def on_submit(self, interaction: discord.Interaction):
+        view = self.receipt
+        if interaction.user.id != view.owner_id:
+            await interaction.response.send_message("Only the customer can confirm.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        try:
+            status, data = await view.api.confirm_refund(
+                view.number, str(interaction.user.id), self.code.value.strip()
+            )
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            await interaction.followup.send("Check /my-status before trying again.", ephemeral=True)
+            return
+        if status == 200:
+            message = f"Refunded · {view.number} · {data['amount']:,}g. Receipt confirmed."
+        else:
+            message = {
+                400: "Invalid refund code.",
+                403: "Only the customer can confirm.",
+                409: "No refund awaiting confirmation. Check /my-status.",
+                410: "Code expired. Ask the administrator for a replacement.",
+                429: "Too many attempts. Please wait a minute.",
+            }.get(status, "Check /my-status before trying again.")
+        await interaction.followup.send(message, ephemeral=True)
+
+
+class RefundView(discord.ui.View):
+    def __init__(self, api, owner_id, number, amount):
+        super().__init__(timeout=600)
+        self.api = api
+        self.owner_id = owner_id
+        self.number = number
+        self.amount = amount
+
+    @discord.ui.button(label="Confirm refund", style=discord.ButtonStyle.success)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Only the customer can confirm.", ephemeral=True)
+            return
+        await interaction.response.send_modal(RefundModal(self))
+
+
 def customer_status(order: dict) -> str:
     """Show the booster's current step only while the order is active."""
     status = order["status"]
+    if status == "cancelled" and order.get("refund"):
+        return "Cancelled · " + REFUND_LABELS[order["refund"]["status"]]
     if status == "in_progress":
         return BOOST_STAGES.get(order.get("current_step") or "waiting", "In Progress")
     return {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
@@ -346,23 +406,23 @@ class OrdersCog(BaseCog):
                 await interaction.followup.send("Order not found.", ephemeral=True)
                 return
 
-            if order["customer_discord_id"] != str(interaction.user.id):
-                await interaction.followup.send("This is not your order.", ephemeral=True)
-                return
-
-            embed = self.create_order_embed(order)
-            await interaction.followup.send(embed=embed, ephemeral=True)
         else:
-            # Get user's orders from API
             orders = await self.api.list_orders(customer_discord_id=str(interaction.user.id))
-
-            if orders:
-                # Show latest order
-                latest = orders[0]  # Already sorted by created_at desc
-                embed = self.create_order_embed(latest)
-                await interaction.followup.send(embed=embed, ephemeral=True)
-            else:
+            if not orders:
                 await interaction.followup.send("You have no orders.", ephemeral=True)
+                return
+            order = orders[0]
+
+        if order["customer_discord_id"] != str(interaction.user.id):
+            await interaction.followup.send("This is not your order.", ephemeral=True)
+            return
+        embed = self.create_order_embed(order)
+        refund = order.get("refund")
+        if refund and refund["status"] == "awaiting_confirmation":
+            view = RefundView(self.api, interaction.user.id, order["order_number"], refund["amount"])
+            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        else:
+            await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(name="my-orders", description="View your order history")
     @app_commands.checks.cooldown(2, 15.0)
@@ -659,6 +719,12 @@ class OrdersCog(BaseCog):
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Status", value=f"{STATUS_ICONS.get(status, '•')} {label}", inline=True)
         embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+        if order.get("refund"):
+            refund = order["refund"]
+            detail = f"{refund['amount']:,}g"
+            if refund["status"] == "awaiting_confirmation":
+                detail += " · Only confirm after you receive the gold in-game. Use the private code."
+            embed.add_field(name="Refund", value=detail, inline=False)
 
         embed.add_field(name="Character", value=order["character_name"], inline=True)
         embed.add_field(name="Realm", value=order["character_realm"], inline=True)

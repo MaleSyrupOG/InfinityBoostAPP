@@ -6,6 +6,7 @@ import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User
 import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
+import OrderRefund from '../../components/OrderRefund'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import { cancellationMessage, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
 import { formatUtcTime } from '../../utils/orderTime'
@@ -100,6 +101,7 @@ export default function OrderDetail() {
     queryKey: ['order', id],
     queryFn: () => ordersApi.get(id!),
     enabled: isAuthenticated && user?.role === 'admin' && !!id,
+    refetchInterval: query => query.state.data?.data.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
 
   const { data: boostersData } = useQuery({
@@ -311,8 +313,9 @@ export default function OrderDetail() {
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Financials</h2>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={formatOrderPrice(order)} gold={!isCustomOrder(order)} className={isCustomOrder(order) ? 'text-purple-400' : undefined} />
-                <DetailRow label="Gold Paid" value={`${formatGold(order.gold_paid)}g`} green />
-                <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}g`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />
+                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}g`} green />
+                {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}g`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <OrderRefund key={order.id} order={order} admin />
                 <DetailRow label="Booster" value={
                   order.booster_id
                     ? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'

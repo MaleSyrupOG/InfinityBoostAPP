@@ -78,7 +78,30 @@ async def check_status_embed():
             history = await invoke("my-orders")
             entry = history.followup.send.call_args.kwargs["embed"].fields[0]
             assert entry.value.endswith(f" | {expected}"), entry.value
-    print("OK /my-status with and without order number and /my-orders at each boost stage")
+        order["refund"] = {"status": "awaiting_confirmation", "amount": 50000}
+        result = await invoke("my-status")
+        msg = result.followup.send.call_args.kwargs
+        assert msg["ephemeral"] and "Awaiting" in str(msg["embed"].to_dict())
+        button = msg["view"].children[0]
+        assert button.label == "Confirm refund"
+        await button.callback(result)
+        modal = result.response.send_modal.call_args.args[0]
+        modal.code._value = "REF-000000000001"
+        with patch.object(bot.shared_api, "confirm_refund", AsyncMock(return_value=(200, {"amount": 50000}))) as send:
+            wrong = interaction()
+            wrong.user.id += 1
+            await modal.on_submit(wrong)
+            send.assert_not_awaited()
+            event = interaction()
+            await modal.on_submit(event)
+            send.assert_awaited_once_with(order["order_number"], str(event.user.id), modal.code.value)
+            reply = event.followup.send.call_args
+            assert reply.kwargs["ephemeral"] and "50,000g" in reply.args[0] and modal.code.value not in str(reply)
+        order["refund"]["status"] = "refunded"
+        result = await invoke("my-status")
+        msg = result.followup.send.call_args.kwargs
+        assert not msg.get("view") and "Refunded" in str(msg["embed"].to_dict())
+    print("OK /my-status, /my-orders and private refund receipt")
 
 
 async def checkout(name):

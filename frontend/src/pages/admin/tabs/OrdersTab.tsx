@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
+import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
@@ -154,6 +155,7 @@ export default function OrdersTab() {
     queryKey: ['admin-orders', statusFilter],
     queryFn: () => ordersApi.list({ status: statusFilter || undefined, page_size: 100 }),
     enabled: isAuthenticated && user?.role === 'admin',
+    refetchInterval: panelOrder?.refund?.status === 'awaiting_confirmation' ? 5000 : false,
   })
 
   const { data: boostersData } = useQuery({
@@ -317,6 +319,7 @@ export default function OrdersTab() {
               <span className={`px-2 py-0.5 rounded text-xs font-medium inline-block w-fit ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
                 {cfg?.label ?? row.status}
               </span>
+              {row.refund && <RefundBadge refund={row.refund} />}
               {assemblyCfg && (
                 <span className={`px-2 py-0.5 rounded text-xs inline-block w-fit ${assemblyCfg.bg} ${assemblyCfg.color}`}>
                   {assemblyCfg.label}
@@ -581,8 +584,9 @@ export default function OrdersTab() {
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Financials</h3>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={formatOrderPrice(panelOrder)} gold={!isCustomOrder(panelOrder)} className={isCustomOrder(panelOrder) ? 'text-purple-400' : undefined} />
-                <DetailRow label="Gold Paid" value={`${formatGold(panelOrder.gold_paid)}g`} green />
-                <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}g`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />
+                <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}g`} green />
+                {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}g`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <OrderRefund key={panelOrder.id} order={panelOrder} admin />
                 <DetailRow label="Booster" value={
                   panelOrder.booster_id
                     ? boosterMap.get(panelOrder.booster_id)?.discord_username ?? 'Unknown'

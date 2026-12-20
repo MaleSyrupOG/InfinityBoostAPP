@@ -113,6 +113,9 @@ export function useOrderWebSocket() {
 
         switch (message.type) {
           case 'order_update':
+            queryClient.invalidateQueries({ queryKey: ['refund-lookup'] })
+            queryClient.invalidateQueries({ queryKey: ['admin-transaction-stats'] })
+            queryClient.invalidateQueries({ queryKey: ['admin-transactions'] })
             queryClient.invalidateQueries({ queryKey: ['orders'] })
             queryClient.invalidateQueries({ queryKey: ['my-orders'] })
             queryClient.invalidateQueries({ queryKey: ['admin-orders'] })

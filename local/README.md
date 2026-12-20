@@ -32,6 +32,17 @@ En otro Windows, prepara primero una distribución WSL 2 dedicada llamada `Infin
 
 En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/docker.sock` y Compose v2, ejecuta `python3 local/manage.py up` y luego `python3 local/manage.py check`. Usa un motor dedicado. El proyecto se llama `infinityboost-local` y no utiliza contextos remotos. Usa la configuración de esta carpeta, independiente del Compose de la raíz.
 
+## Devoluciones de pedidos cancelados
+
+El saldo a devolver se calcula a partir del oro cobrado que queda en el pedido cancelado. La prueba usa oro ficticio. La aplicación registra la devolución y la recepción. El intercambio de oro dentro del juego queda fuera de la aplicación.
+
+1. En **All Orders**, abre un pedido cancelado con **Pending Refund**. Comprueba el cliente, el número y el importe. El flujo cubre el saldo completo, incluso si el cliente solo pagó una parte del precio.
+2. Como administrador con permiso para gestionar pagos, simula la devolución. Marca **I returned…** y pulsa **Generate refund code**. Comparte el código de forma privada con el cliente. Se muestra una sola vez, caduca en 24 horas y puede reemplazarse con **Replace code**. El código anterior deja de funcionar. No vuelvas a entregar el oro.
+3. Como titular del pedido, abre [Lookup](http://127.0.0.1:13000/lookup), introduce el código, marca **I received…** y pulsa **Confirm refund**. Si la compra pertenece a una cuenta de Discord con el bot conectado, también puedes usar `/my-status` con el número del pedido y **Confirm refund** en la respuesta privada. El perfil web Local Customer y la cuenta real de Discord son identidades distintas.
+4. Comprueba **Cancelled** y **Refunded**, con importe neto de 0g. En **Transactions** debe quedar un único movimiento de devolución por el saldo confirmado. La primera confirmación válida cierra ambas vías. No se crea un pago al booster.
+
+Hasta la confirmación, **Pending Refunds** reserva el saldo pendiente en **Net after pending refunds**. El cobro original se conserva. La migración 050 reconoce los pedidos cancelados con oro pendiente sin crear movimientos históricos. Antes de probar con datos antiguos, concilia los cobros y las devoluciones registradas fuera de la aplicación.
+
 ## Qué queda aislado
 
 - PostgreSQL 15 conserva datos en un volumen propio. Las migraciones usan el propietario y la API usa el rol de ejecución. Redis 7 guarda sesiones en memoria. Tras reiniciarlo vuelve a seleccionar perfil si hace falta.

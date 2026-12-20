@@ -16,6 +16,14 @@ export interface OrderBooster {
   invitation_expires_at: string | null
 }
 
+export interface Refund {
+  status: 'pending' | 'awaiting_confirmation' | 'expired' | 'refunded'
+  amount: number
+  sent_at: string | null
+  expires_at: string | null
+  confirmed_at: string | null
+}
+
 export interface Order {
   id: string
   order_number: string
@@ -27,6 +35,7 @@ export interface Order {
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   gold_paid: number
+  refund?: Refund | null
   selected_options: Record<string, unknown> | null
   character_name: string
   character_realm: string
@@ -285,6 +294,10 @@ export const ordersApi = {
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
   // Cancel order
   cancel: (id: string) => api.post(`/orders/${id}/cancel`),
+  sendRefund: (id: string, amount: number, reissue: boolean) =>
+    api.post<{ refund: Refund; code: string }>(`/orders/${id}/refund/send`, { amount, reissue }),
+  confirmRefund: (id: string, code: string) =>
+    api.post<Refund>(`/orders/${id}/refund/confirm`, { code }),
   // Transition history
   getHistory: (id: string) => api.get(`/orders/${id}/history`),
   // Assignment accept/decline

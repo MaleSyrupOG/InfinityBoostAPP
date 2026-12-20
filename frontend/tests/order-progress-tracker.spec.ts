@@ -253,6 +253,34 @@ async function mockAdminApis(page: Page, orderOverrides: Record<string, unknown>
 }
 
 test.describe('Order Progress Tracker (Story 2.6)', () => {
+  test('admin sends a refund once and can replace a lost receipt code', async ({ page }) => {
+    await setupAdminAuth(page);
+    const refund = { status: 'pending', amount: 50000 };
+    await mockAdminApis(page, { status: 'cancelled', refund });
+    const requests: unknown[] = [];
+    await page.route('**/orders/*/refund/send', async route => {
+      requests.push(route.request().postDataJSON());
+      refund.status = 'awaiting_confirmation';
+      await route.fulfill({ json: { refund, code: 'REF-00000000000' + requests.length } });
+    });
+    await page.goto('/admin/orders/' + ORDER_ID);
+    const send = page.getByRole('button', { name: 'Generate refund code' });
+    await expect(send).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I returned/ }).check();
+    await send.click();
+    await expect(page.getByText('REF-000000000001')).toBeVisible();
+    await expect(send).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('REF-000000000001')).toHaveCount(0);
+    await page.getByRole('checkbox', { name: /Invalidate/ }).check();
+    await page.getByRole('button', { name: 'Replace code' }).click();
+    await expect(page.getByText('REF-000000000002')).toBeVisible();
+    expect(requests).toEqual([{ amount: 50000, reissue: false }, { amount: 50000, reissue: true }]);
+    // The customer confirms on another device without a WebSocket notification.
+    refund.status = 'refunded';
+    await expect(page.getByText('Refunded', { exact: true })).toBeVisible({ timeout: 9000 });
+    await expect(page.getByText('REF-000000000002')).toHaveCount(0);
+  });
 
   for (const view of ['panel', 'detail']) {
     test(`admin can cancel a paid order from the ${view} without issuing a refund`, async ({ page }) => {

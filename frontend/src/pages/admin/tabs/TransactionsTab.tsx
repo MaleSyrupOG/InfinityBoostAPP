@@ -132,6 +132,8 @@ export default function TransactionsTab() {
     { label: 'Refunds', value: transactionStatsData?.data?.total_refunds ?? 0, color: 'text-red-400' },
     { label: 'Booster Payouts', value: transactionStatsData?.data?.total_payouts ?? 0, color: 'text-blue-400' },
     { label: 'Net Gold', value: transactionStatsData?.data?.net_gold ?? 0, color: 'text-wow-gold' },
+    { label: 'Pending Refunds', value: transactionStatsData?.data?.pending_refunds ?? 0, color: 'text-amber-300' },
+    { label: 'Net after pending refunds', value: transactionStatsData?.data?.available_gold ?? 0, color: 'text-emerald-400' },
   ]
 
   return (
@@ -140,7 +142,7 @@ export default function TransactionsTab() {
       {statsLoading ? (
         <StatsCardSkeleton />
       ) : transactionStatsData?.data ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
           {statsCards.map((card) => (
             <div key={card.label} className="card p-4 sm:p-6">
               <div className={`text-lg sm:text-2xl font-bold ${card.color}`}>

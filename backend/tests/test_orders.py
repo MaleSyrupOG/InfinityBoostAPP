@@ -790,6 +790,11 @@ class TestAdminConfirmPayment:
         assert body["status"] == "confirmed"
         assert body["gold_paid"] == 50000
         assert body["payment_rejection_reason"] is None
+        ledger = await admin_client.get("/transactions", params={"order_id": str(order.id)})
+        assert ledger.status_code == 200
+        assert [(row["type"], row["gold_amount"]) for row in ledger.json()["transactions"]] == [
+            ("payment", 50000)
+        ]
 
     async def test_confirm_payment_not_pending(
         self, admin_client, db_session, customer_user, test_service

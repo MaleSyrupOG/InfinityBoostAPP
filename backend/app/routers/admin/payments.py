@@ -19,6 +19,8 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.transaction import Transaction, TransactionType
+from app.models.order import ActorType
+from app.services.state_machine import execute_status_transition
 from app.models.service import Service, ServiceCategory
 from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
@@ -45,10 +47,14 @@ async def record_transaction(
         select(Order)
         .options(selectinload(Order.service))
         .where(Order.id == data.order_id)
+        .with_for_update()
     )
     order = result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
 
     # Create transaction
     transaction = Transaction(
@@ -69,7 +75,7 @@ async def record_transaction(
         order.gold_paid += data.gold_amount
         # Auto-confirm if fully paid
         if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            order.status = OrderStatus.CONFIRMED
+            await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, admin.id)
 
             # Check if this is a gift card order - auto-fulfill it
             if order.service and order.service.category == ServiceCategory.GIFT_CARD:

@@ -8,6 +8,7 @@ import OrderFavorites from '../components/OrderFavorites'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
 import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
 import { SEO } from '../components/SEO'
+import { RefundBadge } from '../components/OrderRefund'
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
@@ -258,6 +259,7 @@ function Dashboard() {
                           >
                             {statusConfig[order.status]?.label || order.status}
                           </span>
+                          {order.refund && <div><RefundBadge refund={order.refund} /></div>}
                         </td>
                         <td className="py-4 pr-4">
                           <div className={`font-bold ${isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}`}>

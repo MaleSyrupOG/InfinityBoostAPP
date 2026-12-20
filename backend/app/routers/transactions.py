@@ -12,7 +12,8 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, OrderBooster
+from app.models.order import Order, OrderStatus, OrderBooster, ActorType
+from app.services.state_machine import execute_status_transition
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service
 from app.schemas.transaction import (
@@ -171,16 +172,19 @@ async def create_transaction(
     # Get order by ID or order_number
     order = None
     if data.order_id:
-        result = await db.execute(select(Order).where(Order.id == data.order_id))
+        result = await db.execute(select(Order).where(Order.id == data.order_id).with_for_update())
         order = result.scalar_one_or_none()
     elif data.order_number:
         result = await db.execute(
-            select(Order).where(Order.order_number == data.order_number.upper())
+            select(Order).where(Order.order_number == data.order_number.upper()).with_for_update()
         )
         order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
 
     # Create transaction
     transaction = Transaction(
@@ -211,7 +215,7 @@ async def create_transaction(
         order.gold_paid = (order.gold_paid or 0) + data.gold_amount
         # If fully paid and order is pending, confirm it
         if order.gold_paid >= order.total_gold and order.status == OrderStatus.PENDING:
-            order.status = OrderStatus.CONFIRMED
+            await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, user.id)
     elif data.type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
     # PAYOUT doesn't modify order.gold_paid
@@ -313,6 +317,13 @@ async def get_transaction_stats(
     )
     total_payments = payments_result.scalar() or 0
 
+    # Reserve cancelled in-game payments until the customer receipt is recorded.
+    pending_refunds = await db.scalar(
+        select(func.sum(Order.gold_paid)).where(
+            Order.status == OrderStatus.CANCELLED, Order.gold_paid > 0
+        )
+    ) or 0
+
     # Total refunds
     refunds_result = await db.execute(
         select(func.sum(Transaction.gold_amount))
@@ -357,6 +368,8 @@ async def get_transaction_stats(
     return {
         "total_payments_received": total_payments,
         "total_refunds": total_refunds,
+        "pending_refunds": pending_refunds,
+        "available_gold": total_payments - total_refunds - total_payouts - pending_refunds,
         "total_payouts": total_payouts,
         "net_gold": total_payments - total_refunds - total_payouts,
         "total_transactions": total_count,

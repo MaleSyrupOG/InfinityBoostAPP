@@ -98,10 +98,37 @@ async function lookupOrder(page: Page) {
   await page.waitForLoadState('networkidle');
   await page.getByPlaceholder(/enter.*order/i).fill('WOW-CX01');
   await page.getByRole('button', { name: /look.*up|search|find/i }).click();
-  await expect(page.getByText('WOW-CX01')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'WOW-CX01' })).toBeVisible();
 }
 
 test.describe('Cancel order (Story 2.8)', () => {
+  test('customer confirms a refund only after acknowledging receipt', async ({ page }) => {
+    const refund = { status: 'awaiting_confirmation', amount: 50000 };
+    const order = { ...MOCK_PENDING_ORDER, status: 'cancelled', gold_paid: 50000, refund };
+    await setupOrderLookup(page, order);
+    await page.route('**/orders/*/refund/confirm', async route => {
+      if (route.request().postDataJSON().code !== 'REF-000000000001') {
+        return route.fulfill({ status: 400, json: { detail: 'Invalid refund code.' } });
+      }
+      order.gold_paid = 0;
+      refund.status = 'refunded';
+      await route.fulfill({ json: refund });
+    });
+    await lookupOrder(page);
+    const confirm = page.getByRole('button', { name: 'Confirm refund' });
+    await expect(confirm).toBeDisabled();
+    const code = page.getByLabel('Refund code', { exact: true });
+    await code.fill('REF-INVALID');
+    await expect(confirm).toBeDisabled();
+    await page.getByRole('checkbox', { name: /I received/ }).check();
+    await confirm.click();
+    await expect(page.getByText('Invalid refund code.')).toBeVisible();
+    await code.fill('REF-000000000001');
+    await confirm.click();
+    await expect(page.getByText('Refunded', { exact: true }).first()).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    await expect(code).toHaveCount(0);
+  });
 
   test('cancel button visible on PENDING order', async ({ page }) => {
     await setupOrderLookup(page);

@@ -31,6 +31,9 @@ class AuditAction(str, enum.Enum):
     PAYMENT_CONFIRMED = "payment_confirmed"
     PAYMENT_REJECTED = "payment_rejected"
     REFUND_ISSUED = "refund_issued"
+    REFUND_SENT = "refund_sent"
+    REFUND_REISSUED = "refund_reissued"
+    REFUND_CONFIRMED = "refund_confirmed"
     PAYOUT_MADE = "payout_made"
 
     # Service actions

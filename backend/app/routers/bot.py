@@ -11,6 +11,9 @@ import secrets
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_payment_mutations
+from app.routers.orders.refunds import BotReceipt, confirm_discord
+from app.schemas.order import RefundSummary
 from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
@@ -64,6 +67,12 @@ def verify_bot_key(request: Request):
     raise HTTPException(status_code=401, detail="Not authenticated")
 
 
+@router.post("/orders/{order_number}/refund/confirm", response_model=RefundSummary,
+             dependencies=[Depends(verify_bot_key), Depends(rate_limit_payment_mutations)])
+async def confirm_bot_refund(order_number: str, data: BotReceipt, db: AsyncSession = Depends(get_db)):
+    return await confirm_discord(db, order_number, data)
+
+
 class BotOrderCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -83,6 +92,7 @@ class BotOrderCreate(BaseModel):
 
 
 class BotOrderResponse(BaseModel):
+    refund: RefundSummary | None = None
     id: str
     order_number: str
     status: str
@@ -337,6 +347,7 @@ async def get_bot_order(
         status=order.status.value,
         total_gold=order.total_gold,
         gold_paid=order.gold_paid,
+        refund=order.refund,
         customer_discord_id=customer.discord_id,
         booster_discord_id=booster_discord_id,
         discord_channel_id=order.discord_channel_id,
@@ -474,6 +485,7 @@ async def list_bot_orders(
             "status": order.status.value,
             "total_gold": order.total_gold,
             "gold_paid": order.gold_paid,
+            "refund": order.refund,
             "customer_discord_id": customer.discord_id,
             "customer_name": customer.discord_username,
             "scheduled_for": order.scheduled_for,
@@ -561,6 +573,8 @@ async def update_bot_order(
         booster_name = booster.discord_username
 
     if data.gold_paid is not None:
+        if order.status == OrderStatus.CANCELLED:
+            raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
         order.gold_paid = data.gold_paid
 
     if data.total_gold is not None:
@@ -840,12 +854,15 @@ async def create_bot_transaction(
     """Record a transaction from the Discord bot (payment, payout, or refund)."""
     # Get order
     result = await db.execute(
-        select(Order).where(Order.order_number == data.order_number.upper())
+        select(Order).where(Order.order_number == data.order_number.upper()).with_for_update()
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.status == OrderStatus.CANCELLED:
+        raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
 
     # Get confirming user (admin)
     admin_result = await db.execute(

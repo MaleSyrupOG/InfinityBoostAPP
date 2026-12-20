@@ -22,6 +22,7 @@ from app.models.order import (
     TransitionType, _utc_now_naive,
 )
 from app.models.service import Service
+from app.models.transaction import Transaction, TransactionType
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.order import (
     OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse,
@@ -591,7 +592,15 @@ async def confirm_order_payment(
         actor_type=ActorType.ADMIN,
         actor_id=admin.id,
     )
-    order.gold_paid = order.total_gold
+    outstanding = order.total_gold - order.gold_paid
+    if outstanding > 0:
+        db.add(Transaction(
+            order_id=order.id, type=TransactionType.PAYMENT, gold_amount=outstanding,
+            character_received="Admin confirmation", realm_received="N/A",
+            confirmed_by=admin.id, confirmed_at=_utc_now_naive(),
+            notes="Customer payment verified by administrator",
+        ))
+        order.gold_paid = order.total_gold
     order.payment_rejection_reason = None
 
     # Audit log

@@ -1,0 +1,137 @@
+"""Customer receipts for in-game gold returned after cancellation."""
+from datetime import timedelta
+import hmac
+import logging
+import secrets
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.database import get_db
+from app.middleware import rate_limit_payment_mutations
+from app.models.audit import AuditAction
+from app.models.order import Order, OrderStatus, _utc_now_naive
+from app.models.transaction import PaymentMethod, Transaction, TransactionType
+from app.models.user import User
+from app.permissions import MANAGE_PAYMENTS, require_permission
+from app.schemas.order import RefundSummary
+from app.services.audit_service import log_audit_event
+from app.services.auth import get_current_user
+from app.websocket import manager
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+class SendRefund(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    amount: int = Field(gt=0)
+    reissue: bool = False
+
+
+class Receipt(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    code: str = Field(min_length=1, max_length=64, repr=False)
+
+
+class BotReceipt(Receipt):
+    discord_id: str = Field(min_length=1, max_length=50)
+
+
+def _digest(order: Order, code: str) -> str:
+    payload = f"refund:{order.id}:{order.customer_id}:{code.strip().upper()}"
+    return hmac.digest(get_settings().secret_key.encode(), payload.encode(), "sha256").hex()
+
+
+async def _locked_order(db, condition) -> Order:
+    order = await db.scalar(select(Order).where(condition).with_for_update()
+                            .execution_options(populate_existing=True))
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    return order
+
+
+async def _save(db, order, actor, action, channel):
+    await log_audit_event(
+        db, action=action, user=actor, resource_type="order",
+        resource_id=str(order.id), resource_name=order.order_number,
+        details={"amount": order.refund_amount, "channel": channel},
+    )
+    summary = order.refund
+    event = {"order_id": str(order.id), "order_number": order.order_number,
+             "status": order.status.value, "refund_status": summary["status"]}
+    customer_id = str(order.customer_id)
+    await db.commit()
+    try:
+        await manager.notify_order_update(event, customer_id)
+    except Exception:
+        logger.warning("Refund saved, order update notification unavailable")
+    return summary
+
+
+@router.post("/{order_id}/refund/send", dependencies=[Depends(rate_limit_payment_mutations)])
+async def send_refund(order_id: UUID, data: SendRefund, response: Response,
+                      admin: User = require_permission(MANAGE_PAYMENTS),
+                      db: AsyncSession = Depends(get_db)):
+    """Record an in-game return, or replace its code without another transfer."""
+    order = await _locked_order(db, Order.id == order_id)
+    if not order.refund or order.refund_confirmed_at or order.gold_paid != data.amount:
+        raise HTTPException(409, "Check the outstanding refund amount and refresh this order.")
+    if bool(order.refund_sent_at) != data.reissue:
+        raise HTTPException(409, "Refund status has changed. Refresh before continuing.")
+    now = _utc_now_naive()
+    if not data.reissue:
+        order.refund_amount = order.gold_paid
+        order.refund_sent_at = now
+    elif order.refund_amount != data.amount:
+        raise HTTPException(409, "Refund amount changed. Review the ledger.")
+    code = "REF-" + secrets.token_hex(6).upper()
+    order.refund_expires_at = now + timedelta(hours=24)
+    order.refund_code_digest = _digest(order, code)
+    action = AuditAction.REFUND_REISSUED if data.reissue else AuditAction.REFUND_SENT
+    summary = await _save(db, order, admin, action, "web")
+    response.headers["Cache-Control"] = "no-store"
+    return {"refund": summary, "code": code}
+
+
+@router.post("/{order_id}/refund/confirm", response_model=RefundSummary,
+             dependencies=[Depends(rate_limit_payment_mutations)])
+async def confirm_web(order_id: UUID, data: Receipt, user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)):
+    order = await _locked_order(db, Order.id == order_id)
+    return await _confirm(db, order, user, data.code, "web")
+
+
+async def confirm_discord(db: AsyncSession, number: str, data: BotReceipt):
+    order = await _locked_order(db, Order.order_number == number.upper())
+    user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
+    return await _confirm(db, order, user, data.code, "discord")
+
+
+async def _confirm(db, order, user, code, channel):
+    if user is None or user.id != order.customer_id:
+        raise HTTPException(403, "Only the customer on this order can confirm.")
+    if order.refund_confirmed_at:
+        raise HTTPException(409, "This refund has already been confirmed.")
+    if (order.status != OrderStatus.CANCELLED or not order.refund_code_digest
+            or not order.refund_amount or order.gold_paid != order.refund_amount):
+        raise HTTPException(409, "No refund is awaiting confirmation.")
+    now = _utc_now_naive()
+    if order.refund_expires_at <= now:
+        raise HTTPException(410, "Code expired. Ask the administrator for a replacement.")
+    if not hmac.compare_digest(order.refund_code_digest, _digest(order, code)):
+        raise HTTPException(400, "Invalid refund code.")
+    db.add(Transaction(
+        order_id=order.id, type=TransactionType.REFUND, gold_amount=order.refund_amount,
+        character_received=order.character_name, realm_received=order.character_realm,
+        confirmed_by=user.id, confirmed_at=now, payment_method=PaymentMethod.TRADE,
+        notes=f"Cancelled order refund confirmed by customer via {channel}",
+    ))
+    order.gold_paid = 0
+    order.refund_confirmed_at = now
+    order.refund_code_digest = None
+    return await _save(db, order, user, AuditAction.REFUND_CONFIRMED, channel)

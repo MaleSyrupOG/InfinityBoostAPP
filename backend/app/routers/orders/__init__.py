@@ -15,6 +15,7 @@ from app.routers.orders.completion import router as completion_router
 from app.routers.orders.booster import router as booster_router
 from app.routers.orders.rolls import router as rolls_router
 from app.routers.orders.assembly import router as assembly_router
+from app.routers.orders.refunds import router as refunds_router
 
 # Re-export helpers that tests import via ``from app.routers.orders import ...``
 from app.routers.orders._helpers import (  # noqa: F401
@@ -33,6 +34,7 @@ router.include_router(rolls_router)
 router.include_router(crud_router)
 router.include_router(completion_router)
 router.include_router(assembly_router)
+router.include_router(refunds_router)
 
 # Older clients (including Companion) omit the trailing slash. Avoid redirects
 # behind the proxy while keeping a single canonical schema in OpenAPI.

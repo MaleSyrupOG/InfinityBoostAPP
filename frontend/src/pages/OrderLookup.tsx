@@ -11,6 +11,7 @@ import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
 import SaveAsFavorite from '../components/SaveAsFavorite'
 import { useAuth } from '../context/AuthContext'
+import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
 import { SEO } from '../components/SEO'
 
@@ -24,7 +25,7 @@ const statusConfig: Record<string, { label: string; color: string; bg: string }>
 }
 
 function OrderLookup() {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const { isConnected } = useWsStatus()
   const [searchParams] = useSearchParams()
   const [orderNumber, setOrderNumber] = useState('')
@@ -35,6 +36,17 @@ function OrderLookup() {
   const [paymentError, setPaymentError] = useState<string | null>(null)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
+
+  // The admin may send a code or the owner may confirm on Discord while this page is open.
+  const { data: refreshed } = useQuery({
+    queryKey: ['refund-lookup', order?.id, user?.id],
+    queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
+    enabled: !!order?.refund && order.refund.status !== 'refunded' && isAuthenticated,
+    refetchInterval: 15000,
+  })
+  useEffect(() => {
+    if (refreshed) setOrder(current => current?.id === refreshed.id && current.refund?.status !== 'refunded' ? refreshed : current)
+  }, [refreshed])
 
   const submitPaymentMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.submitPayment(orderId),
@@ -290,7 +302,7 @@ function OrderLookup() {
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <dt className="text-gray-400">Gold Paid</dt>
+                    <dt className="text-gray-400">{order.refund ? 'Net Gold Paid' : 'Gold Paid'}</dt>
                     <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
                       {formatGold(order.gold_paid)}g
                     </dd>
@@ -521,6 +533,11 @@ function OrderLookup() {
                 </div>
               )}
               {order.status === 'cancelled' && (
+                <OrderRefund key={order.id} order={order} onConfirmed={user?.id === order.customer_id
+                  ? refund => setOrder(current => current?.id === order.id ? { ...current, refund, gold_paid: 0 } : current)
+                  : undefined} />
+              )}
+              {order.status === 'cancelled' && !order.refund && (
                 <div className="bg-red-500/10 border border-red-500/50 rounded p-4">
                   <p className="text-red-400">
                     <strong>Order Cancelled</strong> — This order has been cancelled.

@@ -73,6 +73,13 @@ class SharedAPIClient:
             logger.error("API connection error (get_order): %s", e)
             return None
 
+    async def confirm_refund(self, number: str, discord_id: str, code: str) -> tuple[int, dict]:
+        async with self._session.post(
+            f"/bot/orders/{number}/refund/confirm",
+            json={"discord_id": discord_id, "code": code},
+        ) as resp:
+            return resp.status, await resp.json()
+
     async def create_order(self, order_data: dict) -> dict | None:
         """POST /bot/orders"""
         try:

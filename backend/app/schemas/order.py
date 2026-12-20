@@ -239,6 +239,14 @@ class OrderBoosterResponse(BaseModel):
     booster_discord_avatar: str | None = None
 
 
+class RefundSummary(BaseModel):
+    status: str
+    amount: int
+    sent_at: datetime | None
+    expires_at: datetime | None
+    confirmed_at: datetime | None
+
+
 class OrderResponse(OrderBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -251,6 +259,7 @@ class OrderResponse(OrderBase):
     status: OrderStatus
     total_gold: int
     gold_paid: int
+    refund: RefundSummary | None = None
     discord_channel_id: str | None
     created_at: datetime
     scheduled_for: datetime | None = None

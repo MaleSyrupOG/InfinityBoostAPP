@@ -182,6 +182,31 @@ class Order(Base):
     # Cancellation tracking
     cancellation_dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # One full return of the outstanding in-game balance per cancelled order.
+    refund_amount: Mapped[int | None] = mapped_column(BigInteger)
+    refund_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    refund_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    refund_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    refund_code_digest: Mapped[str | None] = mapped_column(String(64))
+
+    @property
+    def refund(self) -> dict | None:
+        if self.status != OrderStatus.CANCELLED:
+            return None
+        if self.refund_confirmed_at:
+            status = "refunded"
+        elif self.refund_sent_at:
+            status = "expired" if self.refund_expires_at <= _utc_now_naive() else "awaiting_confirmation"
+        elif self.gold_paid and self.gold_paid > 0:
+            status = "pending"
+        else:
+            return None
+        return {
+            "status": status, "amount": self.refund_amount or self.gold_paid,
+            "sent_at": self.refund_sent_at, "expires_at": self.refund_expires_at,
+            "confirmed_at": self.refund_confirmed_at,
+        }
+
     # Advertiser commission rate snapshot at completion time (legacy float field)
     commission_rate_at_completion: Mapped[float | None] = mapped_column(Float, nullable=True)
 
