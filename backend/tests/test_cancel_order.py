@@ -64,8 +64,8 @@ class TestCancelOrder:
         order_id = order.id
         await db_session.commit()
 
-        with patch("app.routers.orders.notify_order_status_change", new_callable=AsyncMock) as mock_notify, \
-             patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.notify_order_status_change", new_callable=AsyncMock) as mock_notify, \
+             patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 
@@ -151,8 +151,8 @@ class TestCancelOrder:
         original_code = order.verification_code
         await db_session.commit()
 
-        with patch("app.routers.orders.notify_order_status_change", new_callable=AsyncMock), \
-             patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.notify_order_status_change", new_callable=AsyncMock), \
+             patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 
@@ -170,8 +170,8 @@ class TestCancelOrder:
         order_id = order.id
         await db_session.commit()
 
-        with patch("app.routers.orders.notify_order_status_change", new_callable=AsyncMock), \
-             patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.notify_order_status_change", new_callable=AsyncMock), \
+             patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 
@@ -193,8 +193,8 @@ class TestCancelOrder:
         order_id = order.id
         await db_session.commit()
 
-        with patch("app.routers.orders.notify_order_status_change", new_callable=AsyncMock) as mock_notify, \
-             patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.notify_order_status_change", new_callable=AsyncMock) as mock_notify, \
+             patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 
@@ -229,8 +229,8 @@ class TestCancelOrder:
         order_id = order.id
         await db_session.commit()
 
-        with patch("app.routers.orders.notify_order_status_change", new_callable=AsyncMock), \
-             patch("app.routers.orders.manager") as mock_manager:
+        with patch("app.routers.orders.crud.notify_order_status_change", new_callable=AsyncMock), \
+             patch("app.routers.orders.crud.manager") as mock_manager:
             mock_manager.notify_order_update = AsyncMock()
             resp = await customer_client.post(f"/orders/{order_id}/cancel")
 

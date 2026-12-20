@@ -184,7 +184,9 @@ class TestCheckAndAwardMilestones:
         seed_milestone_configs,
     ):
         """Already-achieved milestones are not re-awarded."""
-        # milestone_customer already has FIRST_ORDER from earlier test
+        # Each test has its own transaction. Grant once before exercising the retry.
+        first = await check_and_award_milestones(db_session, milestone_customer.id, completed_count=1)
+        assert len(first) == 1
         new_achievements = await check_and_award_milestones(
             db_session, milestone_customer.id, completed_count=1,
         )
@@ -500,8 +502,8 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
+        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
+             patch("app.routers.orders._helpers.manager") as mock_ws, \
              patch("httpx.AsyncClient") as mock_httpx:
             mock_ws.send_personal = AsyncMock()
             mock_httpx_inst = AsyncMock()
@@ -555,8 +557,8 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
+        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
+             patch("app.routers.orders._helpers.manager") as mock_ws, \
              patch("httpx.AsyncClient") as mock_httpx:
             mock_ws.send_personal = AsyncMock()
             mock_httpx_inst = AsyncMock()
@@ -614,8 +616,8 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(side_effect=Exception("Push service unavailable"))
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
+        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
+             patch("app.routers.orders._helpers.manager") as mock_ws, \
              patch("httpx.AsyncClient") as mock_httpx:
             mock_ws.send_personal = AsyncMock()
             mock_httpx_inst = AsyncMock()
@@ -683,8 +685,8 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 0, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
+        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
+             patch("app.routers.orders._helpers.manager") as mock_ws, \
              patch("httpx.AsyncClient") as mock_httpx:
             mock_ws.send_personal = AsyncMock()
             mock_httpx_inst = AsyncMock()
@@ -732,8 +734,8 @@ class TestMilestonePushNotifications:
         await db_session.flush()
 
         mock_push = AsyncMock(return_value={"sent": 1, "failed": 0})
-        with patch("app.routers.orders.send_push_notification", mock_push), \
-             patch("app.routers.orders.manager") as mock_ws, \
+        with patch("app.routers.orders._helpers.send_push_notification", mock_push), \
+             patch("app.routers.orders._helpers.manager") as mock_ws, \
              patch("httpx.AsyncClient") as mock_httpx:
             mock_ws.send_personal = AsyncMock()
             mock_httpx_inst = AsyncMock()

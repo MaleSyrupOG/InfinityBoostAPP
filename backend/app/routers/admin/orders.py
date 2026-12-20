@@ -13,6 +13,7 @@ import httpx
 
 from app.config import get_settings
 from app.database import get_db
+from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.middleware import _extract_client_ip
 from app.models.user import User
 from app.models.order import (
@@ -571,6 +572,7 @@ async def confirm_order_payment(
         select(Order)
         .options(selectinload(Order.customer), selectinload(Order.service))
         .where(Order.id == order_id)
+        .with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -748,7 +750,7 @@ async def override_order_status(
     result = await db.execute(
         select(Order)
         .options(selectinload(Order.customer), selectinload(Order.service))
-        .where(Order.id == order_id)
+        .where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -769,6 +771,11 @@ async def override_order_status(
         is_override=True,
         expected_version=data.version,
     )
+
+    if order.status == OrderStatus.COMPLETED:
+        await settle_completion(db, order)
+    elif order.status == OrderStatus.CANCELLED:
+        await settle_cancellation(db, order, admin)
 
     await log_order_event(
         db=db,
@@ -826,6 +833,7 @@ async def review_partial_completion(
     """
     result = await db.execute(
         select(Order)
+        .with_for_update()
         .options(
             selectinload(Order.customer),
             selectinload(Order.booster),
@@ -861,7 +869,7 @@ async def review_partial_completion(
             is_override=True,
             expected_version=data.version,
         )
-        # completed_at is set by execute_status_transition for COMPLETED transitions
+        await settle_completion(db, order)
     else:
         # "continue" and "reassign" — no status change, but still check + bump version
         if data.version is not None and order.version != data.version:

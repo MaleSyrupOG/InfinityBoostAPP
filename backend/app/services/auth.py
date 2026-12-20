@@ -52,6 +52,7 @@ _BLACKLIST_PREFIX = "blacklist:"
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
+    to_encode["type"] = "access"
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
     to_encode.update({
         "exp": expire,
@@ -78,7 +79,7 @@ async def create_refresh_token(discord_id: str) -> str:
     return token
 
 
-async def validate_refresh_token(token: str) -> dict:
+async def validate_refresh_token(token: str, *, consume: bool = False) -> dict:
     """Decode and validate a refresh token. Returns the payload or raises HTTPException."""
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
@@ -110,8 +111,9 @@ async def validate_refresh_token(token: str) -> dict:
             detail="Invalid refresh token",
         )
 
-    exists = await redis_client.exists(f"{_REFRESH_PREFIX}{jti}")
-    if not exists:
+    key = f"{_REFRESH_PREFIX}{jti}"
+    subject = await (redis_client.getdel(key) if consume else redis_client.get(key))
+    if not subject or subject != payload.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has been revoked",
@@ -142,6 +144,14 @@ async def is_token_blacklisted(jti: str) -> bool:
 
 
 def decode_token(token: str) -> dict:
+    payload = _decode_signed_token(token)
+    # Older access tokens had no purpose claim. Refresh tokens always carry one.
+    if payload.get("type", "access") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
+    return payload
+
+
+def _decode_signed_token(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         return payload

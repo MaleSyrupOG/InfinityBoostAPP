@@ -3,31 +3,21 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select
 from uuid import UUID
 
-from app.config import get_settings
 from app.database import get_db
+from app.routers.orders._settlement import settle_completion
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
-from app.models.order import OrderBooster, OrderBoosterStatus
-from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition
 from app.models.service import Service
 from app.models.user import User
 from app.schemas.order import OrderResponse
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
-from app.services.assembly_service import calculate_payout_per_booster
-from app.services.marketing_service import marketing_service
-from app.services.customer_tier_service import get_customer_completed_count
 
-from app.routers.orders._helpers import (
-    _process_advertiser_tier,
-    _process_customer_loyalty_tier,
-    _process_customer_milestones,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -82,64 +72,7 @@ async def complete_order(
         is_override=has_role(user, "admin"),
     )
 
-    # Complete all active/accepted OrderBooster records
-    await db.execute(
-        update(OrderBooster)
-        .where(
-            OrderBooster.order_id == order.id,
-            OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE])
-        )
-        .values(status=OrderBoosterStatus.COMPLETED, completed_at=_utc_now_naive())
-    )
-
-    # Decline any boosters still in INVITED state (they never participated)
-    await db.execute(
-        update(OrderBooster)
-        .where(
-            OrderBooster.order_id == order.id,
-            OrderBooster.status == OrderBoosterStatus.INVITED
-        )
-        .values(status=OrderBoosterStatus.DECLINED)
-    )
-
-    # Populate payout_amount for single-booster orders (no assembly flow)
-    if order.required_boosters == 1:
-        payout_amount = calculate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
-        await db.execute(
-            update(OrderBooster)
-            .where(
-                OrderBooster.order_id == order.id,
-                OrderBooster.status == OrderBoosterStatus.COMPLETED,
-                OrderBooster.payout_amount.is_(None),
-            )
-            .values(payout_amount=payout_amount)
-        )
-
-    # Process affiliate commission if customer was referred
-    if order.total_gold and order.total_gold > 0:
-        await marketing_service.process_affiliate_commission(
-            db, order.id, order.customer_id, order.total_gold
-        )
-
-    # Pre-load users once to avoid redundant queries in tier/milestone processing
-    _advertiser = None
-    if order.advertiser_id:
-        _adv_result = await db.execute(select(User).where(User.id == order.advertiser_id))
-        _advertiser = _adv_result.scalar_one_or_none()
-    _customer = None
-    if order.customer_id:
-        _cust_result = await db.execute(select(User).where(User.id == order.customer_id))
-        _customer = _cust_result.scalar_one_or_none()
-
-    # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
-    await _process_advertiser_tier(db, order, advertiser=_advertiser)
-
-    # Process customer loyalty tier: promote if lifetime order count crosses threshold
-    await _process_customer_loyalty_tier(db, order, customer=_customer)
-
-    # Process customer milestones: reuse completed count to avoid duplicate query
-    _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
-    await _process_customer_milestones(db, order, completed_count=_completed_count, customer=_customer)
+    await settle_completion(db, order)
 
     # Get service name for notification
     service_name = "[Deleted Service]"

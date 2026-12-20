@@ -22,7 +22,7 @@ from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, PaymentStatus as OrderPaymentStatus
+from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus, PaymentStatus as OrderPaymentStatus
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
 _settings = get_settings()
@@ -216,6 +216,8 @@ async def get_payout_queue(
             and_(
                 OrderBooster.payment_status == OrderPaymentStatus.UNPAID,
                 OrderBooster.status == OrderBoosterStatus.COMPLETED,
+                Order.status == OrderStatus.COMPLETED,
+                OrderBooster.payout_amount > 0,
             )
         )
     )
@@ -270,6 +272,9 @@ async def initiate_payment(
 
     if not (has_role(booster, "booster") or has_role(booster, "admin")):
         raise HTTPException(status_code=400, detail="User is not a booster")
+
+    if data.order_ids is not None:
+        await _locked_payout_rows(db, data.booster_id, data.amount, data.order_ids)
 
     # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the same
     # booster that overlap any of the same order IDs, preventing duplicates.
@@ -588,6 +593,15 @@ async def initiate_bulk_payments(
                     success=False, error="User is not a booster"
                 ))
                 continue
+
+            if item.order_ids is not None:
+                try:
+                    await _locked_payout_rows(db, item.booster_id, item.amount, item.order_ids)
+                except HTTPException as error:
+                    results.append(BulkInitiateResult(
+                        booster_id=item.booster_id, success=False, error=error.detail
+                    ))
+                    continue
 
             # Auto-cancel stale PENDING/AWAITING_CONFIRMATION payments for the
             # same booster that overlap any of the same order IDs (same as single initiate).
@@ -1054,6 +1068,40 @@ async def flag_payment_amount(
     }
 
 
+async def _locked_payout_rows(
+    db: AsyncSession, booster_id: UUID, amount: int, order_ids: list[str],
+) -> list[tuple[OrderBooster, str]]:
+    """Lock the entire batch in deterministic order before changing any balances."""
+    try:
+        if not isinstance(order_ids, list) or not all(isinstance(v, str) for v in order_ids):
+            raise ValueError
+        ids = [UUID(v) for v in order_ids]
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Invalid payment order identifiers")
+    if not ids or len(ids) != len(set(ids)):
+        raise HTTPException(422, "Payment must cover distinct orders")
+
+    result = await db.execute(
+        select(OrderBooster, Order.order_number)
+        .join(Order, Order.id == OrderBooster.order_id)
+        .where(
+            Order.id.in_(ids),
+            Order.status == OrderStatus.COMPLETED,
+            OrderBooster.booster_id == booster_id,
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            OrderBooster.payment_status == OrderPaymentStatus.UNPAID,
+            OrderBooster.payout_amount > 0,
+        )
+        .order_by(OrderBooster.order_id)
+        .with_for_update(of=OrderBooster)
+        .execution_options(populate_existing=True)
+    )
+    rows = result.all()
+    if len(rows) != len(ids) or sum(ob.payout_amount for ob, _ in rows) != amount:
+        raise HTTPException(409, "Payment no longer matches unpaid completed participations")
+    return rows
+
+
 async def _process_payment_confirmation(
     payment: BoosterPayment,
     user: User,
@@ -1066,48 +1114,25 @@ async def _process_payment_confirmation(
     Returns (order_numbers, orders_updated). Does NOT commit — caller owns the commit.
     """
     order_numbers: list[str] = []
-    if payment.order_ids:
+    # Unallocated (manual) payments have no order IDs. Never infer allocations.
+    if payment.order_ids is not None:
         try:
-            order_id_list = json.loads(payment.order_ids)
-            if order_id_list:
-                base_amount = payment.amount // len(order_id_list)
-                remainder = payment.amount % len(order_id_list)
-
-                for i, order_id in enumerate(order_id_list):
-                    per_order_amount = base_amount + (1 if i < remainder else 0)
-
-                    order_result = await db.execute(
-                        select(Order).where(Order.id == UUID(order_id))
-                    )
-                    order = order_result.scalar_one_or_none()
-
-                    if order:
-                        order_numbers.append(order.order_number)
-                        transaction = Transaction(
-                            order_id=order.id,
-                            gold_amount=per_order_amount,
-                            type=TransactionType.PAYOUT,
-                            payment_method=PaymentMethod.TRADE,
-                            character_received="Booster Payout",
-                            realm_received="N/A",
-                            notes=f"Booster payment confirmed with code {payment.payment_code}"
-                        )
-                        db.add(transaction)
-
-                    ob_result = await db.execute(
-                        select(OrderBooster).where(
-                            and_(
-                                OrderBooster.order_id == UUID(order_id),
-                                OrderBooster.booster_id == payment.booster_id,
-                            )
-                        )
-                    )
-                    ob = ob_result.scalar_one_or_none()
-                    if ob:
-                        ob.payment_status = OrderPaymentStatus.PAID
-
-        except (json.JSONDecodeError, ValueError) as e:
-            logger.warning("Error parsing order_ids for payment: %s", e)
+            order_ids = json.loads(payment.order_ids)
+        except (json.JSONDecodeError, TypeError):
+            raise HTTPException(422, "Invalid payment order list")
+        rows = await _locked_payout_rows(db, payment.booster_id, payment.amount, order_ids)
+        for ob, number in rows:
+            order_numbers.append(number)
+            db.add(Transaction(
+                order_id=ob.order_id,
+                gold_amount=ob.payout_amount,
+                type=TransactionType.PAYOUT,
+                payment_method=PaymentMethod.TRADE,
+                character_received="Booster Payout",
+                realm_received="N/A",
+                notes=f"Booster payment {payment.id} / participation {ob.id}",
+            ))
+            ob.payment_status = OrderPaymentStatus.PAID
 
     details = {
         "amount": payment.amount,
@@ -1147,6 +1172,7 @@ async def confirm_payment(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin), selectinload(BoosterPayment.booster))
         .where(BoosterPayment.payment_code == code)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 
@@ -1226,6 +1252,7 @@ async def bot_confirm_payment(
         select(BoosterPayment)
         .options(selectinload(BoosterPayment.admin))
         .where(BoosterPayment.payment_code == code)
+        .with_for_update()
     )
     payment = result.scalar_one_or_none()
 

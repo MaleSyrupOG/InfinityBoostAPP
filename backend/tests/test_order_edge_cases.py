@@ -79,7 +79,7 @@ async def _create_order_in_db(
 class TestOptimisticConcurrency:
     """Tests for version-based optimistic concurrency control."""
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_override_with_correct_version_succeeds(
         self, mock_manager, admin_client, db_session, customer_user, test_service
     ):
@@ -99,7 +99,7 @@ class TestOptimisticConcurrency:
         assert data["status"] == "completed"
         assert data["version"] == 2
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_override_with_stale_version_returns_409(
         self, mock_manager, admin_client, db_session, customer_user, test_service
     ):
@@ -117,7 +117,7 @@ class TestOptimisticConcurrency:
         assert resp.status_code == 409
         assert "concurrently" in resp.json()["detail"].lower()
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_override_without_version_succeeds(
         self, mock_manager, admin_client, db_session, customer_user, test_service
     ):
@@ -201,7 +201,7 @@ class TestOptimisticConcurrency:
 
         # booster_client is authenticated as booster_user (not other_booster)
         resp = await booster_client.patch(
-            f"/customer-experience/orders/{order.id}/tracking",
+            f"/orders/{order.id}/tracking",
             json={"step": "preparing"},
         )
         assert resp.status_code == 409
@@ -368,7 +368,7 @@ class TestStuckOrderDetection:
 class TestPartialCompletionReview:
     """Tests for the admin partial completion review endpoint."""
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_complete_decision_sets_completed(
         self, mock_manager, admin_client, db_session, customer_user, booster_user, test_service
     ):
@@ -389,7 +389,7 @@ class TestPartialCompletionReview:
         assert data["status"] == "completed"
         assert data["completed_at"] is not None
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_continue_decision_no_status_change(
         self, mock_manager, admin_client, db_session, customer_user, booster_user, test_service
     ):
@@ -408,7 +408,7 @@ class TestPartialCompletionReview:
         assert resp.status_code == 200
         assert resp.json()["status"] == "in_progress"
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_reassign_decision_returns_success(
         self, mock_manager, admin_client, db_session, customer_user, booster_user, test_service
     ):
@@ -443,7 +443,7 @@ class TestPartialCompletionReview:
         )
         assert resp.status_code == 403
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_cannot_review_non_in_progress(
         self, mock_manager, admin_client, db_session, customer_user, test_service
     ):
@@ -461,7 +461,7 @@ class TestPartialCompletionReview:
         assert resp.status_code == 400
         assert "IN_PROGRESS" in resp.json()["detail"]
 
-    @patch("app.routers.admin.manager", new_callable=AsyncMock)
+    @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_audit_log_records_decision(
         self, mock_manager, admin_client, db_session, customer_user, booster_user, test_service
     ):

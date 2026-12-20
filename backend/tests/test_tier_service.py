@@ -466,7 +466,7 @@ async def test_promotion_error_does_not_fail_order(db_session, test_service, tie
     await db_session.flush()
 
     # Mock evaluate_advertiser to raise an exception
-    with patch("app.routers.orders.evaluate_advertiser", side_effect=RuntimeError("DB exploded")):
+    with patch("app.routers.orders._helpers.evaluate_advertiser", side_effect=RuntimeError("DB exploded")):
         # Should NOT raise — error is caught internally
         await _process_advertiser_tier(db_session, order)
 

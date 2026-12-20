@@ -31,6 +31,15 @@ def get_rate_bp(tier, config_rate_bp: int | None = None) -> int:
     return int(get_advertiser_rate(tier) * 10000)
 
 
+def order_rate_bp(order, tier) -> int:
+    """Prefer the agreed rate at creation, then the legacy completion snapshot."""
+    if order.advertiser_commission_rate_bp is not None:
+        return order.advertiser_commission_rate_bp
+    if order.commission_rate_at_completion is not None:
+        return round(order.commission_rate_at_completion * 10000)
+    return get_rate_bp(tier)
+
+
 async def get_rate_bp_from_config(db, tier) -> int:
     """Read commission rate from tier_configs table, falling back to ADVERTISER_TIERS dict.
 

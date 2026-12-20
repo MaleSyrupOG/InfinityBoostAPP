@@ -406,38 +406,30 @@ async def get_my_earnings(
     db: AsyncSession = Depends(get_db)
 ):
     """Get earnings summary for this advertiser with tier info."""
-    # Get all orders by this advertiser (capped for safety)
-    result = await db.execute(
-        select(Order).where(Order.advertiser_id == user.id).limit(1000)
+    # Stream all rows so lifetime totals include the same period as payments.
+    from app.services.commission_service import (
+        calculate_commission, get_rate_bp, format_rate_display, order_rate_bp,
     )
-    orders = result.scalars().all()
-
-    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
 
     current_rate = get_advertiser_rate(user.advertiser_tier)
     current_rate_bp = get_rate_bp(user.advertiser_tier)
-
-    total_orders = len(orders)
-    completed_orders = len([o for o in orders if o.status == OrderStatus.COMPLETED])
-
-    # Total gold generated (all orders)
-    total_gold_generated = sum(o.total_gold for o in orders)
-
-    # Earnings from completed orders — use bp snapshot, fall back to legacy float then current rate
-    total_earnings = 0
-    for o in orders:
-        if o.status != OrderStatus.COMPLETED:
-            continue
-        if o.advertiser_commission_rate_bp is not None:
-            total_earnings += calculate_commission(o.gold_paid, o.advertiser_commission_rate_bp)
-        elif o.commission_rate_at_completion is not None:
-            total_earnings += calculate_commission(o.gold_paid, int(o.commission_rate_at_completion * 10000))
-        else:
-            total_earnings += calculate_commission(o.gold_paid, current_rate_bp)
-
-    # Pending earnings from in-progress orders — use current rate bp
-    in_progress_orders = [o for o in orders if o.status in [OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED]]
-    pending_earnings = sum(calculate_commission(o.total_gold, current_rate_bp) for o in in_progress_orders)
+    total_orders = completed_orders = total_gold_generated = 0
+    total_earnings = pending_earnings = 0
+    rows = await db.stream(
+        select(
+            Order.status, Order.total_gold, Order.gold_paid,
+            Order.advertiser_commission_rate_bp, Order.commission_rate_at_completion,
+        ).where(Order.advertiser_id == user.id).execution_options(yield_per=500)
+    )
+    async for order in rows:
+        total_orders += 1
+        total_gold_generated += order.total_gold
+        rate = order_rate_bp(order, user.advertiser_tier)
+        if order.status == OrderStatus.COMPLETED:
+            completed_orders += 1
+            total_earnings += calculate_commission(order.gold_paid, rate)
+        elif order.status in (OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED):
+            pending_earnings += calculate_commission(order.total_gold, rate)
 
     # Get confirmed payments
     payment_result = await db.execute(

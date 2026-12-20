@@ -116,7 +116,7 @@ def upgrade() -> None:
                 WHEN o.status = 'completed' THEN 'completed'
                 WHEN o.status IN ('in_progress', 'rolling') THEN 'active'
                 ELSE 'accepted'
-            END,
+            END::orderboosterstatus,
             o.created_at,
             o.created_at,
             o.completed_at

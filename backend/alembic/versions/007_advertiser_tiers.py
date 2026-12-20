@@ -56,7 +56,7 @@ def upgrade() -> None:
             (SELECT SUM(o.total_gold)
              FROM orders o
              WHERE o.advertiser_id = users.id
-               AND o.status = 'COMPLETED'),
+               AND upper(o.status::text) = 'COMPLETED'),
             0
         )
         WHERE role = 'advertiser';
@@ -87,7 +87,7 @@ def upgrade() -> None:
             END
             FROM users u WHERE u.id = orders.advertiser_id
         )
-        WHERE status = 'COMPLETED' AND advertiser_id IS NOT NULL;
+        WHERE upper(status::text) = 'COMPLETED' AND advertiser_id IS NOT NULL;
     """)
 
 

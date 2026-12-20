@@ -19,6 +19,10 @@ from app.config import get_settings
 from app.models.user import User
 
 
+class AssemblyRuleError(ValueError):
+    """Fixed, user-facing validation message safe for the Discord bot."""
+
+
 class RoleCapacityError(ValueError):
     """Raised when a role slot is fully filled and cannot accept more boosters."""
 
@@ -206,7 +210,7 @@ class AssemblyService:
             raise ValueError("Booster not in this order")
 
         if order_booster.role is BoosterRole.LEAD:
-            raise ValueError("Cannot remove lead booster")
+            raise AssemblyRuleError("Cannot remove lead booster")
 
         await db.delete(order_booster)
 
@@ -358,12 +362,12 @@ class AssemblyService:
             )
         )
         if existing.scalar_one_or_none() is not None:
-            raise ValueError("Booster already in this order")
+            raise AssemblyRuleError("Booster already in this order")
 
         # Capacity check: count all non-declined, non-completed slots
         pending_and_filled = await self.get_pending_and_filled_count(db, order)
         if pending_and_filled >= order.required_boosters:
-            raise ValueError("All slots are filled or pending")
+            raise AssemblyRuleError("All slots are filled or pending")
 
         timeout = timeout_minutes or INVITATION_TIMEOUT_MINUTES
         expires_at = _utc_now_naive() + timedelta(minutes=timeout)
@@ -484,7 +488,7 @@ class AssemblyService:
             AssemblyStatus.ASSEMBLING,
             AssemblyStatus.READY,
         ):
-            raise ValueError("Cannot leave after order started")
+            raise AssemblyRuleError("Cannot leave after order started")
 
         await self.remove_booster(db, order, booster_id)
         return order
@@ -503,9 +507,7 @@ class AssemblyService:
                 the lead booster.
         """
         if order.assembly_status is not AssemblyStatus.READY:
-            raise ValueError(
-                f"Order must be in READY state, currently {order.assembly_status}"
-            )
+            raise AssemblyRuleError("Order must be in READY state")
 
         # Verify caller is the lead booster
         lead_result = await db.execute(
@@ -516,11 +518,11 @@ class AssemblyService:
             )
         )
         if lead_result.scalar_one_or_none() is None:
-            raise ValueError("Only the lead booster can start the order")
+            raise AssemblyRuleError("Only the lead booster can start the order")
 
         # Defense-in-depth: verify group readiness
         if not await self.check_group_ready(db, order):
-            raise ValueError("Group is not ready: insufficient accepted boosters")
+            raise AssemblyRuleError("Group is not ready: insufficient accepted boosters")
 
         # Transition all ACCEPTED boosters to ACTIVE
         await db.execute(

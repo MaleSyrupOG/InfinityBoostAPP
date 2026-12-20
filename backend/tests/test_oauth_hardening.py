@@ -50,8 +50,14 @@ async def test_discord_callback_rejects_invalid_state(client: AsyncClient):
     assert "invalid" in detail or "expired" in detail
 
 
-async def test_oauth_state_is_single_use(client: AsyncClient, db_session):
+async def test_oauth_state_is_single_use(client: AsyncClient, db_session, monkeypatch):
     """A valid state nonce can only be used once (atomic GETDEL)."""
+    from fastapi import HTTPException
+
+    async def rejected_exchange(*args):
+        raise HTTPException(status_code=400, detail="Invalid Discord code")
+
+    monkeypatch.setattr("app.routers.auth.exchange_discord_code", rejected_exchange)
     state_resp = await client.post("/auth/oauth-state")
     nonce = state_resp.json()["state"]
 

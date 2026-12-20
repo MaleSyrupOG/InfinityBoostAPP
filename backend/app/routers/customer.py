@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime, timezone
@@ -1106,7 +1106,7 @@ async def create_saved_character(
     # If setting as default, unset others
     if data.is_default:
         await db.execute(
-            SavedCharacter.__table__.update()
+            update(SavedCharacter)
             .where(SavedCharacter.user_id == user.id)
             .values(is_default=False)
         )
@@ -1153,8 +1153,8 @@ async def update_saved_character(
     # If setting as default, unset others first
     if update_data.get("is_default") is True:
         await db.execute(
-            SavedCharacter.__table__.update()
-            .where(SavedCharacter.user_id == user.id)
+            update(SavedCharacter)
+            .where(SavedCharacter.user_id == user.id, SavedCharacter.id != character_id)
             .values(is_default=False)
         )
 

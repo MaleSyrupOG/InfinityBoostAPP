@@ -8,9 +8,9 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta
 
-from app.config import get_settings
 from app.middleware import rate_limit_orders, _extract_client_ip
 from app.database import get_db
+from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
@@ -19,28 +19,24 @@ from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.marketing import (
     Bundle, BundleItem, Affiliate,
     CustomerLoyaltyTierConfig, normalize_customer_tier,
 )
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
+    CheckoutOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assembly_service import calculate_payout_per_booster, estimate_payout_per_booster
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
 from app.routers.orders._helpers import (
-    _process_advertiser_tier,
-    _process_customer_loyalty_tier,
-    _process_customer_milestones,
     notify_bot_order_created,
 )
-from app.services.customer_tier_service import get_customer_completed_count
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +207,7 @@ async def get_order(
     return resp
 
 
-@router.get("/lookup/{order_number}", response_model=OrderResponse)
+@router.get("/lookup/{order_number}", response_model=CheckoutOrderResponse, response_model_exclude_none=True)
 async def lookup_order(
     order_number: str,
     user: User = Depends(get_current_user),
@@ -237,10 +233,13 @@ async def lookup_order(
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
-    return OrderResponse.model_validate(order)
+    response = CheckoutOrderResponse.model_validate(order)
+    if order.customer_id != user.id:
+        response.verification_code = None
+    return response
 
 
-@router.post("/", response_model=OrderResponse)
+@router.post("/", response_model=CheckoutOrderResponse)
 async def create_order(
     data: OrderCreate,
     request: Request,
@@ -516,7 +515,7 @@ async def create_order(
             order.verification_code,
         )
 
-    return OrderResponse.model_validate(order)
+    return CheckoutOrderResponse.model_validate(order)
 
 
 @router.post("/{order_id}/submit-payment", response_model=OrderResponse)
@@ -562,7 +561,7 @@ async def cancel_order(
     Only the order's customer can cancel, and only while the order is in PENDING status.
     Records a transition history entry, sends notifications, and returns the updated order.
     """
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:
@@ -585,58 +584,7 @@ async def cancel_order(
         db, order, OrderStatus.CANCELLED, ActorType.CUSTOMER, current_user.id
     )
 
-    # Refund affiliate balance if any was used on this order
-    if order.affiliate_balance_used and order.affiliate_balance_used > 0:
-        affiliate_result = await db.execute(
-            select(Affiliate).where(Affiliate.user_id == order.customer_id).with_for_update()
-        )
-        affiliate = affiliate_result.scalar_one_or_none()
-        if affiliate:
-            affiliate.available_balance += order.affiliate_balance_used
-            from app.services.audit_service import log_audit_event
-            await log_audit_event(
-                db,
-                action=AuditAction.REFUND_ISSUED,
-                user_id=str(current_user.id),
-                user_name=current_user.discord_username,
-                user_role=current_user.role.value if current_user.role else None,
-                resource_type="order",
-                resource_id=str(order.id),
-                resource_name=order.order_number,
-                details={
-                    "type": "affiliate_balance_refund",
-                    "refunded_gold": order.affiliate_balance_used,
-                    "new_affiliate_balance": affiliate.available_balance,
-                },
-            )
-
-    # Refund loyalty balance (milestone gold) if any was used on this order
-    if order.loyalty_balance_used and order.loyalty_balance_used > 0:
-        customer_result = await db.execute(
-            select(User).where(User.id == order.customer_id).with_for_update()
-        )
-        customer = customer_result.scalar_one_or_none()
-        if customer:
-            customer.loyalty_balance += order.loyalty_balance_used
-            from app.services.audit_service import log_audit_event
-            await log_audit_event(
-                db,
-                action=AuditAction.REFUND_ISSUED,
-                user_id=str(current_user.id),
-                user_name=current_user.discord_username,
-                user_role=current_user.role.value if current_user.role else None,
-                resource_type="order",
-                resource_id=str(order.id),
-                resource_name=order.order_number,
-                details={
-                    "type": "loyalty_balance_refund",
-                    "refunded_gold": order.loyalty_balance_used,
-                    "new_loyalty_balance": customer.loyalty_balance,
-                },
-            )
-
-    # Reverse affiliate commission if any
-    await marketing_service.reverse_affiliate_commission(db, order.id)
+    await settle_cancellation(db, order, current_user)
 
     # Notify BEFORE commit -- creates DB notification records via flush()
     await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
@@ -704,118 +652,9 @@ async def update_order(
             )
         if data.status == OrderStatus.COMPLETED:
 
-            # Complete all active/accepted OrderBooster records
-            await db.execute(
-                update(OrderBooster)
-                .where(
-                    OrderBooster.order_id == order.id,
-                    OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE])
-                )
-                .values(status=OrderBoosterStatus.COMPLETED, completed_at=_utc_now_naive())
-            )
-
-            # Decline any boosters still in INVITED state (they never participated)
-            await db.execute(
-                update(OrderBooster)
-                .where(
-                    OrderBooster.order_id == order.id,
-                    OrderBooster.status == OrderBoosterStatus.INVITED
-                )
-                .values(status=OrderBoosterStatus.DECLINED)
-            )
-
-            # Populate payout_amount for single-booster orders (no assembly flow)
-            if order.required_boosters == 1:
-                payout_amount = calculate_payout_per_booster(order.total_gold, 1, get_settings().booster_earnings_rate_bp)
-                await db.execute(
-                    update(OrderBooster)
-                    .where(
-                        OrderBooster.order_id == order.id,
-                        OrderBooster.status == OrderBoosterStatus.COMPLETED,
-                        OrderBooster.payout_amount.is_(None),
-                    )
-                    .values(payout_amount=payout_amount)
-                )
-
-            # Process affiliate commission
-            if order.total_gold and order.total_gold > 0:
-                await marketing_service.process_affiliate_commission(
-                    db, order.id, order.customer_id, order.total_gold
-                )
-
-            # Pre-load users once to avoid redundant queries in tier/milestone processing
-            _advertiser = None
-            if order.advertiser_id:
-                _adv_result = await db.execute(select(User).where(User.id == order.advertiser_id))
-                _advertiser = _adv_result.scalar_one_or_none()
-            _customer = None
-            if order.customer_id:
-                _cust_result = await db.execute(select(User).where(User.id == order.customer_id))
-                _customer = _cust_result.scalar_one_or_none()
-
-            # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
-            await _process_advertiser_tier(db, order, advertiser=_advertiser)
-
-            # Process customer loyalty tier: promote if lifetime order count crosses threshold
-            await _process_customer_loyalty_tier(db, order, customer=_customer)
-
-            # Process customer milestones: reuse completed count to avoid duplicate query
-            _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
-            await _process_customer_milestones(db, order, completed_count=_completed_count, customer=_customer)
-
-        if data.status == OrderStatus.CANCELLED:
-            # Refund affiliate balance
-            if order.affiliate_balance_used and order.affiliate_balance_used > 0:
-                aff_result = await db.execute(
-                    select(Affiliate).where(Affiliate.user_id == order.customer_id).with_for_update()
-                )
-                aff = aff_result.scalar_one_or_none()
-                if aff:
-                    aff.available_balance += order.affiliate_balance_used
-                    from app.services.audit_service import log_audit_event
-                    await log_audit_event(
-                        db,
-                        action=AuditAction.REFUND_ISSUED,
-                        user_id=str(user.id),
-                        user_name=user.discord_username,
-                        user_role=user.role.value if user.role else None,
-                        resource_type="order",
-                        resource_id=str(order.id),
-                        resource_name=order.order_number,
-                        details={
-                            "type": "affiliate_balance_refund",
-                            "refunded_gold": order.affiliate_balance_used,
-                            "new_affiliate_balance": aff.available_balance,
-                        },
-                    )
-
-            # Refund loyalty balance (milestone gold)
-            if order.loyalty_balance_used and order.loyalty_balance_used > 0:
-                cust_result = await db.execute(
-                    select(User).where(User.id == order.customer_id).with_for_update()
-                )
-                cust = cust_result.scalar_one_or_none()
-                if cust:
-                    cust.loyalty_balance += order.loyalty_balance_used
-                    from app.services.audit_service import log_audit_event
-                    await log_audit_event(
-                        db,
-                        action=AuditAction.REFUND_ISSUED,
-                        user_id=str(user.id),
-                        user_name=user.discord_username,
-                        user_role=user.role.value if user.role else None,
-                        resource_type="order",
-                        resource_id=str(order.id),
-                        resource_name=order.order_number,
-                        details={
-                            "type": "loyalty_balance_refund",
-                            "refunded_gold": order.loyalty_balance_used,
-                            "new_loyalty_balance": cust.loyalty_balance,
-                        },
-                    )
-
-            # Reverse affiliate commission if any
-            await marketing_service.reverse_affiliate_commission(db, order.id)
+            await settle_completion(db, order)
+        elif data.status == OrderStatus.CANCELLED:
+            await settle_cancellation(db, order, user)
 
     if data.booster_id is not None and has_role(user, "admin"):
         order.booster_id = data.booster_id

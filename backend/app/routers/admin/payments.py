@@ -24,6 +24,7 @@ from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
+from app.services.commission_service import calculate_commission, order_rate_bp
 from app.services.assembly_service import estimate_payout_per_booster
 from app.routers.admin._helpers import BOT_WEBHOOK_URL
 
@@ -203,15 +204,17 @@ async def get_booster_earnings(
     legacy_result = await db.execute(legacy_query)
     legacy_orders = legacy_result.scalars().all()
 
-    # Build payout map from Transaction table
-    payout_query = select(Transaction).where(Transaction.type == TransactionType.PAYOUT)
-    payout_result = await db.execute(payout_query)
-    payouts = payout_result.scalars().all()
-    payout_map: dict[object, int] = {}
-    for payout in payouts:
-        if payout.order_id not in payout_map:
-            payout_map[payout.order_id] = 0
-        payout_map[payout.order_id] += payout.gold_amount
+    # Only legacy orders lack per-recipient payment records.
+    payout_map: dict[UUID, int] = {}
+    if legacy_orders:
+        result = await db.execute(
+            select(Transaction).where(
+                Transaction.type == TransactionType.PAYOUT,
+                Transaction.order_id.in_([order.id for order in legacy_orders]),
+            )
+        )
+        for payout in result.scalars():
+            payout_map[payout.order_id] = payout_map.get(payout.order_id, 0) + payout.gold_amount
 
     earnings = []
     booster_totals: dict[str, dict] = {}
@@ -224,14 +227,14 @@ async def get_booster_earnings(
             continue
 
         service = order.service
-        # Use stored payout_amount, fall back to estimate
-        booster_earnings = ob.payout_amount or estimate_payout_per_booster(
-            order.total_gold, order.required_boosters,
-            get_settings().booster_earnings_rate_bp,
-        )
-        paid_out = payout_map.get(order.id, 0)
-        # Split payout proportionally among boosters on this order
-        unpaid = max(0, booster_earnings - (paid_out // max(order.required_boosters, 1)))
+        # In-progress amounts are estimates. Only completed, allocated rows are payable.
+        booster_earnings = ob.payout_amount or 0
+        if not booster_earnings and order.status == OrderStatus.IN_PROGRESS:
+            booster_earnings = estimate_payout_per_booster(
+                order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp,
+            )
+        paid_out = booster_earnings if ob.payment_status == PaymentStatus.PAID else 0
+        unpaid = max(0, booster_earnings - paid_out)
 
         booster_id_str = str(booster.id)
         if booster_id_str not in booster_totals:
@@ -242,15 +245,21 @@ async def get_booster_earnings(
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
+                "legacy_unpaid": 0,
+                "in_progress": 0,
                 "order_count": 0,
                 "unpaid_order_ids": [],
             }
-        booster_totals[booster_id_str]["total_earnings"] += booster_earnings
-        booster_totals[booster_id_str]["total_paid"] += booster_earnings - unpaid
-        booster_totals[booster_id_str]["total_unpaid"] += unpaid
-        booster_totals[booster_id_str]["order_count"] += 1
-        if unpaid > 0:
-            booster_totals[booster_id_str]["unpaid_order_ids"].append(str(order.id))
+        summary = booster_totals[booster_id_str]
+        summary["order_count"] += 1
+        if order.status == OrderStatus.COMPLETED and ob.status == OrderBoosterStatus.COMPLETED:
+            summary["total_earnings"] += booster_earnings
+            summary["total_paid"] += paid_out
+            summary["total_unpaid"] += unpaid
+            if unpaid > 0:
+                summary["unpaid_order_ids"].append(str(order.id))
+        else:
+            summary["in_progress"] += booster_earnings
 
         earnings.append({
             "order_id": str(order.id),
@@ -280,7 +289,7 @@ async def get_booster_earnings(
         service = order.service
         booster_earnings = estimate_payout_per_booster(order.gold_paid, 1, get_settings().booster_earnings_rate_bp)
         paid_out = payout_map.get(order.id, 0)
-        unpaid = booster_earnings - paid_out
+        unpaid = max(0, booster_earnings - paid_out)
 
         booster_id_str = str(booster.id)
         if booster_id_str not in booster_totals:
@@ -291,15 +300,20 @@ async def get_booster_earnings(
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
+                "legacy_unpaid": 0,
+                "in_progress": 0,
                 "order_count": 0,
                 "unpaid_order_ids": [],
             }
-        booster_totals[booster_id_str]["total_earnings"] += booster_earnings
-        booster_totals[booster_id_str]["total_paid"] += paid_out
-        booster_totals[booster_id_str]["total_unpaid"] += unpaid
-        booster_totals[booster_id_str]["order_count"] += 1
-        if unpaid > 0:
-            booster_totals[booster_id_str]["unpaid_order_ids"].append(str(order.id))
+        summary = booster_totals[booster_id_str]
+        summary["order_count"] += 1
+        if order.status == OrderStatus.COMPLETED:
+            summary["total_earnings"] += booster_earnings
+            summary["total_paid"] += paid_out
+            # Manual reconciliation only. There is no participation to lock.
+            summary["legacy_unpaid"] += unpaid
+        else:
+            summary["in_progress"] += booster_earnings
 
         earnings.append({
             "order_id": str(order.id),
@@ -314,7 +328,7 @@ async def get_booster_earnings(
             "booster_earnings": booster_earnings,
             "paid_out": paid_out,
             "unpaid": unpaid,
-            "payment_status": "unpaid",
+            "payment_status": "unpaid" if unpaid else "paid",
             "required_boosters": 1,
             "created_at": order.created_at.isoformat(),
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
@@ -431,13 +445,9 @@ async def get_advertiser_earnings(
 
         service = order.service  # Already loaded via selectinload
 
-        # Calculate earnings using snapshot rate (completed) or current tier rate (pending)
-        from app.models.marketing import get_advertiser_rate
-        if order.status == OrderStatus.COMPLETED and order.commission_rate_at_completion is not None:
-            rate = order.commission_rate_at_completion
-        else:
-            rate = get_advertiser_rate(advertiser.advertiser_tier)
-        advertiser_earnings = int(order.gold_paid * rate)
+        rate_bp = order_rate_bp(order, advertiser.advertiser_tier)
+        rate = rate_bp / 10000
+        advertiser_earnings = calculate_commission(order.gold_paid, rate_bp)
 
         # Track totals by advertiser
         if str(advertiser.id) not in advertiser_totals:
@@ -454,9 +464,8 @@ async def get_advertiser_earnings(
                 "unpaid_order_ids": [],
             }
 
-        advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
-
         if order.status == OrderStatus.COMPLETED:
+            advertiser_totals[str(advertiser.id)]["total_earnings"] += advertiser_earnings
             advertiser_totals[str(advertiser.id)]["completed_orders"] += 1
             advertiser_totals[str(advertiser.id)]["unpaid_order_ids"].append(str(order.id))
         else:

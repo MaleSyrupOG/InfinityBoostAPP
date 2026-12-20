@@ -64,6 +64,8 @@ async def test_booster_can_confirm_payment_with_code(
     assert init_resp.status_code == 200
     payment_code = init_resp.json()["payment_code"]
 
+    sent = await admin_client.post(f"/booster-payments/{init_resp.json()['id']}/mark-sent")
+    assert sent.status_code == 200
     # Booster confirms
     confirm_resp = await booster_client.post(
         "/booster-payments/confirm",
@@ -89,6 +91,8 @@ async def test_double_confirm_rejected(
     )
     code = init_resp.json()["payment_code"]
 
+    sent = await admin_client.post(f"/booster-payments/{init_resp.json()['id']}/mark-sent")
+    assert sent.status_code == 200
     # First confirm succeeds
     first = await booster_client.post(
         "/booster-payments/confirm",
@@ -102,7 +106,7 @@ async def test_double_confirm_rejected(
         json={"payment_code": code},
     )
     assert second.status_code == 400
-    assert "already confirmed" in second.json()["detail"].lower()
+    assert second.json()["detail"].lower() == "payment cannot be confirmed from confirmed status"
 
 
 async def test_customer_cannot_access_booster_payments(customer_client):

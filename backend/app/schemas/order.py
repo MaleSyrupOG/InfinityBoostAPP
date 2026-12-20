@@ -294,6 +294,11 @@ class AdminOrderResponse(OrderResponse):
     payout_per_booster: int = 0
 
 
+class CheckoutOrderResponse(OrderResponse):
+    """Payment instructions for the order owner. Never use as a list item."""
+    verification_code: str | None = None
+
+
 class OrderDetailResponse(OrderResponse):
     """Extended order response with related entities and verification_code.
 

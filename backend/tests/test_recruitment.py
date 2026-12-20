@@ -433,12 +433,12 @@ class TestAcceptDeclineEndpoint:
 
         resp = await bot_client.post(f"/bot/assembly/accept/{ob.id}")
         assert resp.status_code == 400
-        assert "expired" in resp.json()["detail"].lower()
+        assert "expired" in resp.json()["detail"]["message"].lower()
 
     async def test_accept_already_accepted(
         self, bot_client, db_session, customer_user, booster_user, test_service
     ):
-        """Accepting an already-accepted invitation returns 400."""
+        """Accepting an already-accepted invitation returns 409."""
         order = await _create_assembling_order(
             db_session, customer_user, booster_user, test_service
         )
@@ -460,8 +460,8 @@ class TestAcceptDeclineEndpoint:
 
         # Accept again
         resp2 = await bot_client.post(f"/bot/assembly/accept/{ob_id}")
-        assert resp2.status_code == 400
-        assert "cannot accept" in resp2.json()["detail"].lower()
+        assert resp2.status_code == 409
+        assert "cannot accept" in resp2.json()["detail"]["message"].lower()
 
 
 # ---------------------------------------------------------------------------

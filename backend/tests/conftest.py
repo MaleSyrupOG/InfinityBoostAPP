@@ -75,7 +75,7 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 # Production database names that must NEVER be targeted by tests.
 # The test suite runs DROP SCHEMA CASCADE which destroys ALL data.
-_FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production"})
+_FORBIDDEN_DB_NAMES = frozenset({"wow_pos", "infinityboost", "production", "ib_local"})
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -94,8 +94,10 @@ async def db_engine():
         )
 
     # Safety: refuse to run against production databases
-    db_name = TEST_DATABASE_URL.rsplit("/", 1)[-1].split("?")[0]
-    if db_name in _FORBIDDEN_DB_NAMES:
+    db_name = (sqlalchemy.engine.make_url(TEST_DATABASE_URL).database or "").lower()
+    if db_name in _FORBIDDEN_DB_NAMES or not (
+        db_name == "test" or db_name.endswith("_test") or db_name.startswith("test_")
+    ):
         pytest.fail(
             f"REFUSING to run tests against database '{db_name}'. "
             f"Tests use DROP SCHEMA CASCADE which destroys ALL data. "
@@ -135,6 +137,8 @@ async def db_engine():
 def _reset_rate_limiters():
     """Clear all in-memory rate limiter state before each test."""
     from app.middleware import (
+        BoundedRateLimiter,
+        rate_limit_bot_api,
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,
@@ -143,7 +147,11 @@ def _reset_rate_limiters():
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
     )
+    global_limiter = BoundedRateLimiter.get_instance()
+    if global_limiter is not None:
+        global_limiter.requests.clear()
     for limiter in (
+        rate_limit_bot_api,
         rate_limit_auth,
         rate_limit_strict,
         rate_limit_submissions,

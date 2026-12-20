@@ -125,6 +125,8 @@ async def update_milestone_config(
             select(CustomerMilestoneConfig).order_by(CustomerMilestoneConfig.order_threshold)
         )
         all_configs = list(all_configs_result.scalars().all())
+        rank = {key: i for i, key in enumerate(CustomerMilestone)}
+        all_configs.sort(key=lambda c: rank[normalize_milestone(c.milestone)])
         validation_list = []
         for c in all_configs:
             threshold = data.order_threshold if c.milestone == milestone else c.order_threshold

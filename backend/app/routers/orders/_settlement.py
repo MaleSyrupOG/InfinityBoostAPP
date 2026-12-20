@@ -1,0 +1,112 @@
+"""Terminal order effects. Call once after a successful, locked status transition."""
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.models.audit import AuditAction
+from app.models.marketing import Affiliate
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
+from app.models.user import User
+from app.services.assembly_service import calculate_payout_per_booster
+from app.services.audit_service import log_audit_event
+from app.services.customer_tier_service import get_customer_completed_count
+from app.services.marketing_service import marketing_service
+from app.routers.orders._helpers import (
+    _process_advertiser_tier,
+    _process_customer_loyalty_tier,
+    _process_customer_milestones,
+)
+
+
+async def settle_completion(db: AsyncSession, order: Order) -> None:
+    await db.flush()
+    # Complete all active/accepted OrderBooster records
+    await db.execute(
+        update(OrderBooster)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE])
+        )
+        .values(status=OrderBoosterStatus.COMPLETED, completed_at=_utc_now_naive())
+    )
+
+    # Decline any boosters still in INVITED state (they never participated)
+    await db.execute(
+        update(OrderBooster)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status == OrderBoosterStatus.INVITED
+        )
+        .values(status=OrderBoosterStatus.DECLINED)
+    )
+
+    # Assembly usually sets amounts. Fill only missing ones (e.g. manual assignment).
+    if order.total_gold > 0:
+        amount = calculate_payout_per_booster(
+            order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp
+        )
+        await db.execute(
+            update(OrderBooster)
+            .where(
+                OrderBooster.order_id == order.id,
+                OrderBooster.status == OrderBoosterStatus.COMPLETED,
+                OrderBooster.payout_amount.is_(None),
+            )
+            .values(payout_amount=amount)
+        )
+
+    # Process affiliate commission if customer was referred
+    if order.total_gold and order.total_gold > 0:
+        await marketing_service.process_affiliate_commission(
+            db, order.id, order.customer_id, order.total_gold
+        )
+
+    # Pre-load users once to avoid redundant queries in tier/milestone processing
+    _advertiser = None
+    if order.advertiser_id:
+        # Serialize simultaneous completions. Lifetime gold is separate from the
+        # rolling 30-day eligibility rules in tier_service.
+        _adv_result = await db.execute(
+            select(User).where(User.id == order.advertiser_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        _advertiser = _adv_result.scalar_one_or_none()
+        if _advertiser and order.total_gold > 0:
+            _advertiser.total_advertised_gold += order.total_gold
+    _customer = None
+    if order.customer_id:
+        _cust_result = await db.execute(select(User).where(User.id == order.customer_id))
+        _customer = _cust_result.scalar_one_or_none()
+
+    # Process advertiser tier: snapshot rate, accumulate gold, upgrade if threshold crossed
+    await _process_advertiser_tier(db, order, advertiser=_advertiser)
+
+    # Process customer loyalty tier: promote if lifetime order count crosses threshold
+    await _process_customer_loyalty_tier(db, order, customer=_customer)
+
+    # Process customer milestones: reuse completed count to avoid duplicate query
+    _completed_count = await get_customer_completed_count(db, order.customer_id) if order.customer_id else None
+    await _process_customer_milestones(db, order, completed_count=_completed_count, customer=_customer)
+
+
+async def settle_cancellation(db: AsyncSession, order: Order, actor: User | None) -> None:
+    for source, amount, model, key, attr in (
+        ("affiliate", order.affiliate_balance_used, Affiliate, Affiliate.user_id, "available_balance"),
+        ("loyalty", order.loyalty_balance_used, User, User.id, "loyalty_balance"),
+    ):
+        if not amount or amount <= 0:
+            continue
+        account = (await db.execute(
+            select(model).where(key == order.customer_id).with_for_update()
+            .execution_options(populate_existing=True)
+        )).scalar_one()
+        balance = getattr(account, attr) + amount
+        setattr(account, attr, balance)
+        await log_audit_event(
+            db, action=AuditAction.REFUND_ISSUED, user=actor,
+            user_name=None if actor else "Discord bot",
+            resource_type="order", resource_id=str(order.id), resource_name=order.order_number,
+            details={"type": f"{source}_balance_refund", "refunded_gold": amount,
+                     f"new_{source}_balance": balance},
+        )
+    await marketing_service.reverse_affiliate_commission(db, order.id)

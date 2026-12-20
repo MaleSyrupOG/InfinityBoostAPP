@@ -297,22 +297,18 @@ async def refresh_tokens(
     db: AsyncSession = Depends(get_db),
 ):
     """Exchange a valid refresh token for a new access token (with token rotation)."""
-    payload = await validate_refresh_token(body.refresh_token)
+    payload = await validate_refresh_token(body.refresh_token, consume=True)
     discord_id: str = payload["sub"]
-    old_jti: str = payload["jti"]
 
     # Verify the user still exists and is not banned
     result = await db.execute(select(User).where(User.discord_id == discord_id))
     user = result.scalar_one_or_none()
     if not user:
-        await revoke_refresh_token(old_jti)
         raise HTTPException(status_code=401, detail="User not found")
     if user.is_banned:
-        await revoke_refresh_token(old_jti)
         raise HTTPException(status_code=403, detail="Your account has been suspended")
 
-    # Rotate: revoke old refresh token, issue new pair
-    await revoke_refresh_token(old_jti)
+    # The previous grant was consumed atomically before issuing this pair.
     new_access_token = create_access_token({"sub": discord_id})
     new_refresh_token = await create_refresh_token(discord_id)
 

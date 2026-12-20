@@ -935,7 +935,7 @@ class TestAdminOrderCreation:
         detail_body = detail.json()
         assert detail_body["verification_code"] is not None
         assert detail_body["verification_code"].startswith("PAY-")
-        assert len(detail_body["verification_code"]) == 10  # PAY- + 6 chars
+        assert len(detail_body["verification_code"]) == 12  # PAY- + 8 chars
 
     async def test_admin_create_order_inactive_service_rejected(
         self, admin_client, db_session
@@ -954,9 +954,12 @@ class TestAdminOrderCreation:
         self, admin_client, db_session, customer_user, test_service
     ):
         """Known Discord ID resolves to existing user -> customer_id matches that user."""
+        persisted = await db_session.get(User, customer_user.id)
+        persisted.discord_id = self._next_discord_id()
+        await db_session.commit()
         payload = self._order_payload(
             test_service.id,
-            customer_discord_id=customer_user.discord_id,
+            customer_discord_id=persisted.discord_id,
         )
         resp = await admin_client.post("/admin/orders", json=payload)
         assert resp.status_code == 200, resp.text
@@ -2290,7 +2293,7 @@ class TestAdminRemoveBooster:
         await db_session.commit()
 
         mock_manager = AsyncMock()
-        with patch("app.routers.admin.manager", mock_manager):
+        with patch("app.routers.admin.orders.manager", mock_manager):
             resp = await admin_client.delete(
                 f"/admin/orders/{order.id}/boosters/{tank.id}"
             )

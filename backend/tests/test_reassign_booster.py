@@ -103,9 +103,9 @@ async def _create_booster_user(db_session, suffix: str) -> User:
 def _mock_admin_endpoint():
     """Context manager to mock WebSocket and notification dependencies."""
     return (
-        patch("app.routers.admin.notify_order_status_change", new_callable=AsyncMock),
-        patch("app.routers.admin.notify_booster_assigned", new_callable=AsyncMock),
-        patch("app.routers.admin.manager"),
+        patch("app.routers.admin.orders.notify_order_status_change", new_callable=AsyncMock),
+        patch("app.routers.admin.orders.notify_booster_assigned", new_callable=AsyncMock),
+        patch("app.routers.admin.orders.manager"),
     )
 
 

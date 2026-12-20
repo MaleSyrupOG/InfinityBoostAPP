@@ -10,6 +10,7 @@ import secrets
 
 from app.config import get_settings
 from app.database import get_db
+from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
@@ -18,6 +19,7 @@ from app.services.state_machine import execute_step_transition, execute_status_t
 from app.services.assembly_service import (
     AssemblyService,
     InvalidStateError,
+    AssemblyRuleError,
     RoleCapacityError,
     assembly_service,
     estimate_payout_per_booster,
@@ -473,7 +475,7 @@ async def update_bot_order(
 ):
     """Update order from bot."""
     result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+        select(Order).where(Order.order_number == order_number.upper()).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -558,6 +560,12 @@ async def update_bot_order(
 
     if data.notes is not None:
         order.notes = data.notes
+
+    if old_status != order.status:
+        if order.status == OrderStatus.COMPLETED:
+            await settle_completion(db, order)
+        elif order.status == OrderStatus.CANCELLED:
+            await settle_cancellation(db, order, None)
 
     await db.commit()
     await db.refresh(order)
@@ -1061,7 +1069,7 @@ async def update_bot_order_tracking(
 
         step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
 
-        if customer and customer.discord_id:
+        if customer and customer.discord_id and BOT_WEBHOOK_URL:
             async with httpx.AsyncClient() as client:
                 await client.post(
                     f"{BOT_WEBHOOK_URL}/webhook/tracking-update",
@@ -1075,7 +1083,7 @@ async def update_bot_order_tracking(
                         "total_steps": 7,
                         "booster_name": booster_name,
                     },
-                    headers={"X-Bot-Key": BOT_API_KEY},
+                    headers={"X-Bot-Key": get_settings().bot_api_key},
                     timeout=10.0
                 )
     except httpx.HTTPError as e:
@@ -1922,7 +1930,7 @@ async def bot_invite_boosters(
             })
         except ValueError as exc:
             logger.warning("Invite booster %s failed: %s", discord_id, exc)
-            errors.append({"discord_id": discord_id, "error": "Invitation failed"})
+            errors.append({"discord_id": discord_id, "error": str(exc) if isinstance(exc, AssemblyRuleError) else "Invitation failed"})
 
     await db.commit()
 
@@ -2199,7 +2207,7 @@ async def bot_leave_group(
         await assembly_service.leave_group(db, order, ob.booster_id)
     except ValueError as exc:
         logger.warning("Leave group for booster %s failed: %s", ob.booster_id, exc)
-        raise HTTPException(status_code=400, detail="Cannot leave group")
+        raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, AssemblyRuleError) else "Cannot leave group")
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -2256,7 +2264,7 @@ async def bot_start_order(
         await assembly_service.start_order(db, order, lead_user.id)
     except ValueError as exc:
         logger.warning("Start order %s failed: %s", order_number, exc)
-        raise HTTPException(status_code=400, detail="Cannot start order")
+        raise HTTPException(status_code=400, detail=str(exc) if isinstance(exc, AssemblyRuleError) else "Cannot start order")
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)

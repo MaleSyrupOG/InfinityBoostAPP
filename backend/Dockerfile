@@ -7,7 +7,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 # Create non-root user and logs directory
-RUN useradd -m -u 1000 appuser && mkdir -p /app/logs && chown appuser:appuser /app/logs
+RUN useradd -m -u 1000 appuser && install -d -o appuser -g appuser /app/logs /app/uploads
 
 # Copy application code
 COPY --chown=appuser:appuser . .

@@ -85,12 +85,14 @@ async def check_and_award_milestones(
             reward_applied=False,
             achieved_at=_utc_now_naive(),
         )
-        db.add(achievement)
         try:
-            await db.flush()
-        except IntegrityError:
-            # Concurrent request already awarded this milestone (uq_user_milestone)
-            await db.rollback()
+            async with db.begin_nested():
+                db.add(achievement)
+                await db.flush()
+        except IntegrityError as exc:
+            if "uq_user_milestone" not in str(exc.orig):
+                raise
+            # The savepoint preserves the order and all previous awards.
             logger.info("Milestone %s already awarded to user %s (concurrent)", milestone.value, user_id)
             continue
 
@@ -139,13 +141,12 @@ def validate_milestone_configs(configs: list[dict]) -> None:
     """Validate milestone configs for monotonically increasing order_threshold.
 
     Raises ValueError if order_threshold is not strictly increasing
-    when sorted by threshold.
+    in the caller's canonical milestone order.
     """
-    sorted_configs = sorted(configs, key=lambda c: c["order_threshold"])
-    for i in range(1, len(sorted_configs)):
-        if sorted_configs[i]["order_threshold"] <= sorted_configs[i - 1]["order_threshold"]:
+    for i in range(1, len(configs)):
+        if configs[i]["order_threshold"] <= configs[i - 1]["order_threshold"]:
             raise ValueError(
                 f"order_threshold must be strictly increasing across milestones. "
-                f"Milestone at threshold {sorted_configs[i]['order_threshold']} "
-                f"must be greater than {sorted_configs[i - 1]['order_threshold']}"
+                f"Milestone at threshold {configs[i]['order_threshold']} "
+                f"must be greater than {configs[i - 1]['order_threshold']}"
             )

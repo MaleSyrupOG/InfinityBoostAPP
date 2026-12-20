@@ -19,6 +19,7 @@ import httpx
 
 from app.models.marketing import (
     AdvertiserTier,
+    TierConfig,
     ADVERTISER_TIERS,
     get_tier_for_gold,
     get_advertiser_rate,
@@ -255,7 +256,12 @@ class TestTierUpgradeOnCompletion:
         assert order.commission_rate_at_completion == 0.25
 
     async def test_completion_accumulates_gold_and_upgrades_tier(self, test_app, db_session, customer_user, booster_user, admin_token, advertiser_discord_id):
-        # Advertiser near the Silver threshold
+        # The 30-day configuration determines promotion, independent of lifetime gold.
+        db_session.add(TierConfig(
+            tier_level=AdvertiserTier.SILVER, display_name="Silver",
+            min_orders_30d=1, min_completion_rate=1.0, commission_rate_bp=3000,
+            color="#C0C0C0", sort_order=2,
+        ))
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.BRONZE, total_gold=490_000)
         order = await _create_order(db_session, customer_user.id, advertiser.id, 20_000, OrderStatus.IN_PROGRESS)
         order.booster_id = booster_user.id
@@ -271,8 +277,8 @@ class TestTierUpgradeOnCompletion:
         assert advertiser.total_advertised_gold == 510_000
         assert advertiser.advertiser_tier == AdvertiserTier.SILVER
 
-    async def test_massive_order_skips_tiers(self, test_app, db_session, customer_user, booster_user, admin_token, advertiser_discord_id):
-        # Advertiser at Bronze, completes a massive order that jumps past Silver and Gold
+    async def test_massive_order_alone_does_not_skip_tiers(self, test_app, db_session, customer_user, booster_user, admin_token, advertiser_discord_id):
+        # Historical gold alone cannot promote an advertiser.
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.BRONZE, total_gold=0)
         order = await _create_order(db_session, customer_user.id, advertiser.id, 5_500_000, OrderStatus.IN_PROGRESS)
         order.booster_id = booster_user.id
@@ -286,7 +292,7 @@ class TestTierUpgradeOnCompletion:
         assert resp.status_code == 200
         await db_session.refresh(advertiser)
         assert advertiser.total_advertised_gold == 5_500_000
-        assert advertiser.advertiser_tier == AdvertiserTier.PLATINUM
+        assert advertiser.advertiser_tier == AdvertiserTier.BRONZE
 
     async def test_no_upgrade_when_below_threshold(self, test_app, db_session, customer_user, booster_user, admin_token, advertiser_discord_id):
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.BRONZE, total_gold=100_000)
@@ -335,11 +341,12 @@ class TestAdminTierOverride:
 
         transport = httpx.ASGITransport(app=test_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://localhost", headers={"Authorization": f"Bearer {admin_token}"}) as c:
-            resp = await c.patch(f"/admin/users/{advertiser.id}", json={"advertiser_tier": "diamond"})
+            resp = await c.post(f"/admin/tiers/override/{advertiser.id}", json={"new_tier": "diamond", "reason": "Manual review"})
 
         assert resp.status_code == 200
         data = resp.json()
-        assert data["advertiser_tier"] == "diamond"
+        assert data["changed"] is True
+        assert data["new_tier"] == "diamond"
 
     async def test_admin_override_persists(self, test_app, db_session, admin_token, advertiser_discord_id):
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.BRONZE, total_gold=0)
@@ -347,7 +354,7 @@ class TestAdminTierOverride:
 
         transport = httpx.ASGITransport(app=test_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://localhost", headers={"Authorization": f"Bearer {admin_token}"}) as c:
-            resp = await c.patch(f"/admin/users/{advertiser.id}", json={"advertiser_tier": "platinum"})
+            resp = await c.post(f"/admin/tiers/override/{advertiser.id}", json={"new_tier": "platinum", "reason": "Manual review"})
         assert resp.status_code == 200
 
         await db_session.refresh(advertiser)

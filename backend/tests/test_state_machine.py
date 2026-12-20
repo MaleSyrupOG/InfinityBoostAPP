@@ -205,16 +205,16 @@ class TestTransitionHistory:
 class TestAdminOverride:
     """Verify admin status override bypasses validation and records audit."""
 
-    async def test_override_bypasses_normal_validation(
+    async def test_override_can_revert_confirmation(
         self, db_session, customer_user, test_service, admin_user
     ):
-        """Admin override allows normally-invalid transitions (e.g., COMPLETED -> PENDING)."""
+        """Admin override allows CONFIRMED -> PENDING."""
         from app.services.state_machine import execute_status_transition
         from app.models.order import ActorType
 
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.COMPLETED,
+            status=OrderStatus.CONFIRMED,
         )
 
         result = await execute_status_transition(
@@ -232,7 +232,7 @@ class TestAdminOverride:
 
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.COMPLETED,
+            status=OrderStatus.IN_PROGRESS,
         )
         order_id = order.id
 
@@ -260,11 +260,26 @@ class TestAdminOverride:
         )
         assert resp.status_code == 422
 
+    @pytest.mark.parametrize("target", ["pending", "cancelled"])
+    async def test_cannot_reverse_completion(self, admin_client, customer_user, test_service, db_session, target):
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.COMPLETED,
+        )
+        await db_session.commit()
+        response = await admin_client.post(
+            f"/admin/orders/{order.id}/override-status",
+            json={"status": target, "reason": "Attempt to reverse settlement"},
+        )
+        assert response.status_code == 400
+        assert "terminal states" in response.json()["detail"].lower()
+        await db_session.refresh(order)
+        assert order.status == OrderStatus.COMPLETED
+
     async def test_override_api_success(self, admin_client, customer_user, test_service, db_session):
         """POST /admin/orders/{id}/override-status succeeds with valid payload."""
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.COMPLETED,
+            status=OrderStatus.CONFIRMED,
         )
         order_id = order.id  # Save before commit expires the object
         await db_session.commit()
