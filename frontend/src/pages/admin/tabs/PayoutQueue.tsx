@@ -2,17 +2,6 @@ import { Send } from 'lucide-react'
 import { formatGold } from '../../../utils/admin'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 
-interface BoosterTotalForPay {
-  booster_id: string
-  booster_name: string
-  booster_avatar: string | null
-  total_earnings: number
-  total_paid: number
-  total_unpaid: number
-  order_count: number
-  unpaid_order_ids: string[]
-}
-
 interface PayoutQueueProps {
   payoutQueue: PayoutQueueItem[]
   queueLoading: boolean
@@ -22,7 +11,7 @@ interface PayoutQueueProps {
   onBulkResultsDismiss: () => void
   onBulkInitiate: (items: { booster_id: string; amount: number; order_ids: string[] }[]) => void
   bulkInitiating: boolean
-  onPayBooster: (booster: BoosterTotalForPay) => void
+  onPayBooster: (booster: PayoutQueueItem) => void
 }
 
 export default function PayoutQueue({
@@ -36,11 +25,13 @@ export default function PayoutQueue({
   bulkInitiating,
   onPayBooster,
 }: PayoutQueueProps) {
+  const selected = payoutQueue.filter(q => selectedQueueIds.has(q.booster_id))
+
   return (
     <div className="card p-4 sm:p-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg sm:text-xl font-bold">Payout Queue</h2>
-        {selectedQueueIds.size > 0 && (
+        {selected.length > 0 && (
           <button
             onClick={() => {
               const items = payoutQueue
@@ -52,15 +43,16 @@ export default function PayoutQueue({
                 }))
               onBulkInitiate(items)
             }}
-            disabled={bulkInitiating}
+            disabled={bulkInitiating || selected.length > 20}
             className="flex items-center gap-2 bg-green-600 hover:bg-green-700 px-4 py-2 rounded text-sm font-medium disabled:opacity-50 transition-colors"
           >
             <Send size={14} />
-            {bulkInitiating ? 'Initiating...' : `Initiate Selected (${selectedQueueIds.size})`}
+            {bulkInitiating ? 'Initiating...' : `Initiate Selected (${selected.length})`}
           </button>
         )}
       </div>
 
+      {selected.length > 20 && <p className="text-sm text-yellow-400">Select up to 20 boosters per batch.</p>}
       {queueLoading ? (
         <div className="animate-pulse space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -68,14 +60,14 @@ export default function PayoutQueue({
           ))}
         </div>
       ) : payoutQueue.length === 0 ? (
-        <p className="text-gray-400 text-center py-6">No unpaid completed orders in the queue</p>
+        <p className="text-gray-400 text-center py-6">No completed orders ready for a new payout.</p>
       ) : (
         <>
           <div className="mb-2">
             <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer">
               <input
                 type="checkbox"
-                checked={selectedQueueIds.size === payoutQueue.length && payoutQueue.length > 0}
+                checked={selected.length === payoutQueue.length && payoutQueue.length > 0}
                 onChange={(e) => {
                   if (e.target.checked) {
                     onSelectedQueueIdsChange(new Set(payoutQueue.map((q) => q.booster_id)))
@@ -115,24 +107,14 @@ export default function PayoutQueue({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="font-medium truncate">{item.booster_name}</div>
-                  <div className="text-xs text-gray-400">{item.order_count} order{item.order_count !== 1 ? 's' : ''}</div>
+                  <div className="text-xs text-gray-400 break-words">{item.unpaid_orders.map(o => o.order_number).join(', ')}</div>
                 </div>
                 <div className="text-right">
                   <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}g</div>
                 </div>
                 <button
-                  onClick={() => {
-                    onPayBooster({
-                      booster_id: item.booster_id,
-                      booster_name: item.booster_name,
-                      booster_avatar: null,
-                      total_earnings: 0,
-                      total_paid: 0,
-                      total_unpaid: item.total_unpaid_gold,
-                      order_count: item.order_count,
-                      unpaid_order_ids: item.unpaid_orders.map((o) => o.order_id),
-                    })
-                  }}
+                  disabled={bulkInitiating}
+                  onClick={() => onPayBooster(item)}
                   className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium transition-colors whitespace-nowrap"
                 >
                   Pay Now
@@ -162,9 +144,7 @@ export default function PayoutQueue({
                   {r.success ? 'OK' : 'Failed'}
                 </span>
                 <span className="text-gray-300 truncate flex-1">{r.booster_name ?? 'Unknown'}</span>
-                {r.payment_code && (
-                  <span className="font-mono text-wow-gold">{r.payment_code}</span>
-                )}
+                {r.success && <span className="text-gray-400">Open Active Payouts to view the code</span>}
                 {r.error && <span className="text-red-400">{r.error}</span>}
               </div>
             ))}
@@ -174,5 +154,3 @@ export default function PayoutQueue({
     </div>
   )
 }
-
-export type { BoosterTotalForPay }

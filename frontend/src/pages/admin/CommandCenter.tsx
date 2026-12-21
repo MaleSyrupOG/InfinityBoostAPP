@@ -34,8 +34,7 @@ export default function CommandCenter() {
     staleTime: 30_000,
   })
   const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
-    .filter((b: any) => b.total_unpaid > 0)
-    .sort((a: any, b: any) => b.total_unpaid - a.total_unpaid)
+    .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0)
 
   const { data: appStatsData, isLoading: appsLoading } = useQuery({
     queryKey: ['admin-application-stats'],
@@ -56,6 +55,7 @@ export default function CommandCenter() {
   const { data: payoutQueueData, isLoading: payoutLoading } = useQuery({
     queryKey: ['admin-payout-queue'],
     queryFn: () => boosterPaymentsApi.getPayoutQueue(),
+    refetchInterval: 10000,
     staleTime: 30_000,
   })
   const payoutQueue = payoutQueueData?.data?.queue ?? []
@@ -144,19 +144,19 @@ export default function CommandCenter() {
           {payoutQueue.length > 0 && (
             <div className="mt-3 space-y-1">
               <div className="text-xs text-gray-500">
-                Total unpaid: <span className="text-red-400 font-medium">{totalUnpaidGold.toLocaleString()}g</span>
+                Ready to pay <span className="text-red-400 font-medium">{totalUnpaidGold.toLocaleString()}g</span>
               </div>
-              {unpaidBoosters.slice(0, 3).map((b: any) => (
+              {payoutQueue.slice(0, 3).map((b) => (
                 <div key={b.booster_id} className="flex items-center justify-between text-xs">
                   <span className="text-gray-300 truncate">{b.booster_name || 'Unknown'}</span>
-                  <span className="text-red-400">{(b.total_unpaid || 0).toLocaleString()}g</span>
+                  <span className="text-red-400">{b.total_unpaid_gold.toLocaleString()}g</span>
                 </div>
               ))}
             </div>
           )}
           {payoutQueue.length === 0 && !payoutLoading && (
             <div className="mt-2 flex items-center gap-1 text-xs text-green-500/70">
-              <CheckCircle size={12} /><span>All clear</span>
+              <CheckCircle size={12} /><span>No new payouts to initiate</span>
             </div>
           )}
         </Link>

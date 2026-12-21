@@ -86,6 +86,7 @@ export default function EarningsPage() {
       to_date: historyToDate || undefined,
     }),
     enabled,
+    refetchInterval: 10000,
     placeholderData: (prev: any) => prev,
   })
 
@@ -281,7 +282,8 @@ export default function EarningsPage() {
                       ? 'bg-yellow-500/20 text-yellow-400 animate-pulse'
                       : 'bg-blue-500/20 text-blue-400'
                   }`}>
-                    {payment.status === 'awaiting_confirmation' ? 'Enter Code' : payment.status}
+                    {payment.status === 'expired' ? 'Sent · Ask the admin to renew the code'
+                      : payment.status === 'awaiting_confirmation' ? 'Enter Code' : 'Code ready'}
                   </span>
                 </div>
                 <div className="text-sm text-gray-400 mb-2">
@@ -412,7 +414,7 @@ export default function EarningsPage() {
                         : payment.status === 'cancelled' ? 'bg-red-500/20 text-red-400'
                         : 'bg-blue-500/20 text-blue-400'
                     }`}>
-                      {payment.status.replace('_', ' ')}
+                      {payment.status === 'cancelled' ? 'Cancelled attempt' : payment.status.replace('_', ' ')}
                     </span>
                   </div>
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">

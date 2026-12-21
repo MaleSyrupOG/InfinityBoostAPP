@@ -1,11 +1,12 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { refreshPayouts } from '../utils/payouts'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
     | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
-    | 'milestone' | 'sla_alert'
+    | 'milestone' | 'sla_alert' | 'payout_update'
   data: {
     reassigned?: boolean
     order_id?: string
@@ -97,7 +98,7 @@ export function useOrderWebSocket() {
       // Reconcile missed updates on reconnect by invalidating all order-related queries
       if (wasReconnect) {
         queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-        queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
+        void refreshPayouts(queryClient)
         queryClient.invalidateQueries({ queryKey: ['orders'] })
         queryClient.invalidateQueries({ queryKey: ['my-orders'] })
         queryClient.invalidateQueries({ queryKey: ['tracking'] })
@@ -115,7 +116,12 @@ export function useOrderWebSocket() {
         const message: WebSocketMessage = JSON.parse(event.data)
 
         switch (message.type) {
+          case 'payout_update':
+            void refreshPayouts(queryClient)
+            break
+
           case 'order_update':
+            queryClient.invalidateQueries({ queryKey: ['admin-payout-queue'] })
             if (message.data.reassigned) {
               toast.info(`Order ${message.data.order_number} has been reassigned to another booster.`)
             }

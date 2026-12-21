@@ -86,6 +86,176 @@ async def _create_completed_order_with_booster(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("sent", [False, True])
+async def test_open_payment_reserves_only_its_orders_across_single_and_bulk(
+    admin_client, booster_client, customer_user, booster_user, test_service, db_session, sent,
+):
+    first, _ = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id, payout_amount=32500,
+    )
+    second, _ = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id, payout_amount=7000,
+    )
+    await db_session.commit()
+    data = {"booster_id": str(booster_user.id), "order_ids": [str(first.id)], "amount": 32500}
+    original = (await admin_client.post("/booster-payments/initiate", json=data)).json()
+    path = "/booster-payments/" + original["id"]
+    if sent:
+        assert (await admin_client.post(path + "/mark-sent")).status_code == 200
+    duplicate = await admin_client.post("/booster-payments/initiate", json=data)
+    assert duplicate.status_code == 409
+    overlap = {**data, "amount": 39500, "order_ids": [str(first.id).upper(), str(second.id)]}
+    bulk = await admin_client.post("/booster-payments/initiate-bulk", json={"items": [overlap]})
+    assert bulk.status_code == 200 and bulk.json()["results"][0]["success"] is False
+    state = (await admin_client.get("/booster-payments/queue")).json()
+    assert [o["order_id"] for q in state["queue"] for o in q["unpaid_orders"]] == [str(second.id)]
+    assert len(state["active_payments"]) == 1
+    current = state["active_payments"][0]
+    assert current["id"] == original["id"] and "payment_code" not in current
+    assert current["order_numbers"] == [first.order_number]
+    assert current["status"] == ("awaiting_confirmation" if sent else "pending")
+    totals = (await admin_client.get("/admin/booster-earnings")).json()["booster_totals"][0]
+    assert totals["total_unpaid"] == 7000 and totals["pending_payout"] == 32500
+    assert totals["unpaid_order_ids"] == [str(second.id)]
+    if not sent:
+        assert (await admin_client.post(path + "/cancel")).status_code == 200
+        assert (await admin_client.get(path + "/code")).status_code == 400
+        queue = (await admin_client.get("/booster-payments/queue")).json()
+        assert queue["active_payments"] == [] and queue["queue"][0]["total_unpaid_gold"] == 39500
+    else:
+        assert (await admin_client.post(path + "/cancel")).status_code == 409
+        code = {"payment_code": original["payment_code"]}
+        assert (await booster_client.post("/booster-payments/confirm", json=code)).status_code == 200
+        assert (await booster_client.post("/booster-payments/confirm", json=code)).status_code == 400
+        assert (await admin_client.post("/booster-payments/initiate", json=data)).status_code == 409
+        totals = (await admin_client.get("/admin/booster-earnings")).json()["booster_totals"][0]
+        assert totals["total_paid"] == 32500 and totals["pending_payout"] == 0
+
+
+async def test_bulk_reservation_is_per_booster_not_per_order(
+    admin_client, customer_user, booster_user, booster2_user, test_service, db_session,
+):
+    order, _ = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id,
+    )
+    order.required_boosters = 2
+    db_session.add(OrderBooster(
+        order_id=order.id, booster_id=booster2_user.id, role=BoosterRole.TANK,
+        status=OrderBoosterStatus.COMPLETED, payout_amount=10000, payment_status=OrderPaymentStatus.UNPAID,
+    ))
+    await db_session.commit()
+    data = {"booster_id": str(booster_user.id), "order_ids": [str(order.id)], "amount": 10000}
+    result = await admin_client.post("/booster-payments/initiate-bulk", json={
+        "items": [data, data, {**data, "booster_id": str(booster2_user.id)}],
+    })
+    assert [item["success"] for item in result.json()["results"]] == [True, False, True]
+    assert (await admin_client.post("/booster-payments/initiate", json=data)).status_code == 409
+    state = (await admin_client.get("/booster-payments/queue")).json()
+    assert not state["queue"] and len(state["active_payments"]) == 2
+
+
+async def test_bot_waits_for_each_completed_booster_and_notifies_only_payment_parties(
+    admin_client, bot_client, admin_user, customer_user, booster_user, booster2_user, test_service,
+    db_session, monkeypatch,
+):
+    from app.websocket import manager
+
+    order, _ = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id,
+    )
+    order.required_boosters = 2
+    db_session.add(OrderBooster(
+        order_id=order.id, booster_id=booster2_user.id, role=BoosterRole.TANK,
+        status=OrderBoosterStatus.COMPLETED, payout_amount=10000, payment_status=OrderPaymentStatus.UNPAID,
+    ))
+    await db_session.commit()
+    events = []
+
+    async def record(message, user_id):
+        events.append((message, user_id))
+
+    monkeypatch.setattr(manager, "send_personal", record)
+    for recipient, complete in [(booster_user, False), (booster2_user, True)]:
+        data = {"booster_id": str(recipient.id), "order_ids": [str(order.id)], "amount": 10000}
+        payment = (await admin_client.post("/booster-payments/initiate", json=data)).json()
+        await admin_client.post("/booster-payments/" + payment["id"] + "/mark-sent")
+        events.clear()
+        receipt = await bot_client.post("/booster-payments/bot/confirm", params={
+            "discord_id": recipient.discord_id, "payment_code": payment["payment_code"],
+        })
+        assert receipt.json()["all_confirmed"] is complete
+        check = await bot_client.get("/booster-payments/bot/all-paid/" + order.order_number)
+        assert check.json()["all_paid"] is complete
+        assert {account for _, account in events} == {admin_user.discord_id, recipient.discord_id}
+        assert all(msg == {"type": "payout_update", "data": {}} for msg, _ in events)
+
+
+@pytest.mark.parametrize("sent", [False, True])
+async def test_expired_code_releases_only_unsent_orders(
+    admin_client, booster_client, customer_user, booster_user, test_service, db_session, sent,
+):
+    from datetime import timedelta
+
+    order, _ = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id,
+    )
+    await db_session.commit()
+    data = {"booster_id": str(booster_user.id), "order_ids": [str(order.id)], "amount": 10000}
+    original = (await admin_client.post("/booster-payments/initiate", json=data)).json()
+    path = "/booster-payments/" + original["id"]
+    if sent:
+        assert (await admin_client.post(path + "/mark-sent")).status_code == 200
+    payment = await db_session.get(BoosterPayment, uuid.UUID(original["id"]))
+    payment.expires_at = _utc_now_naive() - timedelta(minutes=1)
+    await db_session.commit()
+    state = (await admin_client.get("/booster-payments/queue")).json()
+    assert bool(state["queue"]) is not sent
+    assert bool(state["active_payments"]) is sent
+    history = (await booster_client.get("/booster-payments/my-history")).json()
+    assert history["summary"]["total_pending_gold"] == (10000 if sent else 0)
+    pending = (await booster_client.get("/booster-payments/my-payments")).json()["pending"]
+    assert [p["status"] for p in pending] == (["expired"] if sent else [])
+    assert (await admin_client.get("/booster-payments?status=expired")).json()["total"] == 1
+    retry = await admin_client.post("/booster-payments/initiate", json=data)
+    if sent:
+        assert retry.status_code == 409
+        assert (await booster_client.get("/booster-payments/my-payments")).status_code == 200
+        renewal = await admin_client.post(path + "/renew-code")
+        assert renewal.status_code == 200
+        assert (await admin_client.post(path + "/renew-code")).status_code == 409
+        new_code = renewal.json()["payment_code"]
+        assert new_code != original["payment_code"]
+        confirmed = await booster_client.post("/booster-payments/confirm", json={"payment_code": new_code})
+        assert confirmed.status_code == 200
+    else:
+        assert retry.status_code == 200
+        assert (await admin_client.post(path + "/mark-sent")).status_code == 400
+
+
+@pytest.mark.parametrize("path", ["manual", "pay-all", "transactions", "admin/transactions"])
+async def test_no_direct_payout_bypass(
+    admin_client, customer_user, booster_user, test_service, db_session, path,
+):
+    order, ob = await _create_completed_order_with_booster(
+        db_session, customer_user.id, booster_user.id, test_service.id,
+    )
+    await db_session.commit()
+    if path == "manual":
+        result = await admin_client.patch(
+            f"/admin/order-boosters/{ob.id}/payment-status", json={"payment_status": "paid"},
+        )
+    elif path == "pay-all":
+        result = await admin_client.post(f"/admin/orders/{order.id}/pay-all")
+    else:
+        result = await admin_client.post("/" + path, json={
+            "order_id": str(order.id), "type": "payout", "gold_amount": 10000,
+            "character_received": "Payout", "realm_received": "Silvermoon",
+        })
+    assert result.status_code == 409
+    await db_session.refresh(ob)
+    assert ob.payment_status == OrderPaymentStatus.UNPAID
+
+
 async def test_payout_queue_aggregation(
     admin_client, customer_user, booster_user, test_service, db_session
 ):

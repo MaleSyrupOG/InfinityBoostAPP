@@ -44,7 +44,7 @@ export function useActionableCounts(): ActionableCounts {
   const pendingOrders = pendingOrdersData?.data?.orders?.length ?? 0
   const openApplications = appStatsData?.data?.pending ?? 0
   const unpaidBoosters = (earningsData?.data?.booster_totals ?? [])
-    .filter((b: { total_unpaid: number }) => b.total_unpaid > 0).length
+    .filter((b: { total_unpaid: number; pending_payout?: number }) => b.total_unpaid > 0 || (b.pending_payout ?? 0) > 0).length
 
   return { pendingOrders, openApplications, unpaidBoosters }
 }

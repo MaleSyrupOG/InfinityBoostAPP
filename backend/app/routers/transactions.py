@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER_BOOSTER_STATUSES
 from app.services.state_machine import execute_status_transition
@@ -185,6 +186,9 @@ async def create_transaction(
 
     if order.status == OrderStatus.CANCELLED:
         raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
+
+    if data.type == TransactionType.PAYOUT:
+        await guard_manual_payout(db, order.id)
 
     # Create transaction
     transaction = Transaction(

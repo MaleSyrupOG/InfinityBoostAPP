@@ -41,6 +41,15 @@ En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/
 
 La prueba automática de reasignación usa cuatro sesiones de navegador y completa un pedido ficticio. El pipeline la activa con `IB_DISPOSABLE_DEMO=1` en su entorno desechable. Para conservar tus datos de prueba, deja esa variable sin definir en el entorno habitual.
 
+## Pagar al booster en la demo
+
+1. En **Admin → Booster Pays → Payout Queue**, elige **Pay Now** o selecciona varios boosters para generar los códigos en lote. Cada participación completada queda reservada al generar su código y sale de la cola.
+2. Si cierras el panel, vuelve a **Active Payouts → Manage**. El administrador que inició el pago puede recuperar el código con **View Code**. Mientras sea un borrador, **Cancel Draft** devuelve los pedidos a la cola. En esta demo simula la entrega, sin transferir oro real.
+3. Usa **Mark as Sent** una sola vez. Si el código caduca después, el administrador que inició el pago puede usar **Renew Code**. Solo cambia el código de recepción. No repitas la entrega. Un borrador caducado sin enviar sí vuelve a la cola.
+4. En **Booster → Payments**, confirma la recepción con el perfil del destinatario. Al confirmar, cada participación incluida se marca como pagada y se registra su movimiento de oro. Si el destinatario es incorrecto, la aplicación rechaza el intento y conserva el código.
+
+El resumen y el detalle de ganancias son de consulta. **Total Unpaid** incluye lo disponible en cola y los pagos que esperan confirmación. **Payment History** conserva los intentos cancelados, identificados como **Cancelled attempt**. Solo **Confirmed** acredita un cobro en la aplicación. Si un intento antiguo figura cancelado después de haberse marcado como enviado, comprueba la entrega dentro del juego antes de repetirla.
+
 ## Devoluciones de pedidos cancelados
 
 El saldo a devolver se calcula a partir del oro cobrado que queda en el pedido cancelado. La prueba usa oro ficticio. La aplicación registra la devolución y la recepción. El intercambio de oro dentro del juego queda fuera de la aplicación.

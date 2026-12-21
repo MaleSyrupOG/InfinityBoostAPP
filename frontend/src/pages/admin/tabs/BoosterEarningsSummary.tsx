@@ -8,6 +8,7 @@ interface BoosterTotal {
   total_paid: number
   total_unpaid: number
   in_progress?: number
+  pending_payout?: number
   legacy_unpaid?: number
   order_count: number
   unpaid_order_ids: string[]
@@ -16,10 +17,9 @@ interface BoosterTotal {
 interface BoosterEarningsSummaryProps {
   boosterTotals: BoosterTotal[] | undefined
   earningsLoading: boolean
-  onPayBooster: (booster: BoosterTotal) => void
 }
 
-export default function BoosterEarningsSummary({ boosterTotals, earningsLoading, onPayBooster }: BoosterEarningsSummaryProps) {
+export default function BoosterEarningsSummary({ boosterTotals, earningsLoading }: BoosterEarningsSummaryProps) {
   return (
     <div className="card p-4 sm:p-6">
       <h2 className="text-lg sm:text-xl font-bold mb-4">Booster Earnings Summary</h2>
@@ -57,17 +57,9 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading,
                   )}
                   <div>
                     <div className="font-bold">{booster.booster_name}</div>
-                    <div className="text-sm text-gray-400">{booster.order_count} orders</div>
+                    <div className="text-sm text-gray-400">{booster.order_count} {booster.order_count === 1 ? 'order' : 'orders'}</div>
                   </div>
                 </div>
-                {booster.total_unpaid > 0 && (
-                  <button
-                    onClick={() => onPayBooster(booster)}
-                    className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded font-medium transition-colors"
-                  >
-                    Pay Now
-                  </button>
-                )}
               </div>
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between">
@@ -82,6 +74,12 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading,
                   <div className="flex justify-between text-gray-400">
                     <span>In progress (estimate)</span>
                     <span>{formatGold(booster.in_progress)}g</span>
+                  </div>
+                )}
+                {!!booster.pending_payout && (
+                  <div className="flex justify-between text-yellow-400">
+                    <span>Active payouts</span>
+                    <span>{formatGold(booster.pending_payout)}g</span>
                   </div>
                 )}
                 {!!booster.legacy_unpaid && (

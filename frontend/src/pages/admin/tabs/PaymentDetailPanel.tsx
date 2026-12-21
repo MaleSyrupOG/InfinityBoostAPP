@@ -4,25 +4,14 @@ import { SlidePanel } from '../../../components/admin/shared'
 import { formatGold } from '../../../utils/admin'
 import { DetailRow, historyStatusBadge, LifecycleStep } from './BoosterPaysHelpers'
 
-interface PaymentRow {
-  id: string
-  booster_name: string
-  admin_name: string
-  amount: number
-  status: string
-  created_at: string
-  sent_at: string | null
-  confirmed_at: string | null
-  payment_code?: string
-}
+import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
 
 interface PaymentDetailPanelProps {
   selectedPayment: PaymentRow | null
   onClose: () => void
-  onMarkSent: (paymentId: string) => void
-  markSentPending: boolean
-  onCancel: (paymentId: string) => void
-  cancelPending: boolean
+  currentAdminId?: string
+  onAction: (id: string, action: 'send' | 'cancel' | 'renew') => void
+  updating: boolean
   onViewCode: (paymentId: string) => void
   viewCodePending: boolean
   viewedCode: { paymentId: string; code: string } | null
@@ -32,10 +21,9 @@ interface PaymentDetailPanelProps {
 export default function PaymentDetailPanel({
   selectedPayment,
   onClose,
-  onMarkSent,
-  markSentPending,
-  onCancel,
-  cancelPending,
+  currentAdminId,
+  onAction,
+  updating,
   onViewCode,
   viewCodePending,
   viewedCode,
@@ -50,18 +38,19 @@ export default function PaymentDetailPanel({
   }
 
   function paymentPanelFooter(row: PaymentRow) {
-    const canCancel = row.status === 'pending' || row.status === 'awaiting_confirmation'
-    const canMarkSent = row.status === 'pending'
-    const canViewCode = row.status === 'pending' || row.status === 'awaiting_confirmation'
+    const owner = currentAdminId === row.admin_id
+    const draft = row.status === 'pending'
+    const canViewCode = owner && (draft || row.status === 'awaiting_confirmation')
+    const canRenew = owner && row.status === 'expired' && !!row.sent_at
     return (
       <div className="flex flex-wrap gap-2">
-        {canMarkSent && (
+        {draft && (
           <button
-            onClick={() => onMarkSent(row.id)}
-            disabled={markSentPending}
+            onClick={() => onAction(row.id, 'send')}
+            disabled={updating}
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
-            {markSentPending ? 'Saving...' : 'Mark as Sent'}
+            {updating ? 'Saving...' : 'Mark as Sent'}
           </button>
         )}
         {canViewCode && (
@@ -74,13 +63,26 @@ export default function PaymentDetailPanel({
             {viewCodePending ? 'Loading...' : 'View Code'}
           </button>
         )}
-        {canCancel && (
+        {canRenew && (
           <button
-            onClick={() => onCancel(row.id)}
-            disabled={cancelPending}
+            onClick={() => onAction(row.id, 'renew')}
+            disabled={updating}
+            className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium disabled:opacity-50"
+          >
+            Renew Code
+          </button>
+        )}
+        {draft && (
+          <button
+            onClick={() => {
+              if (window.confirm('Only cancel if no gold was sent. Return these orders to the payout queue?')) {
+                onAction(row.id, 'cancel')
+              }
+            }}
+            disabled={updating}
             className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
           >
-            {cancelPending ? 'Cancelling...' : 'Cancel Payment'}
+            Cancel Draft
           </button>
         )}
         <button
@@ -102,6 +104,13 @@ export default function PaymentDetailPanel({
     >
       {selectedPayment && (
         <div className="space-y-4">
+          <div className="space-y-3">
+            <DetailRow label="Booster" value={selectedPayment.booster_name} />
+            <DetailRow label="Orders" value={selectedPayment.order_numbers?.join(', ') || 'Manual payout'} />
+            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
+            <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
+          </div>
+
           {/* Lifecycle Timeline */}
           <div className="bg-wow-accent rounded-lg p-4">
             <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Payment Lifecycle</h4>
@@ -115,6 +124,7 @@ export default function PaymentDetailPanel({
               />
               <LifecycleStep
                 label="Sent"
+                terminal={['expired', 'cancelled'].includes(selectedPayment.status)}
                 actor={selectedPayment.admin_name}
                 timestamp={selectedPayment.sent_at}
                 reached={!!selectedPayment.sent_at}
@@ -122,6 +132,7 @@ export default function PaymentDetailPanel({
               />
               <LifecycleStep
                 label="Confirmed"
+                terminal={['expired', 'cancelled'].includes(selectedPayment.status)}
                 actor={selectedPayment.booster_name}
                 timestamp={selectedPayment.confirmed_at}
                 reached={selectedPayment.status === 'confirmed'}
@@ -129,21 +140,33 @@ export default function PaymentDetailPanel({
               />
             </div>
             {selectedPayment.status === 'pending' && (
-              <p className="text-xs text-yellow-400 mt-3">Mark as Sent to proceed</p>
+              <p className="text-xs text-yellow-400 mt-3">Deliver the gold once, then mark it as sent. The booster can confirm receipt with the code.</p>
             )}
             {selectedPayment.status === 'awaiting_confirmation' && (
-              <p className="text-xs text-yellow-400 mt-3">Waiting for booster to confirm with code</p>
+              <p className="text-xs text-yellow-400 mt-3">Gold marked as sent. Wait for the booster to confirm. Do not send gold again.</p>
             )}
             {selectedPayment.status === 'confirmed' && (
               <p className="text-xs text-green-400 mt-3">Payment complete</p>
             )}
-            {(selectedPayment.status === 'cancelled' || selectedPayment.status === 'expired') && (
-              <p className="text-xs text-red-400 mt-3">Payment {selectedPayment.status}</p>
+            {selectedPayment.status === 'cancelled' && (
+              <p className="text-sm text-amber-400 mt-3">
+                {selectedPayment.sent_at
+                  ? 'This attempt was cancelled after it was marked sent. Check the in-game trade and other attempts for this order before sending any gold.'
+                  : 'Cancelled attempt. This code did not record a payout.'}
+              </p>
+            )}
+            {selectedPayment.status === 'expired' && (
+              <p className="text-sm text-amber-400 mt-3">
+                {selectedPayment.sent_at
+                  ? 'Gold was marked as sent. The initiating admin can renew the code. Do not send gold again.'
+                  : 'This code expired before being marked as sent.'}
+              </p>
             )}
           </div>
 
           {/* Payment Code (shown after View Code click) */}
-          {viewedCode && viewedCode.paymentId === selectedPayment.id && (
+          {viewedCode && viewedCode.paymentId === selectedPayment.id &&
+            ['pending', 'awaiting_confirmation'].includes(selectedPayment.status) && (
             <div className="p-4 bg-wow-accent rounded-lg text-center">
               <p className="text-sm text-gray-400 mb-2">Payment Code</p>
               <div className="flex items-center justify-center gap-2">
@@ -169,11 +192,6 @@ export default function PaymentDetailPanel({
             </div>
           )}
 
-          <div className="space-y-3">
-            <DetailRow label="Booster" value={selectedPayment.booster_name} />
-            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
-            <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
-          </div>
         </div>
       )}
     </SlidePanel>

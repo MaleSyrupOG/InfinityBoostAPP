@@ -75,5 +75,48 @@ test('Reassign an active order across open sessions and queue one payout', async
   const payouts = queue.flatMap((item: { booster_id: string; unpaid_orders: { order_id: string; payout_amount: number }[] }) =>
     item.unpaid_orders.filter(o => o.order_id === order.id).map(o => [item.booster_id, o.payout_amount]));
   expect(payouts).toEqual([[second.id, 32500]]);
+  await test.step('One payout stays reserved until the correct booster confirms', async () => {
+    const panel = admin.page;
+    await panel.goto('/admin/payments/booster');
+    const pay = panel.getByRole('button', { name: 'Pay Now', exact: true });
+    await expect(pay).toHaveCount(1);
+    await pay.click();
+    const initiated = panel.waitForResponse(r => r.url().endsWith('/booster-payments/initiate'));
+    await panel.getByRole('button', { name: 'Generate Code' }).click();
+    const { id, payment_code } = await (await initiated).json();
+    await expect(panel.getByText('Payment Detail', { exact: true })).toBeVisible();
+    await expect(pay).toHaveCount(0);
+    await panel.reload();
+    const active = panel.getByRole('region', { name: 'Active Payouts' });
+    await expect(active).toContainText(order.order_number);
+    await expect(pay).toHaveCount(0);
+    await active.getByRole('button', { name: 'Manage' }).click();
+    await panel.getByRole('button', { name: 'View Code' }).click();
+    await expect(panel.getByText(payment_code, { exact: true })).toBeVisible();
+    const sent = panel.waitForResponse(r => r.url().endsWith('/' + id + '/mark-sent'));
+    await panel.getByRole('button', { name: 'Mark as Sent', exact: true }).click();
+    expect((await sent).status()).toBe(200);
+    await expect(active).toContainText('Awaiting Booster');
+    await expect(pay).toHaveCount(0);
+    for (const [page, expected] of [[first.page, 403], [second.page, 200]] as const) {
+      await page.goto('/booster/earnings');
+      await page.getByPlaceholder(/Enter code/).fill(payment_code);
+      const confirmation = page.waitForResponse(r => r.url().endsWith('/booster-payments/confirm'));
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      expect((await confirmation).status()).toBe(expected);
+    }
+    await panel.bringToFront();
+    await expect(active).toHaveCount(0, { timeout: 15_000 });
+    const receiptRow = panel.getByRole('row').filter({ hasText: order.order_number })
+      .filter({ hasText: 'Confirmed' });
+    await expect(receiptRow).toHaveCount(1);
+    await expect(pay).toHaveCount(0);
+    const history = await api(panel, '/booster-payments');
+    const records = history.payments.filter((payment: { id: string }) => payment.id === id);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ status: 'confirmed', amount: 32500, order_numbers: [order.order_number] });
+    const transactions = await api(panel, '/transactions/order/' + order.order_number);
+    expect(transactions.filter((t: { type: string }) => t.type === 'payout')).toHaveLength(1);
+  });
   await Promise.all([customer, admin, first, second].map(({ page }) => page.close()));
 });

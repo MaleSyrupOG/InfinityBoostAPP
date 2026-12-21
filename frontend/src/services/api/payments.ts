@@ -12,6 +12,21 @@ export interface AdvertiserPayment {
   is_expired: boolean
 }
 
+export interface AdminPayout {
+  id: string
+  booster_id: string
+  booster_name: string
+  admin_id: string
+  admin_name: string
+  amount: number
+  status: string
+  created_at: string
+  sent_at: string | null
+  confirmed_at: string | null
+  expires_at: string
+  order_numbers: string[]
+}
+
 export interface PayoutQueueItem {
   booster_id: string
   booster_name: string
@@ -43,7 +58,9 @@ export const boosterPaymentsApi = {
   list: (params?: { status?: string; booster_id?: string; page?: number; page_size?: number }) =>
     api.get('/booster-payments', { params }),
   getPayoutQueue: () =>
-    api.get<{ queue: PayoutQueueItem[] }>('/booster-payments/queue'),
+    api.get<{ queue: PayoutQueueItem[]; active_payments: AdminPayout[] }>('/booster-payments/queue'),
+  renewCode: (paymentId: string) =>
+    api.post<{ payment_code: string }>(`/booster-payments/${paymentId}/renew-code`),
   initiateBulk: (items: { booster_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
     api.post<{ results: BulkInitiateResult[] }>('/booster-payments/initiate-bulk', { items }),
 

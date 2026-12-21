@@ -4,7 +4,8 @@ import { formatDate } from '../../../utils/admin'
 // Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
 // ---------------------------------------------------------------------------
 
-export function paymentStatusBadge(status: 'paid' | 'unpaid') {
+export function paymentStatusBadge(status: 'paid' | 'unpaid', payoutStatus?: string | null) {
+  if (payoutStatus) return historyStatusBadge(payoutStatus)
   if (status === 'paid') {
     return <span className="px-2 py-1 rounded text-xs font-medium bg-green-500/20 text-green-400">Paid</span>
   }
@@ -15,9 +16,9 @@ export function historyStatusBadge(status: string) {
   const map: Record<string, { label: string; cls: string }> = {
     confirmed: { label: 'Confirmed', cls: 'bg-green-500/20 text-green-400' },
     awaiting_confirmation: { label: 'Awaiting Booster', cls: 'bg-yellow-500/20 text-yellow-400' },
-    pending: { label: 'Pending', cls: 'bg-yellow-500/20 text-yellow-400' },
+    pending: { label: 'Code ready', cls: 'bg-yellow-500/20 text-yellow-400' },
     expired: { label: 'Expired', cls: 'bg-red-500/20 text-red-400' },
-    cancelled: { label: 'Cancelled', cls: 'bg-red-500/20 text-red-400' },
+    cancelled: { label: 'Cancelled attempt', cls: 'bg-red-500/20 text-red-400' },
   }
   const cfg = map[status] ?? { label: status, cls: 'bg-gray-500/20 text-gray-400' }
   return <span className={`px-2 py-1 rounded text-xs font-medium ${cfg.cls}`}>{cfg.label}</span>
@@ -73,12 +74,14 @@ export function LifecycleStep({
   label,
   actor,
   timestamp,
+  terminal = false,
   reached,
   active,
 }: {
   label: string
   actor?: string
   timestamp?: string | null
+  terminal?: boolean
   reached: boolean
   active: boolean
 }) {
@@ -94,7 +97,7 @@ export function LifecycleStep({
             {formatDate(timestamp)}{actor ? ` by ${actor}` : ''}
           </div>
         )}
-        {!reached && <div className="text-xs text-gray-600">Pending</div>}
+        {!reached && <div className="text-xs text-gray-500">{terminal ? 'Not recorded' : 'Pending'}</div>}
       </div>
     </div>
   )

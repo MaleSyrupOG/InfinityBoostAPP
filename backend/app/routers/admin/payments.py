@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 
@@ -12,6 +12,7 @@ import httpx
 
 from app.config import get_settings
 from app.database import get_db
+from app.services.booster_payouts import guard_manual_payout, open_payouts, reservations
 from app.models.user import User
 from app.models.order import (
     Order, OrderStatus,
@@ -55,6 +56,9 @@ async def record_transaction(
 
     if order.status == OrderStatus.CANCELLED:
         raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
+
+    if data.type == TransactionType.PAYOUT:
+        await guard_manual_payout(db, order.id)
 
     # Create transaction
     transaction = Transaction(
@@ -225,6 +229,7 @@ async def get_booster_earnings(
     earnings = []
     booster_totals: dict[str, dict] = {}
 
+    reserved = reservations(await open_payouts(db))
     # Process OrderBooster records (multi-booster path)
     for ob in order_boosters:
         booster = ob.booster
@@ -251,6 +256,7 @@ async def get_booster_earnings(
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
+                "pending_payout": 0,
                 "legacy_unpaid": 0,
                 "in_progress": 0,
                 "order_count": 0,
@@ -258,11 +264,14 @@ async def get_booster_earnings(
             }
         summary = booster_totals[booster_id_str]
         summary["order_count"] += 1
+        existing = reserved.get((ob.booster_id, order.id)) if unpaid else None
         if order.status == OrderStatus.COMPLETED and ob.status == OrderBoosterStatus.COMPLETED:
             summary["total_earnings"] += booster_earnings
             summary["total_paid"] += paid_out
-            summary["total_unpaid"] += unpaid
-            if unpaid > 0:
+            if existing:
+                summary["pending_payout"] += unpaid
+            elif unpaid > 0:
+                summary["total_unpaid"] += unpaid
                 summary["unpaid_order_ids"].append(str(order.id))
         else:
             summary["in_progress"] += booster_earnings
@@ -281,6 +290,7 @@ async def get_booster_earnings(
             "paid_out": booster_earnings - unpaid,
             "unpaid": unpaid,
             "payment_status": ob.payment_status.value,
+            "payout_status": ("expired" if existing.is_expired else existing.status.value) if existing else None,
             "required_boosters": order.required_boosters,
             "created_at": order.created_at.isoformat(),
             "completed_at": order.completed_at.isoformat() if order.completed_at else None,
@@ -306,6 +316,7 @@ async def get_booster_earnings(
                 "total_earnings": 0,
                 "total_paid": 0,
                 "total_unpaid": 0,
+                "pending_payout": 0,
                 "legacy_unpaid": 0,
                 "in_progress": 0,
                 "order_count": 0,
@@ -353,58 +364,16 @@ async def update_booster_payment_status(
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Mark an individual order booster as PAID or UNPAID."""
-    result = await db.execute(
-        select(OrderBooster).where(OrderBooster.id == order_booster_id)
-    )
-    ob = result.scalar_one_or_none()
-    if not ob:
-        raise HTTPException(status_code=404, detail="Order booster not found")
-
-    try:
-        ob.payment_status = PaymentStatus(payment_status.lower())
-    except ValueError:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Invalid payment status. Valid values: {[s.value for s in PaymentStatus]}",
-        )
-
-    await db.commit()
-    return {"id": str(ob.id), "payment_status": ob.payment_status.value}
+    # Keep a clear conflict response for stale clients with the former shortcuts.
+    raise HTTPException(409, "Use Booster Pays. Payment status follows the booster receipt.")
 
 
 @router.post("/orders/{order_id}/pay-all")
 async def pay_all_boosters(
     order_id: UUID,
     admin: User = require_permission(MANAGE_PAYMENTS),
-    db: AsyncSession = Depends(get_db),
 ):
-    """Mark all active/completed boosters in an order as PAID."""
-    result = await db.execute(
-        select(Order).where(Order.id == order_id)
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    update_result = await db.execute(
-        update(OrderBooster)
-        .where(
-            OrderBooster.order_id == order_id,
-            OrderBooster.status.in_([
-                OrderBoosterStatus.ACTIVE,
-                OrderBoosterStatus.COMPLETED,
-            ]),
-            OrderBooster.payment_status == PaymentStatus.UNPAID,
-        )
-        .values(payment_status=PaymentStatus.PAID)
-    )
-    await db.commit()
-
-    return {
-        "order_id": str(order_id),
-        "boosters_paid": update_result.rowcount,
-    }
+    raise HTTPException(409, "Use the payout queue to generate a receipt for each booster.")
 
 
 @router.get("/advertiser-earnings")
