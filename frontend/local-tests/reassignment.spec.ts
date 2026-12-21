@@ -13,7 +13,7 @@ async function api(page: Page, path: string, method = 'GET', body?: object) {
   return result.data;
 }
 
-test('Reassign an active order across open sessions and queue one payout', async ({ browser, baseURL }, testInfo) => {
+test('Reassign an active order across open sessions and queue one payout', { tag: '@payout' }, async ({ browser, baseURL }, testInfo) => {
   test.skip(!testInfo.project.metadata.disposableDemo, 'Completes an order, requires a disposable database');
   test.setTimeout(75_000);
   expect(baseURL).toBe('http://127.0.0.1:13000');
@@ -77,7 +77,12 @@ test('Reassign an active order across open sessions and queue one payout', async
   expect(payouts).toEqual([[second.id, 32500]]);
   await test.step('One payout stays reserved until the correct booster confirms', async () => {
     const panel = admin.page;
+    const listing = panel.waitForResponse(r => new URL(r.url()).pathname === '/api/booster-payments');
     await panel.goto('/admin/payments/booster');
+    const historyResponse = await listing;
+    expect(historyResponse.status()).toBe(200);
+    expect(historyResponse.headers()['cache-control']).toContain('no-store');
+    expect(historyResponse.request().headers()['cache-control']).toContain('no-cache');
     const pay = panel.getByRole('button', { name: 'Pay Now', exact: true });
     await expect(pay).toHaveCount(1);
     await pay.click();

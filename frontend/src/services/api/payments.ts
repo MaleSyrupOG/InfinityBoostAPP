@@ -1,5 +1,8 @@
 import { api } from './client'
 
+// Revalidate even when the browser still holds a response from an older server.
+const historyHeaders = { 'Cache-Control': 'no-cache' }
+
 export interface AdvertiserPayment {
   id: string
   amount: number
@@ -56,7 +59,7 @@ export const boosterPaymentsApi = {
   cancel: (paymentId: string) =>
     api.post(`/booster-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; booster_id?: string; page?: number; page_size?: number }) =>
-    api.get('/booster-payments', { params }),
+    api.get('/booster-payments', { params, headers: historyHeaders }),
   getPayoutQueue: () =>
     api.get<{ queue: PayoutQueueItem[]; active_payments: AdminPayout[] }>('/booster-payments/queue'),
   renewCode: (paymentId: string) =>
@@ -100,7 +103,7 @@ export const advertiserPaymentsApi = {
   cancel: (paymentId: string) =>
     api.post(`/advertiser-payments/${paymentId}/cancel`),
   list: (params?: { status?: string; advertiser_id?: string; page?: number; page_size?: number }) =>
-    api.get('/advertiser-payments', { params }),
+    api.get('/advertiser-payments', { params, headers: historyHeaders }),
   initiateBulk: (items: { advertiser_id: string; amount: number; notes?: string; order_ids?: string[] }[]) =>
     api.post<{ results: AdvertiserBulkInitiateResult[] }>('/advertiser-payments/initiate-bulk', { items }),
 }

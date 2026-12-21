@@ -118,61 +118,34 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 # Cache control middleware for Cloudflare edge caching
 class CacheControlMiddleware(BaseHTTPMiddleware):
-    # Public endpoints that can be cached at Cloudflare edge
-    CACHEABLE_PATHS = {
-        "/health": 60,              # 1 min - health check
-        "/uploads/": 86400,         # 24 hours - immutable (new upload = new UUID filename)
-        "/": 3600,                  # 1 hour - API root
-    }
-
-    # Paths that should never be cached (user-specific data or admin-editable)
-    PRIVATE_PATHS = [
-        "/auth/",
-        "/orders",
-        "/admin/",
-        "/bot/",
-        "/booster/",
-        "/booster-payments/",
-        "/advertiser/",
-        "/advertiser-payments/",
-        "/notifications",
-        "/analytics/",
-        "/operations/",
-        "/push/",
-        "/transactions",
-        "/ws/",
-        "/games",      # Admin edits need real-time updates
-        "/services",   # Admin edits need real-time updates
-        "/marketing",  # Bundles, affiliates need real-time updates
-    ]
+    # Match the public root exactly. A prefix of "/" would cache every new route,
+    # including collection URLs such as /booster-payments without a trailing slash.
+    PUBLIC_ROUTES = {"/": 3600, "/health": 60}
+    PUBLIC_ASSETS = ("/uploads/services/", "/uploads/games/", "/uploads/bundles/")
 
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        path = request.url.path
-        method = request.method
-
-        # Only cache GET requests
-        if method != "GET":
+        if request.method != "GET":
             response.headers["Cache-Control"] = "no-store"
             return response
 
-        # Check if path is private (user-specific)
-        for private_path in self.PRIVATE_PATHS:
-            if path.startswith(private_path):
-                response.headers["Cache-Control"] = "private, no-cache, no-store, must-revalidate"
-                response.headers["Pragma"] = "no-cache"
-                return response
+        path = request.url.path
+        max_age = self.PUBLIC_ROUTES.get(path) if not request.url.query else None
+        if path.startswith(self.PUBLIC_ASSETS):
+            max_age = 86400
+        if (
+            max_age is None or response.status_code != 200
+            or "authorization" in request.headers or "x-bot-key" in request.headers
+            or "set-cookie" in response.headers or "cache-control" in response.headers
+        ):
+            response.headers["Cache-Control"] = "private, no-cache, no-store, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+            return response
 
-        # Check for cacheable paths
-        for cache_path, max_age in self.CACHEABLE_PATHS.items():
-            if path.startswith(cache_path):
-                # s-maxage = CDN cache time, max-age = browser cache time
-                response.headers["Cache-Control"] = f"public, s-maxage={max_age}, max-age={max_age // 2}, stale-while-revalidate={max_age}"
-                response.headers["Vary"] = "Accept-Encoding"
-                return response
-
-        # Default: short cache for unknown GET endpoints
-        response.headers["Cache-Control"] = "public, s-maxage=60, max-age=30"
+        response.headers["Cache-Control"] = (
+            f"public, s-maxage={max_age}, max-age={max_age // 2}, stale-while-revalidate={max_age}"
+        )
+        response.headers.add_vary_header("Accept-Encoding")
         return response
 
 
@@ -1336,7 +1309,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Bot-Key"],
+    allow_headers=["Authorization", "Content-Type", "X-Bot-Key", "Cache-Control"],
 )
 
 # Include routers

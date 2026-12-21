@@ -123,7 +123,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [local, mock]
+        # A separate disposable stack keeps the four-session payout scenario
+        # from sharing the API's per-IP request window with the checkout suite.
+        mode: [local, payouts, mock]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -137,17 +139,22 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
       - name: Start fresh database, migrations and offline services
-        if: matrix.mode == 'local'
+        if: matrix.mode != 'mock'
         run: |
           python3 local/manage.py up
-          python3 local/manage.py check
+          if [ "${{ matrix.mode }}" = local ]; then python3 local/manage.py check; fi
       - name: Playwright
         working-directory: frontend
         env:
-          IB_DISPOSABLE_DEMO: ${{ matrix.mode == 'local' && '1' || '0' }}
-        run: npx playwright test --config playwright.${{ matrix.mode }}.config.ts
+          IB_DISPOSABLE_DEMO: ${{ matrix.mode != 'mock' && '1' || '0' }}
+        run: |
+          case "${{ matrix.mode }}" in
+            local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout' ;;
+            payouts) npx playwright test --config playwright.local.config.ts --grep '@payout' ;;
+            mock) npx playwright test --config playwright.mock.config.ts ;;
+          esac
       - name: Stop local services
-        if: always() && matrix.mode == 'local' && hashFiles('local/.env.runtime') != ''
+        if: always() && matrix.mode != 'mock' && hashFiles('local/.env.runtime') != ''
         run: python3 local/manage.py down
 
   docker-build:
