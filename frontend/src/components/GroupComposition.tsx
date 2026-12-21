@@ -1,4 +1,5 @@
 import { OrderBooster } from '../services/api'
+import { isCurrentBooster } from '../utils/orderBoosters'
 
 interface GroupCompositionProps {
   orderBoosters: OrderBooster[]
@@ -141,10 +142,7 @@ function buildSlots(
   requiredBoosters: number,
   fallbackBoosterName: string | null | undefined
 ): SlotData[] {
-  // Filter out declined boosters -- they free the slot
-  const activeBoosters = orderBoosters.filter(
-    (b) => b.status.toLowerCase() !== 'declined'
-  )
+  const activeBoosters = orderBoosters.filter(isCurrentBooster)
 
   // If no active OrderBooster records, but we have a fallback name, render single slot
   if (activeBoosters.length === 0 && fallbackBoosterName) {

@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from app.database import engine, async_session
 from app.models import Service, ServiceCategory, User, UserRole
 from app.models.game import Game
+from demo_profiles import PROFILES
 
 
 async def seed():
@@ -25,11 +26,10 @@ async def seed():
         await conn.exec_driver_sql("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ib_app")
 
     async with async_session.begin() as db:
-        for i, role in enumerate(UserRole, 1):
-            ident = f"90000000000000000{i}"
+        for ident, role, name in PROFILES.values():
             if not await db.scalar(select(User.id).where(User.discord_id == ident)):
                 db.add(User(
-                    discord_id=ident, discord_username=f"Local {role.value.title()}",
+                    discord_id=ident, discord_username=name,
                     role=role, roles=list(dict.fromkeys(["customer", role.value])),
                     is_guild_member=True, is_available=role == UserRole.BOOSTER,
                     admin_permissions=["*"] if role == UserRole.ADMIN else [],

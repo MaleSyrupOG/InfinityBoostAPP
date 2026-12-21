@@ -416,7 +416,7 @@ async def update_order_tracking(
     """Update the current step of an order (booster/admin only)."""
     from app.models.order import OrderBooster, OrderBoosterStatus
 
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:

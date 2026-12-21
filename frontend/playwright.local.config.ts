@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './local-tests',
+  metadata: { disposableDemo: process.env.IB_DISPOSABLE_DEMO === '1' },
   workers: 1,
   forbidOnly: true,
   timeout: 30_000,

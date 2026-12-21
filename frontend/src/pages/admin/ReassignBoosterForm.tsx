@@ -36,7 +36,8 @@ export default function ReassignBoosterForm({
         </button>
       </div>
       <p className="text-xs text-yellow-400/80 mb-4">
-        This will reset the order to CONFIRMED status and notify both boosters.
+        This will reset the order to CONFIRMED status and notify both boosters. The customer's payment stays on the order.
+        {order.required_boosters === 1 && ' The new booster can start from My Orders. Progress restarts at Waiting to Start.'}
       </p>
       <form
         onSubmit={(e) => {

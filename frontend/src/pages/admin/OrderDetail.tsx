@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router'
+import { useLocation, useParams, useNavigate } from 'react-router'
+import { canReassignBooster, isCurrentBooster } from '../../utils/orderBoosters'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
@@ -69,6 +70,7 @@ function DetailRow({
 export default function OrderDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, isAuthenticated } = useAuth()
   const { addToast } = useToast()
 
@@ -83,7 +85,7 @@ export default function OrderDetail() {
   const [overrideStatus, setOverrideStatus] = useState('')
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideConfirmPending, setOverrideConfirmPending] = useState(false)
-  const [showReassignForm, setShowReassignForm] = useState(false)
+  const [showReassignForm, setShowReassignForm] = useState(location.state?.reassign === true)
   const [reassignBoosterId, setReassignBoosterId] = useState('')
   const [reassignReason, setReassignReason] = useState('')
   const [showPartialReview, setShowPartialReview] = useState(false)
@@ -210,7 +212,7 @@ export default function OrderDetail() {
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
   const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
   const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
-  const canReassign = !!order.booster_id && ['confirmed', 'rolling', 'in_progress'].includes(order.status)
+  const canReassign = canReassignBooster(order)
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -270,6 +272,24 @@ export default function OrderDetail() {
           />
         </div>
 
+        {/* Inline Reassign Booster Form */}
+        {showReassignForm && canReassign && (
+          <ReassignBoosterForm
+            order={order}
+            boosters={boosters}
+            reassignBoosterId={reassignBoosterId}
+            setReassignBoosterId={setReassignBoosterId}
+            reassignReason={reassignReason}
+            setReassignReason={setReassignReason}
+            reassignBoosterMutation={mutations.reassignBoosterMutation}
+            onClose={() => {
+              setShowReassignForm(false)
+              setReassignBoosterId('')
+              setReassignReason('')
+            }}
+          />
+        )}
+
         {/* Main content grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left column: Progress Tracker */}
@@ -318,7 +338,7 @@ export default function OrderDetail() {
                 <OrderRefund key={order.id} order={order} admin />
                 <DetailRow label="Booster" value={
                   order.booster_id
-                    ? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
+                    ? order.booster_discord_username ?? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'
                     : 'Unassigned'
                 } />
               </div>
@@ -392,7 +412,7 @@ export default function OrderDetail() {
                 <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Booster Payments</h2>
                 <div className="space-y-2">
                   {order.order_boosters
-                    .filter((b) => b.status.toLowerCase() !== 'declined')
+                    .filter(isCurrentBooster)
                     .map((ob) => (
                       <div key={ob.id} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
                         <div className="flex items-center space-x-2">
@@ -435,7 +455,7 @@ export default function OrderDetail() {
                   )}
                   <div>
                     <p className="font-medium text-blue-400">
-                      {boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'}
+                      {order.booster_discord_username ?? boosterMap.get(order.booster_id)?.discord_username ?? 'Unknown'}
                     </p>
                     <p className="text-xs text-gray-400">Booster ID: {order.booster_id.slice(0, 8)}</p>
                   </div>
@@ -666,24 +686,6 @@ export default function OrderDetail() {
             recommendationsLoading={recommendationsLoading}
             assignBoosterMutation={mutations.assignBoosterMutation}
             onClose={() => setShowAssignForm(false)}
-          />
-        )}
-
-        {/* Inline Reassign Booster Form */}
-        {showReassignForm && order && (
-          <ReassignBoosterForm
-            order={order}
-            boosters={boosters}
-            reassignBoosterId={reassignBoosterId}
-            setReassignBoosterId={setReassignBoosterId}
-            reassignReason={reassignReason}
-            setReassignReason={setReassignReason}
-            reassignBoosterMutation={mutations.reassignBoosterMutation}
-            onClose={() => {
-              setShowReassignForm(false)
-              setReassignBoosterId('')
-              setReassignReason('')
-            }}
           />
         )}
 

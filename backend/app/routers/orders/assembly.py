@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.database import get_db
 
-from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
+from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus, FORMER_BOOSTER_STATUSES
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
@@ -51,10 +51,7 @@ async def get_order_boosters(
             select(OrderBooster.id).where(
                 OrderBooster.order_id == order.id,
                 OrderBooster.booster_id == user.id,
-                OrderBooster.status.notin_([
-                    OrderBoosterStatus.DECLINED,
-                    OrderBoosterStatus.REASSIGNED,
-                ]),
+                OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
             )
         )
         is_participant = participant_result.scalar_one_or_none() is not None

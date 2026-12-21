@@ -598,12 +598,16 @@ async def accept_assignment(
     if order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="You are not the assigned booster")
 
-    # Lock the OrderBooster row (separate query -- FOR UPDATE + joinedload incompatible)
+    # Reassignment resets the order to CONFIRMED but gives the new lead an
+    # ACTIVE slot. Only solo orders can start here without a pending invitation.
+    eligible = [OrderBoosterStatus.INVITED]
+    if order.status == OrderStatus.CONFIRMED and order.required_boosters == 1:
+        eligible.append(OrderBoosterStatus.ACTIVE)
     ob_result = await db.execute(
         select(OrderBooster).where(
             OrderBooster.order_id == order_id,
             OrderBooster.booster_id == user.id,
-            OrderBooster.status == OrderBoosterStatus.INVITED,
+            OrderBooster.status.in_(eligible),
         ).with_for_update()
     )
     order_booster = ob_result.scalar_one_or_none()
@@ -611,7 +615,8 @@ async def accept_assignment(
         raise HTTPException(status_code=400, detail="No pending assignment found")
 
     # Check expiry
-    if order_booster.invitation_expires_at and order_booster.invitation_expires_at < _utc_now_naive():
+    if (order_booster.status == OrderBoosterStatus.INVITED and order_booster.invitation_expires_at
+            and order_booster.invitation_expires_at < _utc_now_naive()):
         raise HTTPException(status_code=400, detail="Assignment has expired")
 
     # Transition OrderBooster to ACTIVE and lock payout

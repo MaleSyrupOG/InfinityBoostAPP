@@ -50,6 +50,7 @@ services:
       - ../backend/alembic:/app/alembic:ro
       - ../backend/alembic.ini:/app/alembic.ini:ro
       - ./seed.py:/app/seed.py:ro
+      - ./demo_profiles.py:/app/demo_profiles.py:ro
     command: ["sh", "-ec", "python -P -m alembic upgrade head && python seed.py"]
     depends_on:
       db: {condition: service_healthy}
@@ -62,6 +63,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://ib_app:${IB_LOCAL_APP}@db:5432/ib_local
     volumes:
       - ./demo.py:/app/demo.py:ro
+      - ./demo_profiles.py:/app/demo_profiles.py:ro
       - ./smoke.py:/app/smoke.py:ro
       - uploads:/app/uploads
     command: ["uvicorn", "demo:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Package, Dice6, CheckCircle, LayoutList, ClipboardCheck, Wrench } from 'lucide-react'
 import { motion, Variants } from 'framer-motion'
-import { ordersApi } from '../../services/api'
+import { ordersApi, type Order } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import type { LucideIcon } from 'lucide-react'
@@ -72,8 +72,12 @@ function BoosterStatsBar() {
   })
 
   const queueCount = queueData?.data?.length ?? 0
-  const assemblingCount = confirmedData?.data?.orders?.length ?? 0
-  const assignedCount = assignedData?.data?.length ?? 0
+  const confirmedOrders: Order[] = confirmedData?.data?.orders ?? []
+  const assemblingCount = confirmedOrders.filter(order => order.required_boosters > 1).length
+  const assignedCount = new Set([
+    ...confirmedOrders.filter(order => order.required_boosters === 1).map(order => order.id),
+    ...(assignedData?.data ?? []).map(order => order.id),
+  ]).size
   const activeCount = inProgressData?.data?.orders?.length ?? 0
   const rollingCount = rollingData?.data?.length ?? 0
   const completedCount = completedData?.data?.orders?.length ?? 0

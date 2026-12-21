@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, OrderBooster, ActorType
+from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER_BOOSTER_STATUSES
 from app.services.state_machine import execute_status_transition
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service
@@ -286,6 +286,7 @@ async def get_order_transactions(
             select(OrderBooster.id).where(
                 OrderBooster.order_id == order.id,
                 OrderBooster.booster_id == user.id,
+                OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
             ).limit(1)
         )
         is_participant = ob_result.scalar_one_or_none() is not None

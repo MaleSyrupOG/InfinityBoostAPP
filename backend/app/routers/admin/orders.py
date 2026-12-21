@@ -192,7 +192,7 @@ async def assign_booster(
     """Assign a booster to an order."""
     # Get order with service eagerly loaded
     order_result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == order_id)
+        select(Order).options(selectinload(Order.service)).where(Order.id == order_id).with_for_update()
     )
     order = order_result.scalar_one_or_none()
     if not order:
@@ -208,6 +208,9 @@ async def assign_booster(
                 f"Please refresh and retry."
             ),
         )
+
+    if order.booster_id is not None:
+        raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
     # Get booster (can be booster or admin role)
     booster_result = await db.execute(select(User).where(User.id == booster_id))
@@ -348,15 +351,17 @@ async def reassign_booster(
     - Records transition history and audit log
     - Notifies old booster, new booster, and customer
     """
-    # 1. Load order with relationships
+    # Serialize handovers with assignment, progress updates and completion.
     result = await db.execute(
         select(Order)
         .options(
             selectinload(Order.customer),
+            selectinload(Order.booster),
             selectinload(Order.service),
             selectinload(Order.order_boosters),
         )
         .where(Order.id == order_id)
+        .with_for_update()
     )
     order = result.scalar_one_or_none()
     if not order:
@@ -416,6 +421,7 @@ async def reassign_booster(
 
     # 7. Save old IDs before mutations (MissingGreenlet prevention)
     old_booster_id = str(order.booster_id)
+    old_booster_discord_id = order.booster.discord_id
     ws_customer_id = str(order.customer_id)
     ws_order_id = str(order.id)
     ws_order_number = order.order_number
@@ -445,6 +451,7 @@ async def reassign_booster(
         existing_ob.role = BoosterRole.LEAD
         existing_ob.status = OrderBoosterStatus.ACTIVE
         existing_ob.accepted_at = _utc_now_naive()
+        existing_ob.invitation_expires_at = None
     else:
         new_ob = OrderBooster(
             order_id=order.id,
@@ -520,6 +527,25 @@ async def reassign_booster(
         await notify_order_status_change(db, order, original_status, OrderStatus.CONFIRMED)
     await notify_booster_assigned(db, order, new_booster.discord_username)
 
+    # Validate the complete response before committing the handover.
+    await db.flush()
+    result = await db.execute(
+        select(Order)
+        .execution_options(populate_existing=True)
+        .options(
+            selectinload(Order.customer),
+            selectinload(Order.booster),
+            selectinload(Order.service).selectinload(Service.options),
+            selectinload(Order.service).selectinload(Service.game),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+        )
+        .where(Order.id == order_id)
+    )
+    refreshed_order = result.scalar_one()
+    response = OrderDetailResponse.model_validate(refreshed_order)
+    response.booster_discord_username = new_booster.discord_username
+    response.booster_discord_avatar = new_booster.discord_avatar
+
     # 14. Commit
     await db.commit()
 
@@ -534,23 +560,12 @@ async def reassign_booster(
         await manager.notify_order_update(order_data, ws_customer_id, str(data.new_booster_id))
         await manager.send_personal(
             {"type": "order_update", "data": {**order_data, "reassigned": True}},
-            old_booster_id,
+            old_booster_discord_id,
         )
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    # 16. Re-query with full eager loading for response serialization
-    result = await db.execute(
-        select(Order)
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
-        .where(Order.id == order_id)
-    )
-    refreshed_order = result.scalar_one()
-    return OrderDetailResponse.model_validate(refreshed_order)
+    return response
 
 
 @router.post("/orders/{order_id}/confirm-payment", response_model=OrderResponse)

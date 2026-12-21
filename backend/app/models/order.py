@@ -81,6 +81,9 @@ class OrderBoosterStatus(str, enum.Enum):
     REASSIGNED = "reassigned"
 
 
+FORMER_BOOSTER_STATUSES = (OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED)
+
+
 class PaymentStatus(str, enum.Enum):
     """Tracks whether a booster has been paid for their participation."""
     UNPAID = "unpaid"

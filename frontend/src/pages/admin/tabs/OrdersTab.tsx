@@ -10,6 +10,7 @@ import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
 import { cancellationMessage, formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
 import { formatUtcTime } from '../../../utils/orderTime'
+import { canReassignBooster, isCurrentBooster } from '../../../utils/orderBoosters'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 
@@ -30,9 +31,7 @@ function isMultiBoosterOrder(order: Order): boolean {
 
 function getFilledBoosterCount(order: Order): number {
   if (!order.order_boosters) return 0
-  return order.order_boosters.filter(
-    (b) => b.status.toLowerCase() !== 'declined'
-  ).length
+  return order.order_boosters.filter(isCurrentBooster).length
 }
 
 // ---------------------------------------------------------------------------
@@ -414,6 +413,15 @@ export default function OrdersTab() {
             Assign Booster
           </button>
         )}
+        {canReassignBooster(order) && (
+          <button
+            onClick={() => navigate(`/admin/orders/${order.id}`, { state: { reassign: true } })}
+            className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+          >
+            <UserPlus size={14} />
+            Reassign Booster
+          </button>
+        )}
         {canComplete && (
           <button
             onClick={() => completeOrderMutation.mutate(order.id)}
@@ -611,7 +619,7 @@ export default function OrdersTab() {
                 <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Booster Payments</h3>
                 <div className="space-y-2">
                   {panelOrder.order_boosters
-                    .filter((b) => b.status.toLowerCase() !== 'declined')
+                    .filter(isCurrentBooster)
                     .map((ob) => (
                       <div key={ob.id} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
                         <div className="flex items-center space-x-2">

@@ -14,7 +14,7 @@ export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
   const earningsRate = useBoosterEarningsRate()
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
@@ -35,6 +35,21 @@ export default function MyOrdersPage() {
     queryKey: ['booster-orders', 'completed'],
     queryFn: () => ordersApi.list({ status: 'completed', booster_orders: true }),
     enabled,
+  })
+
+  const myOrdersLoading = myOrdersConfirmedLoading || myOrdersInProgressLoading || myOrdersCompletedLoading
+  const myOrdersConfirmed: Order[] = myOrdersConfirmedData?.data?.orders || []
+  const myOrdersInProgress: Order[] = myOrdersInProgressData?.data?.orders || []
+  const myOrdersCompleted: Order[] = myOrdersCompletedData?.data?.orders || []
+  const selectedOrder = [...myOrdersInProgress, ...myOrdersConfirmed, ...myOrdersCompleted]
+    .find(order => order.id === selectedOrderId)
+  const startOrder = useMutation({
+    mutationFn: (id: string) => ordersApi.acceptAssignment(id),
+    onError: (error: any) => toast.error(error.response?.data?.detail || 'Could not start this order.'),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
+    },
   })
 
   // Fetch tracking for selected order
@@ -97,10 +112,6 @@ export default function MyOrdersPage() {
     },
   })
 
-  const myOrdersLoading = myOrdersConfirmedLoading || myOrdersInProgressLoading || myOrdersCompletedLoading
-  const myOrdersConfirmed: Order[] = myOrdersConfirmedData?.data?.orders || []
-  const myOrdersInProgress: Order[] = myOrdersInProgressData?.data?.orders || []
-  const myOrdersCompleted: Order[] = myOrdersCompletedData?.data?.orders || []
   const tracking: LiveTracking | undefined = trackingData?.data
   const screenshots = screenshotsData?.data || []
 
@@ -129,12 +140,12 @@ export default function MyOrdersPage() {
             {myOrdersConfirmed.length > 0 && (
               <div className="mb-4">
                 <div className="text-xs text-blue-400 font-bold uppercase tracking-wide mb-2">
-                  {'\uD83D\uDEE0\uFE0F'} Assembling ({myOrdersConfirmed.length})
+                  {'\uD83D\uDEE0\uFE0F'} Assigned ({myOrdersConfirmed.length})
                 </div>
                 {myOrdersConfirmed.map((order) => (
                   <div
                     key={order.id}
-                    onClick={() => setSelectedOrder(order)}
+                    onClick={() => setSelectedOrderId(order.id)}
                     className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
                       selectedOrder?.id === order.id
                         ? 'bg-blue-500/20 border border-blue-500'
@@ -154,7 +165,7 @@ export default function MyOrdersPage() {
                           {formatGold(calculatePayout(order.total_gold, earningsRate))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
-                          assembling
+                          {order.required_boosters > 1 ? 'assembling' : 'ready to start'}
                         </span>
                       </div>
                     </div>
@@ -172,7 +183,7 @@ export default function MyOrdersPage() {
                 {myOrdersInProgress.map((order) => (
                   <div
                     key={order.id}
-                    onClick={() => setSelectedOrder(order)}
+                    onClick={() => setSelectedOrderId(order.id)}
                     className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
                       selectedOrder?.id === order.id
                         ? 'bg-orange-500/20 border border-orange-500'
@@ -208,7 +219,7 @@ export default function MyOrdersPage() {
                 {myOrdersCompleted.slice(0, 10).map((order) => (
                   <div
                     key={order.id}
-                    onClick={() => setSelectedOrder(order)}
+                    onClick={() => setSelectedOrderId(order.id)}
                     className={`p-4 rounded-lg cursor-pointer transition-all mb-2 ${
                       selectedOrder?.id === order.id
                         ? 'bg-green-500/20 border border-green-500'
@@ -256,17 +267,34 @@ export default function MyOrdersPage() {
             />
           </div>
         ) : (
-          <OrderDetailPanel
-            selectedOrder={selectedOrder}
-            userId={user!.id}
-            tracking={tracking}
-            trackingLoading={trackingLoading}
-            screenshots={screenshots}
-            updateTrackingMutation={updateTrackingMutation}
-            uploadScreenshotMutation={uploadScreenshotMutation}
-            onComplete={(orderId) => completeMutation.mutate(orderId)}
-            completePending={completeMutation.isPending}
-          />
+          <>
+            {selectedOrder.status === 'confirmed' && selectedOrder.required_boosters === 1 && (
+              <div className="card mb-4 p-4 flex flex-wrap gap-3 justify-between items-center">
+                <div>
+                  <h3 className="font-semibold text-wow-gold">Ready to start</h3>
+                  <p className="text-sm text-gray-400">Start this order to begin tracking your progress.</p>
+                </div>
+                <button
+                  className="btn-primary disabled:opacity-50"
+                  onClick={() => startOrder.mutate(selectedOrder.id)}
+                  disabled={startOrder.isPending}
+                >
+                  {startOrder.isPending ? 'Starting…' : 'Start Order'}
+                </button>
+              </div>
+            )}
+            <OrderDetailPanel
+              selectedOrder={selectedOrder}
+              userId={user!.id}
+              tracking={tracking}
+              trackingLoading={trackingLoading}
+              screenshots={screenshots}
+              updateTrackingMutation={updateTrackingMutation}
+              uploadScreenshotMutation={uploadScreenshotMutation}
+              onComplete={(orderId) => completeMutation.mutate(orderId)}
+              completePending={completeMutation.isPending}
+            />
+          </>
         )}
       </div>
     </div>

@@ -7,6 +7,7 @@ interface WebSocketMessage {
     | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
     | 'milestone' | 'sla_alert'
   data: {
+    reassigned?: boolean
     order_id?: string
     order_number?: string
     message?: string
@@ -95,6 +96,8 @@ export function useOrderWebSocket() {
       reconnectAttemptsRef.current = 0
       // Reconcile missed updates on reconnect by invalidating all order-related queries
       if (wasReconnect) {
+        queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+        queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
         queryClient.invalidateQueries({ queryKey: ['orders'] })
         queryClient.invalidateQueries({ queryKey: ['my-orders'] })
         queryClient.invalidateQueries({ queryKey: ['tracking'] })
@@ -113,6 +116,12 @@ export function useOrderWebSocket() {
 
         switch (message.type) {
           case 'order_update':
+            if (message.data.reassigned) {
+              toast.info(`Order ${message.data.order_number} has been reassigned to another booster.`)
+            }
+            queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+            queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
+            queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
             queryClient.invalidateQueries({ queryKey: ['refund-lookup'] })
             queryClient.invalidateQueries({ queryKey: ['admin-transaction-stats'] })
             queryClient.invalidateQueries({ queryKey: ['admin-transactions'] })

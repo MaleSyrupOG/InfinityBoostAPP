@@ -112,6 +112,81 @@ def _mock_admin_endpoint():
 class TestReassignBooster:
     """Tests for POST /admin/orders/{order_id}/reassign endpoint."""
 
+    @pytest.mark.parametrize("view", ["detail", "lookup", "transactions", "list"])
+    async def test_reassigned_booster_loses_access(
+        self, db_session, customer_user, booster_user, booster2_user, test_service,
+        booster_client, booster2_client, view,
+    ):
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, booster_id=booster2_user.id,
+        )
+        await _create_order_booster(
+            db_session, order.id, booster_user.id, status=OrderBoosterStatus.REASSIGNED,
+        )
+        await _create_order_booster(db_session, order.id, booster2_user.id)
+        paths = {
+            "detail": f"/orders/{order.id}",
+            "lookup": f"/orders/lookup/{order.order_number}",
+            "transactions": f"/transactions/order/{order.order_number}",
+            "list": "/orders/?status=confirmed",
+        }
+        order_id = str(order.id)
+        await db_session.commit()
+        current = await booster2_client.get(paths[view])
+        previous = await booster_client.get(paths[view])
+        assert current.status_code == 200
+        if view == "list":
+            assert previous.status_code == 200
+            assert order_id in {o["id"] for o in current.json()["orders"]}
+            assert order_id not in {o["id"] for o in previous.json()["orders"]}
+        else:
+            assert previous.status_code == 403
+
+    async def test_new_booster_can_start_reassigned_solo_order_once(
+        self, db_session, customer_user, booster_user, booster2_user, test_service,
+        admin_client, booster_client, booster2_client,
+    ):
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, status=OrderStatus.IN_PROGRESS,
+            booster_id=booster_user.id,
+        )
+        order.gold_paid = order.total_gold
+        await _create_order_booster(db_session, order.id, booster_user.id)
+        path, target, version = f"/orders/{order.id}", str(booster2_user.id), order.version
+        await db_session.commit()
+        resp = await admin_client.post(
+            f"/admin{path}/reassign",
+            json={"new_booster_id": target, "version": version, "reason": "Shift change"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "confirmed"
+        assert (await booster_client.post(f"{path}/accept-assignment")).status_code == 403
+        start = await booster2_client.post(f"{path}/accept-assignment")
+        assert start.status_code == 200, start.text
+        assert start.json()["current_step"] == "waiting"
+        assert start.json()["gold_paid"] == 50000
+        assert (await booster2_client.post(f"{path}/accept-assignment")).status_code == 400
+        stale = await booster_client.patch(f"{path}/tracking", json={"step": "preparing"})
+        assert stale.status_code == 409
+        assert (await booster2_client.patch(f"{path}/tracking", json={"step": "preparing"})).status_code == 200
+
+    @pytest.mark.parametrize("method", ["assign", "patch"])
+    async def test_cannot_bypass_reassignment_with_initial_assignment(
+        self, db_session, customer_user, booster_user, booster2_user, test_service, admin_client, method,
+    ):
+        order = await _create_order_in_db(
+            db_session, customer_user.id, test_service.id, booster_id=booster_user.id,
+        )
+        await _create_order_booster(db_session, order.id, booster_user.id)
+        path, target = f"/orders/{order.id}", str(booster2_user.id)
+        await db_session.commit()
+        if method == "assign":
+            response = await admin_client.post(f"/admin{path}/assign", params={"booster_id": target})
+        else:
+            response = await admin_client.patch(path, json={"booster_id": target})
+        assert response.status_code == 409
+        assert "reassign" in response.json()["detail"].lower()
+
     async def test_reassign_confirmed_order_succeeds(
         self, db_session, customer_user, booster_user, test_service, admin_client
     ):
@@ -425,7 +500,7 @@ class TestReassignBooster:
         )
         await _create_order_booster(db_session, order.id, booster_user.id)
         order_id = order.id
-        old_booster_id_str = str(booster_user.id)
+        old_booster_discord_id = booster_user.discord_id
         customer_id_str = str(customer_user.id)
         await db_session.commit()
 
@@ -451,7 +526,7 @@ class TestReassignBooster:
         mock_manager.send_personal.assert_called_once()
         personal_args = mock_manager.send_personal.call_args[0]
         assert personal_args[0]["data"]["reassigned"] is True
-        assert personal_args[1] == old_booster_id_str
+        assert personal_args[1] == old_booster_discord_id
 
     async def test_reassign_to_previously_reassigned_booster_reactivates(
         self, db_session, customer_user, booster_user, test_service, admin_client

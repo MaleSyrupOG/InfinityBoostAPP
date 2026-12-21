@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, or_, update
+from sqlalchemy import and_, func, select, or_, update
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta
@@ -15,7 +15,7 @@ from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
-from app.models.order import _utc_now_naive
+from app.models.order import FORMER_BOOSTER_STATUSES, _utc_now_naive
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
@@ -106,7 +106,10 @@ async def list_orders(
             if has_role(user, "booster"):
                 conditions.append(or_(
                     Order.booster_id == user.id,
-                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING]),
+                    and_(
+                        Order.booster_id.is_(None),
+                        Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING]),
+                    ),
                 ))
             if has_role(user, "advertiser"):
                 conditions.append(Order.advertiser_id == user.id)
@@ -191,7 +194,9 @@ async def get_order(
         is_own_customer = order.customer_id == user.id
         is_own_booster = order.booster_id == user.id
         is_own_advertiser = order.advertiser_id == user.id
-        is_participant = any(ob.booster_id == user.id for ob in order.order_boosters)
+        is_participant = any(
+            ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
+        )
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
@@ -229,7 +234,9 @@ async def lookup_order(
         is_own_customer = order.customer_id == user.id
         is_own_booster = order.booster_id == user.id
         is_own_advertiser = order.advertiser_id == user.id
-        is_participant = any(ob.booster_id == user.id for ob in order.order_boosters)
+        is_participant = any(
+            ob.booster_id == user.id and ob.status not in FORMER_BOOSTER_STATUSES for ob in order.order_boosters
+        )
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
@@ -625,6 +632,9 @@ async def update_order(
     # Booster can only update orders assigned to them
     if has_role(user, "booster") and not has_role(user, "admin") and order.booster_id != user.id:
         raise HTTPException(status_code=403, detail="Access denied")
+
+    if data.booster_id is not None and has_role(user, "admin") and order.booster_id is not None:
+        raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
     # Update fields
     if data.status is not None:

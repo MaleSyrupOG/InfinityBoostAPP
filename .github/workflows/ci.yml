@@ -143,6 +143,8 @@ jobs:
           python3 local/manage.py check
       - name: Playwright
         working-directory: frontend
+        env:
+          IB_DISPOSABLE_DEMO: ${{ matrix.mode == 'local' && '1' || '0' }}
         run: npx playwright test --config playwright.${{ matrix.mode }}.config.ts
       - name: Stop local services
         if: always() && matrix.mode == 'local' && hashFiles('local/.env.runtime') != ''

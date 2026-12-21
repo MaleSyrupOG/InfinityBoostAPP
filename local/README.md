@@ -32,6 +32,15 @@ En otro Windows, prepara primero una distribución WSL 2 dedicada llamada `Infin
 
 En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/docker.sock` y Compose v2, ejecuta `python3 local/manage.py up` y luego `python3 local/manage.py check`. Usa un motor dedicado. El proyecto se llama `infinityboost-local` y no utiliza contextos remotos. Usa la configuración de esta carpeta, independiente del Compose de la raíz.
 
+## Reasignar un pedido individual
+
+1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) hay dos cuentas independientes, **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Desde **My Orders**, avanza hasta **Preparing**.
+2. Como administrador, abre el pedido en [All Orders](http://127.0.0.1:13000/admin/orders), pulsa **Reassign Booster**, selecciona **Local Booster 2**, indica el motivo y pulsa **Confirm Reassignment**. El pedido vuelve a **Confirmed**. Conserva los 50.000g recibidos y el historial de cambios. No vuelvas a registrar el pago.
+3. En **Booster**, verifica que el pedido desaparece de **My Orders**. En **Booster 2**, abre el pedido en [My Orders](http://127.0.0.1:13000/booster/orders) y pulsa **Start Order**. El seguimiento empieza en **Waiting to Start**. Los pedidos de grupo siguen su flujo de formación de equipo.
+4. Completa las etapas y confirma **Waiting for Completion** antes de pulsar **Mark Order Complete**. Comprueba en **Booster Pays** que para ese número de pedido solo hay 32.500g pendientes para quien lo terminó, con la tarifa local del 65 %. El pago al booster se tramita por separado.
+
+La prueba automática de reasignación usa cuatro sesiones de navegador y completa un pedido ficticio. El pipeline la activa con `IB_DISPOSABLE_DEMO=1` en su entorno desechable. Para conservar tus datos de prueba, deja esa variable sin definir en el entorno habitual.
+
 ## Devoluciones de pedidos cancelados
 
 El saldo a devolver se calcula a partir del oro cobrado que queda en el pedido cancelado. La prueba usa oro ficticio. La aplicación registra la devolución y la recepción. El intercambio de oro dentro del juego queda fuera de la aplicación.
