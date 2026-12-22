@@ -32,9 +32,25 @@ En otro Windows, prepara primero una distribución WSL 2 dedicada llamada `Infin
 
 En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/docker.sock` y Compose v2, ejecuta `python3 local/manage.py up` y luego `python3 local/manage.py check`. Usa un motor dedicado. El proyecto se llama `infinityboost-local` y no utiliza contextos remotos. Usa la configuración de esta carpeta, independiente del Compose de la raíz.
 
+## Formar un equipo de cuatro boosters
+
+1. Desde [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles), entra como **Cliente**. En **Browse Services**, compra **Mythic+ Team · Local** por 50.000g ficticios y anota el número del pedido. El servicio decide las cuatro plazas. La demo deja al líder elegir las funciones de los invitados.
+2. Como **Administrador**, busca ese número en [All Orders](http://127.0.0.1:13000/admin/orders) y confirma una sola vez los 50.000g del cliente. El bot local abre la ronda automáticamente. Si el panel tarda, vuelve a abrir el pedido después de unos segundos.
+3. Entra por turnos con **Booster**, **Booster 2**, **Booster 3** y **Booster 4**. En [Rolling](http://127.0.0.1:13000/booster/rolling), abre el pedido y pulsa **Roll for this Order**. La tirada más alta gana. En empate se prioriza la primera tirada registrada. También puedes probar con menos aspirantes al liderazgo.
+4. En la demo tienes diez minutos desde la primera tirada. Para cerrarla antes, entra como administrador y pulsa **End Roll** en el pedido. El ganador ocupa la primera plaza. El administrador puede consultar el resultado, sin elegir al líder.
+5. Con el perfil ganador, abre [My Orders](http://127.0.0.1:13000/booster/orders). Elige tres compañeros y su función en **Invite a booster**. Usa **Send Invitation** para cada uno. Una invitación pendiente reserva una plaza, pero no cuenta como aceptada. Si caduca, usa **Revoke** y envía otra.
+6. Con cada invitado entra en [Assigned](http://127.0.0.1:13000/booster/assigned) y pulsa **Accept Invitation**. Puedes probar un rechazo y volver a invitarle. Cuando haya 4/4, solo el líder podrá pulsar **Start Group**. Avanza las etapas hasta **Waiting for Completion** y completa el pedido.
+7. En [Booster Pays](http://127.0.0.1:13000/admin/payments/booster) verifica el importe de **este pedido** por persona. Con la tarifa local del 65 % corresponden 8.125g a cada uno, incluidos los del líder. Suman 32.500g y quedan 17.500g para la plataforma si no hay anunciante. Genera cuatro códigos independientes, marca cada entrega ficticia y confirma cada código en el perfil de su destinatario.
+
+### Discord y las pruebas locales
+
+La demo simula las entregas y usa la API del bot sin iniciar sesión en Discord. Las cuatro identidades de prueba son ficticias. En una instalación conectada, el bot publica el pedido en el canal configurado con `ORDER_CHANNEL_ID`. El botón del embed y la web comparten la misma ronda y admiten una tirada por booster. El plazo predeterminado es de diez segundos desde la primera tirada. El ganador puede invitar desde la web o con `/invite` en el ticket. Cada invitado responde en la web o en el mensaje privado del bot. El líder puede iniciar el servicio con `/start` o **Start Group**. Si la entrega a Discord falla, la invitación sigue disponible en la web.
+
+El escenario de navegador `@team` crea un pedido en una base desechable del pipeline. No actives `IB_DISPOSABLE_DEMO` en la demo que quieras conservar.
+
 ## Reasignar un pedido individual
 
-1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) hay dos cuentas independientes, **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Desde **My Orders**, avanza hasta **Preparing**.
+1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige para esta prueba **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Desde **My Orders**, avanza hasta **Preparing**.
 2. Como administrador, abre el pedido en [All Orders](http://127.0.0.1:13000/admin/orders), pulsa **Reassign Booster**, selecciona **Local Booster 2**, indica el motivo y pulsa **Confirm Reassignment**. El pedido vuelve a **Confirmed**. Conserva los 50.000g recibidos y el historial de cambios. No vuelvas a registrar el pago.
 3. En **Booster**, verifica que el pedido desaparece de **My Orders**. En **Booster 2**, abre el pedido en [My Orders](http://127.0.0.1:13000/booster/orders) y pulsa **Start Order**. El seguimiento empieza en **Waiting to Start**. Los pedidos de grupo siguen su flujo de formación de equipo.
 4. Completa las etapas y confirma **Waiting for Completion** antes de pulsar **Mark Order Complete**. Comprueba en **Booster Pays** que para ese número de pedido solo hay 32.500g pendientes para quien lo terminó, con la tarifa local del 65 %. El pago al booster se tramita por separado.

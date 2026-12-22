@@ -96,6 +96,7 @@ async def get_assigned_orders(
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.INVITED,
+            Order.status == OrderStatus.CONFIRMED,
         )
         .order_by(OrderBooster.invitation_expires_at.asc())
     )
@@ -114,6 +115,8 @@ async def get_assigned_orders(
 
         responses.append(
             AssignedOrderResponse(
+                invitation_id=ob.id if ob else None,
+                invitation_role=ob.role.value if ob else None,
                 id=order.id,
                 order_number=order.order_number,
                 status=order.status,
@@ -148,9 +151,15 @@ async def get_my_earnings(
     Returns pending (UNPAID), confirmed (PAID), and lifetime totals
     along with the 50 most recent earnings entries.
     """
+    return await booster_earnings(db, user.id)
+
+
+async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsResponse:
+    """Shared by the web and Discord. A slot only earns gold on completion."""
     base_filter = [
-        OrderBooster.booster_id == user.id,
-        OrderBooster.status.in_([OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED]),
+        OrderBooster.booster_id == user_id,
+        Order.status == OrderStatus.COMPLETED,
+        OrderBooster.status == OrderBoosterStatus.COMPLETED,
     ]
 
     # SQL expression for payout with NULL fallback

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.marketing import Affiliate
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
+from app.models.order import AssemblyStatus, Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
 from app.models.user import User
 from app.services.assembly_service import calculate_payout_per_booster
 from app.services.audit_service import log_audit_event
@@ -20,6 +20,9 @@ from app.routers.orders._helpers import (
 
 async def settle_completion(db: AsyncSession, order: Order) -> None:
     await db.flush()
+    if order.required_boosters > 1:
+        order.assembly_status = AssemblyStatus.COMPLETED
+        order.assembly_timeout_at = None
     # Complete all active/accepted OrderBooster records
     await db.execute(
         update(OrderBooster)

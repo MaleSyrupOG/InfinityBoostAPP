@@ -152,11 +152,97 @@ async def checkout(name):
             assert await api.update_order(number, {"status": "cancelled"})
 
 
+async def check_team_discord():
+    """Run the actual webhook, roll view and invitation callbacks without Discord."""
+    from cogs.recruitment import _find_lead_in_group
+    from webhook_handlers import handle_team_update
+
+    number, target = "WOW-9123", "900000000000000007"
+    member_id = "11111111-2222-4333-8444-000000000007"
+    order = {
+        "order_number": number, "status": "rolling", "required_boosters": 4,
+        "service_name": "Team", "region": "eu", "total_gold": 50000, "booster_earnings": 8125,
+        "character_name": "Local", "character_realm": "Silvermoon",
+    }
+    lead = {"role": "lead", "status": "active", "discord_id": "900000000000000002"}
+    guest = {"id": member_id, "role": "tank", "status": "invited",
+             "discord_id": target, "invitation_expires_at": None}
+    group = {"boosters": [lead, guest], "required_boosters": 4, "filled_slots": 1, "assembly_status": "assembling"}
+    assert _find_lead_in_group(group) is lead
+    ticket = SimpleNamespace(name="order-wow-9123", set_permissions=AsyncMock())
+    message = SimpleNamespace(edit=AsyncMock())
+    channel = SimpleNamespace(send=AsyncMock(return_value=message))
+    async def history(limit):
+        for item in []:
+            yield item
+    channel.history = history
+    member = SimpleNamespace(id=int(target), send=AsyncMock())
+    guild = SimpleNamespace(text_channels=[ticket], get_channel=lambda i: channel if i == 42 else None,
+                            get_member=lambda i: member if i == member.id else None)
+    rolls = {"status": "rolling", "rolls": [], "roll_ends_at": None}
+    cog, recruitment = bot.get_cog("BoosterCog"), bot.get_cog("RecruitmentCog")
+
+    async def dispatch(action):
+        payload = {"order_number": number, "action": action, "discord_id": target,
+                   "member_id": member_id, "payout": 8125}
+        request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=payload))
+        assert (await handle_team_update(request)).status == 200
+
+    with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
+            patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)), \
+            patch.object(bot.shared_api, "get_order_rolls", AsyncMock(return_value=rolls)), \
+            patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)), \
+            patch.object(recruitment, "update_group_embed", AsyncMock()):
+        await dispatch("roll")
+        view = channel.send.call_args.kwargs["view"]
+        assert "Highest roll leads" in channel.send.call_args.kwargs["embed"].description
+        rolls.update(rolls=[{"username": "Local", "roll_value": 98}],
+                     roll_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
+        await dispatch("roll")
+        channel.send.assert_awaited_once()
+        assert "8,125g each" in str(message.edit.call_args.kwargs["embed"].to_dict())
+        assert view.roll_started
+        await view.on_timeout()
+        view.stop()
+        cog._active_roll_views.pop(number)
+        await dispatch("invite")
+        await dispatch("invite")
+        member.send.assert_awaited_once()
+        reply = member.send.call_args.kwargs
+        assert "8,125 gold" in str(reply["embed"].to_dict())
+        accept, decline = reply["view"].children
+        assert accept.action == "accept" and decline.action == "decline"
+        wrong_user = interaction()
+        await accept.callback(wrong_user)
+        assert "not for you" in wrong_user.followup.send.call_args.args[0]
+        guest["status"] = "accepted"
+        await dispatch("accept")
+        ticket.set_permissions.assert_awaited_once()
+        member.send.return_value.edit.assert_awaited_once()
+        group["boosters"].remove(guest)
+        await dispatch("remove")
+        ticket.set_permissions.assert_awaited_with(member, overwrite=None)
+        await dispatch("invite")  # Old webhook after the slot was revoked
+        member.send.assert_awaited_once()
+    stats = {
+        "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 0, "pending_earnings": 8125,
+        "recent_entries": [{"order_number": number, "service_name": "Team", "gold_amount": 8125, "status": "pending"}],
+    }
+    with patch.object(bot.shared_api, "get_booster_info", AsyncMock(return_value=stats)), \
+            patch.object(bot.shared_api, "get_booster_orders", AsyncMock(return_value=[dict(order, status="completed")])):
+        for command in ("booster earnings", "booster my-orders"):
+            event = await invoke(command, "booster")
+            reply = event.followup.send.call_args.kwargs
+            assert reply["ephemeral"] and "8,125g" in str(reply["embed"].to_dict())
+    print("OK Active Orders, shared roll, invitation, identity, ticket access, revocation and individual earnings")
+
+
 async def main():
     if Config.BOT_TOKEN or Config.GUILD_ID or Config.API_URL != "http://backend:8000" or not Config.BOT_API_KEY:
         raise RuntimeError("The offline local bot is required")
     async with bot:
         await bot.load_components()
+        await check_team_discord()
         await check_status_embed()
         ping = await invoke("ping")
         assert ping.response.send_message.call_args.kwargs.get("ephemeral")

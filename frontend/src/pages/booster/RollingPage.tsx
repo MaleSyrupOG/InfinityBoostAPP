@@ -24,6 +24,7 @@ export default function RollingPage() {
     queryKey: ['rolling-orders'],
     queryFn: () => ordersApi.getActiveRolls(),
     enabled,
+    refetchInterval: 10000,
   })
 
   // Fetch tracking for selected order
@@ -37,7 +38,7 @@ export default function RollingPage() {
   const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
     queryKey: ['screenshots', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
-    enabled: !!selectedOrder,
+    enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
   })
 
   // Update tracking mutation
@@ -90,10 +91,12 @@ export default function RollingPage() {
   // Clear stale selectedOrder when it's no longer in the rolling list
   // (e.g., admin ended the roll, order transitioned away from ROLLING)
   useEffect(() => {
-    if (selectedOrder && rollingOrders.length > 0 && !rollingOrders.find(o => o.id === selectedOrder.id)) {
-      setSelectedOrder(null)
+    if (selectedOrder && rollingOrdersData) {
+      const current = rollingOrders.find(o => o.id === selectedOrder.id)
+      if (!current) setSelectedOrder(null)
+      else if (current.roll_ends_at !== selectedOrder.roll_ends_at) setSelectedOrder(current)
     }
-  }, [rollingOrders, selectedOrder])
+  }, [rollingOrdersData, rollingOrders, selectedOrder])
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -132,6 +135,7 @@ export default function RollingPage() {
                   <div className="flex-1 min-w-0">
                     <div className="font-bold text-wow-gold">{order.order_number}</div>
                     <div className="text-sm text-gray-300 truncate">{order.service_name || '[Custom]'}</div>
+                    {order.required_boosters > 1 && <div className="text-xs text-purple-300 mt-1">Leader roll · Team of {order.required_boosters}</div>}
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-medium text-green-400">

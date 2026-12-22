@@ -270,6 +270,8 @@ class OrderResponse(OrderBase):
     # Roll system fields
     roll_ends_at: datetime | None = None
     roll_count: int = 0
+    roll_winner_id: UUID | None = None
+    my_payout: int | None = None
     # Multi-booster assembly fields
     assembly_status: AssemblyStatus | None = None
     assembly_timeout_at: datetime | None = None
@@ -327,8 +329,12 @@ class OrderDetailResponse(OrderResponse):
     order_boosters: list[OrderBoosterResponse] = []
 
 
+class OrderListEntry(OrderResponse):
+    order_boosters: list[OrderBoosterResponse] = []
+
+
 class OrderListResponse(BaseModel):
-    orders: list[OrderResponse]
+    orders: list[OrderListEntry]
     total: int
     page: int
     page_size: int
@@ -466,6 +472,8 @@ class QueueOrderResponse(BaseModel):
 
 
 class AssignedOrderResponse(BaseModel):
+    invitation_id: UUID | None = None
+    invitation_role: str | None = None
     """Response schema for orders assigned to a booster pending acceptance."""
     model_config = ConfigDict(from_attributes=True)
 

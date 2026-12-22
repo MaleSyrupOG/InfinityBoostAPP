@@ -10,6 +10,7 @@ x-settings: &settings
   REDIS_URL: redis://:${IB_LOCAL_CACHE:?Use local/manage.py}@redis:6379/0
   BOT_WEBHOOK_URL: http://bot:8080
   FRONTEND_URL: http://127.0.0.1:13000
+  GROUP_ROLL_SECONDS: "600"
   PYTHONDONTWRITEBYTECODE: "1"
 
 services:

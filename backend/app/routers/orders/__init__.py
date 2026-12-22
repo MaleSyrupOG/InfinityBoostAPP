@@ -14,6 +14,7 @@ from app.schemas.order import OrderListResponse, CheckoutOrderResponse
 from app.routers.orders.completion import router as completion_router
 from app.routers.orders.booster import router as booster_router
 from app.routers.orders.rolls import router as rolls_router
+from app.routers.orders.team import router as team_router
 from app.routers.orders.assembly import router as assembly_router
 from app.routers.orders.refunds import router as refunds_router
 
@@ -34,6 +35,7 @@ router.include_router(rolls_router)
 router.include_router(crud_router)
 router.include_router(completion_router)
 router.include_router(assembly_router)
+router.include_router(team_router)
 router.include_router(refunds_router)
 
 # Older clients (including Companion) omit the trailing slash. Avoid redirects

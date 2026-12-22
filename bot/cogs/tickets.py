@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 import logging
 import random
 
@@ -39,7 +40,6 @@ class TicketsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.active_tickets = {}
-        self._active_roll_views: dict[str, "OrderRollView"] = {}  # order_number -> view
 
     async def cog_load(self):
         """Register persistent views and schedule ticket reconstruction."""
@@ -537,7 +537,7 @@ class OrderRollView(discord.ui.View):
         if Config.BOOSTER_ROLE_ID:
             member = interaction.user  # interaction.user is a Member in guild context with fresh roles
             allowed_roles = {Config.BOOSTER_ROLE_ID}
-            if Config.ADMIN_ROLE_ID:
+            if Config.ADMIN_ROLE_ID and self.order.get("required_boosters", 1) == 1:
                 allowed_roles.add(Config.ADMIN_ROLE_ID)
             if not any(role.id in allowed_roles for role in member.roles):
                 await interaction.response.send_message(
@@ -582,6 +582,7 @@ class OrderRollView(discord.ui.View):
             )
             return
 
+        self.order["roll_ends_at"] = result.get("roll_ends_at")
         # Get the roll value from API response
         roll_value = result.get("your_roll", 0)
         all_rolls = result.get("all_rolls", [])
@@ -592,8 +593,7 @@ class OrderRollView(discord.ui.View):
 
         # Start 10 second timer on first roll
         if not self.roll_started:
-            self.roll_started = True
-            self.roll_task = asyncio.create_task(self.finish_roll(interaction.guild))
+            self.arm_timer(interaction.guild)
 
             # Send ephemeral confirmation
             await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
@@ -638,6 +638,8 @@ class OrderRollView(discord.ui.View):
         embed.add_field(name="Total", value=f"{self.order['total_gold']:,}g", inline=True)
         embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=True)
 
+        if self.order.get("required_boosters", 1) > 1:
+            embed.add_field(name="Leader roll", value=f"{self.order['required_boosters']} boosters · {self.order['booster_earnings']:,}g each")
         if self.roll_started:
             embed.add_field(name="🎲 Current Rolls", value=rollers_text, inline=False)
             embed.set_footer(text="⏱️ Roll ends in 10 seconds from first roll! Highest roll wins!")
@@ -649,9 +651,20 @@ class OrderRollView(discord.ui.View):
         except Exception:
             pass
 
-    async def finish_roll(self, guild: discord.Guild):
-        """Finish the roll after 10 seconds. Highest roll wins (determined by backend)."""
-        await asyncio.sleep(10)
+    def arm_timer(self, guild):
+        if self.roll_started:
+            return
+        self.roll_started = True
+        delay = 10
+        if self.order.get("required_boosters", 1) > 1 and self.order.get("roll_ends_at"):
+            end = datetime.fromisoformat(self.order["roll_ends_at"]).replace(tzinfo=timezone.utc)
+            delay = max(0, (end - datetime.now(timezone.utc)).total_seconds())
+        self.roll_task = asyncio.create_task(self.finish_roll(guild, delay))
+
+    async def finish_roll(self, guild: discord.Guild, delay: float = 10):
+        """Close the shared web/Discord round at the API's deadline."""
+        await asyncio.sleep(delay)
+        self.cog._active_roll_views.pop(self.order["order_number"], None)
 
         # Disable the button
         for child in self.children:
@@ -659,6 +672,7 @@ class OrderRollView(discord.ui.View):
 
         # Call backend API to end roll and get winner
         result = await self.api.end_roll(self.order["order_number"])
+        self.stop()
 
         if not result:
             # Fallback: No winner
@@ -756,10 +770,10 @@ class OrderRollView(discord.ui.View):
             pass
 
         # Notify winner via DM
+        if not winner:
+            return
         try:
-            # Calculate booster earnings (65% of gold paid)
-            gold_paid = self.order.get("gold_paid", self.order.get("total_gold", 0))
-            booster_earnings = int(gold_paid * 0.65)
+            booster_earnings = self.order["booster_earnings"]
 
             winner_embed = discord.Embed(
                 title="🎉 You won the roll!",
@@ -840,6 +854,8 @@ class BoosterCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = bot.shared_api
+        self._active_roll_views: dict[str, OrderRollView] = {}
+        self._publish_lock = asyncio.Lock()
         self.posted_orders: set[str] = set()  # Track orders already posted for roll
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
         self.check_orders_task.start()
@@ -847,6 +863,10 @@ class BoosterCog(BaseCog):
         self.check_stale_payout_tickets_task.start()
 
     def cog_unload(self):
+        for view in self._active_roll_views.values():
+            if view.roll_task:
+                view.roll_task.cancel()
+            view.stop()
         self.check_stale_payout_tickets_task.cancel()
         self.check_orders_task.cancel()
         self.check_cancellations_task.cancel()
@@ -855,6 +875,13 @@ class BoosterCog(BaseCog):
     async def check_orders_task(self):
         """Background task to check for confirmed orders and post them for roll or start pre-assigned orders."""
         try:
+            # Reattach a team round if the gateway restarted or the web opened it.
+            for current in await self.api.list_orders(status="rolling"):
+                number = current["order_number"]
+                if current.get("required_boosters", 1) > 1:
+                    view = self._active_roll_views.get(number)
+                    if not view or not view.roll_started:
+                        await self.sync_roll(number, current)
             # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
@@ -867,6 +894,9 @@ class BoosterCog(BaseCog):
 
                 # Check if booster is pre-assigned
                 if order.get("booster_id"):
+                    # A roll winner on a group is recruiting, even after a bot restart.
+                    if order.get("required_boosters", 1) > 1:
+                        continue
                     # Skip if already processed
                     if order["order_number"] in self.posted_orders:
                         continue
@@ -1009,8 +1039,9 @@ class BoosterCog(BaseCog):
                     except Exception as e:
                         logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
 
-                await self.post_order_for_roll(guild, order)
-                self.posted_orders.add(order["order_number"])
+                async with self._publish_lock:
+                    if await self.post_order_for_roll(guild, order):
+                        self.posted_orders.add(order["order_number"])
                 logger.info("[OrderCheck] Successfully posted order %s for roll", order["order_number"])
         except discord.HTTPException as e:
             logger.error("[OrderCheck] Discord error: %s", e, exc_info=True)
@@ -1314,6 +1345,33 @@ class BoosterCog(BaseCog):
         except discord.Forbidden:
             return None
 
+    async def sync_roll(self, number, order=None):
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            return
+        async with self._publish_lock:
+            view = self._active_roll_views.get(number)
+            if not view:
+                order = order or await self.api.get_order(number)
+                if not order or order["status"] != "rolling":
+                    return
+                if not await self.post_order_for_roll(guild, order):
+                    return
+                view = self._active_roll_views[number]
+            latest = await self.api.get_order_rolls(number)
+            if not latest or latest.get("status") != "rolling":
+                return
+            view.rolls = latest["rolls"]
+            view.order["roll_ends_at"] = latest["roll_ends_at"]
+            if view.rolls:
+                view.arm_timer(guild)
+                await view.update_embed()
+            elif latest["roll_ends_at"]:
+                end = datetime.fromisoformat(latest["roll_ends_at"]).replace(tzinfo=timezone.utc)
+                if end <= datetime.now(timezone.utc):
+                    view.arm_timer(guild)
+                    self.posted_orders.discard(number)
+
     async def post_order_for_roll(self, guild: discord.Guild, order: dict):
         """Post an order in the orders channel for boosters to roll."""
         if not Config.ORDER_CHANNEL_ID:
@@ -1323,15 +1381,17 @@ class BoosterCog(BaseCog):
         if not channel:
             return None
 
-        # Start the roll in the backend (changes status to ROLLING)
-        roll_result = await self.api.start_roll(order['order_number'], duration_minutes=60)
+        # Web-originated rolls are already open in the API.
+        roll_result = order if order.get("status") == "rolling" else await self.api.start_roll(
+            order["order_number"], duration_minutes=60
+        )
         if not roll_result:
             logger.warning("[OrderRoll] Failed to start roll for %s", order["order_number"])
             return None
 
-        # Calculate booster earnings (65% of gold paid)
-        gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-        booster_earnings = int(gold_paid * 0.65)
+        booster_earnings = roll_result["booster_earnings"]
+        order["booster_earnings"] = booster_earnings
+        order["roll_ends_at"] = roll_result.get("roll_ends_at")
 
         embed = discord.Embed(
             title=f"Order Available: {order['order_number']}",
@@ -1344,13 +1404,26 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.set_footer(text="Click the button below to roll for this order!")
 
+        if order.get("required_boosters", 1) > 1:
+            embed.description = (
+                f"Highest roll leads a team of **{order['required_boosters']}**. "
+                "The leader chooses the rest of the group in My Orders or with /invite."
+            )
+
         # Ping booster role
         booster_ping = ""
         if Config.BOOSTER_ROLE_ID:
             booster_ping = f"<@&{Config.BOOSTER_ROLE_ID}>"
 
         view = OrderRollView(self.bot, order, self)
-        message = await channel.send(booster_ping, embed=embed, view=view)
+        message = None
+        if order.get("status") == "rolling":
+            async for previous in channel.history(limit=50):
+                if previous.author == self.bot.user and previous.embeds and previous.embeds[0].title == embed.title:
+                    message = await previous.edit(embed=embed, view=view)
+                    break
+        if not message:
+            message = await channel.send(booster_ping, embed=embed, view=view)
         view.message = message
 
         # Track active view so it survives within this bot session
@@ -1424,10 +1497,8 @@ class BoosterCog(BaseCog):
     async def my_assigned_orders(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        orders = await self.api.list_orders()
-        # Filter orders assigned to this booster
-        user_id = str(interaction.user.id)
-        my_orders = [o for o in orders if o.get("booster_discord_id") == user_id and o["status"] in ["in_progress", "completed"]]
+        orders = await self.api.get_booster_orders(str(interaction.user.id))
+        my_orders = [o for o in orders if o["status"] in ("confirmed", "in_progress", "completed")]
 
         if not my_orders:
             await interaction.followup.send("You have no assigned orders.", ephemeral=True)
@@ -1439,6 +1510,7 @@ class BoosterCog(BaseCog):
         )
 
         status_emoji = {
+            "confirmed": "🛠️",
             "in_progress": "🔄",
             "completed": "✨"
         }
@@ -1450,6 +1522,7 @@ class BoosterCog(BaseCog):
                 value=(
                     f"**{order['service_name']}**\n"
                     f"{order['character_name']}-{order['character_realm']}\n"
+                    f"Your share: {order['booster_earnings']:,}g\n"
                     f"Status: {order['status'].replace('_', ' ').title()}"
                 ),
                 inline=True
@@ -1681,47 +1754,26 @@ class BoosterCog(BaseCog):
                 await interaction.followup.send("You are not a booster.", ephemeral=True)
                 return
 
-        orders = await self.api.list_orders(limit=500)
-        user_id = str(interaction.user.id)
-
-        # Filter orders for this booster
-        my_orders = [o for o in orders if o.get("booster_discord_id") == user_id]
-        completed_orders = [o for o in my_orders if o["status"] == "completed"]
-        in_progress_orders = [o for o in my_orders if o["status"] == "in_progress"]
-
-        # Calculate earnings (assuming 65% cut for boosters)
-        booster_cut = 0.65
-        total_gold = sum(o["total_gold"] for o in completed_orders)
-        booster_earnings = int(total_gold * booster_cut)
-
-        # Calculate this week's earnings (simplified - counts all)
-        weekly_gold = sum(o["total_gold"] for o in completed_orders[:20])  # Last 20 as proxy
-        weekly_earnings = int(weekly_gold * booster_cut)
-
+        info = await self.api.get_booster_info(str(interaction.user.id))
+        if not info:
+            await interaction.followup.send("Earnings are currently unavailable.", ephemeral=True)
+            return
         embed = discord.Embed(
             title="Your Booster Statistics",
             description=f"Earnings overview for {interaction.user.display_name}",
-            color=discord.Color.gold()
+            color=discord.Color.gold(),
         )
-
-        embed.add_field(name="Total Orders Completed", value=str(len(completed_orders)), inline=True)
-        embed.add_field(name="Orders In Progress", value=str(len(in_progress_orders)), inline=True)
-        embed.add_field(name="\u200b", value="\u200b", inline=True)
-
-        embed.add_field(name="Total Gold Generated", value=f"{total_gold:,}g", inline=True)
-        embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
-        embed.add_field(name="\u200b", value="\u200b", inline=True)
-
-        # Recent orders
-        if completed_orders:
-            recent = completed_orders[:5]
-            recent_text = "\n".join([
-                f"`{o['order_number']}` - {o['service_name'][:25]} ({o['total_gold']:,}g)"
-                for o in recent
-            ])
-            embed.add_field(name="Recent Completions", value=recent_text, inline=False)
-
-        embed.set_footer(text="Earnings are calculated based on order value")
+        embed.add_field(name="Total Orders Completed", value=str(info["completed_orders"]))
+        embed.add_field(name="Orders In Progress", value=str(info["in_progress_orders"]))
+        embed.add_field(name="Confirmed", value=f"{info['confirmed_earnings']:,}g")
+        embed.add_field(name="Pending", value=f"{info['pending_earnings']:,}g")
+        if info["recent_entries"]:
+            recent = "\n".join(
+                f"{e['order_number']} · {e['service_name'][:25]} · {e['gold_amount']:,}g ({e['status']})"
+                for e in info["recent_entries"]
+            )
+            embed.add_field(name="Recent Completions", value=recent, inline=False)
+        embed.set_footer(text="Your share of completed orders")
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

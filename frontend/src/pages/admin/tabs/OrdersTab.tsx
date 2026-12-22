@@ -31,7 +31,7 @@ function isMultiBoosterOrder(order: Order): boolean {
 
 function getFilledBoosterCount(order: Order): number {
   if (!order.order_boosters) return 0
-  return order.order_boosters.filter(isCurrentBooster).length
+  return order.order_boosters.filter(b => isCurrentBooster(b) && b.status !== 'invited').length
 }
 
 // ---------------------------------------------------------------------------
@@ -387,9 +387,17 @@ export default function OrdersTab() {
   // Panel footer (admin actions)
   // -------------------------------------------------------------------------
 
+  const closeRoll = useMutation({
+    mutationFn: (id: string) => ordersApi.endRoll(id),
+    onSuccess: ({ data }) => addToast({ type: 'success', title: data.winner_username
+      ? 'Team leader: ' + data.winner_username : 'No rolls yet. The local bot will reopen the roll.' }),
+    onError: () => addToast({ type: 'error', title: 'Roll could not be closed. Refresh the order.' }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin-orders'] }),
+  })
+
   function panelFooter(order: Order) {
     const canConfirmPayment = order.status === 'pending'
-    const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+    const canAssign = !isMultiBoosterOrder(order) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
     const canComplete = order.status === 'in_progress'
     const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -402,6 +410,16 @@ export default function OrdersTab() {
           >
             <CreditCard size={14} />
             Confirm Payment
+          </button>
+        )}
+        {isMultiBoosterOrder(order) && !order.booster_id && ['confirmed', 'rolling'].includes(order.status) && (
+          <span className="text-sm text-purple-300 self-center">
+            Active Orders · {order.status === 'rolling' ? 'Rolling for team leader' : 'Waiting for leader roll'}
+          </span>
+        )}
+        {import.meta.env.VITE_LOCAL_DEMO === 'true' && order.status === 'rolling' && isMultiBoosterOrder(order) && (
+          <button className="btn-primary text-sm" disabled={closeRoll.isPending} onClick={() => closeRoll.mutate(order.id)}>
+            End Roll
           </button>
         )}
         {canAssign && (

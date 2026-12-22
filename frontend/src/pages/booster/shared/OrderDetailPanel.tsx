@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
+import TeamPanel from './TeamPanel'
 import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS, formatGold, getStatusColor } from './boosterHelpers'
 import { formatUtcTime } from '../../../utils/orderTime'
-import RollCountdown from './RollCountdown'
+import RollCountdown, { deadline } from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
 import { resolveUploadUrl } from '../../../services/api/client'
 
@@ -111,7 +112,7 @@ export default function OrderDetailPanel({
                   return formatGold(myBoosterRecord.payout_amount)
                 }
                 return selectedOrder.total_gold > 0
-                  ? formatGold(calculatePayout(selectedOrder.total_gold, earningsRate))
+                  ? formatGold(selectedOrder.my_payout ?? calculatePayout(selectedOrder.total_gold, earningsRate, selectedOrder.required_boosters || 1))
                   : 'TBD'
               })()}
             </div>
@@ -140,13 +141,15 @@ export default function OrderDetailPanel({
 
         {/* Group Composition */}
         <div className="mt-6 pt-4 border-t border-gray-700">
-          <GroupComposition
+          {selectedOrder.required_boosters > 1 && selectedOrder.status !== 'rolling' ? (
+            <TeamPanel key={selectedOrder.id} order={selectedOrder} />
+          ) : selectedOrder.status !== 'rolling' ? <GroupComposition
             orderBoosters={selectedOrder.order_boosters || []}
             requiredBoosters={selectedOrder.required_boosters || 1}
             assemblyStatus={selectedOrder.assembly_status}
             fallbackBoosterName={selectedOrder.booster_id ? 'You' : null}
             showPayouts={false}
-          />
+          /> : null}
         </div>
 
         {/* Roll Section for Rolling Orders */}
@@ -173,7 +176,7 @@ export default function OrderDetailPanel({
             {/* Roll Button / Result */}
             {(() => {
               const rollExpired = selectedOrder.roll_ends_at
-                ? new Date(selectedOrder.roll_ends_at) < new Date()
+                ? deadline(selectedOrder.roll_ends_at) < new Date()
                 : true
 
               if (myRoll) {

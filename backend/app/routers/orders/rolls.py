@@ -12,6 +12,7 @@ from datetime import timedelta
 from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
+from app.services.team_sync import notify_team
 
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus
@@ -22,7 +23,7 @@ from app.schemas.order import (
     OrderResponse, OrderRollResponse, OrderRollResult,
     StartRollRequest, RollWinnerResponse,
 )
-from app.services.auth import get_booster_or_admin
+from app.services.auth import get_booster_or_admin, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.assembly_service import calculate_payout_per_booster, INVITATION_TIMEOUT_MINUTES
 
@@ -48,7 +49,7 @@ async def start_roll(
     result = await db.execute(
         select(Order)
         .options(selectinload(Order.service))
-        .where(Order.id == order_id)
+        .where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -57,6 +58,9 @@ async def start_roll(
 
     if order.status != OrderStatus.CONFIRMED:
         raise HTTPException(status_code=400, detail="Order must be confirmed to start roll")
+
+    if order.booster_id or order.roll_winner_id:
+        raise HTTPException(409, "A leader was already selected")
 
     # Set roll end time and change status via state machine
     await execute_status_transition(
@@ -101,6 +105,7 @@ async def start_roll(
 @router.post("/{order_id}/roll", response_model=OrderRollResult)
 async def roll_on_order(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -108,7 +113,7 @@ async def roll_on_order(
     result = await db.execute(
         select(Order)
         .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
-        .where(Order.id == order_id)
+        .where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -118,6 +123,11 @@ async def roll_on_order(
     if order.status != OrderStatus.ROLLING:
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
 
+    if order.required_boosters > 1 and not has_role(user, "booster"):
+        raise HTTPException(403, "A booster role is required to lead a team")
+    if user.is_banned or user.id in (order.customer_id, order.advertiser_id):
+        raise HTTPException(403, "Not eligible for this roll")
+
     # Check if roll period has ended
     if order.roll_ends_at and _utc_now_naive() > order.roll_ends_at:
         raise HTTPException(status_code=400, detail="Roll period has ended")
@@ -126,6 +136,9 @@ async def roll_on_order(
     existing_roll = next((r for r in order.rolls if r.booster_id == user.id), None)
     if existing_roll:
         raise HTTPException(status_code=400, detail="You have already rolled on this order")
+
+    if order.required_boosters > 1 and not order.rolls:
+        order.roll_ends_at = _utc_now_naive() + timedelta(seconds=get_settings().group_roll_seconds)
 
     # Generate random roll value (1-100)
     roll_value = random.randint(1, 100)
@@ -152,6 +165,9 @@ async def roll_on_order(
         }
     })
 
+    if order.required_boosters > 1:
+        background_tasks.add_task(notify_team, saved_order_number, "roll")
+
     # Reload order with relationships for response
     await db.refresh(order)
     result = await db.execute(
@@ -170,7 +186,7 @@ async def roll_on_order(
             roll_value=r.roll_value,
             rolled_at=r.rolled_at
         )
-        for r in sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+        for r in sorted(order.rolls, key=lambda x: (-x.roll_value, x.rolled_at, x.id))
     ]
 
     return OrderRollResult(
@@ -208,7 +224,7 @@ async def get_order_rolls(
             roll_value=r.roll_value,
             rolled_at=r.rolled_at
         )
-        for r in sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+        for r in sorted(order.rolls, key=lambda x: (-x.roll_value, x.rolled_at, x.id))
     ]
 
     return roll_responses
@@ -228,7 +244,7 @@ async def end_roll(
             selectinload(Order.rolls).selectinload(OrderRoll.booster),
             selectinload(Order.service),
         )
-        .where(Order.id == order_id)
+        .where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -270,7 +286,7 @@ async def end_roll(
         )
 
     # Find winner (highest roll)
-    sorted_rolls = sorted(order.rolls, key=lambda x: x.roll_value, reverse=True)
+    sorted_rolls = sorted(order.rolls, key=lambda x: (-x.roll_value, x.rolled_at, x.id))
     winning_roll = sorted_rolls[0]
 
     # Assign order to winner
@@ -397,7 +413,7 @@ async def get_active_rolls(
     """Get all orders currently open for rolling."""
     result = await db.execute(
         select(Order)
-        .options(selectinload(Order.rolls))
+        .options(selectinload(Order.rolls), selectinload(Order.service))
         .where(Order.status == OrderStatus.ROLLING)
         .order_by(Order.roll_ends_at.asc())
         .limit(100)
@@ -409,6 +425,7 @@ async def get_active_rolls(
     for order in orders:
         response = OrderResponse.model_validate(order)
         response.roll_count = len(order.rolls)
+        response.service_name = order.service.name if order.service else None
         responses.append(response)
 
     return responses

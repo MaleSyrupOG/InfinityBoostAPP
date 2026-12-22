@@ -14,8 +14,9 @@ from app.routers.orders._settlement import settle_completion, settle_cancellatio
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus
 from app.models.order import FORMER_BOOSTER_STATUSES, _utc_now_naive
+from app.services.assembly_service import booster_order_filter
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
@@ -25,7 +26,7 @@ from app.models.marketing import (
     CustomerLoyaltyTierConfig, normalize_customer_tier,
 )
 from app.schemas.order import (
-    OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse,
+    OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
     CheckoutOrderResponse,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
@@ -96,7 +97,7 @@ async def list_orders(
     # Build shared access + filter conditions
     def _build_access_and_filters(q):
         if booster_orders:
-            q = q.where(Order.booster_id == user.id)
+            q = q.where(booster_order_filter(user.id))
         elif my_orders:
             q = q.where(Order.customer_id == user.id)
         elif has_role(user, "admin"):
@@ -124,11 +125,16 @@ async def list_orders(
             q = q.where(Order.game_id == game_id)
         return q
 
+    include_roster = has_role(user, "admin") and not (my_orders or booster_orders)
+    roster = selectinload(Order.order_boosters)
+    if include_roster:
+        roster = roster.selectinload(OrderBooster.booster)
     query = _build_access_and_filters(
         select(Order).options(
             selectinload(Order.customer),
             selectinload(Order.service),
             selectinload(Order.booster),
+            roster,
         )
     )
 
@@ -147,7 +153,11 @@ async def list_orders(
     # Build response with customer/service/booster info
     order_responses = []
     for o in orders:
-        resp = OrderResponse.model_validate(o)
+        resp = OrderListEntry(**OrderResponse.model_validate(o).model_dump())
+        if include_roster and o.required_boosters > 1:
+            resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
+        if booster_orders:
+            resp.my_payout = next((ob.payout_amount for ob in o.order_boosters if ob.booster_id == user.id), None)
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
@@ -453,6 +463,7 @@ async def create_order(
         selected_options=data.selected_options,
         notes=data.notes,
         required_boosters=required_boosters,
+        role_template_override=service.role_template if service and required_boosters > 1 else None,
         reorder_from_id=data.reorder_from_id,
     )
 
@@ -636,6 +647,9 @@ async def update_order(
     if data.booster_id is not None and has_role(user, "admin") and order.booster_id is not None:
         raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
+    if order.required_boosters > 1 and (data.booster_id or data.status == OrderStatus.IN_PROGRESS):
+        raise HTTPException(409, "Group orders must use the roll and team start flow.")
+
     # Update fields
     if data.status is not None:
         # Guard: prevent completing an already-completed order (would double-count gold)
@@ -679,10 +693,6 @@ async def update_order(
             accepted_at=_utc_now_naive(),
         )
         db.add(order_booster)
-
-        # Set assembly state for multi-booster orders
-        if order.required_boosters > 1 and order.assembly_status is None:
-            order.assembly_status = AssemblyStatus.ASSEMBLING
 
     if data.notes is not None:
         order.notes = data.notes

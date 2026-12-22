@@ -68,7 +68,7 @@ async def get_order_boosters(
 
     filled_slots = sum(
         1 for b in boosters
-        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED)
     )
 
     # Compute role breakdown for multi-booster orders

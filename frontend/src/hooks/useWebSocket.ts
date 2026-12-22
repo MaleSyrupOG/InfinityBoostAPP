@@ -6,9 +6,10 @@ import { refreshPayouts } from '../utils/payouts'
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
     | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
-    | 'milestone' | 'sla_alert' | 'payout_update'
+    | 'milestone' | 'sla_alert' | 'payout_update' | 'team_update'
   data: {
     reassigned?: boolean
+    invitation_only?: boolean
     order_id?: string
     order_number?: string
     message?: string
@@ -116,6 +117,17 @@ export function useOrderWebSocket() {
         const message: WebSocketMessage = JSON.parse(event.data)
 
         switch (message.type) {
+          case 'team_update':
+            if (message.data.invitation_only) {
+              void queryClient.invalidateQueries({ queryKey: ['team', message.data.order_id] })
+              void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
+              break
+            }
+            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
+              void queryClient.invalidateQueries({ queryKey: [key] })
+            }
+            break
+
           case 'payout_update':
             void refreshPayouts(queryClient)
             break
@@ -142,6 +154,8 @@ export function useOrderWebSocket() {
             break
 
           case 'rolling_update':
+            void queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
+            void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
             queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
             queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
             queryClient.invalidateQueries({ queryKey: ['rolls'] })

@@ -181,7 +181,7 @@ export default function GroupComposition({
   onRemoveBooster,
 }: GroupCompositionProps) {
   const slots = buildSlots(orderBoosters, requiredBoosters, fallbackBoosterName)
-  const filledCount = slots.filter((s) => s.type === 'filled').length
+  const filledCount = slots.filter((s) => s.type === 'filled' && s.booster?.status !== 'invited').length
 
   // Determine grid columns based on slot count
   const gridClass =

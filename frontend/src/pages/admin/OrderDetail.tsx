@@ -211,7 +211,7 @@ export default function OrderDetail() {
   const cfg = statusConfig[order.status]
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
   const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
-  const canAssign = !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
+  const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
@@ -375,7 +375,7 @@ export default function OrderDetail() {
                       <option value="60">+1 hour</option>
                       <option value="120">+2 hours</option>
                     </select>
-                    {filledSlots > 0 && (
+                    {!order.roll_winner_id && filledSlots > 0 && (
                       <button
                         onClick={() => setShowPartialApproveConfirm(true)}
                         className="bg-green-700 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"

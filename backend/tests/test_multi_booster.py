@@ -573,8 +573,8 @@ class TestDualWriteAPI:
         assert order.status == OrderStatus.IN_PROGRESS
         assert order.assembly_status is None
 
-    async def test_admin_assign_multi_booster_goes_to_assembling(
-        self, admin_client, db_session, customer_user, booster_user, test_service
+    async def test_multi_booster_roll_selects_leader(
+        self, admin_client, bot_client, db_session, customer_user, booster_user, test_service
     ):
         """Multi-booster order enters ASSEMBLING instead of IN_PROGRESS."""
         mb_service = await _create_multi_booster_service(db_session, boosters_required=4)
@@ -589,17 +589,21 @@ class TestDualWriteAPI:
             f"/admin/orders/{order.id}/assign",
             params={"booster_id": str(booster_user.id)}
         )
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 409
+        base = f"/bot/orders/{order.order_number}"
+        assert (await bot_client.post(base + "/start-roll", json={})).status_code == 200
+        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id})).status_code == 200
+        assert (await bot_client.post(base + "/end-roll")).status_code == 200
 
         await db_session.refresh(order)
         # Multi-booster stays in CONFIRMED; assembly_status -> ASSEMBLING
         assert order.status == OrderStatus.CONFIRMED
         assert order.assembly_status == AssemblyStatus.ASSEMBLING
 
-    async def test_admin_assign_multi_booster_sets_timeout(
-        self, admin_client, db_session, customer_user, booster_user, test_service
+    async def test_multi_booster_roll_sets_timeout(
+        self, admin_client, bot_client, db_session, customer_user, booster_user, test_service
     ):
-        """Multi-booster assignment sets assembly_timeout_at in the future."""
+        """Multi-booster roll sets assembly_timeout_at in the future."""
         mb_service = await _create_multi_booster_service(db_session, boosters_required=4)
         order = await _create_test_order(
             db_session, customer_user.id, mb_service.id,
@@ -613,7 +617,11 @@ class TestDualWriteAPI:
             f"/admin/orders/{order.id}/assign",
             params={"booster_id": str(booster_user.id)}
         )
-        assert resp.status_code == 200, resp.text
+        assert resp.status_code == 409
+        base = f"/bot/orders/{order.order_number}"
+        assert (await bot_client.post(base + "/start-roll", json={})).status_code == 200
+        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id})).status_code == 200
+        assert (await bot_client.post(base + "/end-roll")).status_code == 200
 
         await db_session.refresh(order)
         assert order.assembly_timeout_at is not None

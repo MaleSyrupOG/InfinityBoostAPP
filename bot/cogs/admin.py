@@ -791,8 +791,13 @@ class AdminCog(BaseCog):
             await interaction.response.send_message("This order has no booster assigned.", ephemeral=True)
             return
 
-        # Calculate booster earnings (65% of gold_paid)
-        booster_earnings = int(order.get("gold_paid", 0) * 0.65)
+        if order.get("required_boosters", 1) > 1 or (await self.api.get_group(order_number) or {}).get("boosters"):
+            await interaction.response.send_message(
+                "Use Booster Pays in the admin panel. Each booster confirms their own payment code.",
+                ephemeral=True,
+            )
+            return
+        booster_earnings = order["booster_earnings"]
 
         # Create payout transaction record
         transaction_data = {

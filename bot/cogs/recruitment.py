@@ -79,6 +79,7 @@ class InvitationButton(
             )
             return
 
+        cog.invitation_messages.pop(self.order_booster_id, None)
         if self.action == "accept":
             await self._handle_accept(interaction, cog)
         else:
@@ -241,7 +242,7 @@ class InvitationButton(
         if not group:
             return
         for b in group.get("boosters", []):
-            if b.get("role") == "LEAD":
+            if (b.get("role") or "").upper() == "LEAD":
                 try:
                     lead_member = guild.get_member(int(b["discord_id"]))
                     if lead_member:
@@ -284,15 +285,6 @@ def resolve_order_number(channel: discord.TextChannel) -> str | None:
     return None
 
 
-def _is_admin(member: discord.Member) -> bool:
-    """Check whether *member* is a server administrator or has the admin role."""
-    if member.guild_permissions.administrator:
-        return True
-    if Config.ADMIN_ROLE_ID:
-        return any(role.id == Config.ADMIN_ROLE_ID for role in member.roles)
-    return False
-
-
 def _find_caller_in_group(group: dict, discord_id: str) -> dict | None:
     """Return the booster dict for *discord_id* inside *group*, or None."""
     for b in group.get("boosters", []):
@@ -304,7 +296,7 @@ def _find_caller_in_group(group: dict, discord_id: str) -> dict | None:
 def _find_lead_in_group(group: dict) -> dict | None:
     """Return the lead booster dict inside *group*, or None."""
     for b in group.get("boosters", []):
-        if b.get("role") == "LEAD":
+        if (b.get("role") or "").upper() == "LEAD":
             return b
     return None
 
@@ -529,14 +521,13 @@ async def _grant_channel_access(
     if not ticket_channel:
         return None
 
-    member = guild.get_member(user.id)
-    if member:
-        await ticket_channel.set_permissions(
-            member,
-            read_messages=True,
-            send_messages=True,
-            attach_files=True,
-        )
+    member = guild.get_member(user.id) or await guild.fetch_member(user.id)
+    await ticket_channel.set_permissions(
+        member,
+        read_messages=True,
+        send_messages=True,
+        attach_files=True,
+    )
     return ticket_channel
 
 
@@ -550,6 +541,7 @@ class RecruitmentCog(BaseCog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.api = bot.shared_api
+        self.invitation_messages = {}
         self.group_embed_messages: dict[str, int] = {}  # order_number -> message_id
         self.check_expired_task.start()
         self.check_assembly_timeout_task.start()
@@ -557,6 +549,43 @@ class RecruitmentCog(BaseCog):
     def cog_unload(self) -> None:
         self.check_expired_task.cancel()
         self.check_assembly_timeout_task.cancel()
+
+    async def apply_web_change(self, number, action, data):
+        """Use the live roster so delayed webhooks cannot grant stale access."""
+        group = await self.api.get_group(number)
+        if not group:
+            raise RuntimeError("Group not available")
+        target = data.get("discord_id")
+        member_id = data.get("member_id")
+        current = _find_caller_in_group(group, target) if target else None
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        channel = discord.utils.get(guild.text_channels, name=f"order-{number.lower()}") if guild else None
+        try:
+            if action == "invite" and current and current["id"] == member_id and current["status"] == "invited":
+                if member_id not in self.invitation_messages and guild:
+                    member = guild.get_member(int(target)) or await guild.fetch_member(int(target))
+                    context = await self.api.get_order(number)
+                    embed = _build_invite_embed(number, {
+                        "role": current["role"], "payout_per_booster": data["payout"],
+                        "invitation_expires_at": current["invitation_expires_at"],
+                    }, context or {})
+                    self.invitation_messages[member_id] = await member.send(
+                        embed=embed, view=InvitationView(member_id, target),
+                    )
+            elif target and guild:
+                member = guild.get_member(int(target)) or await guild.fetch_member(int(target))
+                if current and current["status"] in ("accepted", "active"):
+                    if member:
+                        await _grant_channel_access(self.bot, member, number)
+                elif action in ("leave", "remove") and member and channel:
+                    await channel.set_permissions(member, overwrite=None)
+                message = self.invitation_messages.pop(member_id, None)
+                if message:
+                    await message.edit(content="Invitation updated on the website.", view=None)
+        except discord.Forbidden:
+            logger.warning("Cannot update invitation or channel for %s", number)
+        finally:
+            await self.update_group_embed(number, channel)
 
     # -- group embed ----------------------------------------------------------
 
@@ -568,7 +597,7 @@ class RecruitmentCog(BaseCog):
 
         required = group["required_boosters"]
         filled = group["filled_slots"]
-        assembly_status = group.get("assembly_status", "ASSEMBLING")
+        assembly_status = (group.get("assembly_status") or "assembling").upper()
 
         # Status color
         if assembly_status == "READY":
@@ -586,9 +615,11 @@ class RecruitmentCog(BaseCog):
         )
 
         # Add a field for each booster slot
-        for i, booster in enumerate(group.get("boosters", []), 1):
+        roster = [b for b in group.get("boosters", []) if b["status"].lower() not in ("declined", "reassigned")]
+        roster.sort(key=lambda b: b["role"].lower() != "lead")
+        for i, booster in enumerate(roster, 1):
             role_label = booster["role"].title()
-            status = booster["status"]
+            status = booster["status"].upper()
             discord_username = booster.get("discord_username", "Unknown")
             discord_id = booster.get("discord_id")
 
@@ -613,7 +644,7 @@ class RecruitmentCog(BaseCog):
             )
 
         # Add empty slots for remaining capacity
-        current_count = len(group.get("boosters", []))
+        current_count = len(roster)
         for i in range(current_count + 1, required + 1):
             embed.add_field(
                 name=f"Slot {i}: Empty",
@@ -716,7 +747,7 @@ class RecruitmentCog(BaseCog):
                 group = await self.api.get_group(order_number)
                 if group:
                     for b in group.get("boosters", []):
-                        if b.get("role") == "LEAD":
+                        if (b.get("role") or "").upper() == "LEAD":
                             try:
                                 lead_member = guild.get_member(int(b["discord_id"]))
                                 if lead_member:
@@ -953,6 +984,12 @@ class RecruitmentCog(BaseCog):
             )
             return
 
+        group = await self.api.get_group(order_number)
+        lead = _find_lead_in_group(group or {})
+        if not lead or lead.get("discord_id") != str(interaction.user.id):
+            await interaction.followup.send("Only the group leader can invite.", ephemeral=True)
+            return
+
         # If no mentions, show available boosters as recommendations
         if not mentions:
             await self._show_available_boosters(interaction, order_number)
@@ -970,27 +1007,6 @@ class RecruitmentCog(BaseCog):
                 ephemeral=True,
             )
             return
-
-        # Verify caller is the lead booster or an admin
-        caller_id = str(interaction.user.id)
-        member = interaction.guild.get_member(interaction.user.id)
-        is_caller_admin = _is_admin(member) if member else False
-
-        if not is_caller_admin:
-            group = await self.api.get_group(order_number)
-            if not group:
-                await interaction.followup.send(
-                    "Could not retrieve group information for this order.",
-                    ephemeral=True,
-                )
-                return
-            lead = _find_lead_in_group(group)
-            if not lead or lead.get("discord_id") != caller_id:
-                await interaction.followup.send(
-                    "Only the lead booster or an admin can invite.",
-                    ephemeral=True,
-                )
-                return
 
         # Call backend with optional roles
         result = await self.api.invite_boosters(
@@ -1031,7 +1047,7 @@ class RecruitmentCog(BaseCog):
             view = InvitationView(order_booster_id, booster_discord_id)
 
             try:
-                await booster_member.send(embed=embed, view=view)
+                self.invitation_messages[order_booster_id] = await booster_member.send(embed=embed, view=view)
                 dm_successes += 1
                 # Update composition so next DM reflects this invite
                 inv_role = inv.get("role")
@@ -1114,23 +1130,11 @@ class RecruitmentCog(BaseCog):
             return
 
         caller_id = str(interaction.user.id)
-        member = interaction.guild.get_member(interaction.user.id)
-        is_caller_admin = _is_admin(member) if member else False
-
-        if not is_caller_admin:
-            group = await self.api.get_group(order_number)
-            if not group:
-                await interaction.followup.send(
-                    "Could not retrieve group information.", ephemeral=True,
-                )
-                return
-            lead = _find_lead_in_group(group)
-            if not lead or lead.get("discord_id") != caller_id:
-                await interaction.followup.send(
-                    "Only the lead booster or an admin can start the boost.",
-                    ephemeral=True,
-                )
-                return
+        group = await self.api.get_group(order_number)
+        lead = _find_lead_in_group(group or {})
+        if not lead or lead.get("discord_id") != caller_id:
+            await interaction.followup.send("Only the group leader can start the boost.", ephemeral=True)
+            return
 
         result = await self.api.start_order(order_number, caller_id)
         if not result:

@@ -25,6 +25,7 @@ export interface Refund {
 }
 
 export interface Order {
+  my_payout?: number | null
   id: string
   order_number: string
   verification_code: string
@@ -66,6 +67,7 @@ export interface Order {
   required_boosters: number
   role_template_override: Record<string, number> | null
   current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
+  roll_winner_id?: string | null
   order_boosters?: OrderBooster[]
   // Optimistic concurrency control
   version: number
@@ -135,6 +137,8 @@ export interface RollResult {
 }
 
 export interface AssignedOrder {
+  invitation_id?: string
+  invitation_role?: string
   id: string
   order_number: string
   status: string
@@ -291,6 +295,8 @@ export const ordersApi = {
   // Payment submission
   submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
   // Multi-booster assembly
+  teamAction: (id: string, action: string, data?: { booster_id: string; role: string }) =>
+    api.post(`/orders/${id}/team/${action}`, data),
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
   // Cancel order
   cancel: (id: string) => api.post(`/orders/${id}/cancel`),

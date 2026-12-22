@@ -1,11 +1,16 @@
 import { useState, useEffect } from 'react'
 
+// The API stores naive timestamps in UTC.
+export function deadline(value: string) {
+  return new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + 'Z')
+}
+
 export default function RollCountdown({ endTime }: { endTime: string }) {
   const [timeLeft, setTimeLeft] = useState('')
 
   useEffect(() => {
     const updateTimer = () => {
-      const end = new Date(endTime).getTime()
+      const end = deadline(endTime).getTime()
       const now = Date.now()
       const diff = end - now
 

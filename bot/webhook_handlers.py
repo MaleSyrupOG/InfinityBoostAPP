@@ -2002,6 +2002,22 @@ async def handle_advertiser_payment_confirmed(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
+async def handle_team_update(request):
+    """Apply a committed web change to the matching Discord ticket or roll."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        raise web.HTTPUnauthorized()
+    data = await request.json()
+    number = data.get("order_number")
+    if not number:
+        raise web.HTTPBadRequest()
+    action = data.get("action", "roll")
+    if action == "roll":
+        await _bot.get_cog("BoosterCog").sync_roll(number)
+    else:
+        await _bot.get_cog("RecruitmentCog").apply_web_change(number, action, data)
+    return web.json_response({"success": True})
+
+
 async def handle_roll_winner(request):
     """Handle roll winner webhook from backend - creates ticket and notifies winner."""
     try:
@@ -2069,9 +2085,7 @@ async def handle_roll_winner(request):
                     })
                     logger.info("[Webhook] Created ticket channel %s for %s", ticket_channel.id, order_number)
 
-            # Calculate booster earnings (65% of gold)
-            gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-            booster_earnings = int(gold_paid * 0.65)
+            booster_earnings = order["booster_earnings"]
 
             # Send DM to winner
             try:

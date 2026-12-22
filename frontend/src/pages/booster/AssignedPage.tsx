@@ -5,14 +5,14 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
 import { formatGold, formatDate } from './shared/boosterHelpers'
-import RollCountdown from './shared/RollCountdown'
+import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import { SEO } from '../../components/SEO'
 
 function isExpired(expiresAt: string | null): boolean {
   if (!expiresAt) return false
-  return new Date(expiresAt).getTime() < Date.now()
+  return deadline(expiresAt).getTime() < Date.now()
 }
 
 /** Re-renders every second so isExpired() transitions buttons to disabled at the exact moment. */
@@ -48,11 +48,21 @@ export default function AssignedPage() {
 
   const assignedOrders: AssignedOrder[] = assignedData?.data || []
 
+  function respond(orderId: string, action: 'accept' | 'decline') {
+    const order = assignedOrders.find(item => item.id === orderId)
+    if (!order) throw new Error('This invitation is no longer available')
+    if (order.required_boosters > 1 && order.invitation_id) {
+      return ordersApi.teamAction(orderId, order.invitation_id + '/' + action)
+    }
+    return action === 'accept' ? ordersApi.acceptAssignment(orderId) : ordersApi.declineAssignment(orderId)
+  }
+
   const acceptMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.acceptAssignment(orderId),
+    mutationFn: (orderId: string) => respond(orderId, 'accept'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
-      toast.success('Order accepted! You can now start working.')
+      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
+      toast.success('Accepted. Open My Orders to follow the team.')
     },
     onError: (err: any) => {
       const msg = err.response?.data?.detail || 'Failed to accept assignment'
@@ -61,12 +71,12 @@ export default function AssignedPage() {
   })
 
   const declineMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.declineAssignment(orderId),
+    mutationFn: (orderId: string) => respond(orderId, 'decline'),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       setSelectedOrderId(null)
       setShowDeclineConfirm(null)
-      toast.info('Assignment declined. Order returned to queue.')
+      toast.info('Invitation declined.')
     },
     onError: (err: any) => {
       const msg = err.response?.data?.detail || 'Failed to decline assignment'
@@ -203,8 +213,7 @@ export default function AssignedPage() {
           <div className="card p-6 max-w-md w-full">
             <h3 className="text-lg font-bold text-red-400 mb-3">Decline Assignment?</h3>
             <p className="text-sm text-gray-300 mb-6">
-              Are you sure? This will return the order to the queue for other boosters.
-              Frequent declines may affect your performance metrics.
+              Declining frees your place for another booster.
             </p>
             <div className="flex gap-3">
               <button
@@ -245,6 +254,9 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         <div>
           <h2 className="text-xl font-bold text-wow-gold">{order.order_number}</h2>
           <p className="text-gray-400">{order.service_name || 'Custom Order'}</p>
+          {order.required_boosters > 1 && (
+            <p className="text-sm text-wow-gold mt-1">Team invitation · {order.invitation_role?.toUpperCase()} · {order.required_boosters} boosters</p>
+          )}
           {order.service_category && (
             <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 mt-1 inline-block">
               {CATEGORY_DISPLAY[order.service_category] || order.service_category}
@@ -352,7 +364,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
           disabled={expired || isAccepting}
           className="flex-[2] py-3 px-6 rounded-lg font-bold text-lg bg-green-600 hover:bg-green-500 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isAccepting ? 'Accepting...' : 'Accept Order'}
+          {isAccepting ? 'Accepting...' : order.required_boosters > 1 ? 'Accept Invitation' : 'Accept Order'}
         </button>
       </div>
     </div>

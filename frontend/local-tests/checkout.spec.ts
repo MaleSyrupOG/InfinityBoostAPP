@@ -6,14 +6,14 @@ test.beforeEach(async ({ context, baseURL }) => {
   );
 });
 
-for (const role of ['admin', 'customer', 'booster', 'booster2', 'advertiser']) {
+for (const role of ['admin', 'customer', 'booster', 'booster2', 'booster3', 'booster4', 'advertiser']) {
   test(`Open the local ${role} profile`, async ({ page }) => {
     await page.goto('/local/');
     const me = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
     await page.locator(`[data-role="${role}"]`).click();
     const user = await (await me).json();
-    expect(user.roles).toContain(role === 'booster2' ? 'booster' : role);
-    if (role === 'booster2') expect(user.discord_username).toBe('Local Booster 2');
+    expect(user.roles).toContain(role.startsWith('booster') ? 'booster' : role);
+    if (/^booster[234]$/.test(role)) expect(user.discord_username).toBe('Local Booster ' + role.slice(-1));
     await expect(page).not.toHaveURL(/\/local\//);
     await page.waitForLoadState('networkidle');
     await page.getByRole('link', { name: 'Cambiar perfil' }).click({ timeout: 3000 });

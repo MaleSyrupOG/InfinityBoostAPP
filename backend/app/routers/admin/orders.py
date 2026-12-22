@@ -212,6 +212,9 @@ async def assign_booster(
     if order.booster_id is not None:
         raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
+    if order.required_boosters > 1:
+        raise HTTPException(409, "Use Active Orders. The highest roll becomes the team leader.")
+
     # Get booster (can be booster or admin role)
     booster_result = await db.execute(select(User).where(User.id == booster_id))
     booster = booster_result.scalar_one_or_none()
@@ -247,29 +250,23 @@ async def assign_booster(
     )
     db.add(order_booster)
 
-    # Conditional status transition based on booster count
     if order.status == OrderStatus.CONFIRMED:
-        if order.required_boosters > 1:
-            await AssemblyService().begin_assembly(db, order)
-            # Stay in CONFIRMED -- don't go to IN_PROGRESS until group ready
-            order.version += 1
-        else:
-            await execute_status_transition(
-                db=db,
-                order=order,
-                new_status=OrderStatus.IN_PROGRESS,
-                actor_type=ActorType.ADMIN,
-                actor_id=admin.id,
-                expected_version=version,
-            )
-            # Initialize tracking step to WAITING (same as accept_assignment)
-            await execute_step_transition(
-                db=db,
-                order=order,
-                new_step=BoostStep.WAITING,
-                actor_type=ActorType.SYSTEM,
-                actor_id=None,
-            )
+        await execute_status_transition(
+            db=db,
+            order=order,
+            new_status=OrderStatus.IN_PROGRESS,
+            actor_type=ActorType.ADMIN,
+            actor_id=admin.id,
+            expected_version=version,
+        )
+        # Initialize tracking step to WAITING (same as accept_assignment)
+        await execute_step_transition(
+            db=db,
+            order=order,
+            new_step=BoostStep.WAITING,
+            actor_type=ActorType.SYSTEM,
+            actor_id=None,
+        )
     else:
         # Non-CONFIRMED assignment (e.g., ROLLING) — still bump version
         order.version += 1
@@ -366,6 +363,9 @@ async def reassign_booster(
     order = result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+
+    if order.required_boosters > 1:
+        raise HTTPException(409, "Team orders use a roll-selected leader")
 
     # 2. Validate reassignable status
     reassignable_statuses = {OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS}
@@ -783,6 +783,12 @@ async def override_order_status(
     if order.status == data.status:
         raise HTTPException(status_code=400, detail="Order is already in this status")
 
+    if order.required_boosters > 1 and (
+        data.status in (OrderStatus.ROLLING, OrderStatus.IN_PROGRESS) or
+        (data.status == OrderStatus.COMPLETED and order.status != OrderStatus.IN_PROGRESS)
+    ):
+        raise HTTPException(409, "Use the team roll and assembly flow before completing this order")
+
     old_status_value = order.status.value
 
     await execute_status_transition(
@@ -955,12 +961,14 @@ async def approve_assembly(
     db: AsyncSession = Depends(get_db),
 ):
     """Approve an assembled group and start the multi-booster order."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    if order.roll_winner_id:
+        raise HTTPException(409, "The roll winner must start the team")
     if order.assembly_status != AssemblyStatus.READY:
         raise HTTPException(
             status_code=400,
@@ -1203,6 +1211,8 @@ async def partial_approve_assembly(
     order = result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.roll_winner_id:
+        raise HTTPException(409, "Roll-selected teams must fill all required slots")
     if order.assembly_status != AssemblyStatus.ASSEMBLING:
         raise HTTPException(status_code=400, detail="Order is not assembling")
 

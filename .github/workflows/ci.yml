@@ -123,9 +123,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A separate disposable stack keeps the four-session payout scenario
+        # Separate disposable stacks keep the payout and team scenarios
         # from sharing the API's per-IP request window with the checkout suite.
-        mode: [local, payouts, mock]
+        mode: [local, payouts, team, mock]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -149,7 +149,8 @@ jobs:
           IB_DISPOSABLE_DEMO: ${{ matrix.mode != 'mock' && '1' || '0' }}
         run: |
           case "${{ matrix.mode }}" in
-            local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout' ;;
+            local) npx playwright test --config playwright.local.config.ts --grep-invert '@payout|@team' ;;
+            team) npx playwright test --config playwright.local.config.ts --grep '@team' ;;
             payouts) npx playwright test --config playwright.local.config.ts --grep '@payout' ;;
             mock) npx playwright test --config playwright.mock.config.ts ;;
           esac

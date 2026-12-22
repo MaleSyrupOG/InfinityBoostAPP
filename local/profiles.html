@@ -28,6 +28,8 @@ footer{margin-top:24px;display:flex;gap:25px;flex-wrap:wrap}a{color:#c3b9ff}#err
 <button data-role="admin"><b>Administrador</b>Gestionar pedidos y pagos</button>
 <button data-role="booster"><b>Booster</b>Encargos y cobros de Local Booster</button>
 <button data-role="booster2"><b>Booster 2</b>Encargos y cobros de Local Booster 2</button>
+<button data-role="booster3"><b>Booster 3</b>Encargos y cobros de Local Booster 3</button>
+<button data-role="booster4"><b>Booster 4</b>Encargos y cobros de Local Booster 4</button>
 <button data-role="advertiser"><b>Anunciante</b>Consultar comisiones</button>
 </section>
 <p id="error" role="alert"></p>
@@ -39,11 +41,15 @@ for(const button of document.querySelectorAll('button')){
     try {
       const role=button.dataset.role
       const result=await fetch('/api/local/session/'+role,{method:'POST',headers:{'X-Local-Demo':'1'}})
+      if(result.status===404){
+        document.getElementById('error').textContent='La API local aún no reconoce este perfil. Actualiza el entorno con Iniciar-local.cmd y vuelve a abrir el selector.'
+        return
+      }
       if(!result.ok) throw Error()
       const data=await result.json()
       localStorage.setItem('token',data.access_token)
       localStorage.setItem('refresh_token',data.refresh_token)
-      location.assign({admin:'/admin',booster:'/booster/orders',booster2:'/booster/orders',customer:'/services',advertiser:'/advertiser'}[role])
+      location.assign({admin:'/admin',booster:'/booster/orders',booster2:'/booster/orders',booster3:'/booster/orders',booster4:'/booster/orders',customer:'/services',advertiser:'/advertiser'}[role])
     } catch {document.getElementById('error').textContent='No se pudo iniciar la sesión. Ejecuta Iniciar-local.cmd y abre http://127.0.0.1:13000/local/.'}
   }
 }

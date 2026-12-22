@@ -42,6 +42,7 @@ async def seed():
             ("Mythic+ 10 · Local", ServiceCategory.MYTHIC_PLUS, 50000),
             ("Raid · Local", ServiceCategory.RAID, 100000),
             ("Arena 2v2 · Local", ServiceCategory.PVP, 25000),
+            ("Mythic+ Team · Local", ServiceCategory.MYTHIC_PLUS, 50000),
         ), 1):
             service_id = UUID(f"11111111-2222-4333-8444-00000000000{i}")
             if not await db.get(Service, service_id):
@@ -49,7 +50,7 @@ async def seed():
                     id=service_id, game_id=game_id, name=name, category=category,
                     description="Servicio de prueba con oro ficticio.", is_active=True,
                     price_eu=price, price_us=price, price_kr=price, price_tw=price,
-                    estimated_minutes=30, sort_order=i,
+                    estimated_minutes=30, sort_order=i, default_boosters_required=4 if i == 4 else 1,
                 ))
     await engine.dispose()
     print("Local database and demo accounts ready")

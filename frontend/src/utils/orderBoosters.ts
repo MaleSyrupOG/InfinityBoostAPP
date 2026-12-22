@@ -5,5 +5,5 @@ export function isCurrentBooster(booster: OrderBooster) {
 }
 
 export function canReassignBooster(order: Order) {
-  return !!order.booster_id && ['confirmed', 'rolling', 'in_progress'].includes(order.status)
+  return !(order.required_boosters > 1) && !!order.booster_id && ['confirmed', 'rolling', 'in_progress'].includes(order.status)
 }

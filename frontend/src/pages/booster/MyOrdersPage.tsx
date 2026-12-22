@@ -23,18 +23,21 @@ export default function MyOrdersPage() {
     queryKey: ['booster-orders', 'confirmed'],
     queryFn: () => ordersApi.list({ status: 'confirmed', booster_orders: true }),
     enabled,
+    refetchInterval: 30000,
   })
 
   const { data: myOrdersInProgressData, isLoading: myOrdersInProgressLoading } = useQuery({
     queryKey: ['booster-orders', 'in_progress'],
     queryFn: () => ordersApi.list({ status: 'in_progress', booster_orders: true }),
     enabled,
+    refetchInterval: 30000,
   })
 
   const { data: myOrdersCompletedData, isLoading: myOrdersCompletedLoading } = useQuery({
     queryKey: ['booster-orders', 'completed'],
     queryFn: () => ordersApi.list({ status: 'completed', booster_orders: true }),
     enabled,
+    refetchInterval: 30000,
   })
 
   const myOrdersLoading = myOrdersConfirmedLoading || myOrdersInProgressLoading || myOrdersCompletedLoading
@@ -56,14 +59,14 @@ export default function MyOrdersPage() {
   const { data: trackingData, isLoading: trackingLoading } = useQuery({
     queryKey: ['tracking', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getTracking(selectedOrder!.id),
-    enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
+    enabled: !!selectedOrder && selectedOrder.booster_id === user?.id && selectedOrder.status === 'in_progress',
   })
 
   // Fetch screenshots for selected order
   const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
     queryKey: ['screenshots', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
-    enabled: !!selectedOrder,
+    enabled: !!selectedOrder && selectedOrder.booster_id === user?.id,
   })
 
   // Update tracking mutation
@@ -162,10 +165,10 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          {formatGold(calculatePayout(order.total_gold, earningsRate))}
+                          {formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
-                          {order.required_boosters > 1 ? 'assembling' : 'ready to start'}
+                          {order.required_boosters > 1 ? (order.assembly_status === 'ready' ? 'group ready' : 'assembling') : 'ready to start'}
                         </span>
                       </div>
                     </div>
@@ -200,7 +203,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          {formatGold(calculatePayout(order.total_gold, earningsRate))}
+                          {formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <div className="text-xs text-gray-500">your cut</div>
                       </div>
@@ -236,7 +239,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          +{formatGold(calculatePayout(order.total_gold, earningsRate))}
+                          +{formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-green-500/20 text-green-400">
                           completed

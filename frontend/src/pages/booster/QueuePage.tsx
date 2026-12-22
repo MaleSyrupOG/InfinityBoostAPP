@@ -311,8 +311,9 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
 
       <div className="mt-6 p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
         <p className="text-sm text-gray-300">
-          This order is waiting for an admin to start the roll period.
-          Once rolling begins, head to Discord to roll for assignment.
+          {order.required_boosters > 1
+            ? 'The highest roll leads the group. When the round opens, roll once in Rolling or Discord Active Orders.'
+            : 'This order is waiting for an admin to start the roll period. Once rolling begins, head to Discord to roll for assignment.'}
         </p>
       </div>
     </div>

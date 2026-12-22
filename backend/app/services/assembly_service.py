@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import (
-    AssemblyStatus,
+    AssemblyStatus, ActorType, BoostStep,
     BoosterRole,
     Order,
     OrderBooster,
@@ -17,6 +17,16 @@ from app.models.order import (
 )
 from app.config import get_settings
 from app.models.user import User
+
+
+def booster_order_filter(user_id: uuid.UUID):
+    """Include accepted team members and regular solo assignments."""
+    assignments = select(OrderBooster.order_id).where(
+        OrderBooster.booster_id == user_id,
+        OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE,
+                                OrderBoosterStatus.COMPLETED]),
+    )
+    return (Order.booster_id == user_id) | Order.id.in_(assignments)
 
 
 class AssemblyRuleError(ValueError):
@@ -181,7 +191,7 @@ class AssemblyService:
         Sets the assembly status to ASSEMBLING and computes the timeout
         deadline from ``ASSEMBLY_TIMEOUT_MINUTES``.
 
-        Called from bot end-roll and admin assign when
+        Called from web and bot end-roll when
         ``required_boosters > 1``.
         """
         order.assembly_status = AssemblyStatus.ASSEMBLING
@@ -272,6 +282,7 @@ class AssemblyService:
             if ob.status in (
                 OrderBoosterStatus.ACCEPTED,
                 OrderBoosterStatus.ACTIVE,
+                OrderBoosterStatus.COMPLETED,
             ):
                 breakdown[role_key]["filled"] += 1
             breakdown[role_key]["boosters"].append(RoleBreakdownBooster(
@@ -301,6 +312,7 @@ class AssemblyService:
                 OrderBooster.order_id == order.id,
                 OrderBooster.status.notin_([
                     OrderBoosterStatus.DECLINED,
+                    OrderBoosterStatus.REASSIGNED,
                     OrderBoosterStatus.COMPLETED,
                 ]),
             )
@@ -343,6 +355,8 @@ class AssemblyService:
                 f"Order must be in ASSEMBLING state, currently {order.assembly_status}"
             )
 
+        if booster.is_banned:
+            raise AssemblyRuleError("This booster is unavailable")
         if role is BoosterRole.LEAD:
             raise ValueError("Cannot invite as LEAD; leads are assigned during assembly start")
 
@@ -361,8 +375,21 @@ class AssemblyService:
                 OrderBooster.booster_id == booster.id,
             )
         )
-        if existing.scalar_one_or_none() is not None:
-            raise AssemblyRuleError("Booster already in this order")
+        prior = existing.scalar_one_or_none()
+        if prior is not None:
+            if prior.status != OrderBoosterStatus.DECLINED:
+                raise AssemblyRuleError("Booster already in this order")
+            # A fresh invitation ID makes old Discord buttons harmless.
+            await db.delete(prior)
+            await db.flush()
+        if order.role_template_override:
+            taken = await db.scalar(select(func.count(OrderBooster.id)).where(
+                OrderBooster.order_id == order.id, OrderBooster.role == role,
+                OrderBooster.status.in_([OrderBoosterStatus.ACTIVE, OrderBoosterStatus.ACCEPTED,
+                                         OrderBoosterStatus.INVITED]),
+            ))
+            if taken >= order.role_template_override.get(role.value, 0):
+                raise AssemblyRuleError("No slot available for this role")
 
         # Capacity check: count all non-declined, non-completed slots
         pending_and_filled = await self.get_pending_and_filled_count(db, order)
@@ -424,6 +451,8 @@ class AssemblyService:
             )
             order = order_result.scalar_one()
 
+        if order.assembly_status != AssemblyStatus.ASSEMBLING or order.status != OrderStatus.CONFIRMED:
+            raise AssemblyRuleError("This group is not accepting invitations")
         # Role capacity check: prevent over-filling a specific role
         if order.role_template_override:
             role_key = order_booster.role.value
@@ -559,7 +588,19 @@ class AssemblyService:
             .values(payout_amount=payout_per_booster)
         )
 
-        await self.transition_assembly(db, order, AssemblyStatus.IN_PROGRESS)
+        from app.services.state_machine import execute_status_transition, execute_step_transition
+        await execute_status_transition(
+            db=db, order=order, new_status=OrderStatus.IN_PROGRESS,
+            actor_type=ActorType.BOOSTER, actor_id=lead_booster_id,
+        )
+        order.assembly_status = AssemblyStatus.IN_PROGRESS
+        order.assembly_timeout_at = None
+        order.started_at = _utc_now_naive()
+        if order.current_step is None:
+            await execute_step_transition(
+                db=db, order=order, new_step=BoostStep.WAITING,
+                actor_type=ActorType.SYSTEM, actor_id=None,
+            )
         return order
 
     async def get_expired_invitations(

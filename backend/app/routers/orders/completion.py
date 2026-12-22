@@ -1,7 +1,7 @@
 """Order completion flow: marking orders as completed with payout, tier, and milestone processing."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from uuid import UUID
@@ -9,6 +9,7 @@ from uuid import UUID
 from app.database import get_db
 from app.routers.orders._settlement import settle_completion
 from app.websocket import manager
+from app.services.team_sync import refresh_team, notify_team
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.services.state_machine import execute_status_transition, execute_step_transition
@@ -27,6 +28,7 @@ router = APIRouter()
 @router.post("/{order_id}/complete", response_model=OrderResponse)
 async def complete_order(
     order_id: UUID,
+    tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -93,6 +95,9 @@ async def complete_order(
 
     await db.commit()
     await db.refresh(order)
+    if order.required_boosters > 1:
+        await refresh_team(db, order)
+        tasks.add_task(notify_team, order.order_number, "completed")
 
     # Fire-and-forget WebSocket notification
     try:
