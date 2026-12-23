@@ -221,7 +221,7 @@ test.describe('AssignedPage — Assignment UI', () => {
 
     // Confirmation dialog should appear
     await expect(page.getByText('Decline Assignment?')).toBeVisible();
-    await expect(page.getByText('Are you sure?')).toBeVisible();
+    await expect(page.getByText('Declining frees your place for another booster.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Decline Order' })).toBeVisible();
 

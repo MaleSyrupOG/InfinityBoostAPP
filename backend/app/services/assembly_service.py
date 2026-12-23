@@ -19,6 +19,12 @@ from app.config import get_settings
 from app.models.user import User
 
 
+def filled_team_slots(boosters) -> int:
+    """Keep accepted places visible after completion. Invitations are not confirmations."""
+    return sum(ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED)
+               for ob in boosters)
+
+
 def booster_order_filter(user_id: uuid.UUID):
     """Include accepted team members and regular solo assignments."""
     assignments = select(OrderBooster.order_id).where(

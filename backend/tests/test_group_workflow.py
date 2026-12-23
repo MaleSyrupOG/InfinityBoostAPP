@@ -65,6 +65,9 @@ async def test_roll_invites_start_and_four_receipts(
     invite = {"booster_id": str(players[0].id), "role": "tank"}
     await post(client, team + "/invite", invite, 403, headers=auth(players[1]))
     first = await post(client, team + "/invite", invite, headers=auth(lead))
+    lookup = "/orders/lookup/" + num
+    view = (await customer_client.get(lookup)).json()
+    assert view["filled_slots"] == 1 and "order_boosters" not in view and "my_payout" not in view
     await post(client, team + "/invite", invite, 409, headers=auth(lead))
     accept = team + "/" + first["id"] + "/accept"
     await post(client, accept, expected=403, headers=auth(players[1]))
@@ -73,6 +76,7 @@ async def test_roll_invites_start_and_four_receipts(
     assert retry["id"] != first["id"]
     await post(bot_client, "/bot/assembly/accept/" + first["id"], expected=404)
     await post(bot_client, "/bot/assembly/accept/" + retry["id"])
+    assert (await customer_client.get(lookup)).json()["filled_slots"] == 2
     accept = team + "/" + retry["id"] + "/accept"
     await post(client, accept, expected=409, headers=auth(players[0]))
     for player, role in zip(players[1:], ["healer", "rdps"]):
@@ -94,6 +98,7 @@ async def test_roll_invites_start_and_four_receipts(
     await post(client, team + "/start", headers=auth(lead))
     assert (await admin_client.get(path)).json()["current_step"] == "waiting"
     await post(admin_client, path + "/complete")
+    assert (await customer_client.get(lookup)).json()["filled_slots"] == 4
     overview = (await admin_client.get("/orders/")).json()["orders"]
     roster = next(o for o in overview if o["id"] == oid)["order_boosters"]
     assert len(roster) == 4 and all(b["status"] == "completed" for b in roster)

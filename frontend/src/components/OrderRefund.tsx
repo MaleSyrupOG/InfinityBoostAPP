@@ -61,7 +61,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
       setError(typeof detail === 'string' ? detail : 'Could not verify the refund. Refresh before trying again.')
     } finally {
       setBusy(false)
-      for (const key of ['admin-orders', 'order', 'my-orders', 'admin-transactions', 'admin-transaction-stats', 'refund-lookup']) {
+      for (const key of ['admin-orders', 'order', 'my-orders', 'admin-transactions', 'admin-transaction-stats', 'order-lookup']) {
         queryClient.invalidateQueries({ queryKey: [key] })
       }
     }

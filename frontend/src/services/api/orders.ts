@@ -68,6 +68,7 @@ export interface Order {
   role_template_override: Record<string, number> | null
   current_step: 'waiting' | 'preparing' | 'in_progress' | 'final_stage' | 'wrapping_up' | 'waiting_completion' | 'completed' | null
   roll_winner_id?: string | null
+  filled_slots?: number | null
   order_boosters?: OrderBooster[]
   // Optimistic concurrency control
   version: number

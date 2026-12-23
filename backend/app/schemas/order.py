@@ -309,6 +309,7 @@ class AdminOrderResponse(OrderResponse):
 class CheckoutOrderResponse(OrderResponse):
     """Payment instructions for the order owner. Never use as a list item."""
     verification_code: str | None = None
+    filled_slots: int | None = None
 
 
 class OrderDetailResponse(OrderResponse):

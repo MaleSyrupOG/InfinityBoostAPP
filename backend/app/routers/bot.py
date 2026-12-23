@@ -29,6 +29,7 @@ from app.services.assembly_service import (
     RoleCapacityError,
     assembly_service,
     booster_order_filter,
+    filled_team_slots,
     estimate_payout_per_booster,
     INVITATION_TIMEOUT_MINUTES,
 )
@@ -2372,11 +2373,7 @@ async def bot_get_group_status(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Count filled (ACCEPTED + ACTIVE) slots
-    filled = sum(
-        1 for ob in order.order_boosters
-        if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED)
-    )
+    filled = filled_team_slots(order.order_boosters)
     remaining = max(0, order.required_boosters - filled)
     is_ready = await assembly_service.check_group_ready(db, order)
 

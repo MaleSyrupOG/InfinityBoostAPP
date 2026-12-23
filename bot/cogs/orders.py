@@ -416,6 +416,10 @@ class OrdersCog(BaseCog):
         if order["customer_discord_id"] != str(interaction.user.id):
             await interaction.followup.send("This is not your order.", ephemeral=True)
             return
+        if order.get("required_boosters", 1) > 1 and order.get("assembly_status"):
+            group = await self.api.get_group(order["order_number"])
+            if group:
+                order = {**order, "filled_slots": group["filled_slots"], "assembly_status": group["assembly_status"]}
         embed = self.create_order_embed(order)
         refund = order.get("refund")
         if refund and refund["status"] == "awaiting_confirmation":
@@ -737,11 +741,16 @@ class OrdersCog(BaseCog):
 
         required = order.get("required_boosters", 1)
         if required > 1:
-            assembly = order.get("assembly_status", "ASSEMBLING")
-            assembly_display = assembly.replace("_", " ").title() if assembly else "Assembling"
+            assembly = order.get("assembly_status")
+            filled = order.get("filled_slots")
+            summary = f"{filled}/{required} boosters" if filled is not None else f"{required} boosters required"
+            if status == "rolling":
+                summary += " · Finding a leader"
+            elif assembly and status != "cancelled":
+                summary += " · " + assembly.replace("_", " ").title()
             embed.add_field(
                 name="Group",
-                value=f"{required} boosters required ({assembly_display})",
+                value=summary,
                 inline=True,
             )
 

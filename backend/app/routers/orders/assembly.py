@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.database import get_db
 
-from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus, FORMER_BOOSTER_STATUSES
+from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_STATUSES
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
@@ -17,7 +17,7 @@ from app.schemas.order import (
     AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
 )
 from app.services.auth import get_current_user, has_role
-from app.services.assembly_service import assembly_service as _assembly_svc
+from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
 from app.services.state_machine import get_transition_history
 
 from app.routers.orders._helpers import _verify_bot_key
@@ -66,10 +66,7 @@ async def get_order_boosters(
     )
     boosters = list(boosters_result.scalars().all())
 
-    filled_slots = sum(
-        1 for b in boosters
-        if b.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED)
-    )
+    filled_slots = filled_team_slots(boosters)
 
     # Compute role breakdown for multi-booster orders
     role_breakdown_raw = await _assembly_svc.get_role_breakdown(order, boosters)

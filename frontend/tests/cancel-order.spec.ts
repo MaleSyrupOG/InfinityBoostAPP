@@ -53,7 +53,7 @@ function isApiRequest(route: { request: () => { resourceType: () => string } }):
   return type === 'fetch' || type === 'xhr';
 }
 
-async function setupOrderLookup(page: Page, orderData = MOCK_PENDING_ORDER) {
+async function setupOrderLookup(page: Page, orderData: Record<string, unknown> = MOCK_PENDING_ORDER) {
   await setupAuth(page);
 
   await page.route('**/auth/me', async (route) => {
@@ -100,6 +100,17 @@ async function lookupOrder(page: Page) {
   await page.getByRole('button', { name: /look.*up|search|find/i }).click();
   await expect(page.getByRole('heading', { name: 'WOW-CX01' })).toBeVisible();
 }
+
+test('order lookup shows confirmed team places without booster payouts', async ({ page }) => {
+  const order = { ...MOCK_PENDING_ORDER, status: 'confirmed', required_boosters: 4, filled_slots: 2,
+    assembly_status: 'assembling', gold_paid: MOCK_PENDING_ORDER.total_gold };
+  await setupOrderLookup(page, order);
+  await lookupOrder(page);
+  const group = page.getByRole('region', { name: 'Group Composition' });
+  await expect(group).toContainText('2/4 boosters');
+  await expect(group).toContainText('The leader is recruiting the team.');
+  await expect(group).not.toContainText('Payout');
+});
 
 test.describe('Cancel order (Story 2.8)', () => {
   test('customer confirms a refund only after acknowledging receipt', async ({ page }) => {

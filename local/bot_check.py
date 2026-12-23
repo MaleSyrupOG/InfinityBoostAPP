@@ -169,6 +169,14 @@ async def check_team_discord():
              "discord_id": target, "invitation_expires_at": None}
     group = {"boosters": [lead, guest], "required_boosters": 4, "filled_slots": 1, "assembly_status": "assembling"}
     assert _find_lead_in_group(group) is lead
+    with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[dict(
+        order, customer_discord_id=str(interaction().user.id), status="confirmed", assembly_status="assembling",
+    )])), patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)):
+        event = await invoke("my-status")
+        status = event.followup.send.call_args.kwargs
+        fields = {f.name: f.value for f in status["embed"].fields}
+        assert status["ephemeral"] and "1/4" in fields["Group"]
+        assert "8,125" not in str(fields)
     ticket = SimpleNamespace(name="order-wow-9123", set_permissions=AsyncMock())
     message = SimpleNamespace(edit=AsyncMock())
     channel = SimpleNamespace(send=AsyncMock(return_value=message))

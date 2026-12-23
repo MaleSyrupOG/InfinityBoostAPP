@@ -37,11 +37,12 @@ function OrderLookup() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
 
-  // The admin may send a code or the owner may confirm on Discord while this page is open.
+  // Team changes and refund receipts may arrive from Discord while the lookup is open.
+  const liveTeam = order && order.required_boosters > 1 && !['completed', 'cancelled'].includes(order.status)
   const { data: refreshed } = useQuery({
-    queryKey: ['refund-lookup', order?.id, user?.id],
+    queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
-    enabled: !!order?.refund && order.refund.status !== 'refunded' && isAuthenticated,
+    enabled: isAuthenticated && (!!liveTeam || (!!order?.refund && order.refund.status !== 'refunded')),
     refetchInterval: 15000,
   })
   useEffect(() => {
@@ -359,13 +360,27 @@ function OrderLookup() {
 
             {/* Group Composition */}
             <div className="mt-6 pt-6 border-t border-gray-700">
-              <GroupComposition
-                orderBoosters={order.order_boosters || []}
-                requiredBoosters={order.required_boosters || 1}
-                assemblyStatus={order.assembly_status}
-                fallbackBoosterName={order.booster_id ? 'Assigned Booster' : null}
-                showPayouts={false}
-              />
+              {order.required_boosters > 1 && order.filled_slots != null ? (
+                <section aria-label="Group Composition" aria-live="polite">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold">Group Composition</h3>
+                    <span className="text-wow-gold">{order.filled_slots}/{order.required_boosters} boosters</span>
+                  </div>
+                  <progress className="mt-2 w-full accent-yellow-400" max={order.required_boosters}
+                    value={order.filled_slots} aria-label="Confirmed boosters" />
+                  {order.status === 'rolling' && <p>Finding a group leader</p>}
+                  {order.status === 'confirmed' && order.assembly_status === 'assembling' && <p>The leader is recruiting the team.</p>}
+                  {order.status === 'confirmed' && order.assembly_status === 'ready' && <p>Group ready to start</p>}
+                </section>
+              ) : (
+                <GroupComposition
+                  orderBoosters={order.order_boosters || []}
+                  requiredBoosters={order.required_boosters || 1}
+                  assemblyStatus={order.assembly_status}
+                  fallbackBoosterName={order.booster_id ? 'Assigned Booster' : null}
+                  showPayouts={false}
+                />
+              )}
             </div>
 
             {order.notes && (

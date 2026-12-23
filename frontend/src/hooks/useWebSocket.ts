@@ -118,6 +118,7 @@ export function useOrderWebSocket() {
 
         switch (message.type) {
           case 'team_update':
+            void queryClient.invalidateQueries({ queryKey: ['order-lookup', message.data.order_id] })
             if (message.data.invitation_only) {
               void queryClient.invalidateQueries({ queryKey: ['team', message.data.order_id] })
               void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
@@ -140,7 +141,7 @@ export function useOrderWebSocket() {
             queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
             queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
             queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
-            queryClient.invalidateQueries({ queryKey: ['refund-lookup'] })
+            queryClient.invalidateQueries({ queryKey: ['order-lookup'] })
             queryClient.invalidateQueries({ queryKey: ['admin-transaction-stats'] })
             queryClient.invalidateQueries({ queryKey: ['admin-transactions'] })
             queryClient.invalidateQueries({ queryKey: ['orders'] })
@@ -154,6 +155,7 @@ export function useOrderWebSocket() {
             break
 
           case 'rolling_update':
+            void queryClient.invalidateQueries({ queryKey: ['order-lookup', message.data.order_id] })
             void queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
             void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
             queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })

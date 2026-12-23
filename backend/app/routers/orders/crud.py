@@ -16,7 +16,7 @@ from app.websocket import manager
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus
 from app.models.order import FORMER_BOOSTER_STATUSES, _utc_now_naive
-from app.services.assembly_service import booster_order_filter
+from app.services.assembly_service import booster_order_filter, filled_team_slots
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
@@ -251,6 +251,8 @@ async def lookup_order(
             raise HTTPException(status_code=403, detail="Access denied")
 
     response = CheckoutOrderResponse.model_validate(order)
+    if order.required_boosters > 1:
+        response.filled_slots = filled_team_slots(order.order_boosters)
     if order.customer_id != user.id:
         response.verification_code = None
     return response
