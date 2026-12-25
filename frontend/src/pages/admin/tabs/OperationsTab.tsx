@@ -464,7 +464,7 @@ export default function OperationsTab() {
             <select
               value={disputeStatusFilter}
               onChange={(e) => setDisputeStatusFilter(e.target.value)}
-              className="select text-sm"
+              className="select text-sm w-full sm:w-40"
             >
               <option value="">All Statuses</option>
               <option value="open">Open</option>

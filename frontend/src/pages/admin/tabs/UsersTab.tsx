@@ -290,7 +290,7 @@ export default function UsersTab() {
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="select text-sm"
+            className="select text-sm w-full sm:w-40"
           >
             <option value="">All Roles</option>
             {ROLE_OPTIONS.map((r) => (
