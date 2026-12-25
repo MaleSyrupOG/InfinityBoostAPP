@@ -1,6 +1,6 @@
 # Base visual 1A · Cimientos
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Corregir las causas globales de incoherencia para que las 42 pantallas mejoren sin rediseñarlas una a una.
 
@@ -35,7 +35,7 @@ export LOCAL_CHROMIUM=$(cygpath -m "$(ls ~/AppData/Local/ms-playwright/chromium-
 **Interfaces:**
 - Produces: las cinco clases globales admiten utilidades encima, por ejemplo `className="input pl-9"`.
 
-- [ ] **Step 1: Escribir la prueba que falla**
+- [x] **Step 1: Escribir la prueba que falla**
 
 ```ts
 import { test, expect, type Page } from '@playwright/test';
@@ -66,12 +66,12 @@ test.describe('Visual foundations', () => {
 });
 ```
 
-- [ ] **Step 2: Comprobar que falla**
+- [x] **Step 2: Comprobar que falla**
 
 Run: `npx playwright test --config playwright.mock.config.ts tests/visual-foundations.spec.ts`
 Expected: falla `utilities override the shared classes` con `16px` en lugar de `36px`.
 
-- [ ] **Step 3: Mover las reglas a sus capas**
+- [x] **Step 3: Mover las reglas a sus capas**
 
 En `src/index.css`, sustituir las reglas sueltas por estas:
 
@@ -107,15 +107,15 @@ En `src/index.css`, sustituir las reglas sueltas por estas:
 }
 ```
 
-- [ ] **Step 4: Comprobar que pasa**
+- [x] **Step 4: Comprobar que pasa**
 
 Run: el comando del Step 2. Expected: 2 passed.
 
-- [ ] **Step 5: Revisar el efecto en las pantallas**
+- [x] **Step 5: Revisar el efecto en las pantallas**
 
 Compilar y capturar las 42 rutas en los dos tamaños. Comparar con las capturas de la auditoría. Corregir en este commit cualquier utilidad que antes no se aplicaba y ahora empeore la pantalla.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src tests/visual-foundations.spec.ts
@@ -133,7 +133,7 @@ git commit -m "fix: let page utilities override the shared control styles"
 - Consumes: `styleOf` de la tarea 1.
 - Produces: `--font-display`, `--font-body` y `--color-gray-500` con contraste AA.
 
-- [ ] **Step 1: Añadir las pruebas dentro del mismo `describe`**
+- [x] **Step 1: Añadir las pruebas dentro del mismo `describe`**
 
 ```ts
   test('fonts are served by the app', async ({ page }) => {
@@ -176,12 +176,12 @@ git commit -m "fix: let page utilities override the shared control styles"
   });
 ```
 
-- [ ] **Step 2: Comprobar que fallan las tres**
+- [x] **Step 2: Comprobar que fallan las tres**
 
 Run: `npx playwright test --config playwright.mock.config.ts tests/visual-foundations.spec.ts`
 Expected: 2 passed, 3 failed.
 
-- [ ] **Step 3: Instalar e importar las fuentes**
+- [x] **Step 3: Instalar e importar las fuentes**
 
 ```bash
 npm install @fontsource-variable/cinzel@6.0.0 @fontsource-variable/inter@6.0.0
@@ -200,7 +200,7 @@ En `index.html`, borrar los dos `preconnect` a Google Fonts y su `stylesheet`, y
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 ```
 
-- [ ] **Step 4: Ajustar tema y movimiento en `src/index.css`**
+- [x] **Step 4: Ajustar tema y movimiento en `src/index.css`**
 
 En `@theme`, sustituir las dos fuentes y añadir el gris:
 
@@ -229,7 +229,7 @@ Unificar el gris más oscuro:
 grep -rlE '\btext-gray-600\b' --include=*.tsx src | xargs sed -i -E 's/\btext-gray-600\b/text-gray-500/g'
 ```
 
-- [ ] **Step 5: Comprobar y hacer commit**
+- [x] **Step 5: Comprobar y hacer commit**
 
 Run: el comando del Step 2, `npm run build` y `npm audit --omit=dev --audit-level=high`.
 Expected: 5 passed, compilación correcta y auditoría con código 0.
@@ -249,7 +249,7 @@ git commit -m "fix: self-host fonts and meet contrast, zoom and motion preferenc
 **Interfaces:**
 - Produces: `formatGold(amount: number): string`, `formatGoldCompact(amount: number): string`, `formatQuotedGold(amount: number): string`, `formatDate(value: string): string`, `formatDateTime(value: string): string`
 
-- [ ] **Step 1: Escribir la prueba que falla**
+- [x] **Step 1: Escribir la prueba que falla**
 
 ```ts
 import { test, expect } from '@playwright/test';
@@ -275,12 +275,12 @@ test('dates use English month names', () => {
 });
 ```
 
-- [ ] **Step 2: Comprobar que falla**
+- [x] **Step 2: Comprobar que falla**
 
 Run: `npx playwright test --config playwright.mock.config.ts tests/format.spec.ts`
 Expected: error `Cannot find module '../src/utils/format'`.
 
-- [ ] **Step 3: Crear `src/utils/format.ts`**
+- [x] **Step 3: Crear `src/utils/format.ts`**
 
 ```ts
 const LOCALE = 'en-US'
@@ -309,7 +309,7 @@ export function formatDateTime(value: string): string {
 }
 ```
 
-- [ ] **Step 4: Sustituir las copias**
+- [x] **Step 4: Sustituir las copias**
 
 1. Quitar la unidad escrita a mano detrás del formato:
 
@@ -322,7 +322,7 @@ grep -rlE 'formatGold\([^{}]*\)\}g\b' --include=*.ts --include=*.tsx src | xargs
 4. En booster, los precios de pedidos usan `formatQuotedGold` y los cobros usan `formatGold`.
 5. Las tres copias de `formatDate` con hora pasan a `formatDateTime`.
 
-- [ ] **Step 5: Comprobar y hacer commit**
+- [x] **Step 5: Comprobar y hacer commit**
 
 Run: `npx tsc --noEmit -p .`, `npx playwright test --config playwright.mock.config.ts` y `grep -rnE "(function|const) formatGold\b|formatGold\([^{}]*\)\}g\b|toLocale(Date|Time)?String\(\)" src | grep -v utils/format.ts`
 Expected: sin errores de tipos, batería completa en verde y búsqueda sin resultados. El proyecto no tiene tipos de Node, así que la guarda es una búsqueda y no una prueba. Si una prueba esperaba un formato anterior, actualizar solo el texto esperado y conservar el importe.
@@ -343,7 +343,7 @@ git commit -m "refactor: format gold and dates from one place"
 - Produces: `orderStatus(status: string, audience?: 'staff' | 'customer'): StatusStyle`, `assemblyStatus(status: string): StatusStyle`, `teamStatusToShow(order): string | null`, `interface StatusStyle { label: string; className: string }`, `<StatusBadge status kind? audience? size? />` y `<TeamStatusBadge order />`
 - Añadido al ejecutar: el cliente lee «Pending Payment», «Payment Confirmed» y «Finding Booster», los textos de su barra de progreso, con el mismo color. La etiqueta de equipo se oculta cuando repite el estado del pedido
 
-- [ ] **Step 1: Escribir la prueba que falla**
+- [x] **Step 1: Escribir la prueba que falla**
 
 ```ts
 import { test, expect } from '@playwright/test';
@@ -367,12 +367,12 @@ test('an unknown status stays readable', () => {
 });
 ```
 
-- [ ] **Step 2: Comprobar que falla**
+- [x] **Step 2: Comprobar que falla**
 
 Run: `npx playwright test --config playwright.mock.config.ts tests/status.spec.ts`
 Expected: error `Cannot find module '../src/utils/status'`.
 
-- [ ] **Step 3: Crear el mapa y la etiqueta**
+- [x] **Step 3: Crear el mapa y la etiqueta**
 
 `src/utils/status.ts`:
 
@@ -424,14 +424,14 @@ export default function StatusBadge({ status, kind = 'order' }: StatusBadgeProps
 }
 ```
 
-- [ ] **Step 4: Sustituir los mapas anteriores**
+- [x] **Step 4: Sustituir los mapas anteriores**
 
 Reemplazar cada etiqueta de estado de `Dashboard`, `OrderLookup`, `admin/OrderDetail`, `OrdersTab`, `StatsTab`, `advertiser/MyOrdersPage`, `RollingPage` y `OrderDetailPanel` por `<StatusBadge status={order.status} />` o `<StatusBadge kind="assembly" status={order.assembly_status} />`. Donde solo se use el texto o el color, llamar a `orderStatus`. Borrar `getStatusColor`, `statusConfig` y `assemblyStatusConfig`.
 
 Run: `grep -rnE 'getStatusColor|statusConfig|assemblyStatusConfig' src`
 Expected: sin resultados.
 
-- [ ] **Step 5: Comprobar y hacer commit**
+- [x] **Step 5: Comprobar y hacer commit**
 
 Run: `npx tsc --noEmit -p .` y `npx playwright test --config playwright.mock.config.ts`
 Expected: sin errores y batería completa en verde.
@@ -443,7 +443,17 @@ git commit -m "refactor: give every order status one label and color"
 
 ### Task 5: Verificación del conjunto
 
-- [ ] **Step 1:** Ejecutar en paralelo la comprobación de tipos de las pruebas (comando de `ci.yml`), `npm run build` y la batería simulada completa.
-- [ ] **Step 2:** Ejecutar las pruebas con API real en un proyecto de Compose temporal, separado de la demo.
-- [ ] **Step 3:** Actualizar la demo con `Iniciar-local.cmd`, confirmar que conserva 20 pedidos y capturar las 42 pantallas en los dos tamaños.
-- [ ] **Step 4:** Entregar al usuario la comparación antes y después, con cualquier diferencia pendiente para 1B.
+- [x] **Step 1:** Ejecutar en paralelo la comprobación de tipos de las pruebas (comando de `ci.yml`), `npm run build` y la batería simulada completa.
+- [x] **Step 2:** Ejecutar las pruebas con API real en un proyecto de Compose temporal, separado de la demo.
+- [x] **Step 3:** Actualizar la demo con `Iniciar-local.cmd`, confirmar que conserva 20 pedidos y capturar las 42 pantallas en los dos tamaños.
+- [x] **Step 4:** Entregar al usuario la comparación antes y después, con cualquier diferencia pendiente para 1B.
+
+## Resultado de la verificación (2026-12-26)
+
+- Tipos de la aplicación y de las pruebas, compilación de producción y auditoría de dependencias: sin errores.
+- Batería simulada: 220 pruebas pasan.
+- Pruebas con API real en un proyecto de Compose desechable (`ib-verify`), con la demo parada: 8 sin etiqueta, 1 `@team` y 1 `@payout`, cada tanda sobre una base nueva. Antes, comprobación de servicio, bot y métricas.
+- La demo conserva 20 pedidos y 8 usuarios y sirve la web nueva.
+- Comparación de 42 pantallas a 1440 px y 390 px, fuera del repositorio: `outputs/Comparacion-base-visual-1A/index.html`.
+
+Pendiente para los planes siguientes: 23 pantallas de panel sin `h1` (1C), el botón «+ Add SLA Rule» parte en dos líneas (1B) y «Orders by Status» sigue el orden de la API y no el del ciclo del pedido (1D).
