@@ -1,3 +1,4 @@
+import { formatGoldCompact } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { servicesApi, categoriesApi, marketingApi, gamesApi, Service, Category, Bundle, Game, FlashSale } from '../services/api'
@@ -272,13 +273,6 @@ function Services() {
     servicesByCategory.set(service.category, existing)
   }
 
-  const formatGold = (amount: number) => {
-    if (amount >= 1000000) {
-      return `${(amount / 1000000).toFixed(1)}M`
-    }
-    return `${(amount / 1000).toFixed(0)}K`
-  }
-
   const getPrice = (service: Service) => {
     return getRegionPrice(service, selectedRegion)
   }
@@ -384,7 +378,7 @@ function Services() {
           activeFilterCount={activeFilterCount}
           onClearFilter={clearFilter}
           onClearAllFilters={clearAllFilters}
-          formatGold={formatGold}
+          formatGold={formatGoldCompact}
         />
 
         {/* Category Tabs & Region */}
@@ -452,17 +446,17 @@ function Services() {
                                 service={service}
                                 categoryName={cat.name}
                                 categoryIcon={cat.icon}
-                                formattedPrice={formatGold(getPrice(service))}
+                                formattedPrice={formatGoldCompact(getPrice(service))}
                                 regionLabel={`${selectedRegion.toUpperCase()} server`}
                                 onOrder={handleOrder}
                                 isAuthenticated={isAuthenticated}
                                 apiUrl={import.meta.env.VITE_API_URL}
                                 flashSale={sale}
-                                discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                                discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
                                 loyaltyDiscount={loyaltyDiscount}
                                 loyaltyTierDisplay={loyaltyTierDisplay}
                                 loyaltyTierColor={loyaltyTierColor}
-                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
+                                loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
                               />
                             )
                           })}
@@ -479,17 +473,17 @@ function Services() {
                       <ServiceCard
                         key={service.id}
                         service={service}
-                        formattedPrice={formatGold(getPrice(service))}
+                        formattedPrice={formatGoldCompact(getPrice(service))}
                         regionLabel={`${selectedRegion.toUpperCase()} server`}
                         onOrder={handleOrder}
                         isAuthenticated={isAuthenticated}
                         apiUrl={import.meta.env.VITE_API_URL}
                         flashSale={sale}
-                        discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                        discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
                         loyaltyDiscount={loyaltyDiscount}
                         loyaltyTierDisplay={loyaltyTierDisplay}
                         loyaltyTierColor={loyaltyTierColor}
-                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
+                        loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
                       />
                     )
                   })}
@@ -506,17 +500,17 @@ function Services() {
                       service={service}
                       categoryName={categories.find((c) => c.id === service.category)?.name}
                       categoryIcon={categories.find((c) => c.id === service.category)?.icon}
-                      formattedPrice={formatGold(getPrice(service))}
+                      formattedPrice={formatGoldCompact(getPrice(service))}
                       regionLabel={`${selectedRegion.toUpperCase()} server`}
                       onOrder={handleOrder}
                       isAuthenticated={isAuthenticated}
                       apiUrl={import.meta.env.VITE_API_URL}
                       flashSale={sale}
-                      discountedPrice={sale ? formatGold(getDiscountedPrice(service, sale)) : undefined}
+                      discountedPrice={sale ? formatGoldCompact(getDiscountedPrice(service, sale)) : undefined}
                       loyaltyDiscount={loyaltyDiscount}
                       loyaltyTierDisplay={loyaltyTierDisplay}
                       loyaltyTierColor={loyaltyTierColor}
-                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGold(getLoyaltyPrice(service)) : undefined}
+                      loyaltyPrice={!sale && loyaltyDiscount > 0 ? formatGoldCompact(getLoyaltyPrice(service)) : undefined}
                     />
                   )
                 })}

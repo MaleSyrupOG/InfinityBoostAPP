@@ -1,5 +1,5 @@
+import { formatGold } from '../../../utils/format'
 import { Send } from 'lucide-react'
-import { formatGold } from '../../../utils/admin'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 
 interface PayoutQueueProps {
@@ -110,7 +110,7 @@ export default function PayoutQueue({
                   <div className="text-xs text-gray-400 break-words">{item.unpaid_orders.map(o => o.order_number).join(', ')}</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}g</div>
+                  <div className="text-wow-gold font-bold">{formatGold(item.total_unpaid_gold)}</div>
                 </div>
                 <button
                   disabled={bulkInitiating}

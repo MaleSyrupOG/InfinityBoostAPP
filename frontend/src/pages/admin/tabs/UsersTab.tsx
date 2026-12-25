@@ -1,3 +1,4 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -15,8 +16,6 @@ const ALL_PERMISSIONS = [
   { key: 'MANAGE_CATALOG', label: 'Manage Catalog' },
 ]
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-import { formatDate } from '../../../utils/admin'
-
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
@@ -207,7 +206,7 @@ export default function UsersTab() {
         key: 'created_at',
         header: 'Joined',
         sortable: true,
-        render: (u) => <span className="text-gray-400 text-xs">{formatDate(u.created_at)}</span>,
+        render: (u) => <span className="text-gray-400 text-xs">{formatDateTime(u.created_at)}</span>,
       },
     ],
     [],
@@ -390,7 +389,7 @@ export default function UsersTab() {
               )}
 
               <DetailField label="Joined">
-                <span className="text-gray-300 text-xs">{formatDate(selectedUser.created_at)}</span>
+                <span className="text-gray-300 text-xs">{formatDateTime(selectedUser.created_at)}</span>
               </DetailField>
 
               {selectedUser.referral_code && (
@@ -410,7 +409,7 @@ export default function UsersTab() {
                   </span>
                 </div>
                 <div className="text-xs text-gray-400">
-                  Total Gold: {(selectedUser.total_advertised_gold ?? 0).toLocaleString()}g
+                  Total Gold: {formatGold((selectedUser.total_advertised_gold ?? 0))}
                 </div>
                 <div className="flex items-center gap-2">
                   <select

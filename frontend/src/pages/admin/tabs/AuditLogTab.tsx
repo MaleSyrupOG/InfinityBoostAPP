@@ -1,9 +1,8 @@
+import { formatDateTime } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
-import { formatDate } from '../../../utils/admin'
-
 interface AuditLogEntry {
   id: string
   user_id: string | null
@@ -44,7 +43,7 @@ const columns: Column<AuditLogEntry>[] = [
     header: 'Time',
     sortable: true,
     render: (row) => (
-      <span className="text-gray-400 whitespace-nowrap">{formatDate(row.created_at)}</span>
+      <span className="text-gray-400 whitespace-nowrap">{formatDateTime(row.created_at)}</span>
     ),
     csvValue: (row) => row.created_at,
   },
@@ -248,7 +247,7 @@ function AuditLogDetail({ entry }: { entry: AuditLogEntry }) {
   const hasDetails = Object.keys(entry.details ?? {}).length > 0
 
   const fields: Array<{ label: string; value: string | null }> = [
-    { label: 'Time', value: formatDate(entry.created_at) },
+    { label: 'Time', value: formatDateTime(entry.created_at) },
     { label: 'User', value: entry.user_name ?? 'System' },
     { label: 'Role', value: entry.user_role },
     { label: 'Resource Type', value: entry.resource_type },

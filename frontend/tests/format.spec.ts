@@ -1,0 +1,21 @@
+import { test, expect } from '@playwright/test';
+import { formatDate, formatDateTime, formatGold, formatGoldCompact, formatQuotedGold } from '../src/utils/format';
+
+test('gold uses one English format', () => {
+  expect(formatGold(0)).toBe('0g');
+  expect(formatGold(8125)).toBe('8,125g');
+  expect(formatGold(40625)).toBe('40,625g');
+  expect(formatQuotedGold(0)).toBe('TBD');
+  expect(formatQuotedGold(50000)).toBe('50,000g');
+});
+
+test('compact gold is only a summary', () => {
+  expect(formatGoldCompact(950)).toBe('950 gold');
+  expect(formatGoldCompact(50000)).toBe('50K gold');
+  expect(formatGoldCompact(1500000)).toBe('1.5M gold');
+});
+
+test('dates use English month names', () => {
+  expect(formatDate('2026-12-23T16:13:00')).toBe('Dec 23, 2026');
+  expect(formatDateTime('2026-12-23T16:13:00')).toBe('Dec 23, 04:13 PM');
+});

@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { OrderBooster } from '../services/api'
 import { isCurrentBooster } from '../utils/orderBoosters'
 
@@ -124,10 +125,6 @@ function AssemblyHeader({ status, filled, total }: { status: string | null; fill
     default:
       return null
   }
-}
-
-function formatGold(amount: number): string {
-  return amount.toLocaleString() + 'g'
 }
 
 interface SlotData {

@@ -83,7 +83,7 @@ export default function NotificationBell() {
     if (minutes < 60) return `${minutes}m ago`
     if (hours < 24) return `${hours}h ago`
     if (days < 7) return `${days}d ago`
-    return date.toLocaleDateString()
+    return date.toLocaleDateString('en-US')
   }
 
   const handleNotificationClick = (notification: Notification) => {

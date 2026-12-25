@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -6,7 +7,6 @@ import { advertiserApi } from '../../services/api'
 import type { CommissionEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
-import { formatGold } from './shared/advertiserHelpers'
 import { parseDiscordRoles } from '../../utils/discord'
 
 interface SectionCardProps {

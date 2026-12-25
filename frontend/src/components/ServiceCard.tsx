@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { Link } from 'react-router'
 import { Service, FlashSale } from '../services/api'
 
@@ -68,7 +69,7 @@ export default function ServiceCard({
   return (
     <article
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
-      aria-label={`${service.name} - ${formattedPrice} gold`}
+      aria-label={`${service.name} - ${formattedPrice}`}
     >
       <Link to={`/service/${service.id}`} className="block">
         {/* Service Image */}
@@ -131,7 +132,7 @@ export default function ServiceCard({
         <div className="mb-2 inline-flex items-center gap-1.5 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded-full animate-pulse">
           {flashSale.discount_type === 'percentage'
             ? `${flashSale.discount_value}% OFF`
-            : `${flashSale.discount_value.toLocaleString()}g OFF`}
+            : `${formatGold(flashSale.discount_value)} OFF`}
         </div>
       )}
 
@@ -142,14 +143,14 @@ export default function ServiceCard({
           </div>
           {flashSale && discountedPrice ? (
             <div className="flex items-center gap-2">
-              <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
-              <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}g</span>
+              <span className="text-gray-500 line-through text-sm">{formattedPrice}</span>
+              <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}</span>
             </div>
           ) : loyaltyDiscount && loyaltyDiscount > 0 && loyaltyPrice ? (
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                <span className="text-gray-500 line-through text-sm">{formattedPrice}g</span>
-                <span className="text-green-400 text-lg sm:text-xl font-black drop-shadow-md">{loyaltyPrice}g</span>
+                <span className="text-gray-500 line-through text-sm">{formattedPrice}</span>
+                <span className="text-green-400 text-lg sm:text-xl font-black drop-shadow-md">{loyaltyPrice}</span>
               </div>
               <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
                 {loyaltyTierDisplay} -{loyaltyDiscount}%
@@ -157,7 +158,7 @@ export default function ServiceCard({
             </div>
           ) : (
             <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">
-              {formattedPrice}g
+              {formattedPrice}
             </div>
           )}
         </div>

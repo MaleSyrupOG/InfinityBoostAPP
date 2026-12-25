@@ -1,5 +1,5 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { SlidePanel } from '../../../components/admin/shared'
-import { formatDate, formatGold } from '../../../utils/admin'
 import { DetailRow, orderStatusBadge, paymentStatusBadge } from './BoosterPaysHelpers'
 
 interface EarningRow {
@@ -49,20 +49,20 @@ export default function EarningDetailPanel({ selectedEarning, onClose }: Earning
             </DetailRow>
           </div>
           <div className="border-t border-gray-700 pt-4 space-y-3">
-            <DetailRow label="Gold Paid" value={`${formatGold(selectedEarning.gold_paid)}g`} gold />
-            <DetailRow label="Booster Cut" value={`${formatGold(selectedEarning.booster_earnings)}g`} gold />
-            <DetailRow label="Paid Out" value={`${formatGold(selectedEarning.paid_out)}g`} green />
+            <DetailRow label="Gold Paid" value={`${formatGold(selectedEarning.gold_paid)}`} gold />
+            <DetailRow label="Booster Cut" value={`${formatGold(selectedEarning.booster_earnings)}`} gold />
+            <DetailRow label="Paid Out" value={`${formatGold(selectedEarning.paid_out)}`} green />
             <DetailRow
               label="Unpaid"
-              value={`${formatGold(selectedEarning.unpaid)}g`}
+              value={`${formatGold(selectedEarning.unpaid)}`}
               className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-green-400 font-bold'}
             />
           </div>
           {selectedEarning.created_at && (
             <div className="border-t border-gray-700 pt-4">
-              <DetailRow label="Created" value={formatDate(selectedEarning.created_at)} />
+              <DetailRow label="Created" value={formatDateTime(selectedEarning.created_at)} />
               {selectedEarning.completed_at && (
-                <DetailRow label="Completed" value={formatDate(selectedEarning.completed_at)} />
+                <DetailRow label="Completed" value={formatDateTime(selectedEarning.completed_at)} />
               )}
             </div>
           )}

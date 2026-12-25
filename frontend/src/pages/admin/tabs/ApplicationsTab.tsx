@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -10,8 +11,6 @@ import {
   AdvertiserApplicationStats,
 } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
-import { formatDate } from '../../../utils/admin'
-
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-yellow-400/20 text-yellow-400',
   reviewing: 'bg-blue-400/20 text-blue-400',
@@ -235,7 +234,7 @@ export default function ApplicationsTab() {
         key: 'created_at',
         header: 'Date',
         sortable: true,
-        render: (app) => <span className="text-gray-400 text-xs">{formatDate(app.created_at)}</span>,
+        render: (app) => <span className="text-gray-400 text-xs">{formatDateTime(app.created_at)}</span>,
       },
     ],
     [],
@@ -309,7 +308,7 @@ export default function ApplicationsTab() {
         key: 'created_at',
         header: 'Date',
         sortable: true,
-        render: (app) => <span className="text-gray-400 text-xs">{formatDate(app.created_at)}</span>,
+        render: (app) => <span className="text-gray-400 text-xs">{formatDateTime(app.created_at)}</span>,
       },
     ],
     [],
@@ -584,7 +583,7 @@ export default function ApplicationsTab() {
                 </DetailField>
               )}
               <DetailField label="Applied">
-                <p className="text-gray-300 text-sm">{formatDate(selectedBoosterApp.created_at)}</p>
+                <p className="text-gray-300 text-sm">{formatDateTime(selectedBoosterApp.created_at)}</p>
               </DetailField>
             </div>
 
@@ -661,7 +660,7 @@ export default function ApplicationsTab() {
                 </DetailField>
               )}
               <DetailField label="Applied">
-                <p className="text-gray-300 text-sm">{formatDate(selectedAdvertiserApp.created_at)}</p>
+                <p className="text-gray-300 text-sm">{formatDateTime(selectedAdvertiserApp.created_at)}</p>
               </DetailField>
             </div>
 

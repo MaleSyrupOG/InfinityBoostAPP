@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { customerApi } from '../../services/api'
 import type { MilestoneProgress } from '../../services/api'
@@ -21,7 +22,7 @@ function MilestoneItem({ milestone, completedOrders }: { milestone: MilestonePro
     : Math.min(100, Math.max(0, (completedOrders / milestone.order_threshold) * 100))
 
   const rewardLabel = milestone.reward_type === 'bonus_gold'
-    ? `${milestone.reward_value.toLocaleString()}g bonus`
+    ? `${formatGold(milestone.reward_value)} bonus`
     : milestone.reward_type === 'discount_code'
     ? `${milestone.reward_value}% code`
     : 'Recognition'

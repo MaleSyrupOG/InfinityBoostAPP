@@ -156,10 +156,10 @@ export default function ServicesFilters({
           {(priceMin !== undefined || priceMax !== undefined) && (
             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-wow-gold/20 text-wow-gold text-sm">
               {priceMin !== undefined && priceMax !== undefined
-                ? `Price: ${formatGold(priceMin)}g – ${formatGold(priceMax)}g`
+                ? `Price: ${formatGold(priceMin)} – ${formatGold(priceMax)}`
                 : priceMin !== undefined
-                  ? `Min: ${formatGold(priceMin)}g`
-                  : `Max: ${formatGold(priceMax!)}g`}
+                  ? `Min: ${formatGold(priceMin)}`
+                  : `Max: ${formatGold(priceMax!)}`}
               <button onClick={() => onClearFilter('price')} aria-label="Clear price filter" className="ml-1 hover:text-white transition-colors">
                 <X className="w-3.5 h-3.5" />
               </button>

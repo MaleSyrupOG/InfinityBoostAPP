@@ -1,9 +1,10 @@
+import { formatQuotedGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, QueueOrder, CATEGORY_DISPLAY } from '../../services/api'
-import { formatGold, ROLE_DISPLAY } from './shared/boosterHelpers'
+import { ROLE_DISPLAY } from './shared/boosterHelpers'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
@@ -149,10 +150,10 @@ export default function QueuePage() {
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-xs text-wow-gold">
-                      {formatGold(order.total_gold)}
+                      {formatQuotedGold(order.total_gold)}
                     </div>
                     <div className="text-sm font-medium text-green-400">
-                      {formatGold(order.payout_gold)}
+                      {formatQuotedGold(order.payout_gold)}
                     </div>
                     {order.required_boosters > 1 && (
                       <div className="text-xs text-gray-500">per booster</div>
@@ -254,11 +255,11 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
         </div>
         <div>
           <span className="text-gray-500">Total Gold:</span>
-          <div className="font-medium text-wow-gold">{formatGold(order.total_gold)}</div>
+          <div className="font-medium text-wow-gold">{formatQuotedGold(order.total_gold)}</div>
         </div>
         <div>
           <span className="text-gray-500">Your Payout:</span>
-          <div className="font-medium text-green-400">{formatGold(order.payout_gold)}</div>
+          <div className="font-medium text-green-400">{formatQuotedGold(order.payout_gold)}</div>
         </div>
         {order.estimated_minutes != null && (
           <div>

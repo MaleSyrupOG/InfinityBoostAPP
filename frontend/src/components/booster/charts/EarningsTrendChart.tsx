@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import {
   BarChart,
   Bar,
@@ -15,7 +16,7 @@ interface EarningsTrendChartProps {
 }
 
 function renderValue(point: PerformanceTrendPoint) {
-  return { text: `${point.earnings.toLocaleString()}g`, color: 'text-green-400' }
+  return { text: `${formatGold(point.earnings)}`, color: 'text-green-400' }
 }
 
 function EarningsTrendChart({ data }: EarningsTrendChartProps) {

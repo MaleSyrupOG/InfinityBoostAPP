@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -125,7 +126,7 @@ export default function MilestonesTab() {
                   <td className="py-3 px-4 text-right text-gray-300">{c.order_threshold}</td>
                   <td className="py-3 px-4 text-gray-300">{rewardTypeLabel(c.reward_type)}</td>
                   <td className="py-3 px-4 text-right text-wow-gold">
-                    {c.reward_type === 'bonus_gold' ? `${c.reward_value.toLocaleString()}g` : c.reward_value}
+                    {c.reward_type === 'bonus_gold' ? `${formatGold(c.reward_value)}` : c.reward_value}
                   </td>
                   <td className="py-3 px-4 text-center">
                     <span className={`inline-block w-2 h-2 rounded-full ${c.is_active ? 'bg-green-400' : 'bg-red-400'}`} />

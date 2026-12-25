@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -129,7 +130,7 @@ function SeasonalEventBanner() {
                 <span className="bg-white/20 backdrop-blur-sm px-2 py-0.5 rounded-full text-sm font-bold text-white">
                   {event.global_discount_type === 'percentage'
                     ? `${event.global_discount_value}% OFF ALL`
-                    : `${event.global_discount_value.toLocaleString()}g OFF`}
+                    : `${formatGold(event.global_discount_value)} OFF`}
                 </span>
               )}
             </div>

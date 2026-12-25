@@ -1,6 +1,6 @@
+import { formatQuotedGold } from '../../utils/format'
 import type { RecommendedOrder } from '../../services/api'
-import { formatGold, ROLE_DISPLAY } from '../../pages/booster/shared/boosterHelpers'
-
+import { ROLE_DISPLAY } from '../../pages/booster/shared/boosterHelpers'
 function matchBadgeColor(score: number): string {
   if (score >= 80) return 'text-wow-gold'
   if (score >= 60) return 'text-green-400'
@@ -45,7 +45,7 @@ function RecommendedOrders({ orders, onOrderClick }: RecommendedOrdersProps) {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-sm font-medium text-green-400">
-                  {formatGold(order.payout_gold)}
+                  {formatQuotedGold(order.payout_gold)}
                 </span>
                 <span className={`text-sm font-bold ${matchBadgeColor(order.match_score)}`}>
                   {order.match_score}%

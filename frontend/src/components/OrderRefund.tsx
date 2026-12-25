@@ -36,7 +36,7 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
   const done = refund.status === 'refunded'
   const expired = refund.status === 'expired'
   const reissue = refund.status !== 'pending'
-  const amount = refund.amount.toLocaleString() + 'g'
+  const amount = refund.amount.toLocaleString('en-US') + 'g'
   const allowConfirm = !admin && onConfirmed && refund.status === 'awaiting_confirmation'
   const currentCode = issued && !done && !expired &&
     (refund.status === 'pending' || issued.refund.expires_at === refund.expires_at) ? issued : undefined

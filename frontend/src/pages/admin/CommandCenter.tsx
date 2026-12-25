@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
@@ -144,12 +145,12 @@ export default function CommandCenter() {
           {payoutQueue.length > 0 && (
             <div className="mt-3 space-y-1">
               <div className="text-xs text-gray-500">
-                Ready to pay <span className="text-red-400 font-medium">{totalUnpaidGold.toLocaleString()}g</span>
+                Ready to pay <span className="text-red-400 font-medium">{formatGold(totalUnpaidGold)}</span>
               </div>
               {payoutQueue.slice(0, 3).map((b) => (
                 <div key={b.booster_id} className="flex items-center justify-between text-xs">
                   <span className="text-gray-300 truncate">{b.booster_name || 'Unknown'}</span>
-                  <span className="text-red-400">{b.total_unpaid_gold.toLocaleString()}g</span>
+                  <span className="text-red-400">{formatGold(b.total_unpaid_gold)}</span>
                 </div>
               ))}
             </div>

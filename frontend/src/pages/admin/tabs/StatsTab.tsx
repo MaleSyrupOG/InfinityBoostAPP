@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 
@@ -9,8 +10,6 @@ const statusConfig: Record<string, { label: string; color: string }> = {
   completed: { label: 'Completed', color: 'text-wow-gold' },
   cancelled: { label: 'Cancelled', color: 'text-red-400' },
 }
-
-const formatGold = (amount: number) => amount.toLocaleString()
 
 export default function StatsTab() {
   const { data: statsData, isLoading } = useQuery({
@@ -62,7 +61,7 @@ export default function StatsTab() {
       <div className="card p-4 sm:p-6">
         <h2 className="text-lg sm:text-xl font-bold mb-4">Revenue</h2>
         <div className="text-2xl sm:text-4xl font-bold text-wow-gold mb-2">
-          {formatGold(stats.total_gold_earned)}g
+          {formatGold(stats.total_gold_earned)}
         </div>
         <p className="text-sm sm:text-base text-gray-400">Total gold from completed orders</p>
       </div>

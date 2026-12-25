@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -205,11 +206,11 @@ export default function AnalyticsTab() {
     },
     {
       key: 'total_commission', header: 'Commission', sortable: true,
-      render: (row) => <span className="text-wow-gold">{row.total_commission.toLocaleString()}g</span>,
+      render: (row) => <span className="text-wow-gold">{formatGold(row.total_commission)}</span>,
     },
     {
       key: 'avg_order_value', header: 'Avg Order', sortable: true,
-      render: (row) => <span>{row.avg_order_value.toLocaleString()}g</span>,
+      render: (row) => <span>{formatGold(row.avg_order_value)}</span>,
     },
   ]
 
@@ -217,7 +218,7 @@ export default function AnalyticsTab() {
     { key: 'name', header: 'Customer', sortable: true },
     {
       key: 'total_gold_spent', header: 'Gold Spent', sortable: true,
-      render: (row) => <span className="text-wow-gold">{row.total_gold_spent.toLocaleString()}g</span>,
+      render: (row) => <span className="text-wow-gold">{formatGold(row.total_gold_spent)}</span>,
     },
     {
       key: 'order_count', header: 'Orders', sortable: true,
@@ -225,7 +226,7 @@ export default function AnalyticsTab() {
     },
     {
       key: 'avg_order_value', header: 'Avg Order', sortable: true,
-      render: (row) => <span>{row.avg_order_value.toLocaleString()}g</span>,
+      render: (row) => <span>{formatGold(row.avg_order_value)}</span>,
     },
     { key: 'first_order', header: 'First Order', sortable: true },
     { key: 'last_order', header: 'Last Order', sortable: true },
@@ -306,7 +307,7 @@ export default function AnalyticsTab() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-wow-gold">
-                {revenueData.data.total_revenue.toLocaleString()}g
+                {formatGold(revenueData.data.total_revenue)}
               </div>
               <div className="text-xs text-gray-400">Total Revenue</div>
             </div>
@@ -318,7 +319,7 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-purple-400">
-                {revenueData.data.average_order_value.toLocaleString()}g
+                {formatGold(revenueData.data.average_order_value)}
               </div>
               <div className="text-xs text-gray-400">Avg Order Value</div>
             </div>
@@ -360,7 +361,7 @@ export default function AnalyticsTab() {
                   <div key={cat.category}>
                     <div className="flex justify-between text-sm mb-1">
                       <span className="capitalize">{cat.category.replace('_', ' ')}</span>
-                      <span className="text-wow-gold">{cat.revenue.toLocaleString()}g ({cat.orders} orders)</span>
+                      <span className="text-wow-gold">{formatGold(cat.revenue)} ({cat.orders} orders)</span>
                     </div>
                     <div className="w-full bg-gray-700 rounded-full h-2">
                       <div
@@ -457,7 +458,7 @@ export default function AnalyticsTab() {
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
               <div className="text-2xl font-bold text-wow-gold">
-                {retentionData.data.average_lifetime_value.toLocaleString()}g
+                {formatGold(retentionData.data.average_lifetime_value)}
               </div>
               <div className="text-xs text-gray-400">Avg Lifetime Value</div>
             </div>
@@ -543,7 +544,7 @@ export default function AnalyticsTab() {
           {/* Summary KPIs */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{customerLtvData.data.summary.avg_ltv.toLocaleString()}g</div>
+              <div className="text-2xl font-bold text-wow-gold">{formatGold(customerLtvData.data.summary.avg_ltv)}</div>
               <div className="text-xs text-gray-400">Avg Lifetime Value</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
@@ -645,11 +646,11 @@ export default function AnalyticsTab() {
               <div className="text-xs text-gray-400">Conversion Rate</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-wow-gold">{advertiserData.data.summary.total_commission_gold.toLocaleString()}g</div>
+              <div className="text-2xl font-bold text-wow-gold">{formatGold(advertiserData.data.summary.total_commission_gold)}</div>
               <div className="text-xs text-gray-400">Total Commission</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
-              <div className="text-2xl font-bold text-purple-400">{advertiserData.data.summary.avg_commission_per_order.toLocaleString()}g</div>
+              <div className="text-2xl font-bold text-purple-400">{formatGold(advertiserData.data.summary.avg_commission_per_order)}</div>
               <div className="text-xs text-gray-400">Avg Commission/Order</div>
             </div>
             <div className="bg-midnight-deep rounded-lg p-4 text-center">
@@ -668,7 +669,7 @@ export default function AnalyticsTab() {
                     <div className="text-sm font-bold capitalize">{ts.tier}</div>
                     <div className="text-xs mt-1">{ts.count} advertisers</div>
                     <div className="text-xs">{ts.orders} orders</div>
-                    <div className="text-xs text-wow-gold">{ts.commission.toLocaleString()}g</div>
+                    <div className="text-xs text-wow-gold">{formatGold(ts.commission)}</div>
                     <div className="text-[10px] text-gray-400 mt-1">Rate: {ts.rate_display}</div>
                   </div>
                 ))}

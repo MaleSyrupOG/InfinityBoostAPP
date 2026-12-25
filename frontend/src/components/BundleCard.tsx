@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { Bundle, API_URL } from '../services/api'
 import { Link } from 'react-router'
 
@@ -13,10 +14,6 @@ interface BundleCardProps {
 }
 
 function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
-  const formatGold = (amount: number) => {
-    return amount.toLocaleString()
-  }
-
   const getOriginalPrice = () => {
     // Calculate what the bundle would cost without discount
     if (bundle.discount_type === 'percentage') {
@@ -99,14 +96,14 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
         <div className="flex items-center justify-between mb-2">
           <div>
             <span className="text-gray-500 line-through text-sm mr-2">
-              {formatGold(originalPrice)}g
+              {formatGold(originalPrice)}
             </span>
             <span className="text-wow-gold font-bold text-xl">
-              {formatGold(bundle.price)}g
+              {formatGold(bundle.price)}
             </span>
           </div>
           <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
-            SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
+            SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
           </div>
         </div>
 

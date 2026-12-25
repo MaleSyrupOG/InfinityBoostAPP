@@ -1,5 +1,4 @@
-import { formatGold } from '../../../utils/admin'
-
+import { formatGold } from '../../../utils/format'
 interface BoosterTotal {
   booster_id: string
   booster_name: string
@@ -64,34 +63,34 @@ export default function BoosterEarningsSummary({ boosterTotals, earningsLoading 
               <div className="space-y-1 text-sm">
                 <div className="flex justify-between">
                   <span className="text-gray-400">Total Earnings:</span>
-                  <span className="text-wow-gold">{formatGold(booster.total_earnings)}g</span>
+                  <span className="text-wow-gold">{formatGold(booster.total_earnings)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-400">Paid Out:</span>
-                  <span className="text-green-400">{formatGold(booster.total_paid)}g</span>
+                  <span className="text-green-400">{formatGold(booster.total_paid)}</span>
                 </div>
                 {!!booster.in_progress && (
                   <div className="flex justify-between text-gray-400">
                     <span>In progress (estimate)</span>
-                    <span>{formatGold(booster.in_progress)}g</span>
+                    <span>{formatGold(booster.in_progress)}</span>
                   </div>
                 )}
                 {!!booster.pending_payout && (
                   <div className="flex justify-between text-yellow-400">
                     <span>Active payouts</span>
-                    <span>{formatGold(booster.pending_payout)}g</span>
+                    <span>{formatGold(booster.pending_payout)}</span>
                   </div>
                 )}
                 {!!booster.legacy_unpaid && (
                   <div className="flex justify-between text-amber-400">
                     <span>Legacy orders · manual review</span>
-                    <span>{formatGold(booster.legacy_unpaid)}g</span>
+                    <span>{formatGold(booster.legacy_unpaid)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-bold">
                   <span className="text-gray-400">Ready to pay</span>
                   <span className={booster.total_unpaid > 0 ? 'text-red-400' : 'text-green-400'}>
-                    {formatGold(booster.total_unpaid)}g
+                    {formatGold(booster.total_unpaid)}
                   </span>
                 </div>
               </div>

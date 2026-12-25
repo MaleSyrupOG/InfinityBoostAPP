@@ -1,10 +1,10 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, advertiserPaymentsApi } from '../../../services/api'
 import type { AdvertiserBulkInitiateResult } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
-import { formatDate, formatGold } from '../../../utils/admin'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 
 // ---------------------------------------------------------------------------
@@ -240,14 +240,14 @@ export default function AdvertiserPaysTab() {
         key: 'total_earnings',
         header: 'Total Earned',
         sortable: true,
-        render: (row) => <span className="text-wow-gold">{formatGold(row.total_earnings)}g</span>,
+        render: (row) => <span className="text-wow-gold">{formatGold(row.total_earnings)}</span>,
         csvValue: (row) => String(row.total_earnings),
       },
       {
         key: 'total_paid',
         header: 'Already Paid',
         sortable: true,
-        render: (row) => <span className="text-green-400">{formatGold(row.total_paid)}g</span>,
+        render: (row) => <span className="text-green-400">{formatGold(row.total_paid)}</span>,
         csvValue: (row) => String(row.total_paid),
       },
       {
@@ -256,7 +256,7 @@ export default function AdvertiserPaysTab() {
         sortable: true,
         render: (row) => (
           <span className={`font-bold ${row.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
-            {formatGold(row.unpaid)}g
+            {formatGold(row.unpaid)}
           </span>
         ),
         csvValue: (row) => String(row.unpaid),
@@ -283,7 +283,7 @@ export default function AdvertiserPaysTab() {
         key: 'amount',
         header: 'Amount',
         sortable: true,
-        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}g</span>,
+        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}</span>,
         csvValue: (row) => String(row.amount),
       },
       {
@@ -297,7 +297,7 @@ export default function AdvertiserPaysTab() {
         key: 'created_at',
         header: 'Initiated',
         sortable: true,
-        render: (row) => <span className="text-sm text-gray-400">{formatDate(row.created_at)}</span>,
+        render: (row) => <span className="text-sm text-gray-400">{formatDateTime(row.created_at)}</span>,
         csvValue: (row) => row.created_at,
       },
       {
@@ -306,7 +306,7 @@ export default function AdvertiserPaysTab() {
         sortable: true,
         render: (row) =>
           row.confirmed_at ? (
-            <span className="text-green-400 text-sm">{formatDate(row.confirmed_at)}</span>
+            <span className="text-green-400 text-sm">{formatDateTime(row.confirmed_at)}</span>
           ) : (
             <span className="text-gray-500">-</span>
           ),
@@ -434,11 +434,11 @@ export default function AdvertiserPaysTab() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Total Unpaid</div>
-            <div className="text-xl font-bold text-red-400 mt-1">{formatGold(totalUnpaid)}g</div>
+            <div className="text-xl font-bold text-red-400 mt-1">{formatGold(totalUnpaid)}</div>
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Total Paid</div>
-            <div className="text-xl font-bold text-green-400 mt-1">{formatGold(totalPaid)}g</div>
+            <div className="text-xl font-bold text-green-400 mt-1">{formatGold(totalPaid)}</div>
           </div>
           <div className="bg-wow-accent/40 border border-gray-700/50 rounded-lg px-4 py-3">
             <div className="text-xs text-gray-400 uppercase tracking-wider">Pending Payouts</div>
@@ -528,7 +528,7 @@ export default function AdvertiserPaysTab() {
                       <div className="text-xs text-gray-400">{item.completed_orders} completed order{item.completed_orders !== 1 ? 's' : ''}</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-wow-gold font-bold">{formatGold(item.unpaid)}g</div>
+                      <div className="text-wow-gold font-bold">{formatGold(item.unpaid)}</div>
                     </div>
                     <button
                       onClick={() => {
@@ -621,11 +621,11 @@ export default function AdvertiserPaysTab() {
             <DetailRow label="Advertiser" value={selectedEarning.discord_username} />
             <DetailRow label="Completed Orders" value={String(selectedEarning.completed_orders)} />
             <div className="border-t border-gray-700 pt-4 space-y-3">
-              <DetailRow label="Total Earned" value={`${formatGold(selectedEarning.total_earnings)}g`} gold />
-              <DetailRow label="Already Paid" value={`${formatGold(selectedEarning.total_paid)}g`} green />
+              <DetailRow label="Total Earned" value={`${formatGold(selectedEarning.total_earnings)}`} gold />
+              <DetailRow label="Already Paid" value={`${formatGold(selectedEarning.total_paid)}`} green />
               <DetailRow
                 label="Unpaid"
-                value={`${formatGold(selectedEarning.unpaid)}g`}
+                value={`${formatGold(selectedEarning.unpaid)}`}
                 className={selectedEarning.unpaid > 0 ? 'text-red-400 font-bold' : 'text-green-400 font-bold'}
               />
             </div>
@@ -679,12 +679,12 @@ export default function AdvertiserPaysTab() {
             )}
 
             <DetailRow label="Advertiser" value={selectedPayment.advertiser_name || 'Unknown'} />
-            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
+            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}`} gold />
             <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
-            <DetailRow label="Initiated" value={formatDate(selectedPayment.created_at)} />
+            <DetailRow label="Initiated" value={formatDateTime(selectedPayment.created_at)} />
             <DetailRow
               label="Confirmed"
-              value={selectedPayment.confirmed_at ? formatDate(selectedPayment.confirmed_at) : '-'}
+              value={selectedPayment.confirmed_at ? formatDateTime(selectedPayment.confirmed_at) : '-'}
               green={!!selectedPayment.confirmed_at}
             />
           </div>
@@ -720,7 +720,7 @@ export default function AdvertiserPaysTab() {
               <DetailRow label="Advertiser" value={payAdvertiser.discord_username} />
               <DetailRow
                 label="Unpaid Balance"
-                value={`${formatGold(payAdvertiser.unpaid)}g`}
+                value={`${formatGold(payAdvertiser.unpaid)}`}
                 className="text-red-400 font-bold"
               />
             </div>

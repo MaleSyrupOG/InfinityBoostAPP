@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -8,10 +9,6 @@ import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 
 const HISTORY_PAGE_SIZE = 20
-
-function formatGold(amount: number): string {
-  return amount.toLocaleString() + 'g'
-}
 
 export default function EarningsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -225,7 +222,7 @@ export default function EarningsPage() {
         {confirmPaymentMutation.isSuccess && (
           <div className="mt-3 bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-green-400 text-sm">
             {confirmedAmount
-              ? `Payment of ${confirmedAmount.toLocaleString()}g confirmed! Your earnings have been updated.`
+              ? `Payment of ${formatGold(confirmedAmount)} confirmed! Your earnings have been updated.`
               : 'Payment confirmed successfully!'}
           </div>
         )}
@@ -275,7 +272,7 @@ export default function EarningsPage() {
                   <div className={`font-bold text-lg ${
                     payment.status === 'awaiting_confirmation' ? 'text-yellow-400' : 'text-wow-gold'
                   }`}>
-                    {payment.amount?.toLocaleString()}g
+                    {payment.amount?.toLocaleString('en-US')}g
                   </div>
                   <span className={`px-3 py-1 rounded text-sm font-medium ${
                     payment.status === 'awaiting_confirmation'
@@ -287,7 +284,7 @@ export default function EarningsPage() {
                   </span>
                 </div>
                 <div className="text-sm text-gray-400 mb-2">
-                  From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString()}
+                  From {payment.admin_name} - {new Date(payment.created_at).toLocaleDateString('en-US')}
                 </div>
                 {/* Mini lifecycle indicator */}
                 <div className="flex items-center justify-between">
@@ -400,7 +397,7 @@ export default function EarningsPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <span className={payment.status === 'confirmed' ? 'text-green-400' : 'text-gray-400'}>
-                        {payment.status === 'confirmed' ? '+' : ''}{payment.amount?.toLocaleString()}g
+                        {payment.status === 'confirmed' ? '+' : ''}{payment.amount?.toLocaleString('en-US')}g
                       </span>
                       <span className="text-gray-500 text-sm">from {payment.admin_name}</span>
                       {payment.payment_code && (
@@ -418,12 +415,12 @@ export default function EarningsPage() {
                     </span>
                   </div>
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
-                    <span>{new Date(payment.created_at).toLocaleDateString()}</span>
+                    <span>{new Date(payment.created_at).toLocaleDateString('en-US')}</span>
                     {payment.sent_at && (
-                      <><span className="text-gray-500">›</span><span>{new Date(payment.sent_at).toLocaleDateString()}</span></>
+                      <><span className="text-gray-500">›</span><span>{new Date(payment.sent_at).toLocaleDateString('en-US')}</span></>
                     )}
                     {payment.confirmed_at && (
-                      <><span className="text-gray-500">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString()}</span></>
+                      <><span className="text-gray-500">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString('en-US')}</span></>
                     )}
                   </div>
                 </div>

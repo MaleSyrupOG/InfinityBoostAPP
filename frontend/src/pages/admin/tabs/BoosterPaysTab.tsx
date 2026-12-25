@@ -1,10 +1,10 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { refreshPayouts } from '../../../utils/payouts'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi, boosterPaymentsApi } from '../../../services/api'
 import { DataTable, type Column, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
-import { formatDate, formatGold } from '../../../utils/admin'
 import type { PayoutQueueItem, BulkInitiateResult } from '../../../services/api'
 import { paymentStatusBadge, orderStatusBadge, historyStatusBadge } from './BoosterPaysHelpers'
 import BoosterPaysSummaryBar from './BoosterPaysSummaryBar'
@@ -282,14 +282,14 @@ export default function BoosterPaysTab() {
         key: 'gold_paid',
         header: 'Gold Paid',
         sortable: true,
-        render: (row) => <span className="text-right block">{formatGold(row.gold_paid)}g</span>,
+        render: (row) => <span className="text-right block">{formatGold(row.gold_paid)}</span>,
         csvValue: (row) => String(row.gold_paid),
       },
       {
         key: 'booster_earnings',
         header: 'Booster Cut',
         sortable: true,
-        render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.booster_earnings)}g</span>,
+        render: (row) => <span className="text-wow-gold text-right block">{formatGold(row.booster_earnings)}</span>,
         csvValue: (row) => String(row.booster_earnings),
       },
       {
@@ -298,7 +298,7 @@ export default function BoosterPaysTab() {
         sortable: true,
         render: (row) => (
           <span className={`font-bold text-right block ${row.unpaid > 0 ? 'text-red-400' : 'text-green-400'}`}>
-            {formatGold(row.unpaid)}g
+            {formatGold(row.unpaid)}
           </span>
         ),
         csvValue: (row) => String(row.unpaid),
@@ -320,7 +320,7 @@ export default function BoosterPaysTab() {
         key: 'amount',
         header: 'Amount',
         sortable: true,
-        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}g</span>,
+        render: (row) => <span className="text-wow-gold font-bold">{formatGold(row.amount)}</span>,
         csvValue: (row) => String(row.amount),
       },
       {
@@ -334,14 +334,14 @@ export default function BoosterPaysTab() {
         key: 'created_at',
         header: 'Initiated',
         sortable: true,
-        render: (row) => <span className="text-sm text-gray-400">{formatDate(row.created_at)}</span>,
+        render: (row) => <span className="text-sm text-gray-400">{formatDateTime(row.created_at)}</span>,
         csvValue: (row) => row.created_at,
       },
       {
         key: 'sent_at',
         header: 'Marked sent',
         sortable: true,
-        render: row => <span className="text-sm text-gray-400">{row.sent_at ? formatDate(row.sent_at) : '-'}</span>,
+        render: row => <span className="text-sm text-gray-400">{row.sent_at ? formatDateTime(row.sent_at) : '-'}</span>,
         csvValue: row => row.sent_at ?? '',
       },
       {
@@ -350,7 +350,7 @@ export default function BoosterPaysTab() {
         sortable: true,
         render: (row) =>
           row.confirmed_at ? (
-            <span className="text-green-400 text-sm">{formatDate(row.confirmed_at)}</span>
+            <span className="text-green-400 text-sm">{formatDateTime(row.confirmed_at)}</span>
           ) : (
             <span className="text-gray-500">-</span>
           ),
@@ -412,7 +412,7 @@ export default function BoosterPaysTab() {
                     <div className="text-xs text-gray-400">{payment.order_numbers.join(', ') || 'Manual payout'}</div>
                   </div>
                   {historyStatusBadge(payment.status)}
-                  <span className="text-wow-gold font-bold">{formatGold(payment.amount)}g</span>
+                  <span className="text-wow-gold font-bold">{formatGold(payment.amount)}</span>
                   <button
                     className="text-xs bg-wow-accent hover:bg-gray-600 px-3 py-1.5 rounded font-medium"
                     onClick={() => openPayment(payment)}

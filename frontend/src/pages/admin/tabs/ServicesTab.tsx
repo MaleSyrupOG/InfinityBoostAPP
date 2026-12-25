@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
@@ -299,10 +300,10 @@ export default function ServicesTab() {
                     )}
                     <p className="text-wow-gold text-sm mt-1">
                       {[
-                        service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
-                        service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
-                        service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
-                        service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                        service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
+                        service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
+                        service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
+                        service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
                       ].filter(Boolean).join(' | ')}
                     </p>
                   </div>
@@ -396,10 +397,10 @@ export default function ServicesTab() {
                       })()}
                       <p className="text-wow-gold text-sm mt-1">
                         {[
-                          bundle.price_eu > 0 && `EU: ${bundle.price_eu.toLocaleString()}g`,
-                          bundle.price_us > 0 && `US: ${bundle.price_us.toLocaleString()}g`,
-                          bundle.price_kr > 0 && `KR: ${bundle.price_kr.toLocaleString()}g`,
-                          bundle.price_tw > 0 && `TW: ${bundle.price_tw.toLocaleString()}g`,
+                          bundle.price_eu > 0 && `EU: ${formatGold(bundle.price_eu)}`,
+                          bundle.price_us > 0 && `US: ${formatGold(bundle.price_us)}`,
+                          bundle.price_kr > 0 && `KR: ${formatGold(bundle.price_kr)}`,
+                          bundle.price_tw > 0 && `TW: ${formatGold(bundle.price_tw)}`,
                         ].filter(Boolean).join(' | ')}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
@@ -487,7 +488,7 @@ export default function ServicesTab() {
                           <p className="text-sm text-gray-400 line-clamp-2">{sale.description}</p>
                         )}
                         <p className="text-wow-gold text-sm mt-1">
-                          {sale.discount_type === 'percentage' ? `${sale.discount_value}% off` : `${sale.discount_value.toLocaleString()}g off`}
+                          {sale.discount_type === 'percentage' ? `${sale.discount_value}% off` : `${formatGold(sale.discount_value)} off`}
                         </p>
                         <p className="text-xs text-gray-500 mt-0.5">
                           Applies to: {sale.applies_to === 'all' ? 'All services' : sale.applies_to === 'category' ? sale.category : `${sale.service_ids?.length || 0} services`}

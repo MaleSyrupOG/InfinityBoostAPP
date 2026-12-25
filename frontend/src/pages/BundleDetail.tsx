@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useParams, Link, useNavigate } from 'react-router'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -64,10 +65,6 @@ function BundleDetail() {
       toast.error(`Failed to create order: ${message}`)
     },
   })
-
-  const formatGold = (amount: number) => {
-    return amount.toLocaleString()
-  }
 
   const getOriginalPrice = () => {
     if (!bundle) return 0
@@ -204,7 +201,7 @@ function BundleDetail() {
                 BUNDLE DEAL
               </div>
               <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
-                SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}g`}
+                SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
               </div>
               {bundle.times_purchased >= 5 && (
                 <div className="absolute bottom-4 left-4 bg-wow-gold text-black text-xs font-bold px-3 py-1.5 rounded-full shadow-lg">
@@ -239,7 +236,7 @@ function BundleDetail() {
                     <span className="font-semibold">Limited Time Offer</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Available until {new Date(bundle.ends_at).toLocaleDateString()}
+                    Available until {new Date(bundle.ends_at).toLocaleDateString('en-US')}
                   </p>
                 </div>
               )}
@@ -277,21 +274,21 @@ function BundleDetail() {
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <div className="text-gray-500 text-sm">Regular Price</div>
-                  <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}g</div>
+                  <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}</div>
                 </div>
                 <div className="text-right">
                   <div className="text-gray-500 text-sm">Bundle Price</div>
-                  <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}g</div>
+                  <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}</div>
                 </div>
               </div>
               <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
                 <span className="text-green-400 font-bold text-lg">
-                  You save {formatGold(savings)}g ({bundle.discount_value}% off)!
+                  You save {formatGold(savings)} ({bundle.discount_value}% off)!
                 </span>
               </div>
               {loyaltyDiscount > 0 && (
                 <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                  Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))}g)
+                  Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
                 </div>
               )}
 
@@ -395,7 +392,7 @@ function BundleDetail() {
                       disabled={createOrderMutation.isPending || !characterName || !characterRealm}
                       className="w-full btn-primary py-3 font-bold disabled:opacity-50"
                     >
-                      {createOrderMutation.isPending ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}g`}
+                      {createOrderMutation.isPending ? 'Creating Order...' : `Order for ${formatGold(bundle.price)}`}
                     </button>
                     <button
                       onClick={() => setShowOrderForm(false)}
