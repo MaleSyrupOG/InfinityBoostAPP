@@ -168,7 +168,7 @@ export default function OperationsTab() {
       header: 'Expected By',
       sortable: true,
       render: (breach) => (
-        <span className="text-gray-400">{new Date(breach.expected_by).toLocaleString()}</span>
+        <span className="text-gray-400">{new Date(breach.expected_by).toLocaleString('en-US')}</span>
       ),
     },
     {
@@ -251,13 +251,13 @@ export default function OperationsTab() {
       key: 'start_time',
       header: 'Start',
       sortable: true,
-      render: (shift) => <span>{new Date(shift.start_time).toLocaleString()}</span>,
+      render: (shift) => <span>{new Date(shift.start_time).toLocaleString('en-US')}</span>,
     },
     {
       key: 'end_time',
       header: 'End',
       sortable: true,
-      render: (shift) => <span>{new Date(shift.end_time).toLocaleString()}</span>,
+      render: (shift) => <span>{new Date(shift.end_time).toLocaleString('en-US')}</span>,
     },
     {
       key: 'specialties',
@@ -678,7 +678,7 @@ export default function OperationsTab() {
               </div>
               <div>
                 <span className="text-gray-400">Created:</span>
-                <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString()}</span>
+                <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString('en-US')}</span>
               </div>
             </div>
 
@@ -752,7 +752,7 @@ export default function OperationsTab() {
                 <h4 className="font-bold mb-2 text-green-400">Resolved</h4>
                 <p className="text-sm"><span className="text-gray-400">Type:</span> {selectedDispute.resolution_type.replace('_', ' ')}</p>
                 {selectedDispute.resolved_at && (
-                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {new Date(selectedDispute.resolved_at).toLocaleString()}</p>
+                  <p className="text-sm"><span className="text-gray-400">Resolved:</span> {new Date(selectedDispute.resolved_at).toLocaleString('en-US')}</p>
                 )}
               </div>
             )}

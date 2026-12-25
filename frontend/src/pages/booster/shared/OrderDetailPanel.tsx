@@ -1,9 +1,10 @@
+import { formatQuotedGold } from '../../../utils/format'
 import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
 import TeamPanel from './TeamPanel'
 import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
-import { BOOST_STEPS, formatGold, getStatusColor } from './boosterHelpers'
+import { BOOST_STEPS, getStatusColor } from './boosterHelpers'
 import { formatUtcTime } from '../../../utils/orderTime'
 import RollCountdown, { deadline } from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
@@ -99,7 +100,7 @@ export default function OrderDetailPanel({
           </div>
           <div>
             <span className="text-gray-500">Total Gold:</span>
-            <div className="font-medium text-wow-gold">{formatGold(selectedOrder.total_gold)}</div>
+            <div className="font-medium text-wow-gold">{formatQuotedGold(selectedOrder.total_gold)}</div>
           </div>
           <div>
             <span className="text-gray-500">Your Cut:</span>
@@ -109,10 +110,10 @@ export default function OrderDetailPanel({
                   (ob: OrderBooster) => ob.booster_id === userId
                 )
                 if (myBoosterRecord?.payout_amount != null) {
-                  return formatGold(myBoosterRecord.payout_amount)
+                  return formatQuotedGold(myBoosterRecord.payout_amount)
                 }
                 return selectedOrder.total_gold > 0
-                  ? formatGold(selectedOrder.my_payout ?? calculatePayout(selectedOrder.total_gold, earningsRate, selectedOrder.required_boosters || 1))
+                  ? formatQuotedGold(selectedOrder.my_payout ?? calculatePayout(selectedOrder.total_gold, earningsRate, selectedOrder.required_boosters || 1))
                   : 'TBD'
               })()}
             </div>
@@ -167,8 +168,8 @@ export default function OrderDetailPanel({
                   const required = selectedOrder.required_boosters || 1
                   const payout = calculatePayout(selectedOrder.total_gold, earningsRate, required)
                   return required > 1
-                    ? `${formatGold(payout)} (${required} boosters split)`
-                    : formatGold(payout)
+                    ? `${formatQuotedGold(payout)} (${required} boosters split)`
+                    : formatQuotedGold(payout)
                 })()}
               </div>
             </div>

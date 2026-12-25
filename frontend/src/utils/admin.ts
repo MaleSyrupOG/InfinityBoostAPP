@@ -1,3 +1,4 @@
+import { formatGold } from './format'
 /**
  * Shared admin formatting and status configuration utilities.
  *
@@ -8,24 +9,11 @@
  * - assemblyStatusConfig: OrdersTab (lines 16-21)
  */
 
-export function formatDate(dateString: string): string {
-  return new Date(dateString).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-export function formatGold(amount: number): string {
-  return amount.toLocaleString()
-}
-
 export function cancellationMessage(order: { order_number: string; gold_paid: number } | null): string {
   if (!order) return ''
   const prompt = `Cancel order ${order.order_number}? This action cannot be undone.`
   return order.gold_paid > 0
-    ? `${prompt} Gold paid: ${formatGold(order.gold_paid)}g. Cancelling does not refund in-game gold.`
+    ? `${prompt} Gold paid: ${formatGold(order.gold_paid)}. Cancelling does not refund in-game gold.`
     : prompt
 }
 

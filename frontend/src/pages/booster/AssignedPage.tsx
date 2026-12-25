@@ -1,10 +1,10 @@
+import { formatDateTime, formatQuotedGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
-import { formatGold, formatDate } from './shared/boosterHelpers'
 import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
@@ -146,7 +146,7 @@ export default function AssignedPage() {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-sm font-medium text-green-400">
-                        {formatGold(order.payout_amount)}
+                        {formatQuotedGold(order.payout_amount)}
                       </div>
                     </div>
                   </div>
@@ -294,7 +294,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
       <div className="mb-6 p-4 bg-green-500/10 border border-green-500/30 rounded-lg text-center">
         <div className="text-sm text-gray-400 mb-1">Your Payout</div>
         <div className="text-3xl font-bold text-green-400">
-          {formatGold(order.payout_amount)}
+          {formatQuotedGold(order.payout_amount)}
         </div>
       </div>
 
@@ -324,7 +324,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         </div>
         <div>
           <span className="text-gray-500">Total Gold:</span>
-          <div className="font-medium text-wow-gold">{formatGold(order.total_gold)}</div>
+          <div className="font-medium text-wow-gold">{formatQuotedGold(order.total_gold)}</div>
         </div>
         {order.estimated_minutes != null && (
           <div>
@@ -338,7 +338,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         )}
         <div className="col-span-2">
           <span className="text-gray-500">Created:</span>
-          <div className="font-medium">{formatDate(order.created_at)}</div>
+          <div className="font-medium">{formatDateTime(order.created_at)}</div>
         </div>
         {order.notes && (
           <div className="col-span-2">

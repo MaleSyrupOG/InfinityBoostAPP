@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { marketingApi, FlashSale } from '../services/api'
@@ -31,7 +32,7 @@ function FlashSaleBanner() {
             <div className="flex items-center gap-2">
               <span className="text-2xl font-bold text-white">FLASH SALE</span>
               <span className="bg-white text-red-600 px-2 py-0.5 rounded-full text-sm font-bold animate-pulse">
-                {sale.discount_type === 'percentage' ? `${sale.discount_value}% OFF` : `${sale.discount_value.toLocaleString()}g OFF`}
+                {sale.discount_type === 'percentage' ? `${sale.discount_value}% OFF` : `${formatGold(sale.discount_value)} OFF`}
               </span>
             </div>
             <p className="text-white/90 text-sm mt-1">

@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Package, Calendar, Clock, Coins, Minus, ArrowUp, ArrowDown } from 'lucide-react'
@@ -44,10 +45,6 @@ interface StatCardProps {
   color: string
   trend?: React.ReactNode
   helpText?: string
-}
-
-function formatGold(amount: number): string {
-  return amount.toLocaleString()
 }
 
 function StatCard({ label, value, icon: Icon, color, trend, helpText }: StatCardProps) {
@@ -199,7 +196,7 @@ function AdminStatsBar() {
         <motion.div variants={itemVariants}>
           <StatCard
             label="Platform Earnings"
-            value={Number.isFinite(stats.total_gold_earned) ? `${formatGold(stats.total_gold_earned)}g` : '—'}
+            value={Number.isFinite(stats.total_gold_earned) ? `${formatGold(stats.total_gold_earned)}` : '—'}
             icon={Coins}
             color="text-green-400"
             helpText="Platform's net earnings (all-time) after booster and advertiser payouts."

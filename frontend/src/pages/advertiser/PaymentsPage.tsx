@@ -1,3 +1,4 @@
+import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -5,7 +6,6 @@ import { advertiserPaymentsApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
-import { formatGold, formatDate } from './shared/advertiserHelpers'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -101,7 +101,7 @@ function PaymentsPage() {
                         {payment.status.toUpperCase().replace('_', ' ')}
                       </span>
                       <div className="text-xs text-gray-500 mt-1">
-                        Expires: {formatDate(payment.expires_at)}
+                        Expires: {formatDateTime(payment.expires_at)}
                       </div>
                     </div>
                   </div>
@@ -126,7 +126,7 @@ function PaymentsPage() {
                         CONFIRMED
                       </span>
                       <div className="text-xs text-gray-500 mt-1">
-                        {payment.confirmed_at ? formatDate(payment.confirmed_at) : ''}
+                        {payment.confirmed_at ? formatDateTime(payment.confirmed_at) : ''}
                       </div>
                     </div>
                   </div>

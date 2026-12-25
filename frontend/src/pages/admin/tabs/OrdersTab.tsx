@@ -1,3 +1,4 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -8,7 +9,7 @@ import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { cancellationMessage, formatDate, formatGold, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { cancellationMessage, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canReassignBooster, isCurrentBooster } from '../../../utils/orderBoosters'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
@@ -22,7 +23,7 @@ const isCustomOrder = (order: Order) => order.total_gold === 0
 
 function formatOrderPrice(order: Order): string {
   if (isCustomOrder(order)) return 'Price TBD'
-  return `${formatGold(order.total_gold)}g`
+  return `${formatGold(order.total_gold)}`
 }
 
 function isMultiBoosterOrder(order: Order): boolean {
@@ -376,7 +377,7 @@ export default function OrdersTab() {
         key: 'created_at',
         header: 'Date',
         sortable: true,
-        render: (row) => <span className="text-sm text-gray-400">{formatDate(row.created_at)}</span>,
+        render: (row) => <span className="text-sm text-gray-400">{formatDateTime(row.created_at)}</span>,
         csvValue: (row) => row.created_at,
       },
     ],
@@ -610,8 +611,8 @@ export default function OrdersTab() {
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Financials</h3>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={formatOrderPrice(panelOrder)} gold={!isCustomOrder(panelOrder)} className={isCustomOrder(panelOrder) ? 'text-purple-400' : undefined} />
-                <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}g`} green />
-                {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}g`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}`} green />
+                {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin />
                 <DetailRow label="Booster" value={
                   panelOrder.booster_id
@@ -649,7 +650,7 @@ export default function OrdersTab() {
                         <div className="flex items-center gap-3">
                           {ob.payout_amount != null && (
                             <span className="text-sm text-wow-gold font-medium">
-                              {formatGold(ob.payout_amount)}g
+                              {formatGold(ob.payout_amount)}
                             </span>
                           )}
                           <span className={`px-2 py-0.5 rounded text-xs font-medium ${

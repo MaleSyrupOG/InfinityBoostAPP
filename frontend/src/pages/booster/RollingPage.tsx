@@ -1,10 +1,11 @@
+import { formatQuotedGold } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
-import { formatGold, getStatusColor } from './shared/boosterHelpers'
+import { getStatusColor } from './shared/boosterHelpers'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
@@ -139,7 +140,7 @@ export default function RollingPage() {
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-medium text-green-400">
-                      {formatGold(calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
+                      {formatQuotedGold(calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                     </div>
                     <span className={`text-xs px-2 py-0.5 rounded ${getStatusColor(order.status)}`}>
                       {'\uD83C\uDFB2'} ROLLING

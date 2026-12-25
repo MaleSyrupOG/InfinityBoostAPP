@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Service, ordersApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
@@ -384,8 +385,6 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   const handleUpdateCharacterNo = () => {
     setShowUpdatePrompt(false)
   }
-
-  const formatGold = (amount: number) => amount.toLocaleString()
 
   const basePrice = getRegionPrice(service, region)
   const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0

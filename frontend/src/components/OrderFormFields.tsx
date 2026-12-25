@@ -276,7 +276,7 @@ export default function OrderFormFields({
                       <label htmlFor={optionId} className="block text-sm font-medium mb-1">
                         {option.name} {option.is_required && <span className="text-red-400">*</span>}
                         {option.price_per_unit !== null && (
-                          <span className="text-xs text-wow-gold ml-1">({formatGold(option.price_per_unit)}g per unit)</span>
+                          <span className="text-xs text-wow-gold ml-1">({formatGold(option.price_per_unit)} per unit)</span>
                         )}
                       </label>
                       <input
@@ -318,7 +318,7 @@ export default function OrderFormFields({
                         <span className="text-sm font-medium">
                           {option.name}
                           {option.boolean_price !== null && (
-                            <span className="text-wow-gold ml-1">(+{formatGold(option.boolean_price)}g)</span>
+                            <span className="text-wow-gold ml-1">(+{formatGold(option.boolean_price)})</span>
                           )}
                         </span>
                       </label>
@@ -386,7 +386,7 @@ export default function OrderFormFields({
             disabled={isSubmitting}
             className="btn-primary flex-1 min-h-[44px]"
           >
-            {isSubmitting ? 'Creating...' : `Order for ${formatGold(finalPrice)}g`}
+            {isSubmitting ? 'Creating...' : `Order for ${formatGold(finalPrice)}`}
           </button>
         </div>
       </form>

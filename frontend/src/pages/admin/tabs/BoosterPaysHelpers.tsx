@@ -1,5 +1,4 @@
-import { formatDate } from '../../../utils/admin'
-
+import { formatDateTime } from '../../../utils/format'
 // ---------------------------------------------------------------------------
 // Badge helpers (unified: green=paid/confirmed, yellow=pending/awaiting, red=unpaid/overdue)
 // ---------------------------------------------------------------------------
@@ -94,7 +93,7 @@ export function LifecycleStep({
         <div className={`text-sm font-medium ${reached ? 'text-white' : 'text-gray-500'}`}>{label}</div>
         {reached && timestamp && (
           <div className="text-xs text-gray-400">
-            {formatDate(timestamp)}{actor ? ` by ${actor}` : ''}
+            {formatDateTime(timestamp)}{actor ? ` by ${actor}` : ''}
           </div>
         )}
         {!reached && <div className="text-xs text-gray-500">{terminal ? 'Not recorded' : 'Pending'}</div>}

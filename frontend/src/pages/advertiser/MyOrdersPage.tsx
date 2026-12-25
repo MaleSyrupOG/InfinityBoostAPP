@@ -1,10 +1,11 @@
+import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
-import { formatGold, formatDate, getStatusColor } from './shared/advertiserHelpers'
+import { getStatusColor } from './shared/advertiserHelpers'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -71,7 +72,7 @@ function MyOrdersPage() {
                 <tr key={order.id} className="border-b border-gray-700/50">
                   <td className="py-3 pr-4">
                     <div className="font-mono text-wow-gold">{order.order_number}</div>
-                    <div className="text-xs text-gray-500">{formatDate(order.created_at)}</div>
+                    <div className="text-xs text-gray-500">{formatDateTime(order.created_at)}</div>
                   </td>
                   <td className="py-3 pr-4">
                     <div className="text-sm">{order.service_name || '[Custom]'}</div>

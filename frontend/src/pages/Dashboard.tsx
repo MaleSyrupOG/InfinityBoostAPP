@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
@@ -76,17 +77,13 @@ function Dashboard() {
   const totalPages = Math.ceil(totalOrders / pageSize) || 1
   const stats = statsData?.data
 
-  const formatGold = (amount: number) => {
-    return amount.toLocaleString()
-  }
-
   const isCustomOrder = (order: Order) => order.total_gold === 0
 
   const formatOrderPrice = (order: Order) => {
     if (isCustomOrder(order)) {
       return 'Price TBD'
     }
-    return `${formatGold(order.total_gold)}g`
+    return `${formatGold(order.total_gold)}`
   }
 
   const formatDate = (dateString: string) => {
@@ -164,7 +161,7 @@ function Dashboard() {
           </div>
           <div className="card p-4 sm:p-6">
             <div className="text-lg sm:text-3xl font-black drop-shadow-md text-wow-gold">
-              {stats ? `${formatGold(stats.total_gold_spent)}g` : '—'}
+              {stats ? `${formatGold(stats.total_gold_spent)}` : '—'}
             </div>
             <div className="text-gray-400 text-xs sm:text-sm font-medium uppercase tracking-wider">Total Gold Spent</div>
           </div>
@@ -267,12 +264,12 @@ function Dashboard() {
                           </div>
                           {!isCustomOrder(order) && order.gold_paid < order.total_gold && (
                             <div className="text-xs text-yellow-400">
-                              Paid: {formatGold(order.gold_paid)}g
+                              Paid: {formatGold(order.gold_paid)}
                             </div>
                           )}
                           {order.loyalty_discount_gold && order.loyalty_discount_gold > 0 && (
                             <div className="text-xs text-green-400">
-                              -{formatGold(order.loyalty_discount_gold)}g loyalty
+                              -{formatGold(order.loyalty_discount_gold)} loyalty
                             </div>
                           )}
                         </td>

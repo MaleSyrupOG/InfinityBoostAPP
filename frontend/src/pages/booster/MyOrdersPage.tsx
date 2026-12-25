@@ -1,10 +1,11 @@
+import { formatQuotedGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { toast } from 'sonner'
-import { formatGold, BOOST_STEPS } from './shared/boosterHelpers'
+import { BOOST_STEPS } from './shared/boosterHelpers'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
@@ -165,7 +166,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          {formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
+                          {formatQuotedGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
                           {order.required_boosters > 1 ? (order.assembly_status === 'ready' ? 'group ready' : 'assembling') : 'ready to start'}
@@ -203,7 +204,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          {formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
+                          {formatQuotedGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <div className="text-xs text-gray-500">your cut</div>
                       </div>
@@ -239,7 +240,7 @@ export default function MyOrdersPage() {
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-medium text-green-400">
-                          +{formatGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
+                          +{formatQuotedGold(order.my_payout ?? calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
                         </div>
                         <span className="text-xs px-2 py-0.5 rounded bg-green-500/20 text-green-400">
                           completed

@@ -185,7 +185,7 @@ function BecomeAdvertiser() {
                 <p className={`text-xl font-bold capitalize ${statusColors[status]}`}>{status}</p>
                 {statusCheck.data.applied_at && (
                   <p className="text-gray-500 text-sm mt-2">
-                    Applied on {new Date(statusCheck.data.applied_at).toLocaleDateString()}
+                    Applied on {new Date(statusCheck.data.applied_at).toLocaleDateString('en-US')}
                   </p>
                 )}
               </div>

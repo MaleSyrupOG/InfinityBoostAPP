@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -25,7 +26,7 @@ export default function OrderFavorites() {
       setReorderingId(null)
       queryClient.invalidateQueries({ queryKey: ['favorites'] })
       // Show success message or redirect
-      toast.success(`Order ${response.data.order_number} created! Total: ${response.data.total_gold.toLocaleString()}g`)
+      toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
     },
     onError: () => {
       setReorderingId(null)

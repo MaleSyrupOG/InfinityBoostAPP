@@ -1,16 +1,3 @@
-export function formatGold(amount: number): string {
-  return amount.toLocaleString() + 'g'
-}
-
-export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
 export function getStatusColor(status: string): string {
   switch (status) {
     case 'pending': return 'bg-yellow-500/20 text-yellow-400'

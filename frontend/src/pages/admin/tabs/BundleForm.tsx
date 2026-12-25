@@ -1,3 +1,4 @@
+import { formatGold } from '../../../utils/format'
 import { Service, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 
@@ -244,10 +245,10 @@ export default function BundleForm({
                     <span>{service.name}</span>
                     <span className="text-wow-gold text-sm">
                       {[
-                        service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
-                        service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
-                        service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
-                        service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                        service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
+                        service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
+                        service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
+                        service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
                       ].filter(Boolean).join(' | ')}
                     </span>
                   </label>
@@ -270,10 +271,10 @@ export default function BundleForm({
                       <span>{service.name}</span>
                       <span className="text-wow-gold text-sm">
                         {[
-                          service.price_eu > 0 && `EU: ${service.price_eu.toLocaleString()}g`,
-                          service.price_us > 0 && `US: ${service.price_us.toLocaleString()}g`,
-                          service.price_kr > 0 && `KR: ${service.price_kr.toLocaleString()}g`,
-                          service.price_tw > 0 && `TW: ${service.price_tw.toLocaleString()}g`,
+                          service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
+                          service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
+                          service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
+                          service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
                         ].filter(Boolean).join(' | ')}
                       </span>
                     </label>

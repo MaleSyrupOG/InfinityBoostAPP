@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useParams, Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
@@ -37,13 +38,6 @@ function formatDuration(minutes: number | null): string | null {
   const remainingMins = minutes % 60
   if (remainingMins === 0) return `~${hours}h`
   return `~${hours}h ${remainingMins}m`
-}
-
-function formatGold(amount: number): string {
-  if (amount >= 1000000) {
-    return `${(amount / 1000000).toFixed(1)}M`
-  }
-  return amount.toLocaleString()
 }
 
 function ServiceDetail() {
@@ -339,13 +333,13 @@ function ServiceDetail() {
                 {flashSale ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
-                      <span className="text-red-500 font-bold text-4xl">{formatGold(discountedPrice)}g</span>
+                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
+                      <span className="text-red-500 font-bold text-4xl">{formatGold(discountedPrice)}</span>
                     </div>
                     <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
                       {flashSale.discount_type === 'percentage'
                         ? `${flashSale.discount_value}% OFF`
-                        : `${flashSale.discount_value.toLocaleString()}g OFF`}
+                        : `${formatGold(flashSale.discount_value)} OFF`}
                     </span>
                     <div className="flex flex-col items-center mt-2">
                       <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
@@ -355,15 +349,15 @@ function ServiceDetail() {
                 ) : loyaltyDiscount > 0 ? (
                   <div className="space-y-2">
                     <div className="flex items-center justify-center gap-3">
-                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}g</span>
-                      <span className="text-green-400 font-bold text-4xl">{formatGold(originalPrice - Math.floor(originalPrice * loyaltyDiscount / 100))}g</span>
+                      <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
+                      <span className="text-green-400 font-bold text-4xl">{formatGold(originalPrice - Math.floor(originalPrice * loyaltyDiscount / 100))}</span>
                     </div>
                     <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                      Your {loyaltyTierDisplay} tier saves you {formatGold(Math.floor(originalPrice * loyaltyDiscount / 100))}g on this service
+                      Your {loyaltyTierDisplay} tier saves you {formatGold(Math.floor(originalPrice * loyaltyDiscount / 100))} on this service
                     </div>
                   </div>
                 ) : (
-                  <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}g</div>
+                  <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}</div>
                 )}
               </div>
             </section>
@@ -413,13 +407,13 @@ function ServiceDetail() {
                           <p className="text-xs text-gray-400 mt-1">
                             Range: {option.min_value} - {option.max_value}
                             {option.price_per_unit !== null && (
-                              <span className="text-wow-gold ml-1">({formatGold(option.price_per_unit)}g per unit)</span>
+                              <span className="text-wow-gold ml-1">({formatGold(option.price_per_unit)} per unit)</span>
                             )}
                           </p>
                         )}
                         {option.option_type === 'boolean' && option.boolean_price !== null && (
                           <p className="text-xs text-gray-400 mt-1">
-                            Additional: <span className="text-wow-gold">{formatGold(option.boolean_price)}g</span>
+                            Additional: <span className="text-wow-gold">{formatGold(option.boolean_price)}</span>
                           </p>
                         )}
                       </li>

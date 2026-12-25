@@ -123,7 +123,7 @@ export default function OrderConfirmation({
           </div>
           <div className="flex justify-between font-bold mt-2 pt-2 border-t border-gray-700">
             <dt className="text-gray-400">Total Gold:</dt>
-            <dd className="text-wow-gold">{formatGold(orderDetails.total_gold)}g</dd>
+            <dd className="text-wow-gold">{formatGold(orderDetails.total_gold)}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-400">Status:</dt>
@@ -138,7 +138,7 @@ export default function OrderConfirmation({
         <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
           <li>Open World of Warcraft and log into your character</li>
           <li>Check your Discord payment ticket for the designated trade character</li>
-          <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}g</span> to our designated character</li>
+          <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}</span> to our designated character</li>
           <li>Whisper your verification code <span className="font-mono text-wow-gold">{verificationCode}</span> during the trade</li>
           <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
           <li>An admin will verify and confirm your payment</li>
@@ -146,7 +146,7 @@ export default function OrderConfirmation({
         {(discountAmount > 0 || orderDetails.loyalty_discount_display) && (
           <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm space-y-1">
             {discountAmount > 0 && (
-              <div>Affiliate balance discount applied: -{formatGold(discountAmount)}g</div>
+              <div>Affiliate balance discount applied: -{formatGold(discountAmount)}</div>
             )}
             {orderDetails.loyalty_discount_display && (
               <div>Loyalty discount: {orderDetails.loyalty_discount_display}</div>
@@ -156,7 +156,7 @@ export default function OrderConfirmation({
         <div className="mt-3 pt-3 border-t border-gray-700">
           <div className="flex justify-between text-sm">
             <span className="text-gray-400">Amount Due:</span>
-            <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}g</span>
+            <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>
           </div>
         </div>
       </div>

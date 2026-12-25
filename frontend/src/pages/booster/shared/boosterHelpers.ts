@@ -1,19 +1,5 @@
 export { BOOST_STEPS } from '../../../utils/boostSteps'
 
-export function formatGold(amount: number): string {
-  if (amount === 0) return 'TBD'
-  return amount.toLocaleString() + 'g'
-}
-
-export function formatDate(dateString: string): string {
-  return new Date(dateString).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 export const ROLE_DISPLAY: Record<string, string> = {
   tank: 'Tank',
   healer: 'Healer',

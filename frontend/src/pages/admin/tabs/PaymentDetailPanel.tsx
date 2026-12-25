@@ -1,7 +1,7 @@
+import { formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { Copy, Check, Eye } from 'lucide-react'
 import { SlidePanel } from '../../../components/admin/shared'
-import { formatGold } from '../../../utils/admin'
 import { DetailRow, historyStatusBadge, LifecycleStep } from './BoosterPaysHelpers'
 
 import type { AdminPayout as PaymentRow } from '../../../services/api/payments'
@@ -107,7 +107,7 @@ export default function PaymentDetailPanel({
           <div className="space-y-3">
             <DetailRow label="Booster" value={selectedPayment.booster_name} />
             <DetailRow label="Orders" value={selectedPayment.order_numbers?.join(', ') || 'Manual payout'} />
-            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}g`} gold />
+            <DetailRow label="Amount" value={`${formatGold(selectedPayment.amount)}`} gold />
             <DetailRow label="Status">{historyStatusBadge(selectedPayment.status)}</DetailRow>
           </div>
 

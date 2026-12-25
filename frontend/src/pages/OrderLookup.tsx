@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -140,10 +141,6 @@ function OrderLookup() {
     }
   }
 
-  const formatGold = (amount: number) => {
-    return amount.toLocaleString()
-  }
-
   // Check if order is a custom order (price TBD)
   const isCustomOrder = (order: Order) => {
     return order.total_gold === 0
@@ -153,7 +150,7 @@ function OrderLookup() {
     if (isCustomOrder(order)) {
       return 'Price TBD'
     }
-    return `${formatGold(order.total_gold)}g`
+    return `${formatGold(order.total_gold)}`
   }
 
   const formatDate = (dateString: string) => {
@@ -305,7 +302,7 @@ function OrderLookup() {
                   <div className="flex justify-between">
                     <dt className="text-gray-400">{order.refund ? 'Net Gold Paid' : 'Gold Paid'}</dt>
                     <dd className={order.gold_paid >= order.total_gold ? 'text-green-400' : 'text-yellow-400'}>
-                      {formatGold(order.gold_paid)}g
+                      {formatGold(order.gold_paid)}
                     </dd>
                   </div>
                   <div className="flex justify-between">
@@ -417,14 +414,14 @@ function OrderLookup() {
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
                     <li>Open World of Warcraft and log into your character</li>
                     <li>Check your Discord payment ticket for the designated trade character</li>
-                    <li>Trade <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}g</span> to our designated character</li>
+                    <li>Trade <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span> to our designated character</li>
                     <li>Whisper your verification code <span className="font-mono text-wow-gold">{order.verification_code}</span> during the trade</li>
                     <li>Return here and click the button below to notify us</li>
                   </ol>
                   <div className="mt-4 pt-3 border-t border-yellow-500/30">
                     <div className="flex justify-between text-sm mb-3">
                       <span className="text-gray-400">Amount Due:</span>
-                      <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}g</span>
+                      <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>
                     </div>
                     {paymentError && (
                       <div className="bg-red-500/20 border border-red-500/50 rounded p-2 mb-3 text-red-400 text-sm" role="alert">

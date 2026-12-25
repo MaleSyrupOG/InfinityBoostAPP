@@ -1,10 +1,9 @@
+import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
-import { formatDate, formatGold } from '../../../utils/admin'
-
 interface Transaction {
   id: string
   order_id: string
@@ -44,7 +43,7 @@ const columns: Column<Transaction>[] = [
     header: 'Date',
     sortable: true,
     render: (row) => (
-      <span className="text-gray-400 whitespace-nowrap">{formatDate(row.created_at)}</span>
+      <span className="text-gray-400 whitespace-nowrap">{formatDateTime(row.created_at)}</span>
     ),
     csvValue: (row) => row.created_at,
   },
@@ -71,7 +70,7 @@ const columns: Column<Transaction>[] = [
     header: 'Amount',
     sortable: true,
     render: (row) => (
-      <span className="text-wow-gold font-bold">{formatGold(row.gold_amount)}g</span>
+      <span className="text-wow-gold font-bold">{formatGold(row.gold_amount)}</span>
     ),
   },
   {
@@ -146,7 +145,7 @@ export default function TransactionsTab() {
           {statsCards.map((card) => (
             <div key={card.label} className="card p-4 sm:p-6">
               <div className={`text-lg sm:text-2xl font-bold ${card.color}`}>
-                {card.value.toLocaleString()}g
+                {formatGold(card.value)}
               </div>
               <div className="text-gray-400 text-xs sm:text-sm">{card.label}</div>
             </div>
@@ -162,7 +161,7 @@ export default function TransactionsTab() {
             {transactionStatsData!.data.top_receiving_characters.map((char: TopCharacter, i: number) => (
               <div key={i} className="bg-wow-accent rounded p-3">
                 <div className="font-bold">{char.character}-{char.realm}</div>
-                <div className="text-wow-gold">{char.total_gold.toLocaleString()}g</div>
+                <div className="text-wow-gold">{formatGold(char.total_gold)}</div>
                 <div className="text-xs text-gray-400">{char.transaction_count} transactions</div>
               </div>
             ))}
@@ -205,12 +204,12 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
 
   const fields: Array<{ label: string; value: string | null }> = [
     { label: 'Order Number', value: transaction.order_number },
-    { label: 'Date', value: formatDate(transaction.created_at) },
+    { label: 'Date', value: formatDateTime(transaction.created_at) },
     { label: 'Character', value: transaction.character_received },
     { label: 'Realm', value: transaction.realm_received },
     { label: 'Payment Method', value: transaction.payment_method },
     { label: 'Confirmed By', value: transaction.confirmed_by_discord_username },
-    { label: 'Confirmed At', value: transaction.confirmed_at ? formatDate(transaction.confirmed_at) : null },
+    { label: 'Confirmed At', value: transaction.confirmed_at ? formatDateTime(transaction.confirmed_at) : null },
     { label: 'Paid By (Character)', value: transaction.paid_by_character },
     { label: 'Paid By (Realm)', value: transaction.paid_by_realm },
     { label: 'Service', value: transaction.service_name },
@@ -225,7 +224,7 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
           {transaction.type}
         </span>
         <span className="text-wow-gold font-bold text-lg">
-          {formatGold(transaction.gold_amount)}g
+          {formatGold(transaction.gold_amount)}
         </span>
       </div>
 

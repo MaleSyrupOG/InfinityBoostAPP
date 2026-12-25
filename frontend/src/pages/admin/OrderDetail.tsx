@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router'
 import { canReassignBooster, isCurrentBooster } from '../../utils/orderBoosters'
@@ -9,7 +10,7 @@ import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { cancellationMessage, formatGold, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { cancellationMessage, statusConfig, assemblyStatusConfig } from '../../utils/admin'
 import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
@@ -26,7 +27,7 @@ const isCustomOrder = (order: Order) => order.total_gold === 0
 
 function formatOrderPrice(order: Order): string {
   if (isCustomOrder(order)) return 'Price TBD'
-  return `${formatGold(order.total_gold)}g`
+  return `${formatGold(order.total_gold)}`
 }
 
 function isMultiBoosterOrder(order: Order): boolean {
@@ -333,8 +334,8 @@ export default function OrderDetail() {
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Financials</h2>
               <div className="space-y-3">
                 <DetailRow label="Total Price" value={formatOrderPrice(order)} gold={!isCustomOrder(order)} className={isCustomOrder(order) ? 'text-purple-400' : undefined} />
-                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}g`} green />
-                {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}g`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
+                <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
+                {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin />
                 <DetailRow label="Booster" value={
                   order.booster_id
@@ -424,7 +425,7 @@ export default function OrderDetail() {
                         <div className="flex items-center gap-3">
                           {ob.payout_amount != null && (
                             <span className="text-sm text-wow-gold font-medium">
-                              {formatGold(ob.payout_amount)}g
+                              {formatGold(ob.payout_amount)}
                             </span>
                           )}
                           <span className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -536,7 +537,7 @@ export default function OrderDetail() {
               </div>
               <div>
                 <span className="text-xs text-gray-400">Gold Amount</span>
-                <p className="text-white font-bold">{formatGold(order.total_gold)}g</p>
+                <p className="text-white font-bold">{formatGold(order.total_gold)}</p>
               </div>
               <div>
                 <span className="text-xs text-gray-400">Submitted</span>

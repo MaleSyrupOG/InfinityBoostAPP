@@ -1,3 +1,4 @@
+import { formatGold } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -313,7 +314,7 @@ export default function DisputesPage() {
                 </div>
                 <div className="text-right">
                   <div className="text-sm text-gray-400">
-                    {new Date(dispute.created_at).toLocaleDateString()}
+                    {new Date(dispute.created_at).toLocaleDateString('en-US')}
                   </div>
                   <div className="text-xs text-gray-500 mt-1">
                     {dispute.category.replace('_', ' ').toUpperCase()}
@@ -324,7 +325,7 @@ export default function DisputesPage() {
                 <div className="mt-3 pt-3 border-t border-gray-700">
                   <div className="text-sm text-green-400">
                     Resolved: {dispute.resolution_type.replace('_', ' ')}
-                    {dispute.refund_amount && ` (${dispute.refund_amount.toLocaleString()}g refunded)`}
+                    {dispute.refund_amount && ` (${formatGold(dispute.refund_amount)} refunded)`}
                   </div>
                 </div>
               )}
@@ -554,13 +555,13 @@ export default function DisputesPage() {
                 <div>
                   <div className="text-sm text-gray-400">Created</div>
                   <div className="font-medium">
-                    {new Date(viewingDispute.created_at).toLocaleString()}
+                    {new Date(viewingDispute.created_at).toLocaleString('en-US')}
                   </div>
                 </div>
                 <div>
                   <div className="text-sm text-gray-400">Last Updated</div>
                   <div className="font-medium">
-                    {new Date(viewingDispute.updated_at).toLocaleString()}
+                    {new Date(viewingDispute.updated_at).toLocaleString('en-US')}
                   </div>
                 </div>
               </div>
@@ -587,7 +588,7 @@ export default function DisputesPage() {
                           {ctx.timeline.map((t: any, i: number) => (
                             <div key={i} className="flex items-center gap-3 text-sm">
                               <div className="text-xs text-gray-500 w-28 flex-shrink-0">
-                                {t.created_at ? new Date(t.created_at).toLocaleString() : '—'}
+                                {t.created_at ? new Date(t.created_at).toLocaleString('en-US') : '—'}
                               </div>
                               <div className="w-2 h-2 rounded-full bg-blue-400 flex-shrink-0" />
                               <div>
@@ -635,7 +636,7 @@ export default function DisputesPage() {
                         <div className="bg-midnight-deep rounded-lg p-3">
                           <div className="flex items-center justify-between text-sm mb-1">
                             <span className="text-gray-300">
-                              {(ctx.payment_status.gold_paid || 0).toLocaleString()}g / {ctx.payment_status.total_gold.toLocaleString()}g
+                              {formatGold((ctx.payment_status.gold_paid || 0))} / {formatGold(ctx.payment_status.total_gold)}
                             </span>
                             <span className={ctx.payment_status.is_paid ? 'text-green-400' : 'text-yellow-400'}>
                               {ctx.payment_status.is_paid ? 'Paid' : 'Pending'}
@@ -659,7 +660,7 @@ export default function DisputesPage() {
                           {ctx.reassignment_history.map((r: any, i: number) => (
                             <div key={i} className="text-sm">
                               <div className="text-xs text-gray-500">
-                                {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}
+                                {r.created_at ? new Date(r.created_at).toLocaleString('en-US') : '—'}
                               </div>
                               {r.old_booster_name && (
                                 <div className="text-gray-300">
@@ -720,7 +721,7 @@ export default function DisputesPage() {
                           )}
                         </div>
                         <div className="text-xs text-gray-500 flex-shrink-0">
-                          {new Date(ev.uploaded_at).toLocaleDateString()}
+                          {new Date(ev.uploaded_at).toLocaleDateString('en-US')}
                         </div>
                       </div>
                     ))}
@@ -744,7 +745,7 @@ export default function DisputesPage() {
                     {viewingDispute.refund_amount && (
                       <div className="mb-1">
                         <span className="text-gray-400">Refund:</span>{' '}
-                        {viewingDispute.refund_amount.toLocaleString()}g
+                        {formatGold(viewingDispute.refund_amount)}
                       </div>
                     )}
                     {viewingDispute.resolution_notes && (
@@ -755,7 +756,7 @@ export default function DisputesPage() {
                     )}
                     {viewingDispute.resolved_at && (
                       <div className="mt-2 text-xs text-gray-500">
-                        Resolved on {new Date(viewingDispute.resolved_at).toLocaleString()}
+                        Resolved on {new Date(viewingDispute.resolved_at).toLocaleString('en-US')}
                       </div>
                     )}
                   </div>

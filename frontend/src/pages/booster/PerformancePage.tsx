@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../utils/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { motion, type Variants } from 'framer-motion'
@@ -7,7 +8,6 @@ import { hasRole } from '../../services/api/auth'
 import { ordersApi } from '../../services/api'
 import type { RecentCompletion } from '../../services/api'
 import { SEO } from '../../components/SEO'
-import { formatDate } from './shared/boosterHelpers'
 import { Star } from 'lucide-react'
 import CompletionsTrendChart from '../../components/booster/charts/CompletionsTrendChart'
 import RatingTrendChart from '../../components/booster/charts/RatingTrendChart'
@@ -302,7 +302,7 @@ export default function PerformancePage() {
                         </div>
                         <div className="flex items-center gap-3">
                           {entry.completed_at && (
-                            <span className="text-xs text-gray-500">{formatDate(entry.completed_at)}</span>
+                            <span className="text-xs text-gray-500">{formatDateTime(entry.completed_at)}</span>
                           )}
                           {entry.rating !== null ? (
                             <StarRating rating={entry.rating} />

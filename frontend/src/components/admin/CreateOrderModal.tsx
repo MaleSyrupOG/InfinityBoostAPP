@@ -1,3 +1,4 @@
+import { formatGold } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { servicesApi, adminApi } from '../../services/api'
@@ -338,7 +339,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             <h4 className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Payout Preview</h4>
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">Total Gold</span>
-              <span className="text-wow-gold font-medium">{goldNum.toLocaleString()}g</span>
+              <span className="text-wow-gold font-medium">{formatGold(goldNum)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">Boosters</span>
@@ -346,12 +347,12 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             </div>
             <div className="flex justify-between text-sm border-t border-gray-700 pt-2">
               <span className="text-gray-400">Per Booster ({Math.round(earningsRate * 100)}%)</span>
-              <span className="text-green-400 font-medium">{payoutPerBooster.toLocaleString()}g</span>
+              <span className="text-green-400 font-medium">{formatGold(payoutPerBooster)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-400">Platform Cut</span>
               <span className="text-purple-400 font-medium">
-                {(goldNum - payoutPerBooster * requiredBoosters).toLocaleString()}g
+                {formatGold((goldNum - payoutPerBooster * requiredBoosters))}
               </span>
             </div>
           </div>

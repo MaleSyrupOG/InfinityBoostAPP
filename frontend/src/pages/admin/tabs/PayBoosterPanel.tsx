@@ -1,5 +1,5 @@
+import { formatGold } from '../../../utils/format'
 import { SlidePanel } from '../../../components/admin/shared'
-import { formatGold } from '../../../utils/admin'
 import { DetailRow } from './BoosterPaysHelpers'
 import type { PayoutQueueItem } from '../../../services/api'
 
@@ -40,14 +40,14 @@ export default function PayBoosterPanel({
             <DetailRow label="Booster" value={payBooster.booster_name} />
             <DetailRow
               label="Amount to Pay"
-              value={`${formatGold(payBooster.total_unpaid_gold)}g`}
+              value={`${formatGold(payBooster.total_unpaid_gold)}`}
               className="text-red-400 font-bold"
             />
           </div>
 
           <div className="border-y border-gray-700 py-3 space-y-2">
             {payBooster.unpaid_orders.map(order => (
-              <DetailRow key={order.order_id} label={order.order_number} value={`${formatGold(order.payout_amount)}g`} />
+              <DetailRow key={order.order_id} label={order.order_number} value={`${formatGold(order.payout_amount)}`} />
             ))}
           </div>
           <p className="text-sm text-gray-400">Generating a code reserves these orders. Mark the payout as sent only after delivering the gold.</p>

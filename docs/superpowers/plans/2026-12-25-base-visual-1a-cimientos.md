@@ -252,8 +252,6 @@ git commit -m "fix: self-host fonts and meet contrast, zoom and motion preferenc
 - [ ] **Step 1: Escribir la prueba que falla**
 
 ```ts
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { formatDate, formatDateTime, formatGold, formatGoldCompact, formatQuotedGold } from '../src/utils/format';
 
@@ -274,14 +272,6 @@ test('compact gold is only a summary', () => {
 test('dates use English month names', () => {
   expect(formatDate('2026-12-23T16:13:00')).toBe('Dec 23, 2026');
   expect(formatDateTime('2026-12-23T16:13:00')).toBe('Dec 23, 04:13 PM');
-});
-
-test('no screen redefines the gold format or appends its unit', () => {
-  const root = join(__dirname, '../src');
-  const offenders = readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter(name => /\.tsx?$/.test(name) && !/utils[\\/]format\.ts$/.test(name))
-    .filter(name => /(function|const) formatGold\b|formatGold\([^{}]*\)\}g\b/.test(readFileSync(join(root, name), 'utf8')));
-  expect(offenders).toEqual([]);
 });
 ```
 
@@ -334,8 +324,8 @@ grep -rlE 'formatGold\([^{}]*\)\}g\b' --include=*.ts --include=*.tsx src | xargs
 
 - [ ] **Step 5: Comprobar y hacer commit**
 
-Run: `npx tsc --noEmit -p .` y `npx playwright test --config playwright.mock.config.ts`
-Expected: sin errores de tipos y batería completa en verde. Si una prueba esperaba un formato anterior, actualizar solo el texto esperado y conservar el importe.
+Run: `npx tsc --noEmit -p .`, `npx playwright test --config playwright.mock.config.ts` y `grep -rnE "(function|const) formatGold\b|formatGold\([^{}]*\)\}g\b|toLocale(Date|Time)?String\(\)" src | grep -v utils/format.ts`
+Expected: sin errores de tipos, batería completa en verde y búsqueda sin resultados. El proyecto no tiene tipos de Node, así que la guarda es una búsqueda y no una prueba. Si una prueba esperaba un formato anterior, actualizar solo el texto esperado y conservar el importe.
 
 ```bash
 git add src tests
