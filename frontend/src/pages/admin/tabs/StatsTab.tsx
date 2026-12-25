@@ -1,15 +1,7 @@
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatGold } from '../../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
-
-const statusConfig: Record<string, { label: string; color: string }> = {
-  pending: { label: 'Pending', color: 'text-yellow-400' },
-  confirmed: { label: 'Confirmed', color: 'text-green-400' },
-  rolling: { label: 'Rolling', color: 'text-purple-400' },
-  in_progress: { label: 'In Progress', color: 'text-blue-400' },
-  completed: { label: 'Completed', color: 'text-wow-gold' },
-  cancelled: { label: 'Cancelled', color: 'text-red-400' },
-}
 
 export default function StatsTab() {
   const { data: statsData, isLoading } = useQuery({
@@ -51,9 +43,7 @@ export default function StatsTab() {
         <h2 className="text-lg sm:text-xl font-bold mb-4">Orders by Status</h2>
         {Object.entries(stats.orders_by_status || {}).map(([status, count]) => (
           <div key={status} className="flex items-center justify-between py-2 border-b border-gray-700 last:border-0">
-            <span className={statusConfig[status as keyof typeof statusConfig]?.color}>
-              {statusConfig[status as keyof typeof statusConfig]?.label || status}
-            </span>
+            <StatusBadge status={status} />
             <span className="font-bold">{count as number}</span>
           </div>
         ))}

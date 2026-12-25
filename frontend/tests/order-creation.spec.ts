@@ -249,7 +249,7 @@ test.describe('Order creation form (Story 2.1)', () => {
     // Verify character details summary in confirmation
     await expect(page.getByText('Arthas')).toBeVisible();
     await expect(page.getByText('Silvermoon')).toBeVisible();
-    await expect(page.getByText('PENDING')).toBeVisible();
+    await expect(page.getByText('Pending Payment')).toBeVisible();
 
     // Verify "View My Orders" button exists
     await expect(page.getByRole('button', { name: /view my orders/i })).toBeVisible();

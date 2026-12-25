@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/ui/StatusBadge'
 import { formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -34,21 +35,6 @@ interface EntryRowProps {
 }
 
 function EntryRow({ entry }: EntryRowProps) {
-  const statusBadge = (() => {
-    switch (entry.status) {
-      case 'pending':
-      case 'confirmed':
-      case 'rolling':
-        return 'bg-yellow-500/20 text-yellow-400'
-      case 'in_progress':
-        return 'bg-blue-500/20 text-blue-400'
-      case 'completed':
-        return 'bg-green-500/20 text-green-400'
-      default:
-        return 'bg-gray-500/20 text-gray-400'
-    }
-  })()
-
   return (
     <div className="flex items-center justify-between py-2 border-b border-gray-700 last:border-b-0">
       <div className="flex items-center gap-3 min-w-0">
@@ -59,9 +45,7 @@ function EntryRow({ entry }: EntryRowProps) {
         <span className="text-sm text-gray-400">{formatGold(entry.order_gold)}</span>
         <span className="text-sm text-gray-500">{entry.commission_rate_display}</span>
         <span className="text-wow-gold font-bold text-sm">{formatGold(entry.commission_gold)}</span>
-        <span className={`px-2 py-0.5 rounded text-xs ${statusBadge}`}>
-          {entry.status.replace('_', ' ')}
-        </span>
+        <StatusBadge status={entry.status} />
       </div>
     </div>
   )

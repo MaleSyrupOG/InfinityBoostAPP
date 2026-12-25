@@ -1,3 +1,4 @@
+import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
 import { formatDateTime, formatGold } from '../../../utils/format'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +10,7 @@ import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
-import { cancellationMessage, statusConfig, assemblyStatusConfig } from '../../../utils/admin'
+import { cancellationMessage } from '../../../utils/admin'
 import { formatUtcTime } from '../../../utils/orderTime'
 import { canReassignBooster, isCurrentBooster } from '../../../utils/orderBoosters'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
@@ -311,23 +312,13 @@ export default function OrdersTab() {
         key: 'status',
         header: 'Status',
         sortable: true,
-        render: (row) => {
-          const cfg = statusConfig[row.status]
-          const assemblyCfg = row.assembly_status ? assemblyStatusConfig[row.assembly_status] : null
-          return (
-            <div className="flex flex-col gap-1">
-              <span className={`px-2 py-0.5 rounded text-xs font-medium inline-block w-fit ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
-                {cfg?.label ?? row.status}
-              </span>
-              {row.refund && <RefundBadge refund={row.refund} />}
-              {assemblyCfg && (
-                <span className={`px-2 py-0.5 rounded text-xs inline-block w-fit ${assemblyCfg.bg} ${assemblyCfg.color}`}>
-                  {assemblyCfg.label}
-                </span>
-              )}
-            </div>
-          )
-        },
+        render: (row) => (
+          <div className="flex flex-col gap-1">
+            <StatusBadge status={row.status} />
+            {row.refund && <RefundBadge refund={row.refund} />}
+            <TeamStatusBadge order={row} />
+          </div>
+        ),
         csvValue: (row) => row.status,
       },
       {
@@ -526,15 +517,9 @@ export default function OrdersTab() {
             {/* Top row: expand button + status */}
             <div className="flex items-center justify-between">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`px-2.5 py-1 rounded text-sm font-medium ${statusConfig[panelOrder.status]?.bg ?? 'bg-gray-400/20'} ${statusConfig[panelOrder.status]?.color ?? 'text-gray-400'}`}>
-                  {statusConfig[panelOrder.status]?.label ?? panelOrder.status}
-                </span>
+                <StatusBadge status={panelOrder.status} size="md" />
                 <CurrentStage order={panelOrder} />
-                {panelOrder.assembly_status && assemblyStatusConfig[panelOrder.assembly_status] && (
-                  <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[panelOrder.assembly_status].bg} ${assemblyStatusConfig[panelOrder.assembly_status].color}`}>
-                    {assemblyStatusConfig[panelOrder.assembly_status].label}
-                  </span>
-                )}
+                <TeamStatusBadge order={panelOrder} />
               </div>
               <button
                 onClick={() => navigate(`/admin/orders/${panelOrder.id}`)}

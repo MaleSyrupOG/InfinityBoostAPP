@@ -1,3 +1,5 @@
+import { orderStatus } from '../../utils/status'
+import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
 import { formatGold } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router'
@@ -10,7 +12,7 @@ import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
-import { cancellationMessage, statusConfig, assemblyStatusConfig } from '../../utils/admin'
+import { cancellationMessage } from '../../utils/admin'
 import { formatUtcTime } from '../../utils/orderTime'
 import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
@@ -209,7 +211,6 @@ export default function OrderDetail() {
   // Derived
   // -------------------------------------------------------------------------
 
-  const cfg = statusConfig[order.status]
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
   const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
   const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
@@ -234,15 +235,9 @@ export default function OrderDetail() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold flex flex-wrap items-center gap-3">
               <span className="font-mono">{order.order_number}</span>
-              <span className={`px-2.5 py-1 rounded text-sm font-medium ${cfg?.bg ?? 'bg-gray-400/20'} ${cfg?.color ?? 'text-gray-400'}`}>
-                {cfg?.label ?? order.status}
-              </span>
+              <StatusBadge status={order.status} size="md" />
               <CurrentStage order={order} />
-              {order.assembly_status && assemblyStatusConfig[order.assembly_status] && (
-                <span className={`px-2 py-0.5 rounded text-xs ${assemblyStatusConfig[order.assembly_status].bg} ${assemblyStatusConfig[order.assembly_status].color}`}>
-                  {assemblyStatusConfig[order.assembly_status].label}
-                </span>
-              )}
+              <TeamStatusBadge order={order} />
             </h1>
             <p className="text-gray-400 text-sm mt-1">
               {order.service_name ?? 'Unknown Service'} &bull; {order.character_name}-{order.character_realm}
@@ -633,7 +628,7 @@ export default function OrderDetail() {
                     .filter((s) => s !== order.status)
                     .map((s) => (
                       <option key={s} value={s}>
-                        {statusConfig[s]?.label ?? s}
+                        {orderStatus(s).label}
                       </option>
                     ))}
                 </select>
@@ -718,7 +713,7 @@ export default function OrderDetail() {
         }}
         onCancel={() => setConfirmPaymentTarget(null)}
         title="Confirm Payment"
-        message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to CONFIRMED status.`}
+        message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to Confirmed.`}
         confirmLabel="Confirm Payment"
         variant="warning"
         isPending={mutations.confirmPaymentMutation.isPending}
@@ -756,7 +751,7 @@ export default function OrderDetail() {
         }}
         onCancel={() => setOverrideConfirmPending(false)}
         title="Override Order Status"
-        message={`Override order ${order?.order_number ?? ''} from "${statusConfig[order?.status ?? '']?.label ?? order?.status}" to "${statusConfig[overrideStatus]?.label ?? overrideStatus}"? This bypasses normal transition validation.`}
+        message={`Override order ${order?.order_number ?? ''} from "${orderStatus(order?.status ?? '').label}" to "${orderStatus(overrideStatus).label}"? This bypasses normal transition validation.`}
         confirmLabel="Confirm Override"
         variant="warning"
         isPending={mutations.overrideStatusMutation.isPending}
