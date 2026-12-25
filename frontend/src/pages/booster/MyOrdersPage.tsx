@@ -233,7 +233,7 @@ export default function MyOrdersPage() {
                       <div className="flex-1 min-w-0">
                         <div className="font-bold text-gray-400">{order.order_number}</div>
                         <div className="text-sm text-gray-500 truncate">{order.service_name || '[Custom]'}</div>
-                        <div className="text-xs text-gray-600 mt-1">
+                        <div className="text-xs text-gray-500 mt-1">
                           {order.character_name}-{order.character_realm}
                         </div>
                       </div>

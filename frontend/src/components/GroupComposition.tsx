@@ -267,7 +267,7 @@ function EmptySlot({ slotNumber }: { slotNumber: number }) {
   return (
     <div className="border-2 border-dashed border-gray-700 rounded-lg p-3 flex flex-col gap-2 opacity-60">
       <span className="text-sm font-medium text-gray-500">Slot {slotNumber}</span>
-      <span className="text-xs text-gray-600">Waiting for invite...</span>
+      <span className="text-xs text-gray-500">Waiting for invite...</span>
     </div>
   )
 }

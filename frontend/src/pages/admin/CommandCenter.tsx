@@ -99,7 +99,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           {pendingOrders.length > 0 && (
             <div className="mt-3 space-y-1">
@@ -139,7 +139,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           {payoutQueue.length > 0 && (
             <div className="mt-3 space-y-1">
@@ -182,7 +182,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           {slaOrders.length > 0 && (
             <div className="mt-3 flex gap-3 text-xs">
@@ -221,7 +221,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           {disputeStats.total > 0 && (
             <div className="mt-3 text-xs text-gray-500">
@@ -252,7 +252,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           <div className="mt-2 text-xs text-gray-500">Boosters with outstanding earnings</div>
           {unpaidBoosters.length === 0 && !earningsLoading && (
@@ -279,7 +279,7 @@ export default function CommandCenter() {
                 </div>
               </div>
             </div>
-            <ArrowRight className="text-gray-600" size={20} />
+            <ArrowRight className="text-gray-500" size={20} />
           </div>
           <div className="mt-2 text-xs text-gray-500">Applications pending review</div>
           {(appStatsData?.data?.pending ?? 0) === 0 && !appsLoading && (

@@ -1,8 +1,11 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: 'Cinzel', Georgia, serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Cinzel Variable', Georgia, serif;
+  --font-body: 'Inter Variable', system-ui, -apple-system, sans-serif;
+
+  /* Tailwind's gray-500 is below 4.5:1 on the card and accent surfaces. */
+  --color-gray-500: #868e9c;
 
   --color-wow-gold: #FFD100;
   --color-wow-alliance: #0078FF;
@@ -543,4 +546,13 @@ body::after {
 /* Keep dashboard scrolling inside its panel when the local selector is present. */
 #root:has(> .local-banner) > .h-screen {
   height: calc(100dvh - 2.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

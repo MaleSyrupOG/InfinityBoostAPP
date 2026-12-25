@@ -39,7 +39,7 @@ function AdvertiserBreadcrumb() {
         <span>Advertiser</span>
         {routeInfo.breadcrumb.map((segment, index) => (
           <span key={segment} className="flex items-center gap-2">
-            <span className="text-gray-600">&gt;</span>
+            <span className="text-gray-500">&gt;</span>
             <span
               className={
                 index === routeInfo.breadcrumb.length - 1
