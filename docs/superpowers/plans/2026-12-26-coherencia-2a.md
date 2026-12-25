@@ -22,16 +22,16 @@
 ### Task 1: El inicio de sesión del pedido personalizado y la página 404
 
 **Files:**
-- Create: `frontend/src/hooks/useDiscordLogin.ts`, `frontend/src/pages/NotFound.tsx`
+- Create: `frontend/src/utils/discordLogin.ts`, `frontend/src/pages/NotFound.tsx`
 - Modify: `frontend/src/components/Layout.tsx:15-70`, `frontend/src/pages/CustomOrderForm.tsx:129`, `frontend/src/App.tsx` (ruta `*` dentro de `<Route path="/" element={<Layout />}>`)
 - Test: `frontend/tests/not-found.spec.ts`
 
 **Interfaces:**
-- Produces: `useDiscordLogin(): () => Promise<void>`, con el cuerpo actual de `handleLogin` de `Layout`
+- Produces: `loginWithDiscord(): Promise<void>`, con el cuerpo actual de `handleLogin` de `Layout`. No usa estado de React, así que es una función y no un hook
 
 - [ ] **Step 1:** Prueba que falla. Sin sesión, `/no-such-page` muestra el encabezado «Page not found» y un enlace «Back to home» hacia `/`. En `/services`, tras abrir el pedido personalizado, «Login to Continue» no deja la aplicación en `/login`.
 - [ ] **Step 2:** Ejecutarla y comprobar que falla porque no existe el encabezado.
-- [ ] **Step 3:** Mover `DISCORD_CLIENT_ID`, `localDemo`, `isLoginConfigured` y `handleLogin` a `useDiscordLogin`. `Layout` y `CustomOrderForm` llaman al hook. El aviso de configuración que `Layout` escribe al cargar se queda en `Layout`.
+- [ ] **Step 3:** Mover `DISCORD_CLIENT_ID`, `localDemo`, `isLoginConfigured` y `handleLogin` a `utils/discordLogin.ts`, junto con el aviso de configuración. `Layout` y `CustomOrderForm` llaman a `loginWithDiscord`.
 - [ ] **Step 4:** `NotFound`: `h1` «Page not found», una frase y enlaces a `/` y `/services`, con `<SEO noIndex />`. Añadir `<Route path="*" element={<NotFound />} />` como última ruta pública.
 - [ ] **Step 5:** Tipos, batería completa y commit `fix: send guests to the real login and show a not-found page`.
 

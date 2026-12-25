@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link, Outlet, useNavigate, useSearchParams } from 'react-router'
-import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { WebSocketProvider } from '../context/WebSocketContext'
 import NotificationBell from './NotificationBell'
@@ -9,27 +8,9 @@ import { NotificationPrompt } from './NotificationPrompt'
 import { useReferralCapture } from '../hooks/useReferral'
 import { parseDiscordRoles } from '../utils/discord'
 import { DISCORD_INVITE_URL } from '../constants'
-import { buildOAuthState } from '../utils/security'
+import { loginWithDiscord } from '../utils/discordLogin'
 import { hasRole } from '../services/api/auth'
 
-const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
-const localDemo = import.meta.env.VITE_LOCAL_DEMO === 'true'
-const isLoginConfigured = localDemo || Boolean(DISCORD_CLIENT_ID)
-if (!isLoginConfigured && !import.meta.env.DEV) {
-  // Fail loud in browser console rather than silently sending an empty
-  // client_id to Discord (which produced "invalid OAuth2 redirect" 400s).
-  // eslint-disable-next-line no-console
-  console.error(
-    '[config] VITE_DISCORD_CLIENT_ID is not set — login button will be disabled. ' +
-    'Set it in the build env to enable Discord OAuth.'
-  )
-}
-const getDiscordRedirectUri = () => {
-  if (import.meta.env.VITE_DISCORD_REDIRECT_URI) {
-    return import.meta.env.VITE_DISCORD_REDIRECT_URI
-  }
-  return `${window.location.origin}/auth/callback`
-}
 
 function Layout() {
   const { user, isAuthenticated, logout } = useAuth()
@@ -45,29 +26,7 @@ function Layout() {
   // Admin preview mode for restricted page
   const isPreviewingRestricted = searchParams.get('preview') === 'restricted' && hasRole(user, 'admin')
 
-  const handleLogin = async () => {
-    if (localDemo) {
-      window.location.assign('/local/')
-      return
-    }
-    if (!isLoginConfigured) {
-      toast.error('Login is not configured for this build. Please contact an admin.')
-      return
-    }
-    try {
-      const state = await buildOAuthState('/dashboard')
-      const params = new URLSearchParams({
-        client_id: DISCORD_CLIENT_ID,
-        redirect_uri: getDiscordRedirectUri(),
-        response_type: 'code',
-        scope: 'identify',
-        state,
-      })
-      window.location.href = `https://discord.com/api/oauth2/authorize?${params}`
-    } catch {
-      toast.error('Unable to connect to authentication service. Please try again.')
-    }
-  }
+  const handleLogin = loginWithDiscord
 
   const handleLogout = () => {
     logout()

@@ -1,3 +1,4 @@
+import { loginWithDiscord } from '../utils/discordLogin'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -126,7 +127,7 @@ ${customOrderForm.description}
           <h3 className="text-xl font-bold mb-2">Login Required</h3>
           <p className="text-gray-400 mb-4">Please login to create a custom order</p>
           <button
-            onClick={() => navigate('/login')}
+            onClick={loginWithDiscord}
             className="btn-primary px-8 py-3"
           >
             Login to Continue

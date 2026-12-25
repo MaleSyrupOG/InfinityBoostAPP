@@ -414,4 +414,16 @@ test.describe('Service filters (Story 1.3)', () => {
     expect(url.searchParams.has('search')).toBe(false);
     expect(url.searchParams.has('price_min')).toBe(false);
   });
+
+  test('a guest starting a custom order is sent to the real login', async ({ page }) => {
+    await mockServicesApis(page);
+    await page.route('**/auth/oauth-state', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'nonce-1' }) }));
+    await page.route('https://discord.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: 'discord' }));
+    await page.goto(`/services?game=${GAME_ID}&category=custom_order`);
+
+    const discord = page.waitForRequest(/discord\.com\/api\/oauth2\/authorize\?.*state=nonce-1/);
+    await page.getByRole('button', { name: 'Login to Continue' }).click();
+    await discord;
+  });
 });
