@@ -239,7 +239,7 @@ export default function AnalyticsTab() {
         <select
           value={analyticsDays}
           onChange={(e) => setAnalyticsDays(parseInt(e.target.value))}
-          className="select"
+          className="select w-full sm:w-40"
         >
           <option value={7}>Last 7 days</option>
           <option value={30}>Last 30 days</option>

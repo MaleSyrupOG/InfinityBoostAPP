@@ -167,7 +167,7 @@ export default function AuditLogTab() {
           <select
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            className="select text-sm"
+            className="select text-sm w-full sm:w-40"
           >
             <option value="">All Actions</option>
             {actions.map((a) => (
@@ -178,7 +178,7 @@ export default function AuditLogTab() {
           <select
             value={resourceTypeFilter}
             onChange={(e) => setResourceTypeFilter(e.target.value)}
-            className="select text-sm"
+            className="select text-sm w-full sm:w-40"
           >
             <option value="">All Resources</option>
             {resourceTypes.map((t) => (
@@ -189,7 +189,7 @@ export default function AuditLogTab() {
           <select
             value={userFilter}
             onChange={(e) => setUserFilter(e.target.value)}
-            className="select text-sm"
+            className="select text-sm w-full sm:w-40"
           >
             <option value="">All Users</option>
             {distinctUsers.map((u) => (
@@ -201,7 +201,7 @@ export default function AuditLogTab() {
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="input text-sm"
+            className="input text-sm w-full sm:w-40"
             placeholder="Start date"
             title="Start date"
           />
@@ -211,7 +211,7 @@ export default function AuditLogTab() {
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
             min={startDate || undefined}
-            className="input text-sm"
+            className="input text-sm w-full sm:w-40"
             placeholder="End date"
             title="End date"
           />

@@ -291,7 +291,7 @@ export function DataTable<T extends { id: string }>({
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded flex items-center gap-1.5 text-white transition-colors"
+                className="whitespace-nowrap text-xs bg-green-600 hover:bg-green-700 px-3 py-1.5 rounded flex items-center gap-1.5 text-white transition-colors"
               >
                 <Download size={14} />
                 Export CSV
