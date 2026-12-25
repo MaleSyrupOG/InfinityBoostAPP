@@ -340,7 +340,8 @@ git commit -m "refactor: format gold and dates from one place"
 - Test: `tests/status.spec.ts`
 
 **Interfaces:**
-- Produces: `orderStatus(status: string): StatusStyle`, `assemblyStatus(status: string): StatusStyle`, `interface StatusStyle { label: string; className: string }` y `<StatusBadge status kind? />`
+- Produces: `orderStatus(status: string, audience?: 'staff' | 'customer'): StatusStyle`, `assemblyStatus(status: string): StatusStyle`, `teamStatusToShow(order): string | null`, `interface StatusStyle { label: string; className: string }`, `<StatusBadge status kind? audience? size? />` y `<TeamStatusBadge order />`
+- Añadido al ejecutar: el cliente lee «Pending Payment», «Payment Confirmed» y «Finding Booster», los textos de su barra de progreso, con el mismo color. La etiqueta de equipo se oculta cuando repite el estado del pedido
 
 - [ ] **Step 1: Escribir la prueba que falla**
 

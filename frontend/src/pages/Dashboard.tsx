@@ -1,3 +1,5 @@
+import { orderStatus } from '../utils/status'
+import StatusBadge from '../components/ui/StatusBadge'
 import { formatGold } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -11,22 +13,10 @@ import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
 import { SEO } from '../components/SEO'
 import { RefundBadge } from '../components/OrderRefund'
 
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: 'Pending', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
-  confirmed: { label: 'Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
-  rolling: { label: 'Finding Booster', color: 'text-purple-400', bg: 'bg-purple-400/20' },
-  in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
-  completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
-  cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
-}
-
 const statusFilterOptions = [
   { value: '', label: 'All Statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'cancelled', label: 'Cancelled' },
+  ...['pending', 'confirmed', 'in_progress', 'completed', 'cancelled']
+    .map(value => ({ value, label: orderStatus(value, 'customer').label })),
 ]
 
 function Dashboard() {
@@ -249,13 +239,7 @@ function Dashboard() {
                           {order.booster_discord_username || 'Unassigned'}
                         </td>
                         <td className="py-4 pr-4">
-                          <span
-                            className={`px-2 py-1 rounded text-sm ${
-                              statusConfig[order.status]?.bg || ''
-                            } ${statusConfig[order.status]?.color || ''}`}
-                          >
-                            {statusConfig[order.status]?.label || order.status}
-                          </span>
+                          <StatusBadge status={order.status} audience="customer" />
                           {order.refund && <div><RefundBadge refund={order.refund} /></div>}
                         </td>
                         <td className="py-4 pr-4">

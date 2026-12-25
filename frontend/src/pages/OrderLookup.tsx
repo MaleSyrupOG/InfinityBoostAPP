@@ -1,3 +1,4 @@
+import StatusBadge from '../components/ui/StatusBadge'
 import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -15,15 +16,6 @@ import { useAuth } from '../context/AuthContext'
 import OrderRefund from '../components/OrderRefund'
 import { useWsStatus } from '../context/WebSocketContext'
 import { SEO } from '../components/SEO'
-
-const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  pending: { label: 'Pending Payment', color: 'text-yellow-400', bg: 'bg-yellow-400/20' },
-  confirmed: { label: 'Payment Confirmed', color: 'text-green-400', bg: 'bg-green-400/20' },
-  rolling: { label: 'Finding Booster', color: 'text-purple-400', bg: 'bg-purple-400/20' },
-  in_progress: { label: 'In Progress', color: 'text-blue-400', bg: 'bg-blue-400/20' },
-  completed: { label: 'Completed', color: 'text-wow-gold', bg: 'bg-wow-gold/20' },
-  cancelled: { label: 'Cancelled', color: 'text-red-400', bg: 'bg-red-400/20' },
-}
 
 function OrderLookup() {
   const { isAuthenticated, user } = useAuth()
@@ -233,13 +225,7 @@ function OrderLookup() {
                   />
                 )}
               </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs sm:text-sm font-medium w-fit ${
-                  statusConfig[order.status].bg
-                } ${statusConfig[order.status].color}`}
-              >
-                {statusConfig[order.status].label}
-              </span>
+              <StatusBadge status={order.status} audience="customer" size="md" />
             </div>
 
             {/* Progress Tracker */}

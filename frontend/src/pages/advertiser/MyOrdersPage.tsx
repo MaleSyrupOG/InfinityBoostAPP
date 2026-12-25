@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/ui/StatusBadge'
 import { formatDateTime, formatGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -5,7 +6,6 @@ import { advertiserApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
-import { getStatusColor } from './shared/advertiserHelpers'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -82,9 +82,7 @@ function MyOrdersPage() {
                   </td>
                   <td className="py-3 pr-4 text-sm">{order.customer_name}</td>
                   <td className="py-3 pr-4">
-                    <span className={`text-xs px-2 py-1 rounded ${getStatusColor(order.status)}`}>
-                      {order.status.toUpperCase()}
-                    </span>
+                    <StatusBadge status={order.status} />
                   </td>
                   <td className="py-3 pr-4 text-right font-medium">{formatGold(order.total_gold)}</td>
                   <td className="py-3 text-right font-medium text-green-400" title={`${Math.round(order.commission_rate * 100)}% rate`}>

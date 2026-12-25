@@ -1,3 +1,4 @@
+import { orderStatus } from '../utils/status'
 import type { Order, OrderTransitionHistory } from '../services/api'
 import { formatUtcTime } from '../utils/orderTime'
 
@@ -10,16 +11,16 @@ interface ProgressStage {
 }
 
 const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: string }[] = [
-  { key: 'pending', label: 'Pending Payment', matchStatus: 'pending' },
-  { key: 'confirmed', label: 'Payment Confirmed', matchStatus: 'confirmed' },
-  { key: 'rolling', label: 'Finding Booster', matchStatus: 'rolling' },
+  { key: 'pending', label: orderStatus('pending', 'customer').label, matchStatus: 'pending' },
+  { key: 'confirmed', label: orderStatus('confirmed', 'customer').label, matchStatus: 'confirmed' },
+  { key: 'rolling', label: orderStatus('rolling', 'customer').label, matchStatus: 'rolling' },
   { key: 'assigned', label: 'Booster Assigned', matchStep: 'waiting' },
   { key: 'preparing', label: 'Preparing', matchStep: 'preparing' },
   { key: 'active', label: 'In Progress', matchStep: 'in_progress' },
   { key: 'final', label: 'Final Stage', matchStep: 'final_stage' },
   { key: 'wrapping', label: 'Wrapping Up', matchStep: 'wrapping_up' },
   { key: 'waiting_completion', label: 'Awaiting Completion', matchStep: 'waiting_completion' },
-  { key: 'completed', label: 'Completed', matchStatus: 'completed' },
+  { key: 'completed', label: orderStatus('completed', 'customer').label, matchStatus: 'completed' },
 ]
 
 function getTimestamp(

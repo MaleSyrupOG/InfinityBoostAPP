@@ -1,3 +1,4 @@
+import StatusBadge from './ui/StatusBadge'
 import { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import type { Service, SavedCharacter } from '../services/api'
@@ -127,7 +128,7 @@ export default function OrderConfirmation({
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-400">Status:</dt>
-            <dd className="text-yellow-400">PENDING</dd>
+            <dd><StatusBadge status="pending" audience="customer" /></dd>
           </div>
         </dl>
       </div>

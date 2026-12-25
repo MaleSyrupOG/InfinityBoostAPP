@@ -204,7 +204,7 @@ test.describe('QueuePage', () => {
     // Detail panel should show order info
     await expect(page.getByRole('heading', { name: 'WOW-0090' })).toBeVisible();
     await expect(page.getByText('Your Payout:', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('CONFIRMED', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Confirmed', { exact: true }).first()).toBeVisible();
 
     expect(errors).toEqual([]);
   });

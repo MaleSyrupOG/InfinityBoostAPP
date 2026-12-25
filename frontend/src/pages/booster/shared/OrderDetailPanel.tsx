@@ -1,10 +1,11 @@
+import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatQuotedGold } from '../../../utils/format'
 import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
 import TeamPanel from './TeamPanel'
 import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
-import { BOOST_STEPS, getStatusColor } from './boosterHelpers'
+import { BOOST_STEPS } from './boosterHelpers'
 import { formatUtcTime } from '../../../utils/orderTime'
 import RollCountdown, { deadline } from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
@@ -76,9 +77,7 @@ export default function OrderDetailPanel({
             <h2 className="text-xl font-bold text-wow-gold">{selectedOrder.order_number}</h2>
             <p className="text-gray-400">{selectedOrder.service_name || '[Custom Order]'}</p>
           </div>
-          <span className={`px-3 py-1 rounded ${getStatusColor(selectedOrder.status)}`}>
-            {selectedOrder.status === 'rolling' ? '\uD83C\uDFB2 ROLLING' : selectedOrder.status.replace('_', ' ')}
-          </span>
+          <StatusBadge status={selectedOrder.status} size="md" />
         </div>
 
         <div className="grid grid-cols-2 gap-4 text-sm">

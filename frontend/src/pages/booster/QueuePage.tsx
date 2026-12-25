@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/ui/StatusBadge'
 import { formatQuotedGold } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -231,9 +232,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
             </span>
           )}
         </div>
-        <span className="px-3 py-1 rounded bg-blue-500/20 text-blue-400 text-sm font-medium">
-          CONFIRMED
-        </span>
+        <StatusBadge status={order.status} size="md" />
       </div>
 
       <div className="grid grid-cols-2 gap-4 text-sm">
