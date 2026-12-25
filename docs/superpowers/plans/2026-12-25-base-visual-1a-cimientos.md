@@ -207,7 +207,7 @@ En `@theme`, sustituir las dos fuentes y añadir el gris:
 ```css
   --font-display: 'Cinzel Variable', Georgia, serif;
   --font-body: 'Inter Variable', system-ui, -apple-system, sans-serif;
-  --color-gray-500: #7f8795;
+  --color-gray-500: #868e9c;
 ```
 
 Al final del archivo:

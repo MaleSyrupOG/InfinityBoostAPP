@@ -293,12 +293,12 @@ export default function EarningsPage() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1 text-xs">
                     <span className="text-green-400">Initiated</span>
-                    <span className="text-gray-600">›</span>
-                    <span className={payment.sent_at ? 'text-green-400' : 'text-gray-600'}>
+                    <span className="text-gray-500">›</span>
+                    <span className={payment.sent_at ? 'text-green-400' : 'text-gray-500'}>
                       Sent{payment.sent_at ? '' : ' (pending)'}
                     </span>
-                    <span className="text-gray-600">›</span>
-                    <span className="text-gray-600">Confirmed</span>
+                    <span className="text-gray-500">›</span>
+                    <span className="text-gray-500">Confirmed</span>
                   </div>
                   {payment.status === 'awaiting_confirmation' && flaggingPaymentId !== payment.id && (
                     <button
@@ -420,10 +420,10 @@ export default function EarningsPage() {
                   <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
                     <span>{new Date(payment.created_at).toLocaleDateString()}</span>
                     {payment.sent_at && (
-                      <><span className="text-gray-600">›</span><span>{new Date(payment.sent_at).toLocaleDateString()}</span></>
+                      <><span className="text-gray-500">›</span><span>{new Date(payment.sent_at).toLocaleDateString()}</span></>
                     )}
                     {payment.confirmed_at && (
-                      <><span className="text-gray-600">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString()}</span></>
+                      <><span className="text-gray-500">›</span><span className="text-green-500">{new Date(payment.confirmed_at).toLocaleDateString()}</span></>
                     )}
                   </div>
                 </div>

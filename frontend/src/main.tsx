@@ -8,6 +8,8 @@ import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
 import { AuthProvider } from './context/AuthContext'
 import { GameProvider } from './context/GameContext'
+import '@fontsource-variable/cinzel/wght.css'
+import '@fontsource-variable/inter/wght.css'
 import './index.css'
 
 const localDemo = import.meta.env.VITE_LOCAL_DEMO === 'true'

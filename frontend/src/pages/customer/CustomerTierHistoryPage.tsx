@@ -135,7 +135,7 @@ function CustomerTierHistoryPage() {
                     type="button"
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page <= 1}
-                    className="text-sm text-wow-gold hover:underline disabled:text-gray-600 disabled:no-underline disabled:cursor-not-allowed"
+                    className="text-sm text-wow-gold hover:underline disabled:text-gray-500 disabled:no-underline disabled:cursor-not-allowed"
                   >
                     Previous
                   </button>
@@ -146,7 +146,7 @@ function CustomerTierHistoryPage() {
                     type="button"
                     onClick={() => setPage((p) => p + 1)}
                     disabled={page >= totalPages}
-                    className="text-sm text-wow-gold hover:underline disabled:text-gray-600 disabled:no-underline disabled:cursor-not-allowed"
+                    className="text-sm text-wow-gold hover:underline disabled:text-gray-500 disabled:no-underline disabled:cursor-not-allowed"
                   >
                     Next
                   </button>

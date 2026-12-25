@@ -8,7 +8,7 @@ function StarRating({ rating }: StarRatingProps) {
       {[1, 2, 3, 4, 5].map((star) => (
         <span
           key={star}
-          className={star <= rating ? 'text-wow-gold' : 'text-gray-600'}
+          className={star <= rating ? 'text-wow-gold' : 'text-gray-500'}
         >
           ★
         </span>

@@ -329,7 +329,7 @@ export function DataTable<T extends { id: string }>({
                             <ChevronDown size={14} className="text-white" />
                           )}
                           {!isSorted && (
-                            <ChevronsUpDown size={14} className="text-gray-600" />
+                            <ChevronsUpDown size={14} className="text-gray-500" />
                           )}
                         </>
                       )}
@@ -344,7 +344,7 @@ export function DataTable<T extends { id: string }>({
               <tr>
                 <td colSpan={allColumns.length} className="py-16">
                   <div className="flex flex-col items-center justify-center text-center">
-                    <FileX size={48} className="text-gray-600 mb-3" />
+                    <FileX size={48} className="text-gray-500 mb-3" />
                     <p className="text-gray-400 font-bold text-sm">{emptyMessage}</p>
                     <p className="text-gray-500 text-xs mt-1">{emptyDescription}</p>
                   </div>

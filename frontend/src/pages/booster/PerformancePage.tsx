@@ -27,7 +27,7 @@ function StarRating({ rating }: StarRatingProps) {
         <Star
           key={i}
           size={14}
-          className={i <= rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-600'}
+          className={i <= rating ? 'text-yellow-400 fill-yellow-400' : 'text-gray-500'}
         />
       ))}
     </span>
@@ -307,7 +307,7 @@ export default function PerformancePage() {
                           {entry.rating !== null ? (
                             <StarRating rating={entry.rating} />
                           ) : (
-                            <span className="text-xs text-gray-600 italic">no review</span>
+                            <span className="text-xs text-gray-500 italic">no review</span>
                           )}
                         </div>
                       </div>
