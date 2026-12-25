@@ -8,6 +8,7 @@ const Home = lazy(() => import('./pages/Home'))
 const Services = lazy(() => import('./pages/Services'))
 const OrderLookup = lazy(() => import('./pages/OrderLookup'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 const JoinTeam = lazy(() => import('./pages/JoinTeam'))
 const BecomeAdvertiser = lazy(() => import('./pages/BecomeAdvertiser'))
 const Bundles = lazy(() => import('./pages/Bundles'))
@@ -95,6 +96,7 @@ function App() {
           <Route path="terms" element={<TermsOfService />} />
           <Route path="privacy" element={<PrivacyPolicy />} />
           <Route path="legal" element={<LegalNotice />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
 
         {/* Booster dashboard with sidebar layout (separate from public layout) */}
