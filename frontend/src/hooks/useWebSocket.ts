@@ -1,7 +1,8 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { refreshPayouts } from '../utils/payouts'
+import { createLiveRefresh } from '../utils/liveRefresh'
+import { PAYOUT_KEYS } from '../utils/payouts'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
@@ -52,6 +53,7 @@ const MAX_RECONNECT_ATTEMPTS = 20
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
+  const [live] = useState(() => createLiveRefresh(queryClient))
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reconnectAttemptsRef = useRef(0)
@@ -98,17 +100,17 @@ export function useOrderWebSocket() {
       reconnectAttemptsRef.current = 0
       // Reconcile missed updates on reconnect by invalidating all order-related queries
       if (wasReconnect) {
-        queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-        void refreshPayouts(queryClient)
-        queryClient.invalidateQueries({ queryKey: ['orders'] })
-        queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-        queryClient.invalidateQueries({ queryKey: ['tracking'] })
-        queryClient.invalidateQueries({ queryKey: ['eta'] })
-        queryClient.invalidateQueries({ queryKey: ['order-history'] })
-        queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-        queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
-        queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
-        queryClient.invalidateQueries({ queryKey: ['order'] })
+        live.refresh(['booster-orders'])
+        live.refresh(...PAYOUT_KEYS)
+        live.refresh(['orders'])
+        live.refresh(['my-orders'])
+        live.refresh(['tracking'])
+        live.refresh(['eta'])
+        live.refresh(['order-history'])
+        live.refresh(['admin-orders'])
+        live.refresh(['admin-stats'])
+        live.refresh(['rolling-orders'])
+        live.refresh(['order'])
       }
     }
 
@@ -118,61 +120,61 @@ export function useOrderWebSocket() {
 
         switch (message.type) {
           case 'team_update':
-            void queryClient.invalidateQueries({ queryKey: ['order-lookup', message.data.order_id] })
+            live.refresh(['order-lookup', message.data.order_id])
             if (message.data.invitation_only) {
-              void queryClient.invalidateQueries({ queryKey: ['team', message.data.order_id] })
-              void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
+              live.refresh(['team', message.data.order_id])
+              live.refresh(['orders', 'assigned'])
               break
             }
             for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
-              void queryClient.invalidateQueries({ queryKey: [key] })
+              live.refresh([key])
             }
             break
 
           case 'payout_update':
-            void refreshPayouts(queryClient)
+            live.refresh(...PAYOUT_KEYS)
             break
 
           case 'order_update':
-            queryClient.invalidateQueries({ queryKey: ['admin-payout-queue'] })
+            live.refresh(['admin-payout-queue'])
             if (message.data.reassigned) {
               toast.info(`Order ${message.data.order_number} has been reassigned to another booster.`)
             }
-            queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['booster-earnings'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-booster-earnings'] })
-            queryClient.invalidateQueries({ queryKey: ['order-lookup'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-transaction-stats'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-transactions'] })
-            queryClient.invalidateQueries({ queryKey: ['orders'] })
-            queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
-            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['tracking'] })
-            queryClient.invalidateQueries({ queryKey: ['order-history'] })
-            queryClient.invalidateQueries({ queryKey: ['order'] })
+            live.refresh(['booster-orders'])
+            live.refresh(['booster-earnings'])
+            live.refresh(['admin-booster-earnings'])
+            live.refresh(['order-lookup'])
+            live.refresh(['admin-transaction-stats'])
+            live.refresh(['admin-transactions'])
+            live.refresh(['orders'])
+            live.refresh(['my-orders'])
+            live.refresh(['admin-orders'])
+            live.refresh(['admin-stats'])
+            live.refresh(['rolling-orders'])
+            live.refresh(['tracking'])
+            live.refresh(['order-history'])
+            live.refresh(['order'])
             break
 
           case 'rolling_update':
-            void queryClient.invalidateQueries({ queryKey: ['order-lookup', message.data.order_id] })
-            void queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-            void queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
-            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['rolls'] })
+            live.refresh(['order-lookup', message.data.order_id])
+            live.refresh(['admin-orders'])
+            live.refresh(['orders', 'assigned'])
+            live.refresh(['rolling-orders'])
+            live.refresh(['booster-orders'])
+            live.refresh(['rolls'])
             break
 
           case 'new_order':
-            queryClient.invalidateQueries({ queryKey: ['orders'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+            live.refresh(['orders'])
+            live.refresh(['admin-orders'])
+            live.refresh(['admin-stats'])
             addNotification('info', 'New Order', `Order ${message.data.order_number} has been created`)
             break
 
           case 'progress_update':
-            queryClient.invalidateQueries({ queryKey: ['order-progress', message.data.order_id] })
-            queryClient.invalidateQueries({ queryKey: ['order', message.data.order_id] })
+            live.refresh(['order-progress', message.data.order_id])
+            live.refresh(['order', message.data.order_id])
             addNotification(
               'info',
               'Progress Update',
@@ -181,10 +183,10 @@ export function useOrderWebSocket() {
             break
 
           case 'booster_assigned':
-            queryClient.invalidateQueries({ queryKey: ['orders'] })
-            queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['rolls'] })
+            live.refresh(['orders'])
+            live.refresh(['my-orders'])
+            live.refresh(['rolling-orders'])
+            live.refresh(['rolls'])
             addNotification(
               'success',
               'Order Assigned',
@@ -193,9 +195,9 @@ export function useOrderWebSocket() {
             break
 
           case 'order_completed':
-            queryClient.invalidateQueries({ queryKey: ['orders'] })
-            queryClient.invalidateQueries({ queryKey: ['my-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['admin-stats'] })
+            live.refresh(['orders'])
+            live.refresh(['my-orders'])
+            live.refresh(['admin-stats'])
             addNotification(
               'success',
               'Order Completed',
@@ -204,11 +206,11 @@ export function useOrderWebSocket() {
             break
 
           case 'step_update':
-            queryClient.invalidateQueries({ queryKey: ['admin-orders'] })
-            queryClient.invalidateQueries({ queryKey: ['tracking', message.data.order_id] })
-            queryClient.invalidateQueries({ queryKey: ['eta', message.data.order_id] })
-            queryClient.invalidateQueries({ queryKey: ['order-history', message.data.order_id] })
-            queryClient.invalidateQueries({ queryKey: ['order', message.data.order_id] })
+            live.refresh(['admin-orders'])
+            live.refresh(['tracking', message.data.order_id])
+            live.refresh(['eta', message.data.order_id])
+            live.refresh(['order-history', message.data.order_id])
+            live.refresh(['order', message.data.order_id])
             if (message.data.step_name) {
               addNotification('info', 'Progress Update',
                 `Order ${message.data.order_number}: ${message.data.step_name}`)
@@ -216,8 +218,8 @@ export function useOrderWebSocket() {
             break
 
           case 'milestone': {
-            queryClient.invalidateQueries({ queryKey: ['customer-milestones'] })
-            queryClient.invalidateQueries({ queryKey: ['notifications'] })
+            live.refresh(['customer-milestones'])
+            live.refresh(['notifications'])
             const milestoneLabel = message.data.label || 'Milestone'
             const milestoneIcon = message.data.icon || ''
             const milestoneDesc = message.data.description || 'You achieved a milestone!'
@@ -233,7 +235,7 @@ export function useOrderWebSocket() {
           }
 
           case 'sla_alert': {
-            queryClient.invalidateQueries({ queryKey: ['sla-active'] })
+            live.refresh(['sla-active'])
             const alertLevel = message.data.alert_status === 'breached' ? 'error' :
               message.data.alert_status === 'critical' ? 'error' : 'warning'
             const pct = message.data.percentage ? ` at ${message.data.percentage.toFixed(0)}%` : ''
@@ -258,7 +260,7 @@ export function useOrderWebSocket() {
           }
 
           case 'notification': {
-            queryClient.invalidateQueries({ queryKey: ['notifications'] })
+            live.refresh(['notifications'])
             if (message.data.title && message.data.message) {
               const nt = message.data.notification_type
               const severity: Notification['type'] =
@@ -294,7 +296,7 @@ export function useOrderWebSocket() {
     }
 
     wsRef.current = ws
-  }, [queryClient, addNotification])
+  }, [live, addNotification])
 
   // Keep ref current after each render
   connectRef.current = connect
@@ -309,8 +311,9 @@ export function useOrderWebSocket() {
       if (wsRef.current) {
         wsRef.current.close()
       }
+      live.stop()
     }
-  }, [])
+  }, [live])
 
   return {
     socket: wsRef.current,

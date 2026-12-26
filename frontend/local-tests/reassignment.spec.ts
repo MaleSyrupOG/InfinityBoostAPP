@@ -17,21 +17,31 @@ test('Reassign an active order across open sessions and queue one payout', { tag
   test.skip(!testInfo.project.metadata.disposableDemo, 'Completes an order, requires a disposable database');
   test.setTimeout(75_000);
   expect(baseURL).toBe('http://127.0.0.1:13000');
-  async function profile(role: string) {
+  async function profile(role: string, path?: string) {
     const page = await browser.newPage({ baseURL, serviceWorkers: 'block' });
     await page.route('**/*', route =>
       new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort()
     );
     await page.goto('/api/local/profiles');
-    const me = page.waitForResponse(r => r.url().endsWith('/api/auth/me'));
-    await page.locator('[data-role="' + role + '"]').click();
-    const user = await (await me).json();
-    return { page, id: user.id as string };
+    await expect(page.locator('[data-role="' + role + '"]')).toBeVisible();
+    // Four people share one address here, and the API counts requests per address:
+    // log in without loading a dashboard that this test does not look at.
+    const id = await page.evaluate(async role => {
+      const session = await fetch('/api/local/session/' + role, { method: 'POST', headers: { 'X-Local-Demo': '1' } });
+      const { access_token, refresh_token } = await session.json();
+      localStorage.setItem('token', access_token);
+      localStorage.setItem('refresh_token', refresh_token);
+      const me = await fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + access_token } });
+      return (await me.json()).id as string;
+    }, role);
+    expect(id).toBeTruthy();
+    if (path) await page.goto(path);
+    return { page, id };
   }
   const customer = await profile('customer');
   const admin = await profile('admin');
-  const first = await profile('booster');
-  const second = await profile('booster2');
+  const first = await profile('booster', '/booster/orders');
+  const second = await profile('booster2', '/booster/orders');
   expect(first.id).not.toBe(second.id);
   const order = await api(customer.page, '/orders/', 'POST', {
     service_id: '11111111-2222-4333-8444-000000000001', character_name: 'Handover',

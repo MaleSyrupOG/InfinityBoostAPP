@@ -1,9 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query'
 
+/** Everything a payout changes on screen. */
+export const PAYOUT_KEYS = [
+  'admin-payout-queue', 'admin-booster-payments', 'admin-booster-earnings',
+  'admin-transaction-stats', 'admin-transactions', 'admin-orders', 'order',
+  'booster-earnings', 'my-payments', 'my-history',
+].map(key => [key])
+
 export function refreshPayouts(client: QueryClient) {
-  return Promise.all([
-    'admin-payout-queue', 'admin-booster-payments', 'admin-booster-earnings',
-    'admin-transaction-stats', 'admin-transactions', 'admin-orders', 'order',
-    'booster-earnings', 'my-payments', 'my-history',
-  ].map(key => client.invalidateQueries({ queryKey: [key] })))
+  return Promise.all(PAYOUT_KEYS.map(queryKey => client.invalidateQueries({ queryKey })))
 }
