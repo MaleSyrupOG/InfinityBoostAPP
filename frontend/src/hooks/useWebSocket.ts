@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useAuth } from '../context/AuthContext'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { PAYOUT_KEYS } from '../utils/payouts'
 
@@ -53,6 +54,7 @@ const MAX_RECONNECT_ATTEMPTS = 20
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
+  const userId = useAuth().user?.id
   const [live] = useState(() => createLiveRefresh(queryClient))
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -301,19 +303,24 @@ export function useOrderWebSocket() {
   // Keep ref current after each render
   connectRef.current = connect
 
+  // One connection per open page and signed-in user: it starts and ends with them.
   useEffect(() => {
+    if (!userId) return
+    reconnectAttemptsRef.current = 0
     connectRef.current()
 
     return () => {
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current)
-      }
+      clearTimeout(reconnectTimeoutRef.current)
       if (wsRef.current) {
+        // Closed on purpose: its close event would open another one that nobody closes.
+        wsRef.current.onclose = null
         wsRef.current.close()
+        wsRef.current = null
       }
+      setIsConnected(false)
       live.stop()
     }
-  }, [live])
+  }, [live, userId])
 
   return {
     socket: wsRef.current,

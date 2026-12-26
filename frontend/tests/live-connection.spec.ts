@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * The live connection belongs to the page that is open and to whoever is signed in. One that
+ * stays behind repeats every message and every refresh, and keeps receiving after a logout.
+ */
+
+const BOOSTER = {
+  id: 'booster-1', discord_id: '900000000000000002', discord_username: 'Live Booster',
+  role: 'booster', roles: ['customer', 'booster'], avatar: null, is_banned: false,
+};
+
+async function mockApi(page: Page) {
+  await page.routeWebSocket('**/ws/orders', () => {});
+  await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const body = pathname === '/auth/me' ? BOOSTER
+      : pathname === '/auth/discord' ? { access_token: 'discord-token', refresh_token: 'discord-refresh', user: BOOSTER }
+        : pathname === '/orders/' ? { orders: [], total: 0, page: 1, page_size: 20 }
+          : [];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  // Keeps every live connection the page opens, to see how many are still in use.
+  await page.addInitScript(() => {
+    const opened: WebSocket[] = [];
+    Object.assign(window, { opened });
+    window.WebSocket = new Proxy(window.WebSocket, {
+      construct(target, args: [string]) {
+        const socket = new target(...args);
+        if (args[0].includes('/ws/orders')) opened.push(socket);
+        return socket;
+      },
+    });
+  });
+}
+
+const connections = (page: Page) => page.evaluate(() =>
+  (window as unknown as { opened: WebSocket[] }).opened.filter((s) => s.readyState <= WebSocket.OPEN).length);
+
+/** Moves inside the app, as its links do, without loading the page again. */
+const go = (page: Page, path: string) => page.evaluate((path) => {
+  history.pushState({}, '', path);
+  dispatchEvent(new PopStateEvent('popstate'));
+}, path);
+
+test.describe('Live connection', () => {
+  test('moving between sections leaves only one open', async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => localStorage.setItem('token', 'fake-booster-jwt-token'));
+    await page.goto('/booster/orders');
+    await expect.poll(() => connections(page)).toBeGreaterThan(0);
+
+    for (const path of ['/services', '/booster/orders', '/services', '/booster/orders']) {
+      await go(page, path);
+      await expect(page).toHaveURL(path);
+      await page.waitForTimeout(300);
+    }
+
+    // One left behind would connect again a second after it was closed.
+    await page.waitForTimeout(1500);
+    expect(await connections(page)).toBe(1);
+  });
+
+  test('it opens when a session starts with Discord and closes with the logout', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/');
+    await page.evaluate(() => {
+      sessionStorage.setItem('oauth_nonce', 'nonce');
+      sessionStorage.setItem('oauth_return_url', '/services');
+    });
+    await page.goto('/auth/callback?code=code&state=nonce');
+    await expect(page).toHaveURL('/services');
+    await expect.poll(() => connections(page)).toBe(1);
+
+    await page.getByText(BOOSTER.discord_username).first().click();
+    await page.getByRole('button', { name: /log ?out/i }).first().click();
+    await expect(page.getByText(BOOSTER.discord_username)).toHaveCount(0);
+
+    await page.waitForTimeout(1500);
+    expect(await connections(page)).toBe(0);
+  });
+});
