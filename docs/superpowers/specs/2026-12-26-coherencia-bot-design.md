@@ -147,11 +147,18 @@ Se suman al orden propuesto: R1, R9, R10 y R12 al plan 3C; R2, R6 y R17 al plan 
 
 Cada plan incluye pruebas de backend, pruebas del bot y, donde aplique, una prueba real bot ↔ web en la copia desechable.
 
-## Decisiones que necesita el usuario
+## Decisiones
 
-1. **Cierre del roll (S1).** Recomendación: que mande el flujo de la web. El ganador queda invitado y debe aceptar en 30 minutos desde cualquiera de los dos lados; Discord lo anuncia como «ganó el roll, pendiente de aceptar» y abre el ticket al aceptar.
-2. **Duración del roll individual (S15).** Recomendación: una sola regla guardada en el pedido (`roll_ends_at`), igual que en los de equipo, y que la cierre el backend.
-3. **Plazo de pago (S12).** Recomendación: moverlo al backend y no cancelar pedidos con pago ya marcado por el cliente.
+### Aceptadas por el usuario (2026-12-26)
+
+El usuario aceptó las recomendaciones de las tres primeras, que son las que condicionan la sincronización:
+
+- **D1. Cierre del roll (S1).** Manda el flujo de la web. El ganador queda invitado y debe aceptar en 30 minutos desde la web o desde Discord. Discord lo anuncia como «ganó el roll, pendiente de aceptar» y el ticket se abre al aceptar.
+- **D2. Duración del roll individual (S15).** Una sola regla guardada en el pedido (`roll_ends_at`), igual que en los de equipo, y lo cierra el backend. El bot deja de llevar su propio temporizador.
+- **D3. Plazo de pago (S12).** Pasa al backend. No se cancelan pedidos con el pago marcado por el cliente, pagados en parte o pendientes de presupuesto. Los pedidos programados para una fecha futura (`/schedule`) no entraban en lo que se le enseñó: se propone excluirlos también y queda por confirmar.
+
+### Pendientes
+
 4. **Rangos de fidelidad (V1).** Recomendación: que `/profile` muestre el rango que calcula el backend.
 5. **`/admin complete` (S20).** Recomendación: no borrar el ticket; se archiva cuando termina el pago, como en el flujo web.
 6. **Precio de los pedidos de Discord (R5).** Recomendación: que lo calcule el backend con la misma función que la web, descuentos incluidos.
