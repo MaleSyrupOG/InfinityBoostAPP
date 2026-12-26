@@ -68,6 +68,17 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
   - `RollClosure` ya no tiene `pending_acceptance` ni `invitation_expires_at`: salen de `roll_state`. `OrderRollView` se construye con `(bot, order, state)` y no guarda quién tiró: lo dice la ronda;
   - el límite de peticiones del bot no cuenta las que traen su clave;
   - en el paso 4 de la tarea 9, `sync_roll` y `notify_web_pending_acceptance` aparecen a propósito.
+- **Tarea 8 hecha** (en el commit que añade esta entrada): 1107 pruebas de backend y 192 del bot. Diferencias con el texto de la tarea:
+  - las rutas web y las del bot comparten `answer_assignment` (`routers/orders/booster.py`): mismas reglas, mismo orden de confirmación y mismos avisos;
+  - `refuse_unfit_booster` decide a quién se puede asignar a mano en las tres rutas, y `/admin assign` enseña el motivo que da la API (`SharedAPIClient.assign_booster`);
+  - **un pedido individual que arranca a mano no deja respuestas pendientes** (`end_invitations`): al asignar desde Discord, o al pasar el pedido a `in_progress` desde la web, la plaza del ganador queda activa si el pedido es suyo y rechazada si es de otro. Sin esto, el ganador haría el pedido con la plaza rechazada y nadie podría pagarle;
+  - un pedido ya empezado no se puede rechazar;
+  - el mensaje «Roll Won: N» se busca por su título, no por el pedido: el de la ronda siguiente no se toca. Los mensajes directos se buscan en el historial del ganador;
+  - al arrancar, el bot lee también los «Roll Won» del canal (`_left_waiting`) y cierra los que ya no esperan a nadie. No abre tickets de esos pedidos;
+  - las dos pruebas `test_a_new_round_after_a_decline` no se añaden: `test_roll_service.py` ya cubre la regla.
+- **Pendiente del dueño, visto en la tarea 8:**
+  - S3 pesa más que antes. Rechazar es ahora normal y deja una plaza rechazada. Si después `/admin assign` nombra a otro booster, este no tiene plaza (Booster Pays no lo lista) y el pago manual se niega porque el pedido ya tiene plazas: no se le puede pagar por el pedido. Le pasa también a quien rechazó y luego es nombrado desde Discord. Reactivar su plaza sin decidir S3 pagaría a dos boosters si el pedido ya tenía otro activo;
+  - si un administrador devuelve a `pending` un pedido con ganador pendiente, la caducidad cierra la plaza y el pedido conserva a ese booster.
 
 ### Todas las tareas
 
@@ -6910,8 +6921,9 @@ En todas se eligió la opción que cambia menos. Cada una puede revertirse sin t
 - `with_for_update(skip_locked=True)` no lo ejercita ninguna prueba automática: todas comparten una sesión con SAVEPOINT (`backend/tests/conftest.py:316-345`). Se comprueba en el recorrido manual de la tarea 9.
 - `solo_roll_seconds` no admite menos de 10, igual que `group_roll_seconds`. Las pruebas del cierre automático adelantan `roll_ends_at` en vez de esperar.
 - Tras la tarea 7 el bot no pinta su propia tirada: espera el webhook. Si ese aviso se pierde, el embed se actualiza con el siguiente estado que llegue. En las pruebas de backend `BOT_WEBHOOK_URL` está vacío (`local/checks.yaml:41`), por eso los avisos se interceptan con `monkeypatch`.
-- Si el ganador tiene cerrados los mensajes directos no recibe los botones. Puede aceptar en `/booster/assigned` y el canal anuncia igualmente que hay un ganador pendiente.
-- Si el bot está caído cuando el ganador acepta y arranca después de los tres intentos del backend, nadie abre el ticket: el proceso nuevo no vio ese pedido pendiente. Se arregla a mano: un administrador repite `/admin assign` con el mismo booster, que crea el ticket.
+- Si el ganador tiene cerrados los mensajes directos no recibe los botones. Puede aceptar en `/booster/assigned` y el canal anuncia igualmente que hay un ganador pendiente. La mención que recibe en el canal se queda hasta que vence su plazo, aunque responda antes.
+- Tras una respuesta, el mensaje directo pierde los botones y dice qué pasó, pero conserva debajo el texto original («Accept it before…»).
+- Si el bot está caído cuando el ganador acepta y arranca después de los tres intentos del backend, nadie abre el ticket: el proceso nuevo no vio ese pedido pendiente, y solo cierra su mensaje del canal. Se arregla a mano: un administrador repite `/admin assign` con el mismo booster, que crea el ticket.
 - Supuestos del recorrido manual: el contenedor de la base se llama `infinityboost-local-db-1` (nombre que Compose da al servicio `db` del proyecto `infinityboost-local`, `local/manage.py:22`, `local/compose.yaml:17-26`) y `psql` entra sin contraseña desde dentro del contenedor.
 - La prueba de navegador con API real `frontend/local-tests/team.spec.ts:56-70` cierra un roll de equipo a mano con «End Roll» dentro de los 600 s de la demo. Por lectura sigue siendo válida; la ejecuta el CI.
 

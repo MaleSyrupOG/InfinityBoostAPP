@@ -13,10 +13,8 @@ from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
 
-from app.models.order import Order, OrderStatus, ActorType, BoostStep
+from app.models.order import Order, OrderStatus
 from app.models.order import OrderBooster, OrderBoosterStatus, PaymentStatus
-from app.models.order import _utc_now_naive
-from app.services.state_machine import execute_status_transition, execute_step_transition
 from app.models.customer import Review
 from app.models.service import Service
 from app.models.user import User
@@ -29,9 +27,10 @@ from app.schemas.order import (
     BoosterPercentilesResponse,
     RecommendedOrderResponse,
 )
+from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.notification_service import notify_booster_assigned
-from app.services.assembly_service import calculate_payout_per_booster, estimate_payout_per_booster
+from app.services.assembly_service import estimate_payout_per_booster
 
 from app.routers.orders._helpers import (
     _fetch_queue_orders,
@@ -589,80 +588,25 @@ async def get_performance_percentiles(
     )
 
 
-@router.post("/{order_id}/accept-assignment", response_model=OrderResponse)
-async def accept_assignment(
-    order_id: UUID,
-    background_tasks: BackgroundTasks,
-    user: User = Depends(get_booster_or_admin),
-    db: AsyncSession = Depends(get_db)
-):
-    """Accept an assigned order (booster only)."""
-    # Lock the order row
-    result = await db.execute(
-        select(Order).where(Order.id == order_id).with_for_update()
-    )
-    order = result.scalar_one_or_none()
+async def answer_assignment(
+    db: AsyncSession, order: Order | None, user: User, answer: str, background_tasks: BackgroundTasks,
+) -> Order:
+    """The booster accepts or declines an order. Shared by the web and Discord: same rules, same notices.
+
+    `answer` is "accepted" or "declined". The caller locked the order row. Returns the order as it was saved.
+    """
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.status == OrderStatus.CANCELLED:
-        raise HTTPException(status_code=400, detail="This order has been cancelled")
-    if order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="You are not the assigned booster")
+    was_invited = True
+    if answer == "accepted":
+        was_invited = await assignment_service.accept_assignment(db, order, user)
+    else:
+        await assignment_service.decline_assignment(db, order, user)
 
-    # Reassignment resets the order to CONFIRMED but gives the new lead an
-    # ACTIVE slot. Only solo orders can start here without a pending invitation.
-    eligible = [OrderBoosterStatus.INVITED]
-    if order.status == OrderStatus.CONFIRMED and order.required_boosters == 1:
-        eligible.append(OrderBoosterStatus.ACTIVE)
-    ob_result = await db.execute(
-        select(OrderBooster).where(
-            OrderBooster.order_id == order_id,
-            OrderBooster.booster_id == user.id,
-            OrderBooster.status.in_(eligible),
-        ).with_for_update()
-    )
-    order_booster = ob_result.scalar_one_or_none()
-    if not order_booster:
-        raise HTTPException(status_code=400, detail="No pending assignment found")
-
-    # Check expiry
-    if (order_booster.status == OrderBoosterStatus.INVITED and order_booster.invitation_expires_at
-            and order_booster.invitation_expires_at < _utc_now_naive()):
-        raise HTTPException(status_code=400, detail="Assignment has expired")
-
-    # A reassigned booster is already active: only a roll winner answers an invitation.
-    was_invited = order_booster.status == OrderBoosterStatus.INVITED
-
-    # Transition OrderBooster to ACTIVE and lock payout
-    order_booster.status = OrderBoosterStatus.ACTIVE
-    order_booster.accepted_at = _utc_now_naive()
-    order_booster.payout_amount = calculate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp)
-
-    # Transition order to IN_PROGRESS
-    await execute_status_transition(
-        db=db,
-        order=order,
-        new_status=OrderStatus.IN_PROGRESS,
-        actor_type=ActorType.BOOSTER,
-        actor_id=user.id,
-    )
-
-    # Auto-set initial tracking step to WAITING
-    await execute_step_transition(
-        db=db,
-        order=order,
-        new_step=BoostStep.WAITING,
-        actor_type=ActorType.SYSTEM,
-        actor_id=None,
-    )
-
-    await db.flush()
-
-    # Save IDs before commit to avoid MissingGreenlet
-    customer_id = str(order.customer_id)
+    # Save fields before commit to avoid MissingGreenlet
+    order_id = order.id
     booster_username = user.discord_username
     booster_discord_id = user.discord_id
-    order_id_str = str(order.id)
 
     await db.commit()
 
@@ -675,85 +619,49 @@ async def accept_assignment(
     order = reload_result.scalar_one()
 
     # Notify customer that booster accepted
-    await notify_booster_assigned(db, order, booster_username)
+    if answer == "accepted":
+        await notify_booster_assigned(db, order, booster_username)
     # Background tasks run before get_db commits, and the bot writes the ticket on
     # this order before it answers: with the notification still open, both would wait.
     await db.commit()
 
-    # Broadcast order update via WebSocket
+    # Broadcast order update via WebSocket. After a decline the queue refreshes with it.
     await manager.broadcast({
         "type": "order_update",
         "data": {
-            "order_id": order_id_str,
+            "order_id": str(order.id),
             "order_number": order.order_number,
             "status": order.status.value,
         }
     })
 
-    # Discord opens the order's ticket now, not when the roll closed.
+    # Discord opens the order's ticket, or offers the order again. Only a roll winner
+    # answers an invitation: a reassigned booster was already active.
     if was_invited:
-        background_tasks.add_task(notify_bot_assignment, order.order_number, "accepted", booster_discord_id)
+        background_tasks.add_task(notify_bot_assignment, order.order_number, answer, booster_discord_id)
 
-    return OrderResponse.model_validate(order)
+    return order
+
+
+@router.post("/{order_id}/accept-assignment", response_model=OrderResponse)
+async def accept_assignment(
+    order_id: UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_booster_or_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Accept an assigned order (booster only)."""
+    order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    return OrderResponse.model_validate(await answer_assignment(db, order, user, "accepted", background_tasks))
 
 
 @router.post("/{order_id}/decline-assignment", response_model=OrderResponse)
 async def decline_assignment(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
     """Decline an assigned order (booster only). Returns order to queue."""
-    # Lock the order row
-    result = await db.execute(
-        select(Order).where(Order.id == order_id).with_for_update()
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-    if order.status == OrderStatus.CANCELLED:
-        raise HTTPException(status_code=400, detail="This order has been cancelled")
-    if order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="You are not the assigned booster")
-
-    # Lock the OrderBooster row
-    ob_result = await db.execute(
-        select(OrderBooster).where(
-            OrderBooster.order_id == order_id,
-            OrderBooster.booster_id == user.id,
-            OrderBooster.status == OrderBoosterStatus.INVITED,
-        ).with_for_update()
-    )
-    order_booster = ob_result.scalar_one_or_none()
-    if not order_booster:
-        raise HTTPException(status_code=400, detail="No pending assignment found")
-
-    # Decline: set status, clear assignment
-    order_booster.status = OrderBoosterStatus.DECLINED
-    order.booster_id = None
-    order.roll_winner_id = None
-    # Order stays CONFIRMED -- returns to queue
-
-    order_id_str = str(order.id)
-
-    await db.commit()
-
-    # Reload order for response
-    reload_result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service))
-        .where(Order.id == order_id)
-    )
-    order = reload_result.scalar_one()
-
-    # Broadcast order update so queue refreshes
-    await manager.broadcast({
-        "type": "order_update",
-        "data": {
-            "order_id": order_id_str,
-            "order_number": order.order_number,
-            "status": order.status.value,
-        }
-    })
-
-    return OrderResponse.model_validate(order)
+    order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    return OrderResponse.model_validate(await answer_assignment(db, order, user, "declined", background_tasks))

@@ -35,10 +35,11 @@ from app.services.auth import has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import generate_order_number
-from app.services.roll_service import assign_over_roll, refuse_if_assigned, reset_round
+from app.services.assignment_service import end_invitations, log_assignment, refuse_unfit_booster
+from app.services.roll_service import assign_over_roll, lead_slot, refuse_if_assigned, reset_round
 from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
-from app.services.audit_service import log_order_event, log_audit_event
+from app.services.audit_service import log_order_event
 from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
@@ -222,22 +223,7 @@ async def assign_booster(
     booster = booster_result.scalar_one_or_none()
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
-    if not (has_role(booster, "booster") or has_role(booster, "admin")):
-        raise HTTPException(status_code=400, detail="User is not a booster or admin")
-
-    # Self-referral prevention: booster cannot be the advertiser who sourced the order
-    if order.advertiser_id and order.advertiser_id == booster_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot assign booster who is also the advertiser on this order (self-referral)",
-        )
-
-    # Prevent customer from boosting their own order
-    if order.customer_id and order.customer_id == booster_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot assign the customer as booster on their own order",
-        )
+    refuse_unfit_booster(order, booster)
 
     ended_round = None
     if order.status == OrderStatus.ROLLING:
@@ -245,16 +231,8 @@ async def assign_booster(
     else:
         order.booster_id = booster_id
 
-        # Dual-write: create OrderBooster record for lead booster
-        order_booster = OrderBooster(
-            order_id=order.id,
-            booster_id=booster_id,
-            role=BoosterRole.LEAD,
-            status=OrderBoosterStatus.ACTIVE,
-            invited_at=_utc_now_naive(),
-            accepted_at=_utc_now_naive(),
-        )
-        db.add(order_booster)
+        # Dual-write: the OrderBooster record of the lead booster
+        await lead_slot(db, order, booster_id, invited=False)
 
         if order.status == OrderStatus.CONFIRMED:
             await execute_status_transition(
@@ -286,20 +264,7 @@ async def assign_booster(
     booster_name = booster.discord_username
     service_name = order.service.name if order.service else "Custom Order"
 
-    # Audit log: ORDER_ASSIGNED
-    await log_audit_event(
-        db,
-        action=AuditAction.ORDER_ASSIGNED,
-        resource_type="order",
-        resource_id=ws_order_id,
-        resource_name=ws_order_number,
-        user_id=admin.id,
-        user_name=admin.discord_username,
-        details={
-            "booster_id": ws_booster_id,
-            "booster_name": booster_name,
-        },
-    )
+    await log_assignment(db, order, booster, admin)
 
     await db.commit()
 
@@ -815,6 +780,8 @@ async def override_order_status(
 
     if order.status == OrderStatus.ROLLING:
         await reset_round(db, order)
+    elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
+        await end_invitations(db, order, order.booster_id)
     elif order.status == OrderStatus.COMPLETED:
         await settle_completion(db, order)
     elif order.status == OrderStatus.CANCELLED:

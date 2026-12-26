@@ -12,7 +12,7 @@ import secrets
 from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
-from app.routers.orders.booster import booster_earnings
+from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout
 from app.routers.orders.refunds import BotReceipt, confirm_discord
 from app.schemas.order import RefundSummary
@@ -42,12 +42,13 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
 from app.services.team_sync import refresh_team
+from app.services.assignment_service import end_invitations, expire_assignment, refuse_unfit_booster
 from app.services.roll_service import (
     add_roll, assign_over_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
     roll_state,
 )
 from app.routers.orders._helpers import (
-    announce_assigned_over_roll, announce_roll_closed_by_request, notify_bot_roll_state,
+    announce_assigned_over_roll, announce_roll_closed_by_request, notify_bot_assignment, notify_bot_roll_state,
 )
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
@@ -559,7 +560,15 @@ async def update_bot_order(
         data.booster_discord_id and order.required_boosters == 1 and order.status == OrderStatus.ROLLING
         and new_status in (None, OrderStatus.ROLLING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
     )
+    booster = None
+    if data.booster_discord_id:
+        booster = await db.scalar(select(User).where(User.discord_id == data.booster_discord_id))
+        if booster and order.required_boosters == 1:
+            # Before the first change. A member without the booster role gets it below.
+            refuse_unfit_booster(order, booster, needs_role=False)
+
     ended_round = None
+    winner_was_pending = False
     if new_status and not ends_round:
         if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS and new_status != order.status:
             raise HTTPException(409, "Start a group through the team endpoint")
@@ -587,11 +596,6 @@ async def update_bot_order(
     if data.booster_discord_id and order.required_boosters > 1:
         raise HTTPException(409, "Group leader is selected by roll")
     if data.booster_discord_id:
-        booster_result = await db.execute(
-            select(User).where(User.discord_id == data.booster_discord_id)
-        )
-        booster = booster_result.scalar_one_or_none()
-
         if not booster:
             # Create booster user if they don't exist
             booster = User(
@@ -620,6 +624,7 @@ async def update_bot_order(
             )
         else:
             order.booster_id = booster.id
+            winner_was_pending = await end_invitations(db, order, booster.id)
         booster_name = booster.discord_username
 
     if data.gold_paid is not None:
@@ -671,8 +676,8 @@ async def update_bot_order(
     if data.total_gold is not None and old_total_gold == 0 and data.total_gold > 0:
         await notify_price_set(db, order, data.total_gold)
 
-    # Send notification for booster assignment
-    if old_booster_id is None and order.booster_id is not None and booster_name:
+    # Send notification for booster assignment. While a roll winner had to answer, the customer heard no name.
+    if (old_booster_id is None or winner_was_pending) and order.booster_id is not None and booster_name:
         await notify_booster_assigned(db, order, booster_name)
 
     await db.commit()
@@ -1597,6 +1602,53 @@ async def bot_end_roll(
     }
 
 
+class AssignmentBotRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    discord_id: str = Field(..., max_length=50)
+
+
+async def _answer_from_discord(
+    db: AsyncSession, order_number: str, discord_id: str, answer: str, background_tasks: BackgroundTasks,
+) -> dict:
+    """The roll winner answers from their DM. First the checks that a web session goes through."""
+    user = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.is_banned:
+        raise HTTPException(status_code=403, detail="Your account has been suspended")
+    if not (has_role(user, "booster") or has_role(user, "admin")):
+        raise HTTPException(status_code=403, detail="Booster or admin access required")
+
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()).with_for_update())
+    order = await answer_assignment(db, order, user, answer, background_tasks)
+    return {"success": True, "order_number": order.order_number, "status": order.status.value}
+
+
+@router.post("/orders/{order_number}/assignment/accept")
+async def bot_accept_assignment(
+    order_number: str,
+    data: AssignmentBotRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """The roll winner accepts the order from Discord."""
+    return await _answer_from_discord(db, order_number, data.discord_id, "accepted", background_tasks)
+
+
+@router.post("/orders/{order_number}/assignment/decline")
+async def bot_decline_assignment(
+    order_number: str,
+    data: AssignmentBotRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key)
+):
+    """The roll winner declines the order from Discord. It goes back to the queue."""
+    return await _answer_from_discord(db, order_number, data.discord_id, "declined", background_tasks)
+
+
 @router.post("/orders/{order_id}/mark-cancellation-dm-sent")
 async def bot_mark_cancellation_dm_sent(
     order_id: str,
@@ -2347,8 +2399,8 @@ async def bot_get_expired_invitations(
         .where(
             OrderBooster.status == OrderBoosterStatus.INVITED,
             OrderBooster.invitation_expires_at < now,
-            # The bot only marks the slot. A solo order must also be released,
-            # and expired_assignment_task in the backend does both.
+            # The winner of a solo roll is expired by expired_assignment_task in the
+            # backend, which also tells the web.
             Order.required_boosters > 1,
         )
         .options(
@@ -2375,25 +2427,12 @@ async def bot_get_expired_invitations(
 @router.post("/assembly/expire/{order_booster_id}")
 async def bot_expire_invitation(
     order_booster_id: UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
     """Expire a stale invitation (set to DECLINED to free the slot)."""
-    # Lock the row first (no eager loading to avoid FOR UPDATE + JOIN conflict)
-    ob_result = await db.execute(
-        select(OrderBooster)
-        .where(OrderBooster.id == order_booster_id)
-        .with_for_update()
-    )
-    ob = ob_result.scalar_one_or_none()
-    if not ob:
-        raise HTTPException(status_code=404, detail="OrderBooster not found")
-
-    # Load related order and booster separately for the response
-    order_result = await db.execute(
-        select(Order).where(Order.id == ob.order_id)
-    )
-    order = order_result.scalar_one()
+    order, ob = await _lock_invitation(db, order_booster_id)
 
     booster_result = await db.execute(
         select(User).where(User.id == ob.booster_id)
@@ -2401,7 +2440,8 @@ async def bot_expire_invitation(
     booster = booster_result.scalar_one_or_none()
 
     try:
-        await assembly_service.expire_invitation(db, ob)
+        # If it was the winner of a solo roll, the order goes back to the queue too.
+        released = await expire_assignment(db, order, ob)
     except ValueError as exc:
         logger.warning("Expire invitation %s failed: %s", order_booster_id, exc)
         raise HTTPException(status_code=400, detail="Cannot expire invitation")
@@ -2424,11 +2464,15 @@ async def bot_expire_invitation(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
+    booster_discord_id = booster.discord_id if booster else None
+    if released:
+        background_tasks.add_task(notify_bot_assignment, order.order_number, "expired", booster_discord_id)
+
     return {
         "order_booster_id": str(ob.id),
         "status": "declined",
         "order_number": order.order_number,
-        "booster_discord_id": booster.discord_id if booster else None,
+        "booster_discord_id": booster_discord_id,
     }
 
 

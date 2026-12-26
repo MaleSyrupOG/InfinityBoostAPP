@@ -213,13 +213,14 @@ class AdminCog(BaseCog):
         booster_cog = self.bot.get_cog("BoosterCog")
         with booster_cog.opening_ticket(order_number) if booster_cog else nullcontext():
             # Update order with booster
-            success = await self.api.update_order(order_number, {
-                "booster_discord_id": str(booster.id),
-                "status": "in_progress" if order["status"] == "confirmed" else order["status"]
-            })
+            result = await self.api.assign_booster(
+                order_number, str(booster.id),
+                "in_progress" if order["status"] == "confirmed" else order["status"],
+            )
 
-            if not success:
-                await interaction.followup.send("Failed to assign booster.", ephemeral=True)
+            if not result or "error" in result:
+                reason = result["error"] if result else "Failed to assign booster."
+                await interaction.followup.send(reason, ephemeral=True)
                 return
 
             # Create ticket channel for booster, customer, and admins

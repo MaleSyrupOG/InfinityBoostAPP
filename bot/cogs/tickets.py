@@ -10,8 +10,8 @@ from discord import app_commands
 from cogs.base import BaseCog
 from config import Config
 from roll_embed import (
-    build_order_assigned_embed, build_roll_closed_embed, build_roll_embed, countdown, empty_roll_state,
-    offer_title, seconds_left,
+    build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed, countdown,
+    empty_roll_state, offer_title, seconds_left, winner_in, won_title,
 )
 from validation import validate_order_number
 
@@ -39,8 +39,28 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
         value=f"[Open your assigned orders]({Config.FRONTEND_URL}/booster/assigned)",
         inline=False,
     )
-    embed.set_footer(text=f"Order {number}")
+    embed.set_footer(text=f"Order {number}")  # order_number_from_dm reads it
     return embed
+
+
+def order_number_from_dm(message: discord.Message) -> str | None:
+    """The order a winner's DM asks about. After a restart the message is all that the bot has."""
+    footer = message.embeds[0].footer.text if message.embeds else None
+    return validate_order_number(footer.removeprefix("Order ")) if footer else None
+
+
+# What the API answers to a button nobody was waiting for any more. After an expiry or a decline
+# the order has no booster; after an acceptance, or a second click, nothing is left to answer.
+NOTHING_TO_ANSWER = ("You are not the assigned booster", "No pending assignment found")
+
+
+def answer_text(order_number: str, action: str | None) -> str:
+    """What a winner's DM says when there is nothing left to answer. Without an action, nobody told the bot why."""
+    return {
+        "accepted": f"✅ You accepted order **{order_number}**. Your ticket is being created.",
+        "declined": f"↩️ You declined order **{order_number}**. It goes back to the queue.",
+        "expired": f"⌛ Your time to accept order **{order_number}** ran out. It goes back to the queue.",
+    }.get(action, f"Order **{order_number}** is no longer waiting for your answer.")
 
 
 def is_booster_or_admin():
@@ -636,6 +656,52 @@ class OrderRollView(discord.ui.View):
             logger.warning("[OrderRoll] Could not update the roll message of %s: %s", self.order["order_number"], e)
 
 
+class AssignmentDecisionView(discord.ui.View):
+    """Accept and Decline on the DM of the winner of a solo roll.
+
+    Its ids are fixed and it keeps nothing, so it works after a restart: the order
+    comes from the message, and the backend decides with the rules of the web.
+    """
+
+    def __init__(self, api):
+        super().__init__(timeout=None)
+        self.api = api
+
+    @discord.ui.button(label="Accept", style=discord.ButtonStyle.success, custom_id="assignment:accept")
+    async def accept_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.decide(interaction, "accepted")
+
+    @discord.ui.button(label="Decline", style=discord.ButtonStyle.danger, custom_id="assignment:decline")
+    async def decline_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.decide(interaction, "declined")
+
+    async def decide(self, interaction: discord.Interaction, action: str) -> None:
+        await interaction.response.defer()
+        order_number = order_number_from_dm(interaction.message)
+        if not order_number:
+            await interaction.followup.send("This message is no longer linked to an order.", ephemeral=True)
+            return
+
+        answer = self.api.accept_assignment if action == "accepted" else self.api.decline_assignment
+        result = await answer(order_number, str(interaction.user.id))
+        if not result:
+            await interaction.followup.send(
+                "Could not reach the server. Try again or use the website.", ephemeral=True
+            )
+            return
+        if "error" in result:
+            reason = result["error"]
+            if reason in NOTHING_TO_ANSWER:
+                reason = (
+                    "This order is no longer waiting for your answer: you already gave it, "
+                    "your time ran out, or it was given to another booster."
+                )
+            await interaction.followup.send(reason, ephemeral=True)
+            await interaction.message.edit(view=None)
+            return
+        await interaction.message.edit(content=answer_text(order_number, action), view=None)
+
+
 # Booster commands (without claim)
 class BoosterCog(BaseCog):
     def __init__(self, bot):
@@ -647,6 +713,8 @@ class BoosterCog(BaseCog):
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
         # Order number -> Discord id of the solo winner who has not answered yet
         self._pending_winners: dict[str, str] = {}
+        # The same, as the channel said when the bot started: they may have answered meanwhile
+        self._left_waiting: dict[str, str | None] = {}
         self.accepted_orders: set[str] = set()  # Orders whose acceptance was already announced
         self._accepting: set[str] = set()  # Orders whose ticket is being opened now
         self._cleanup_tasks: set[asyncio.Task] = set()  # Delayed deletions of roll messages
@@ -658,6 +726,10 @@ class BoosterCog(BaseCog):
         self.check_orders_task.start()
         self.check_cancellations_task.start()
         self.check_stale_payout_tickets_task.start()
+
+    async def cog_load(self):
+        """The buttons of the DMs sent before a restart keep working."""
+        self.bot.add_view(AssignmentDecisionView(self.api))
 
     def cog_unload(self):
         for view in self._active_roll_views.values():
@@ -1153,22 +1225,23 @@ class BoosterCog(BaseCog):
             if recruitment_cog:
                 await recruitment_cog.update_group_embed(order["order_number"], channel)
 
-    async def find_roll_message(self, order_number: str) -> discord.Message | None:
-        """The message of an order's roll: the live view's, else the last one in the channel."""
+    async def find_roll_message(self, order_number: str, title: str | None = None) -> discord.Message | None:
+        """The message of an order's roll: the live view's, else the last one in the channel.
+
+        With a title, the last one that has it, whichever round it belongs to.
+        """
         view = self._active_roll_views.get(order_number)
-        if view and view.message:
+        if view and view.message and not title:
             return view.message
         guild = self.bot.get_guild(Config.GUILD_ID)
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
         if not channel:
             return None
         async for previous in channel.history(limit=50):
-            if (
-                previous.author == self.bot.user
-                and previous.embeds
-                and (previous.embeds[0].title or "").endswith(f": {order_number}")
-            ):
-                return previous
+            if previous.author == self.bot.user and previous.embeds:
+                found = previous.embeds[0].title or ""
+                if found == title if title else found.endswith(f": {order_number}"):
+                    return previous
         return None
 
     def _delete_later(self, messages: list) -> None:
@@ -1187,10 +1260,10 @@ class BoosterCog(BaseCog):
         self._cleanup_tasks.add(task)
         task.add_done_callback(self._cleanup_tasks.discard)
 
-    async def _finish_roll_message(self, order_number: str, embed: discord.Embed) -> None:
-        """Show on the roll message how the order went on, and delete it later."""
+    async def _finish_roll_message(self, order_number: str, embed: discord.Embed, title: str | None = None) -> None:
+        """Show on the roll message, or on the one with that title, how the order went on. Delete it later."""
         try:
-            message = await self.find_roll_message(order_number)
+            message = await self.find_roll_message(order_number, title)
             if message:
                 await message.edit(embed=embed, view=None)
                 self._delete_later([message])
@@ -1198,9 +1271,9 @@ class BoosterCog(BaseCog):
             logger.warning("[OrderRoll] Could not update the roll message of %s: %s", order_number, e)
 
     async def send_pending_acceptance_dm(self, member: discord.Member, order: dict) -> bool:
-        """DM the winner of a solo roll that the order waits for their acceptance."""
+        """DM the winner of a solo roll that the order waits for their answer, with the buttons to give it."""
         try:
-            await member.send(embed=build_pending_dm_embed(order))
+            await member.send(embed=build_pending_dm_embed(order), view=AssignmentDecisionView(self.api))
             return True
         except discord.Forbidden:
             logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", member.id)
@@ -1209,30 +1282,32 @@ class BoosterCog(BaseCog):
         return False
 
     async def follow_pending_winners(self, confirmed: list[dict]) -> None:
-        """Open the ticket of a winner who accepted when the notice did not reach the bot.
+        """Attend the answer of a winner, or the end of their time, when the notice did not reach the bot.
 
-        Only for orders this process saw waiting. Any other order in progress
-        without a ticket is older, or was started by hand.
+        It opens tickets only for orders this process saw waiting. Any other order in
+        progress without a ticket is older, or was started by hand.
         """
         waiting = {o["order_number"]: o.get("booster_discord_id") for o in confirmed if o.get("pending_acceptance")}
-        for number, winner_id in list(self._pending_winners.items()):
+        for number, winner_id in {**self._left_waiting, **self._pending_winners}.items():
             if number in waiting:
                 continue
             order = await self.api.get_order(number)
             if not order or order.get("pending_acceptance"):
                 continue
             try:
-                if order["status"] == "in_progress" and order.get("booster_discord_id") == winner_id:
+                started = order["status"] == "in_progress" and order.get("booster_discord_id") == winner_id
+                if started and number in self._pending_winners:
                     if await self.announce_assignment_accepted(number, winner_id) is False:
                         continue
-                elif order["status"] not in ("confirmed", "rolling") or order.get("booster_id"):
-                    # Cancelled, or given to another booster. Without a booster it is back in
-                    # the queue, and a new round has its own message.
-                    await self._finish_roll_message(number, build_roll_closed_embed(number))
+                    # Again: if they answered while the bot was showing the closure, their DM came after.
+                    await self._close_winner_dms(await self._find_winner(winner_id), number, "accepted")
+                else:
+                    await self._stop_waiting(order, winner_id)
             except Exception as e:
                 logger.error("[Assignment] Could not follow the winner of %s: %s", number, e)
                 continue
             self._pending_winners.pop(number, None)
+            self._left_waiting.pop(number, None)
         self._pending_winners.update(waiting)
 
     def _find_ticket(self, guild: discord.Guild, order_number: str) -> discord.TextChannel | None:
@@ -1340,13 +1415,68 @@ class BoosterCog(BaseCog):
             booster.display_name if booster else "The winner",
             ticket_channel.mention if ticket_channel else None,
         ))
+        await self._close_winner_dms(booster, order_number, "accepted")
         return True
 
+    async def release_assignment(self, order_number: str, action: str, booster_discord_id: str | None) -> bool:
+        """The winner declined, or ran out of time. False if the order or the Discord server could not be read.
+
+        The number stays in _pending_winners: the closure of the round may still be on its
+        way to the channel, and the order check then puts right what it shows.
+        """
+        # First, whatever happens next: the order check offers every free order that is not here.
+        self.posted_orders.discard(order_number)
+        self.accepted_orders.discard(order_number)
+        order = await self.api.get_order(order_number)
+        if not order or not self.bot.get_guild(Config.GUILD_ID):
+            return False
+        if not order.get("pending_acceptance"):
+            await self._stop_waiting(order, booster_discord_id, action)
+        return True  # If it is pending, this came late: the next round is over, and has its own winner
+
+    async def _stop_waiting(self, order: dict, winner_id: str | None, action: str | None = None) -> None:
+        """Nobody has to answer for this order any more: say so in the channel and on the winner's DM.
+
+        Without an action the notice was lost, or an admin cancelled the order or gave it to somebody else.
+        """
+        number = order["order_number"]
+        winner = await self._find_winner(winner_id)
+        if order["status"] in ("confirmed", "rolling") and not order.get("booster_discord_id"):
+            self.posted_orders.discard(number)
+            embed = build_released_embed(number, winner.display_name if winner else "The winner", action)
+        else:
+            embed = build_roll_closed_embed(number)
+        # Only the message that waits for them: the next round may have its own already.
+        await self._finish_roll_message(number, embed, won_title(number))
+        await self._close_winner_dms(winner, number, action)
+
+    async def _find_winner(self, winner_id: str | None) -> discord.Member | None:
+        """The member behind an id. None if they are not in the server: they can roll on the web."""
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not guild or not winner_id:
+            return None
+        try:
+            return guild.get_member(int(winner_id)) or await guild.fetch_member(int(winner_id))
+        except (ValueError, discord.HTTPException) as e:
+            logger.warning("[Assignment] Winner %s not found: %s", winner_id, e)
+            return None
+
+    async def _close_winner_dms(self, winner: discord.Member | None, order_number: str, action: str | None) -> None:
+        """Take the buttons off every DM that asks a winner about this order. A click already took its own."""
+        if not winner:
+            return
+        try:
+            async for message in winner.history(limit=50):
+                if message.components and order_number_from_dm(message) == order_number:
+                    await message.edit(content=answer_text(order_number, action), view=None)
+        except discord.HTTPException as e:
+            logger.warning("[Assignment] Could not close the DM of %s about %s: %s", winner.id, order_number, e)
+
     async def on_assignment_update(self, order_number: str, action: str, booster_discord_id: str | None) -> bool:
-        """React to what a solo winner answered. False asks the backend to repeat the notice."""
+        """React to what a solo winner answered, or that they did not. False if it could not be attended."""
         if action == "accepted":
             return await self.announce_assignment_accepted(order_number, booster_discord_id)
-        return True
+        return await self.release_assignment(order_number, action, booster_discord_id)
 
     async def catch_up_rounds(self, rolling: list[dict]) -> None:
         """Bring the channel up to date with the API when a notice did not reach the bot."""
@@ -1376,22 +1506,28 @@ class BoosterCog(BaseCog):
                 self._left_open.discard(number)
 
     async def _read_left_open(self) -> set[str] | None:
-        """Orders the channel offers. After a restart, a round that closed meanwhile has no other trace here."""
+        """Orders the channel offers. After a restart, a round that closed meanwhile has no other trace here.
+
+        Those that wait for their winner go to _left_waiting.
+        """
         guild = self.bot.get_guild(Config.GUILD_ID)
         channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
         if not channel:
             return None
-        prefix = offer_title("")
+        offered, won, left_open = offer_title(""), won_title(""), set()
         try:
-            return {
-                message.embeds[0].title.removeprefix(prefix)
-                async for message in channel.history(limit=50)
-                if message.author == self.bot.user and message.embeds
-                and (message.embeds[0].title or "").startswith(prefix)
-            }
+            async for message in channel.history(limit=50):
+                if message.author != self.bot.user or not message.embeds:
+                    continue
+                title = message.embeds[0].title or ""
+                if title.startswith(offered):
+                    left_open.add(title.removeprefix(offered))
+                elif title.startswith(won):
+                    self._left_waiting[title.removeprefix(won)] = winner_in(message.embeds[0])
         except discord.HTTPException as e:
             logger.warning("[OrderRoll] Could not read the orders channel: %s", e)
             return None
+        return left_open
 
     async def sync_roll(self, number: str, order: dict | None = None) -> bool:
         """Read a round from the API and show it, open or closed. False if it has to be read again."""

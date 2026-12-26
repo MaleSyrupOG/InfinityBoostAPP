@@ -2066,7 +2066,7 @@ async def handle_roll_started(request):
 
 
 async def handle_assignment_update(request):
-    """Handle what the winner of a solo roll answered on the web."""
+    """Handle what the winner of a solo roll answered, on the web or in Discord, or that they did not."""
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -2080,7 +2080,7 @@ async def handle_assignment_update(request):
 
         logger.info("[Webhook] Assignment %s: %s", action, order_number)
 
-        if not order_number or action != "accepted":
+        if not order_number or action not in ("accepted", "declined", "expired"):
             return web.json_response({"error": "Missing order_number or unknown action"}, status=400)
 
         if booster_discord_id and not _validate_discord_id(booster_discord_id):
@@ -2089,7 +2089,8 @@ async def handle_assignment_update(request):
 
         booster_cog = _bot.get_cog("BoosterCog")
         if not booster_cog or await booster_cog.on_assignment_update(order_number, action, booster_discord_id) is False:
-            # The backend repeats the notice on a 503. A 200 would leave the order without a ticket.
+            # The backend repeats an acceptance on a 503: a 200 would leave the order without a
+            # ticket. The order check finds the rest by itself.
             logger.warning("[Webhook] Cannot attend assignment %s of %s yet", action, order_number)
             return web.json_response({"error": "Discord is not available"}, status=503)
 

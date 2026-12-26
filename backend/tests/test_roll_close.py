@@ -292,15 +292,14 @@ async def test_bot_order_payloads_expose_pending_acceptance(
     assigned.booster_id = booster2_user.id
     await db_session.commit()
 
-    # The same, naming the winner who was still to answer: the invitation is
-    # theirs and stays open, but the order has already started.
+    # The same, naming the winner who was still to answer: that counts as their yes.
     started = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
     resp = await bot_client.patch(
         f"/bot/orders/{started.order_number}",
         json={"status": "in_progress", "booster_discord_id": booster_user.discord_id},
     )
     assert resp.status_code == 200, resp.text
-    assert (await _slot(db_session, started, booster_user)).status == OrderBoosterStatus.INVITED
+    assert (await _slot(db_session, started, booster_user)).status == OrderBoosterStatus.ACTIVE
 
     async def read(order: Order) -> list[tuple]:
         listed = (await bot_client.get("/bot/orders", params={"limit": 200})).json()["orders"]
@@ -390,7 +389,7 @@ async def test_the_bot_still_starts_an_order_assigned_by_hand(
 async def test_discord_expiry_loop_does_not_list_solo_winners(
     bot_client, db_session, customer_user, booster_user, test_service,
 ):
-    """That loop only marks the slot: the order would keep a booster who can no longer accept."""
+    """The backend's task expires the winner of a solo roll, and also tells their web session."""
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
     slot = await _slot(db_session, order, booster_user)
     slot.invitation_expires_at = slot.invited_at - timedelta(minutes=1)

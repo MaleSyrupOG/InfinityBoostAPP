@@ -14,7 +14,7 @@ from app.routers.orders._settlement import settle_completion, settle_cancellatio
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus
+from app.models.order import OrderBooster
 from app.models.order import FORMER_BOOSTER_STATUSES, _utc_now_naive
 from app.services.assembly_service import booster_order_filter, filled_team_slots
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition, TransitionType
@@ -32,7 +32,8 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.roll_service import assign_over_roll, refuse_if_assigned, reset_round
+from app.services.assignment_service import end_invitations, log_assignment, refuse_unfit_booster
+from app.services.roll_service import assign_over_roll, lead_slot, refuse_if_assigned, reset_round
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -656,13 +657,16 @@ async def update_order(
         raise HTTPException(409, "Group orders must use the roll and team start flow.")
 
     names_booster = data.booster_id is not None and has_role(user, "admin")
+    if names_booster:
+        booster = await db.get(User, data.booster_id)
+        if not booster:
+            raise HTTPException(status_code=404, detail="Booster not found")
+        refuse_unfit_booster(order, booster)
     ended_round = None
     # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
     if names_booster and order.status == OrderStatus.ROLLING and data.status in (
         None, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS,
     ):
-        if not await db.get(User, data.booster_id):
-            raise HTTPException(status_code=404, detail="Booster not found")
         ended_round = await assign_over_roll(db, order, data.booster_id, ActorType.ADMIN, user.id)
 
     # Update fields
@@ -684,6 +688,8 @@ async def update_order(
         )
         if data.status == OrderStatus.ROLLING:
             await reset_round(db, order)
+        if data.status == OrderStatus.IN_PROGRESS and order.booster_id:
+            await end_invitations(db, order, order.booster_id)
         # Auto-initialize tracking step when entering IN_PROGRESS
         if data.status == OrderStatus.IN_PROGRESS and order.current_step is None:
             await execute_step_transition(
@@ -702,16 +708,11 @@ async def update_order(
     if names_booster and not ended_round:
         order.booster_id = data.booster_id
 
-        # Dual-write: create OrderBooster record for lead
-        order_booster = OrderBooster(
-            order_id=order.id,
-            booster_id=data.booster_id,
-            role=BoosterRole.LEAD,
-            status=OrderBoosterStatus.ACTIVE,
-            invited_at=_utc_now_naive(),
-            accepted_at=_utc_now_naive(),
-        )
-        db.add(order_booster)
+        # Dual-write: the OrderBooster record of the lead
+        await lead_slot(db, order, data.booster_id, invited=False)
+
+    if names_booster:
+        await log_assignment(db, order, booster, user)
 
     if data.notes is not None:
         order.notes = data.notes

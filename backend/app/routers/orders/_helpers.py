@@ -484,7 +484,7 @@ _ACCEPTED_RETRY_DELAYS = (1, 3)
 
 
 async def notify_bot_assignment(order_number: str, action: str, booster_discord_id: str | None) -> None:
-    """Tell the bot what the winner of a solo roll answered.
+    """Tell the bot what the winner of a solo roll answered: "accepted", "declined", or "expired" if nothing.
 
     Only "accepted" is repeated when it does not arrive: it opens the order's
     ticket. The bot ignores a repeated notice.

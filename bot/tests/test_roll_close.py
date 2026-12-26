@@ -342,7 +342,7 @@ async def test_a_roll_message_that_cannot_be_edited_does_not_undo_the_ticket(
 ):
     fake_api.responses["get_order"] = accepted
 
-    async def fail(order_number):
+    async def fail(*args):
         raise discord_down()
 
     monkeypatch.setattr(booster_cog, "find_roll_message", fail)

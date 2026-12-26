@@ -627,91 +627,91 @@ async def retry_failed_sla_alerts():
             await asyncio.sleep(60)
 
 
+async def expire_assignments(db) -> list[tuple[str, str]]:
+    """One pass: free the solo orders whose roll winner did not answer in time.
+
+    Tells the web and the bot, and returns (order_number, booster_discord_id) of each
+    order that went back to the queue. The bot expires the invitations to a team.
+    """
+    from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
+    from app.routers.orders import _helpers
+    from app.services import assignment_service
+    from app.services.assembly_service import assembly_service
+
+    # Plain ids: a rollback expires every object of the session.
+    due = [(slot.id, slot.order_id) for slot in await assembly_service.get_expired_invitations(db)]
+
+    released: list[tuple] = []
+    for slot_id, order_id in due:
+        # One transaction each: an order that fails must not undo or stop the others.
+        try:
+            # The order before the slot, as in accept and decline, or they could wait for each other.
+            order = await db.scalar(
+                select(Order).where(Order.id == order_id, Order.required_boosters == 1)
+                .with_for_update().execution_options(populate_existing=True)
+            )
+            slot = order and await db.scalar(
+                select(OrderBooster)
+                .where(
+                    OrderBooster.id == slot_id,
+                    OrderBooster.status == OrderBoosterStatus.INVITED,
+                    OrderBooster.invitation_expires_at < _utc_now_naive(),
+                )
+                .with_for_update().execution_options(populate_existing=True)
+            )
+            if not slot:
+                # A team's, or somebody answered meanwhile.
+                await db.rollback()
+                continue
+
+            number, booster_id = order.order_number, slot.booster_id
+            booster_discord_id = await db.scalar(select(User.discord_id).where(User.id == booster_id))
+            back_in_queue = await assignment_service.expire_assignment(db, order, slot)
+            await db.commit()
+            if back_in_queue:
+                released.append((order_id, number, booster_discord_id))
+                audit_logger.info("[ASSIGNMENT] Expired assignment for order %s, booster %s", number, booster_id)
+        except Exception as e:
+            await db.rollback()
+            audit_logger.error("[ASSIGNMENT] Could not expire the assignment of order %s: %s", order_id, e, exc_info=True)
+
+    for order_id, number, booster_discord_id in released:
+        try:
+            await manager.send_personal({
+                "type": "notification",
+                "data": {
+                    "notification_type": "assignment_expired",
+                    "title": "Assignment Expired",
+                    "message": f"Your assignment for order {number} has expired.",
+                    "order_id": str(order_id),
+                }
+            }, booster_discord_id)
+            # Broadcast order update so it reappears in queue
+            await manager.broadcast({
+                "type": "order_update",
+                "data": {"order_id": str(order_id), "order_number": number, "status": "confirmed"},
+            })
+        except Exception as e:
+            audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
+
+    # At the end and together: a slow bot must not hold up the other orders.
+    expired = [(number, booster_discord_id) for _, number, booster_discord_id in released]
+    await asyncio.gather(
+        *(_helpers.notify_bot_assignment(number, "expired", discord_id) for number, discord_id in expired),
+        return_exceptions=True,
+    )
+    return expired
+
+
 async def expired_assignment_task():
     """Expire single-booster assignments that have timed out (30 min)."""
     from app.database import async_session
-    from app.services.assembly_service import AssemblyService
-    from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
-    from app.models.user import User
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
-    assembly = AssemblyService()
 
     while True:
         try:
             await asyncio.sleep(60)  # Check every 60 seconds
-
             async with async_session() as db:
-                expired_invitations = await assembly.get_expired_invitations(db)
-                for ob in expired_invitations:
-                    # Re-lock the OrderBooster and Order rows to prevent race
-                    # with concurrent accept_assignment (which also uses FOR UPDATE).
-                    ob_check = await db.execute(
-                        select(OrderBooster)
-                        .where(OrderBooster.id == ob.id)
-                        .with_for_update()
-                    )
-                    locked_ob = ob_check.scalar_one_or_none()
-                    if not locked_ob or locked_ob.status != OrderBoosterStatus.INVITED:
-                        # Already accepted/declined by another process — skip
-                        await db.rollback()
-                        continue
-
-                    order_result = await db.execute(
-                        select(Order).where(Order.id == locked_ob.order_id).with_for_update()
-                    )
-                    order = order_result.scalar_one_or_none()
-                    if not order:
-                        await db.rollback()
-                        continue
-
-                    # Only handle single-booster assignments here
-                    # Multi-booster assembly expiry is handled separately
-                    if order.required_boosters != 1:
-                        await db.rollback()
-                        continue
-
-                    await assembly.expire_invitation(db, locked_ob)
-                    booster_id_str = str(locked_ob.booster_id)
-                    # Look up booster's discord_id for WebSocket notification
-                    booster_result = await db.execute(
-                        select(User).where(User.id == locked_ob.booster_id)
-                    )
-                    booster_user = booster_result.scalar_one_or_none()
-                    booster_discord_id = booster_user.discord_id if booster_user else None
-                    order.booster_id = None
-                    order.roll_winner_id = None
-
-                    await db.commit()
-
-                    # Notify booster of expiry
-                    if booster_discord_id:
-                        await manager.send_personal({
-                            "type": "notification",
-                            "data": {
-                                "notification_type": "assignment_expired",
-                                "title": "Assignment Expired",
-                                "message": f"Your assignment for order {order.order_number} has expired.",
-                                "order_id": str(order.id),
-                            }
-                        }, booster_discord_id)
-
-                    # Broadcast order update so it reappears in queue
-                    await manager.broadcast({
-                        "type": "order_update",
-                        "data": {
-                            "order_id": str(order.id),
-                            "order_number": order.order_number,
-                            "status": order.status.value,
-                        }
-                    })
-
-                    audit_logger.info(
-                        "[ASSIGNMENT] Expired assignment for order %s, booster %s",
-                        order.order_number, booster_id_str
-                    )
-
+                await expire_assignments(db)
         except asyncio.CancelledError:
             raise
         except Exception as e:

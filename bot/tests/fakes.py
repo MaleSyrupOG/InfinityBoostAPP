@@ -46,7 +46,9 @@ class FakeAPI:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, tuple, dict]] = []
-        self.responses: dict[str, object] = {"list_orders": [], "update_order": True}
+        self.responses: dict[str, object] = {
+            "list_orders": [], "update_order": True, "assign_booster": {"success": True},
+        }
 
     def called(self, name: str) -> list[tuple[tuple, dict]]:
         return [(args, kwargs) for called_name, args, kwargs in self.calls if called_name == name]
@@ -78,6 +80,11 @@ class FakeMessage:
     @property
     def embed(self):
         return self.embeds[0] if self.embeds else None
+
+    @property
+    def components(self) -> list:
+        """The rows of buttons, as Discord sends them back with a message."""
+        return [SimpleNamespace(children=list(self.view.children))] if self.view is not None else []
 
     async def edit(self, **kwargs) -> "FakeMessage":
         self.edits.append(kwargs)
@@ -146,13 +153,21 @@ class FakeMember:
         self.roles = [FakeRole(role_id) for role_id in role_ids]
         self.guild_permissions = SimpleNamespace(administrator=False)
         self.dms: list[dict] = []
+        self.dm_channel: list[FakeMessage] = []  # the same messages, to see how they were edited
         self.dm_error = dm_error
 
     async def send(self, content=None, **kwargs) -> FakeMessage:
         if self.dm_error is not None:
             raise self.dm_error
         self.dms.append({"content": content, **kwargs})
-        return FakeMessage(embed=kwargs.get("embed"), view=kwargs.get("view"), content=content)
+        message = FakeMessage(embed=kwargs.get("embed"), view=kwargs.get("view"), content=content)
+        self.dm_channel.append(message)
+        return message
+
+    async def history(self, limit: int | None = 100):
+        """The DM channel, newest first. It can be read with DMs closed too."""
+        for message in self.dm_channel[::-1][:limit]:
+            yield message
 
 
 class FakeGuild:

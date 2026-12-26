@@ -4,6 +4,7 @@ One pure function paints every moment of a round from the state the backend send
 so a roll made on the web and one made in Discord look the same. No Discord calls,
 no API calls and no cog imports.
 """
+import re
 from datetime import datetime, timezone
 
 import discord
@@ -72,6 +73,18 @@ def offer_title(order_number: str) -> str:
     return f"Order Available: {order_number}"
 
 
+def won_title(order_number: str) -> str:
+    """Title of the message while the winner of a solo roll has to answer."""
+    return f"🎲 Roll Won: {order_number}"
+
+
+def winner_in(embed: discord.Embed) -> str | None:
+    """Discord id of the winner a roll message mentions. After a restart, only the message knows it."""
+    named = next((field.value for field in embed.fields if field.name == "Winner"), "")
+    mention = re.match(r"<@(\d+)>", named)
+    return mention.group(1) if mention else None
+
+
 def build_order_assigned_embed(
     order_number: str, username: str, ticket_mention: str | None = None
 ) -> discord.Embed:
@@ -95,6 +108,20 @@ def build_roll_closed_embed(
         description=reason,
         color=discord.Color.light_grey()
     )
+
+
+def build_released_embed(order_number: str, username: str, action: str | None) -> discord.Embed:
+    """Channel embed once the winner of a solo roll is gone. Without an action, nobody told the bot how."""
+    outcome = {
+        "declined": "declined the order", "expired": "did not accept in time",
+    }.get(action, "did not take the order")
+    embed = discord.Embed(
+        title=f"↩️ Back in the Queue: {order_number}",
+        description=f"**{username}** {outcome}.",
+        color=discord.Color.orange()
+    )
+    embed.set_footer(text="The order will be posted again for a new roll.")
+    return embed
 
 
 def _open_embed(order: dict, state: dict) -> discord.Embed:
@@ -175,7 +202,7 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
         )
     else:
         embed = discord.Embed(
-            title=f"🎲 Roll Won: {number}",
+            title=won_title(number),
             description=f"**{username}** won the roll with **{value}**. Pending acceptance.",
             color=discord.Color.blue()
         )

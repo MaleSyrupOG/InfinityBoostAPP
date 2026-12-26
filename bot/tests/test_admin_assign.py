@@ -1,4 +1,4 @@
-"""/admin assign opens the order's ticket itself: the order check must not open another meanwhile."""
+"""/admin assign names the booster of an order and opens its ticket."""
 import asyncio
 from types import SimpleNamespace
 
@@ -11,17 +11,25 @@ NUMBER = "WOW-0001"
 
 @pytest.fixture
 def assign(fake_bot, fake_guild):
-    """Run the command the way Discord does."""
-    async def nothing(*args, **kwargs):
-        return None
-
+    """Run the command the way Discord does. Tells what the bot answered."""
     async def run(booster):
+        said = []
+
+        async def defer(*args, **kwargs):
+            return None
+
+        async def send(content=None, **kwargs):
+            # Only the admin reads a refusal.
+            assert kwargs.get("ephemeral", False) is ("embed" not in kwargs)
+            said.append(content or kwargs["embed"].description)
+
         interaction = SimpleNamespace(
             guild=fake_guild,
-            response=SimpleNamespace(defer=nothing),
-            followup=SimpleNamespace(send=nothing),
+            response=SimpleNamespace(defer=defer),
+            followup=SimpleNamespace(send=send),
         )
         await AdminCog.assign_booster.callback(AdminCog(fake_bot), interaction, NUMBER, booster)
+        return said
 
     return run
 
@@ -30,6 +38,7 @@ def assign(fake_bot, fake_guild):
 async def test_the_order_check_opens_no_second_ticket(
     seen, assign, booster_cog, fake_api, fake_guild, make_order, booster_member, monkeypatch,
 ):
+    # The command opens it: the order check must not open another meanwhile.
     waiting = seen == "waiting for its winner"
     order = make_order(
         status="confirmed", booster_id="b-1", booster_discord_id="111", pending_acceptance=waiting,
@@ -62,3 +71,33 @@ async def test_the_order_check_opens_no_second_ticket(
     await asyncio.gather(command, check)
 
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
+
+
+@pytest.mark.parametrize("status, sent", [("confirmed", "in_progress"), ("rolling", "rolling"), ("pending", "pending")])
+async def test_the_booster_is_sent_with_the_status_of_the_order(
+    status, sent, assign, fake_api, fake_guild, make_order, booster_member,
+):
+    fake_api.responses["get_order"] = make_order(status=status)
+
+    said = await assign(booster_member)
+
+    assert fake_api.called("assign_booster") == [((NUMBER, "111", sent), {})]
+    assert said == ["**Ana** has been assigned to order **WOW-0001**"]
+    ticket = fake_guild.created[0]["channel"]
+    assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]
+
+
+@pytest.mark.parametrize("answer, said", [
+    ({"error": "Cannot assign a booster whose account is suspended"},
+     "Cannot assign a booster whose account is suspended"),
+    (None, "Failed to assign booster."),
+], ids=["refused", "no answer"])
+async def test_the_admin_reads_why_the_booster_was_refused(
+    answer, said, assign, fake_api, fake_guild, make_order, booster_member, customer_member,
+):
+    fake_api.responses["get_order"] = make_order(status="confirmed")
+    fake_api.responses["assign_booster"] = answer
+
+    assert await assign(booster_member) == [said]
+
+    assert fake_guild.created == [] and booster_member.dms == [] and customer_member.dms == []

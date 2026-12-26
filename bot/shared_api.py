@@ -110,6 +110,29 @@ class SharedAPIClient:
             logger.error("API connection error (update_order): %s", e)
             return False
 
+    @staticmethod
+    async def _answer_or_reason(resp) -> dict | None:
+        """What the API answers, {"error": reason} if it refuses, or None if it fails."""
+        if resp.status == 200:
+            return await resp.json()
+        if resp.status in (400, 403, 404, 409):
+            return {"error": (await resp.json()).get("detail", "Request failed")}
+        return None
+
+    async def assign_booster(self, order_number: str, discord_id: str, status: str) -> dict | None:
+        """PATCH /bot/orders/{order_number} naming the booster: an admin wants to read why it was refused."""
+        try:
+            async with self._session.patch(
+                f"/bot/orders/{order_number}", json={"booster_discord_id": discord_id, "status": status}
+            ) as resp:
+                return await self._answer_or_reason(resp)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (assign_booster): %s", e)
+            return None
+        except Exception as e:
+            logger.error("API connection error (assign_booster): %s", e)
+            return None
+
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
         """POST /bot/orders/{order_id}/mark-cancellation-dm-sent"""
         try:
@@ -367,6 +390,28 @@ class SharedAPIClient:
         except Exception as e:
             logger.error("API connection error (end_roll): %s", e)
             return None
+
+    async def _answer_assignment(self, order_number: str, discord_id: str, answer: str) -> dict | None:
+        """POST /bot/orders/{order_number}/assignment/{accept|decline}"""
+        try:
+            async with self._session.post(
+                f"/bot/orders/{order_number}/assignment/{answer}", json={"discord_id": discord_id}
+            ) as resp:
+                return await self._answer_or_reason(resp)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (%s assignment): %s", answer, e)
+            return None
+        except Exception as e:
+            logger.error("API connection error (%s assignment): %s", answer, e)
+            return None
+
+    async def accept_assignment(self, order_number: str, discord_id: str) -> dict | None:
+        """The winner of a solo roll accepts the order."""
+        return await self._answer_assignment(order_number, discord_id, "accept")
+
+    async def decline_assignment(self, order_number: str, discord_id: str) -> dict | None:
+        """The winner of a solo roll declines the order."""
+        return await self._answer_assignment(order_number, discord_id, "decline")
 
     # ======================== Assembly (Multi-Booster) ========================
 

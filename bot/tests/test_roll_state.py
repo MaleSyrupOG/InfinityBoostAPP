@@ -45,6 +45,15 @@ def list_orders(fake_api, rolling=(), confirmed=()):
     fake_api.responses["list_orders"] = lambda status=None, **kwargs: answers.get(status, [])
 
 
+def order_in(state) -> dict:
+    """What the API says of the order itself in that state: both answers come from the same row."""
+    return {
+        "status": state["status"], "required_boosters": state["required_boosters"],
+        "booster_discord_id": state["booster"]["discord_id"] if state["booster"] else None,
+        "pending_acceptance": state["pending_acceptance"], "invitation_expires_at": state["invitation_expires_at"],
+    }
+
+
 async def check_orders(cog):
     """One pass of the 15-second order check."""
     await cog.check_orders_task.coro(cog)
@@ -470,7 +479,7 @@ async def test_the_order_check_closes_a_round_the_bot_still_offers(
     message = await offered(with_view=not restarted)
     list_orders(fake_api)
     fake_api.responses["get_order_rolls"] = state
-    fake_api.responses["get_order"] = make_order(status=state["status"])
+    fake_api.responses["get_order"] = make_order(**order_in(state))
 
     await check_orders(booster_cog)
     await check_orders(booster_cog)
@@ -491,10 +500,8 @@ async def test_after_a_restart_a_closure_is_read_until_the_api_answers(
     message = await offered(with_view=False, required_boosters=required_boosters)
     list_orders(fake_api)
     is_team = required_boosters > 1
-    answers = {
-        "get_order_rolls": won(required_boosters=4) if is_team else pending(),
-        "get_order": make_order(status="confirmed", required_boosters=required_boosters),
-    }
+    state = won(required_boosters=4) if is_team else pending()
+    answers = {"get_order_rolls": state, "get_order": make_order(**order_in(state))}
 
     fake_api.responses.update({**answers, unanswered: None})
     await check_orders(booster_cog)
@@ -519,7 +526,7 @@ async def test_a_round_that_closes_before_the_restarted_bot_could_read_it_is_not
 
     list_orders(fake_api)
     fake_api.responses["get_order_rolls"] = pending()
-    fake_api.responses["get_order"] = make_order(status="confirmed")
+    fake_api.responses["get_order"] = make_order(**order_in(pending()))
     await check_orders(booster_cog)
 
     assert message.embed.title == "🎲 Roll Won: WOW-0001"
@@ -532,7 +539,7 @@ async def test_a_round_that_ends_while_the_restarted_bot_reads_it_is_read_again(
     message = await offered(with_view=False)
     list_orders(fake_api)
     fake_api.responses["get_order_rolls"] = open_state()
-    fake_api.responses["get_order"] = make_order(status="confirmed")  # asked a moment later
+    fake_api.responses["get_order"] = make_order(**order_in(pending()))  # asked a moment later
     await check_orders(booster_cog)
 
     fake_api.responses["get_order_rolls"] = pending()
