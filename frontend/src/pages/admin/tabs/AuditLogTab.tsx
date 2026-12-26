@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
+import QueryError from '../../../components/ui/QueryError'
 interface AuditLogEntry {
   id: string
   user_id: string | null
@@ -106,7 +107,7 @@ export default function AuditLogTab() {
   const [endDate, setEndDate] = useState('')
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null)
 
-  const { data: auditData, isLoading } = useQuery({
+  const { data: auditData, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['audit-logs', actionFilter, resourceTypeFilter, userFilter, startDate, endDate],
     queryFn: () => adminApi.getAuditLogs({
       action: actionFilter || undefined,
@@ -216,17 +217,21 @@ export default function AuditLogTab() {
           />
         </div>
 
-        <DataTable
-          columns={columns}
-          data={logs}
-          isLoading={isLoading}
-          searchPlaceholder="Search by user, action, or resource..."
-          searchKeys={['user_name', 'action', 'resource_name', 'resource_type']}
-          onRowClick={(row) => setSelectedLog(row)}
-          emptyMessage="No audit logs found"
-          emptyDescription="Logs will appear here as admin actions are performed"
-          exportFilename="audit-logs"
-        />
+        {isError ? (
+          <QueryError error={error} onRetry={() => refetch()} what="the audit log" retrying={isFetching} />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={logs}
+            isLoading={isLoading}
+            searchPlaceholder="Search by user, action, or resource..."
+            searchKeys={['user_name', 'action', 'resource_name', 'resource_type']}
+            onRowClick={(row) => setSelectedLog(row)}
+            emptyMessage="No audit logs found"
+            emptyDescription="Logs will appear here as admin actions are performed"
+            exportFilename="audit-logs"
+          />
+        )}
       </div>
 
       {/* Audit Log Detail Panel */}
