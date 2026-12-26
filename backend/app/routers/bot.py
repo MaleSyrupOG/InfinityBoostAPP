@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
-from app.services.booster_payouts import guard_manual_payout
+from app.services.booster_payouts import guard_manual_payout, refuse_if_paid
 from app.routers.orders.refunds import BotReceipt, confirm_discord
 from app.schemas.order import RefundSummary
 from app.routers.orders._settlement import settle_completion, settle_cancellation
@@ -42,10 +42,10 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
 from app.services.team_sync import refresh_team
-from app.services.assignment_service import end_invitations, expire_assignment, refuse_unfit_booster
+from app.services.assignment_service import expire_assignment, refuse_unfit_booster
 from app.services.roll_service import (
-    add_roll, assign_over_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
-    roll_state,
+    add_roll, assign_over_roll, close_roll, hand_over, load_rolls, pending_invitation, refuse_if_assigned,
+    reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
     announce_assigned_over_roll, announce_roll_closed_by_request, notify_bot_assignment, notify_bot_roll_state,
@@ -399,10 +399,13 @@ async def get_order_boosters(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Query OrderBooster entries
+    # Not whoever declined or was replaced: the exports share the gold and invite with this list.
     ob_result = await db.execute(
         select(OrderBooster)
-        .where(OrderBooster.order_id == order.id)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status.notin_([OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED]),
+        )
         .options(joinedload(OrderBooster.booster))
     )
     order_boosters = ob_result.unique().scalars().all()
@@ -417,7 +420,7 @@ async def get_order_boosters(
         }
         boosters.append(booster_data)
 
-    # Fallback: if no OrderBooster entries but order has a single booster_id
+    # Fallback: if none of those entries but order has a single booster_id
     if not boosters and order.booster_id:
         booster_result = await db.execute(
             select(User).where(User.id == order.booster_id)
@@ -561,11 +564,20 @@ async def update_bot_order(
         and new_status in (None, OrderStatus.ROLLING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
     )
     booster = None
+    changes_booster = False
+    finished = order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
     if data.booster_discord_id:
         booster = await db.scalar(select(User).where(User.discord_id == data.booster_discord_id))
+        changes_booster = booster is None or booster.id != order.booster_id
+        # All of it before the first change.
         if booster and order.required_boosters == 1:
-            # Before the first change. A member without the booster role gets it below.
+            # A member without the booster role gets it below.
             refuse_unfit_booster(order, booster, needs_role=False)
+        if changes_booster and order.required_boosters == 1:
+            # What Booster Pays has reserved or paid is always a finished order.
+            if finished:
+                raise HTTPException(400, f"Cannot change the booster of a {order.status.value} order.")
+            await refuse_if_paid(db, order.id)
 
     ended_round = None
     winner_was_pending = False
@@ -619,13 +631,23 @@ async def update_bot_order(
             booster.roles = list(dict.fromkeys((booster.roles or ["customer"]) + ["booster"]))
 
         if ends_round:
-            ended_round = await assign_over_roll(
-                db, order, booster.id, ActorType.SYSTEM, None, with_slot=False,
-            )
-        else:
+            ended_round = await assign_over_roll(db, order, booster.id, ActorType.SYSTEM, None)
+        elif not finished:
             order.booster_id = booster.id
-            winner_was_pending = await end_invitations(db, order, booster.id)
+            winner_was_pending = await hand_over(db, order, booster.id)
+            if changes_booster:
+                order.version += 1
         booster_name = booster.discord_username
+
+    if order.status == OrderStatus.IN_PROGRESS and not ended_round:
+        if changes_booster and old_status == OrderStatus.IN_PROGRESS:
+            # The new booster starts over and has the whole time, as after a reassignment on the web.
+            order.current_step = None
+            order.started_at = _utc_now_naive()
+        if order.current_step is None and (changes_booster or old_status != OrderStatus.IN_PROGRESS):
+            await execute_step_transition(
+                db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
+            )
 
     if data.gold_paid is not None:
         if order.status == OrderStatus.CANCELLED:
@@ -1099,9 +1121,9 @@ async def update_bot_order_tracking(
     if data.step not in valid_steps:
         raise HTTPException(status_code=400, detail=f"Invalid step. Must be one of: {', '.join(valid_steps)}")
 
-    # Get order
+    # Get order. Locked: it may be changing hands, and the new booster starts from the first step
     result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+        select(Order).where(Order.order_number == order_number.upper()).with_for_update()
     )
     order = result.scalar_one_or_none()
 

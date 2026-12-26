@@ -29,7 +29,7 @@ REQUESTS = [
     ("bot_patch", "in_progress"),
     ("bot_patch", "confirmed"),
 ]
-WEB_ROUTES = ("assign", "web_patch")
+ROUTES = ("assign", "web_patch", "bot_patch")
 
 
 async def _assign(route: str, status: str | None, order: Order, booster, admin_client, bot_client):
@@ -88,13 +88,9 @@ async def test_the_order_starts_with_the_chosen_booster(
         .where(OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "in_progress")
     )).all()
     assert [tuple(move) for move in moves] == [("rolling", "in_progress")]
-    # /admin assign creates neither the slot nor the first step on a confirmed order either (audit S3).
     slots = [(s.booster_id, s.role, s.status) for s in await _slots(db_session, order)]
-    if route in WEB_ROUTES:
-        assert slots == [(booster_user.id, BoosterRole.LEAD, OrderBoosterStatus.ACTIVE)]
-        assert order.current_step == BoostStep.WAITING
-    else:
-        assert slots == []
+    assert slots == [(booster_user.id, BoosterRole.LEAD, OrderBoosterStatus.ACTIVE)]
+    assert order.current_step == BoostStep.WAITING
 
     # Nobody can bring the round back: neither its deadline nor the routes that end it.
     order.roll_ends_at = _now() - timedelta(minutes=1)
@@ -158,7 +154,7 @@ async def test_discord_is_told_with_the_order_already_saved(
     assert open_transactions == [False]
 
 
-@pytest.mark.parametrize("route", WEB_ROUTES)
+@pytest.mark.parametrize("route", ROUTES)
 async def test_whoever_declined_before_can_be_chosen(
     route, admin_client, bot_client, db_session, customer_user, booster_user, test_service,
 ):

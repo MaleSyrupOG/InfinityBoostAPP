@@ -507,6 +507,30 @@ async def test_a_winner_who_no_longer_has_to_answer_loses_the_buttons(
     assert NUMBER in booster_cog.posted_orders  # nobody has to offer it again
 
 
+async def test_an_order_sent_back_to_pending_is_offered_when_it_is_confirmed_again(
+    booster_cog, fake_api, orders_channel, announced, pending, make_order, free, reopens,
+):
+    """The end of their time comes while nobody has paid, and the bot is told only once."""
+    channel_message, dm = await announced()
+    booster_cog.posted_orders.add(NUMBER)
+    list_orders(fake_api, confirmed=[pending])
+    await check_orders(booster_cog)
+
+    list_orders(fake_api)
+    fake_api.responses["get_order"] = make_order(status="pending", booster_discord_id="111")
+    await check_orders(booster_cog)
+    assert channel_message.embed.title == "🎲 Roll Closed: WOW-0001"
+    assert dm.edits == [{"content": OVER, "view": None}]
+
+    list_orders(fake_api, confirmed=[free])  # the notice of the expiry was lost
+    await check_orders(booster_cog)
+    await check_orders(booster_cog)
+    await cleaned(booster_cog)
+
+    assert [m.embed.title for m in orders_channel.sent if not m.deleted] == ["Order Available: WOW-0001"]
+    assert len(fake_api.called("start_roll")) == 1
+
+
 # --------------------------------------------------------------- what the embed says
 
 

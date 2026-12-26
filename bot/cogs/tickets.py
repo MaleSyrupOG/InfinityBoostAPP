@@ -1445,6 +1445,9 @@ class BoosterCog(BaseCog):
             self.posted_orders.discard(number)
             embed = build_released_embed(number, winner.display_name if winner else "The winner", action)
         else:
+            if order["status"] == "pending":
+                # Its winner may still be on it. Confirmed again, the order check has to look at it anew.
+                self.posted_orders.discard(number)
             embed = build_roll_closed_embed(number)
         # Only the message that waits for them: the next round may have its own already.
         await self._finish_roll_message(number, embed, won_title(number))

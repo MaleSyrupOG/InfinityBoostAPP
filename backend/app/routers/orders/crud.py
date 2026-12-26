@@ -32,9 +32,10 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.assignment_service import end_invitations, log_assignment, refuse_unfit_booster
+from app.services.assignment_service import log_assignment, refuse_unfit_booster
+from app.services.booster_payouts import refuse_if_paid
 from app.services.roll_service import (
-    assign_over_roll, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
+    assign_over_roll, hand_over, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
 )
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
@@ -664,6 +665,7 @@ async def update_order(
         if not booster:
             raise HTTPException(status_code=404, detail="Booster not found")
         refuse_unfit_booster(order, booster)
+        await refuse_if_paid(db, order.id)
     ended_round = None
     # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
     if names_booster and order.status == OrderStatus.ROLLING and data.status in (
@@ -696,7 +698,7 @@ async def update_order(
         if data.status == OrderStatus.ROLLING:
             await reset_round(db, order)
         if data.status == OrderStatus.IN_PROGRESS and order.booster_id:
-            await end_invitations(db, order, order.booster_id)
+            await hand_over(db, order, order.booster_id)
         # Auto-initialize tracking step when entering IN_PROGRESS
         if data.status == OrderStatus.IN_PROGRESS and order.current_step is None:
             await execute_step_transition(

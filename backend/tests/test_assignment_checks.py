@@ -151,7 +151,7 @@ async def test_both_web_routes_leave_the_same_audit_event(
     )
 
 
-@pytest.mark.parametrize("route", WEB_ROUTES)
+@pytest.mark.parametrize("route", ROUTES)
 async def test_whoever_declined_a_confirmed_order_can_be_chosen(
     route, admin_client, bot_client, db_session, customer_user, booster_user, test_service,
 ):
@@ -163,7 +163,7 @@ async def test_whoever_declined_a_confirmed_order_can_be_chosen(
     ))
     await db_session.commit()
 
-    resp = await _assign(route, None, order, booster_user, admin_client, bot_client)
+    resp = await _assign(route, _status_sent(route, "confirmed"), order, booster_user, admin_client, bot_client)
 
     assert resp.status_code == 200, resp.text
     slot, = await _slots(db_session, order)

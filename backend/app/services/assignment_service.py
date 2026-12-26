@@ -3,8 +3,6 @@
 One set of rules for the web routes, the bot routes and the expiry task. The
 caller locks the order row and commits: nothing here does either.
 """
-import uuid
-
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,28 +65,6 @@ async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: U
     )
 
 
-async def end_invitations(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bool:
-    """A solo order is given to this booster, or started with them, by hand: nobody owes an answer any more.
-
-    If they are the winner who had to answer, this counts as their yes. An invitation
-    left open would end as declined, and nobody could pay them for the order.
-    It creates no slot for a booster who has none (audit S3). True if somebody still had to answer.
-    """
-    invited = (await db.scalars(
-        select(OrderBooster)
-        .where(OrderBooster.order_id == order.id, OrderBooster.status == OrderBoosterStatus.INVITED)
-        .with_for_update()
-    )).all()
-    for slot in invited:
-        if slot.booster_id == booster_id:
-            slot.status = OrderBoosterStatus.ACTIVE
-            slot.accepted_at = _utc_now_naive()
-            slot.invitation_expires_at = None
-        else:
-            slot.status = OrderBoosterStatus.DECLINED
-    return bool(invited)
-
-
 # ------------------------------------------------ the winner of a solo roll answers
 
 
@@ -147,7 +123,7 @@ async def accept_assignment(db: AsyncSession, order: Order, user: User) -> bool:
 
 
 async def decline_assignment(db: AsyncSession, order: Order, user: User) -> None:
-    """The winner declines: the order stays CONFIRMED and goes back to the queue."""
+    """The winner declines: the order keeps its status and is free again. Confirmed, it goes back to the queue."""
     slot = await _pending_slot(db, order, user, [OrderBoosterStatus.INVITED])
     if order.status == OrderStatus.IN_PROGRESS:
         # It would go on without a booster, and the queue does not list it.
@@ -159,16 +135,18 @@ async def decline_assignment(db: AsyncSession, order: Order, user: User) -> None
 
 
 async def expire_assignment(db: AsyncSession, order: Order, slot: OrderBooster) -> bool:
-    """The time to answer ran out. True if the order goes back to the queue, as after a decline.
+    """The time to answer ran out. True if the order is free again, as after a decline.
 
-    It does only while it still waits for that booster. If it was cancelled, started or
-    given to somebody else meanwhile, or it is a team order, only the slot is freed.
+    It is only while it still waits for that booster. An admin may have sent it back to
+    PENDING: confirmed again, it would start with somebody who never answered. If it was
+    cancelled, started or given to somebody else meanwhile, or it is a team order, only
+    the slot is freed.
     Raises ValueError if the slot is not INVITED any more.
     """
     await assembly_service.expire_invitation(db, slot)
     released = (
         order.required_boosters == 1
-        and order.status == OrderStatus.CONFIRMED
+        and order.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED)
         and order.booster_id == slot.booster_id
     )
     if released:

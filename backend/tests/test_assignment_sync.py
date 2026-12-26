@@ -412,9 +412,11 @@ async def test_a_winner_replaced_from_discord_owes_no_answer(
     assert resp.status_code == 200, resp.text
     # Nobody had named a booster to the customer while the winner was thinking.
     assert told["personal"].count(("Booster Assigned", str(customer_user.id))) == 1
-    # The new booster gets no slot: that is audit S3, and it is still to be decided.
-    slots = [(slot.booster_id, slot.status) for slot in await _slots(db_session, order)]
-    assert slots == [(booster_user.id, OrderBoosterStatus.DECLINED)]
+    # The winner did not decline: they were replaced, as when the web reassigns the order.
+    slots = {slot.booster_id: slot.status for slot in await _slots(db_session, order)}
+    assert slots == {
+        booster_user.id: OrderBoosterStatus.REASSIGNED, booster2_user.id: OrderBoosterStatus.ACTIVE,
+    }
     assert (await booster_client.get("/orders/assigned")).json() == []
 
     await _run_out(db_session, await _slot(db_session, order, booster_user))
@@ -425,7 +427,7 @@ async def test_a_winner_replaced_from_discord_owes_no_answer(
             assert (late.status_code, late.json()["detail"]) == (403, "You are not the assigned booster")
     await db_session.refresh(order)
     assert order.status == OrderStatus.IN_PROGRESS and order.booster_id == booster2_user.id
-    assert [(slot.booster_id, slot.status) for slot in await _slots(db_session, order)] == slots
+    assert {slot.booster_id: slot.status for slot in await _slots(db_session, order)} == slots
     assert told["bot"] == []
 
 

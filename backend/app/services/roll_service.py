@@ -18,6 +18,7 @@ from app.models.order import (
 from app.models.user import User
 from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service
 from app.services.auth import has_role
+from app.services.booster_payouts import payout_recorded
 from app.services.state_machine import execute_status_transition, execute_step_transition
 
 
@@ -85,6 +86,43 @@ async def lead_slot(
     slot.completed_at = None
     slot.payout_amount = None
     return slot
+
+
+async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bool:
+    """A solo order is this booster's: the only slot that can be paid is theirs.
+
+    For an order given to them or started with them by hand, and for one that ends.
+    Whoever has a slot keeps it as it is. If they were the winner who had to answer, this
+    counts as their yes: an invitation left open would end as declined, and nobody could
+    pay them. Anybody else's open slot ends as REASSIGNED, as on the web, or both would be
+    paid. The caller holds the order row lock. True if somebody still had to answer.
+    """
+    slots = (await db.scalars(
+        select(OrderBooster)
+        .where(
+            OrderBooster.order_id == order.id,
+            OrderBooster.status.notin_([OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED]),
+        )
+        .with_for_update()
+    )).all()
+    was_pending = any(slot.status == OrderBoosterStatus.INVITED for slot in slots)
+
+    own = None
+    for slot in slots:
+        if slot.booster_id == booster_id:
+            own = slot
+        elif slot.status != OrderBoosterStatus.COMPLETED:
+            slot.status = OrderBoosterStatus.REASSIGNED
+
+    if own is None:
+        # Without a slot they could be paid by hand. If they were, a slot would pay them twice.
+        if not await payout_recorded(db, order.id):
+            await lead_slot(db, order, booster_id, invited=False)
+    elif own.status == OrderBoosterStatus.INVITED:
+        own.status = OrderBoosterStatus.ACTIVE
+        own.accepted_at = _utc_now_naive()
+        own.invitation_expires_at = None
+    return was_pending
 
 
 async def add_roll(db: AsyncSession, order: Order, user: User) -> OrderRoll:
@@ -171,14 +209,12 @@ async def close_roll(
 
 async def assign_over_roll(
     db: AsyncSession, order: Order, booster_id: uuid.UUID, actor_type: ActorType, actor_id: uuid.UUID | None,
-    *, with_slot: bool = True,
 ) -> dict:
     """An admin names the booster of a solo order while its roll is open.
 
     The round ends without a winner and the order starts with that booster, as if
-    nobody had opened the roll. Discord's /admin assign passes with_slot=False: it
-    creates neither the slot nor the first step on a confirmed order either.
-    The caller holds the order row lock and commits. Returns the state to announce.
+    nobody had opened the roll. The caller holds the order row lock and commits.
+    Returns the state to announce.
     """
     await reset_round(db, order)
     order.roll_winner_id = None
@@ -187,11 +223,10 @@ async def assign_over_roll(
         db=db, order=order, new_status=OrderStatus.IN_PROGRESS, actor_type=actor_type, actor_id=actor_id,
         reason="Assigned by hand while the roll was open",
     )
-    if with_slot:
-        await lead_slot(db, order, booster_id, invited=False)
-        await execute_step_transition(
-            db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
-        )
+    await hand_over(db, order, booster_id)
+    await execute_step_transition(
+        db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
+    )
     return await roll_state(db, order)
 
 

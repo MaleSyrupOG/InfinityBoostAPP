@@ -9,8 +9,10 @@ from app.models.order import AssemblyStatus, Order, OrderBooster, OrderBoosterSt
 from app.models.user import User
 from app.services.assembly_service import calculate_payout_per_booster
 from app.services.audit_service import log_audit_event
+from app.services.booster_stats import refresh_completed_counts
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
+from app.services.roll_service import hand_over
 from app.routers.orders._helpers import (
     _process_advertiser_tier,
     _process_customer_loyalty_tier,
@@ -23,6 +25,11 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
     if order.required_boosters > 1:
         order.assembly_status = AssemblyStatus.COMPLETED
         order.assembly_timeout_at = None
+    elif order.booster_id:
+        # Discord used to name a booster without a slot, and to leave the one they replaced
+        # with theirs. The status change has already counted the order, for both.
+        await hand_over(db, order, order.booster_id)
+        await refresh_completed_counts(db, order)
     # Complete all active/accepted OrderBooster records
     await db.execute(
         update(OrderBooster)

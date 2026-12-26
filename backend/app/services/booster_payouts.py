@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
 from app.models.order import OrderBooster
+from app.models.transaction import Transaction, TransactionType
 
 
 def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
@@ -53,3 +54,18 @@ async def guard_manual_payout(db: AsyncSession, order_id: UUID) -> None:
     # Preserve manual reconciliation for legacy orders without participation rows.
     if await db.scalar(select(OrderBooster.id).where(OrderBooster.order_id == order_id).limit(1)):
         raise HTTPException(409, "Use Booster Pays. Only the recipient can confirm this payout.")
+
+
+async def payout_recorded(db: AsyncSession, order_id: UUID) -> bool:
+    """Has a payout been recorded for this order? Before it is completed, only one made by hand can be."""
+    return bool(await db.scalar(
+        select(Transaction.id)
+        .where(Transaction.order_id == order_id, Transaction.type == TransactionType.PAYOUT)
+        .limit(1)
+    ))
+
+
+async def refuse_if_paid(db: AsyncSession, order_id: UUID) -> None:
+    """A new booster would be paid for an order that somebody was paid for already."""
+    if await payout_recorded(db, order_id):
+        raise HTTPException(409, "This order already has a payout recorded. Its booster cannot change.")

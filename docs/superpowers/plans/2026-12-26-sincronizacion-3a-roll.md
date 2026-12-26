@@ -33,7 +33,7 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 - Decisión 8: en la demo el roll individual dura 60 segundos; el valor por defecto sigue siendo 10.
 - El recorrido final puede hacerse en su demo con un pedido de prueba (`WOW-0021`, ya creado).
 - El bot de la demo (`local/offline_bot.py`) abre también los rolls individuales, como el bot real. Entra en la tarea 6, cuando el backend ya cierra los vencidos.
-- **Asignar a mano con un roll abierto cierra el roll sin ganador** (hallazgo S2): se borran las tiradas, el pedido pasa a `in_progress` con el booster elegido y el mensaje de Discord dice que está asignado. Vale para la web y para `/admin assign`. Entra en la tarea 6. El hallazgo S3 (`/admin assign` no crea la fila de participación) sigue pendiente y aparte.
+- **Asignar a mano con un roll abierto cierra el roll sin ganador** (hallazgo S2): se borran las tiradas, el pedido pasa a `in_progress` con el booster elegido y el mensaje de Discord dice que está asignado. Vale para la web y para `/admin assign`. Entra en la tarea 6. El hallazgo S3 (`/admin assign` no crea la fila de participación) va aparte y también está hecho: ver «Estado de ejecución».
 
 ### Estado de ejecución
 
@@ -71,12 +71,22 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 - **Tarea 8 hecha** (en el commit que añade esta entrada): 1107 pruebas de backend y 192 del bot. Diferencias con el texto de la tarea:
   - las rutas web y las del bot comparten `answer_assignment` (`routers/orders/booster.py`): mismas reglas, mismo orden de confirmación y mismos avisos;
   - `refuse_unfit_booster` decide a quién se puede asignar a mano en las tres rutas, y `/admin assign` enseña el motivo que da la API (`SharedAPIClient.assign_booster`);
-  - **un pedido individual que arranca a mano no deja respuestas pendientes** (`end_invitations`): al asignar desde Discord, o al pasar el pedido a `in_progress` desde la web, la plaza del ganador queda activa si el pedido es suyo y rechazada si es de otro. Sin esto, el ganador haría el pedido con la plaza rechazada y nadie podría pagarle;
+  - **un pedido individual que arranca a mano no deja respuestas pendientes** (`end_invitations`, desde S3 `roll_service.hand_over`): al asignar desde Discord, o al pasar el pedido a `in_progress` desde la web, la plaza del ganador queda activa si el pedido es suyo y rechazada si es de otro (desde S3, reasignada). Sin esto, el ganador haría el pedido con la plaza rechazada y nadie podría pagarle;
   - un pedido ya empezado no se puede rechazar;
   - el mensaje «Roll Won: N» se busca por su título, no por el pedido: el de la ronda siguiente no se toca. Los mensajes directos se buscan en el historial del ganador;
   - al arrancar, el bot lee también los «Roll Won» del canal (`_left_waiting`) y cierra los que ya no esperan a nadie. No abre tickets de esos pedidos;
   - las dos pruebas `test_a_new_round_after_a_decline` no se añaden: `test_roll_service.py` ya cubre la regla.
-- **Pendiente del dueño, visto en la tarea 8:**
+- **S3 hecho** (en el commit que añade esta entrada, aprobado por el dueño el 2026-12-26): 1167 pruebas de backend y 193 del bot. `/admin assign` registra la participación igual que la web:
+  - `roll_service.hand_over` deja en un pedido individual una sola plaza que se pueda pagar, la de su booster. La usan las tres rutas que lo asignan o lo arrancan a mano y `settle_completion`;
+  - sustituir a un booster desde Discord sigue permitido. Su plaza pasa a `REASSIGNED`, y el nuevo empieza por el primer paso y con el tiempo de entrega entero. El pedido sigue `in_progress`; en la web vuelve a `confirmed`;
+  - nombrar al booster que ya tiene el pedido no cambia nada;
+  - no se cambia el booster de un pedido terminado o cancelado, ni el de uno con un pago manual registrado. Lo segundo vale también para la asignación y la reasignación web (`refuse_if_paid`), y la reasignación rechaza ya una cuenta suspendida;
+  - `GET /bot/orders/{número}/boosters` no devuelve a quien rechazó ni a quien fue sustituido: `/payout-export` repartía el oro también con ellos. El resto de R2 sigue en el plan de dinero;
+  - `/booster track` bloquea el pedido, como la web. Sin eso, un paso del booster sustituido que llegase a la vez se escribiría sobre el primer paso del nuevo;
+  - **los pedidos que Discord asignó antes** reciben su plaza al completarse, sin migración: se corrige el pedido cuando se liquida, con la fila bloqueada, y los terminados no se tocan. Si ya hay un pago manual registrado no se crea la plaza y el resto se sigue pagando a mano. Si Discord había sustituido a un booster, cobra quien tiene el pedido y no el anterior;
+  - si un administrador devuelve a `pending` un pedido con ganador pendiente, rechazar o dejar caducar también lo suelta. El bot vuelve a mirar ese pedido cuando se confirma, aunque el aviso se pierda;
+  - **queda para el plan 3C** (ya pasaba antes): `/admin assign` no cierra el ticket del booster sustituido ni le avisa, y repetido con el mismo booster abre otro ticket y vuelve a escribir a los dos.
+- **Pendiente del dueño, visto en la tarea 8** (los dos puntos quedan resueltos con S3):
   - S3 pesa más que antes. Rechazar es ahora normal y deja una plaza rechazada. Si después `/admin assign` nombra a otro booster, este no tiene plaza (Booster Pays no lo lista) y el pago manual se niega porque el pedido ya tiene plazas: no se le puede pagar por el pedido. Le pasa también a quien rechazó y luego es nombrado desde Discord. Reactivar su plaza sin decidir S3 pagaría a dos boosters si el pedido ya tenía otro activo;
   - si un administrador devuelve a `pending` un pedido con ganador pendiente, la caducidad cierra la plaza y el pedido conserva a ese booster.
 

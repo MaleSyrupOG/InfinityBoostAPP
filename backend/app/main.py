@@ -631,7 +631,7 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
     """One pass: free the solo orders whose roll winner did not answer in time.
 
     Tells the web and the bot, and returns (order_number, booster_discord_id) of each
-    order that went back to the queue. The bot expires the invitations to a team.
+    order that is free again. The bot expires the invitations to a team.
     """
     from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
     from app.routers.orders import _helpers
@@ -664,18 +664,18 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
                 await db.rollback()
                 continue
 
-            number, booster_id = order.order_number, slot.booster_id
+            number, status, booster_id = order.order_number, order.status.value, slot.booster_id
             booster_discord_id = await db.scalar(select(User.discord_id).where(User.id == booster_id))
-            back_in_queue = await assignment_service.expire_assignment(db, order, slot)
+            is_free = await assignment_service.expire_assignment(db, order, slot)
             await db.commit()
-            if back_in_queue:
-                released.append((order_id, number, booster_discord_id))
+            if is_free:
+                released.append((order_id, number, status, booster_discord_id))
                 audit_logger.info("[ASSIGNMENT] Expired assignment for order %s, booster %s", number, booster_id)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[ASSIGNMENT] Could not expire the assignment of order %s: %s", order_id, e, exc_info=True)
 
-    for order_id, number, booster_discord_id in released:
+    for order_id, number, status, booster_discord_id in released:
         try:
             await manager.send_personal({
                 "type": "notification",
@@ -686,16 +686,16 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
                     "order_id": str(order_id),
                 }
             }, booster_discord_id)
-            # Broadcast order update so it reappears in queue
+            # Broadcast order update so it reappears in queue, if it is confirmed
             await manager.broadcast({
                 "type": "order_update",
-                "data": {"order_id": str(order_id), "order_number": number, "status": "confirmed"},
+                "data": {"order_id": str(order_id), "order_number": number, "status": status},
             })
         except Exception as e:
             audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
 
     # At the end and together: a slow bot must not hold up the other orders.
-    expired = [(number, booster_discord_id) for _, number, booster_discord_id in released]
+    expired = [(number, booster_discord_id) for _, number, _, booster_discord_id in released]
     await asyncio.gather(
         *(_helpers.notify_bot_assignment(number, "expired", discord_id) for number, discord_id in expired),
         return_exceptions=True,

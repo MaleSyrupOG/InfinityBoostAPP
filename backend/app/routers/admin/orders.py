@@ -31,12 +31,12 @@ from app.schemas.order import (
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
     ExtendTimeoutRequest,
 )
-from app.services.auth import has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import generate_order_number
-from app.services.assignment_service import end_invitations, log_assignment, refuse_unfit_booster
-from app.services.roll_service import assign_over_roll, lead_slot, refuse_if_assigned, reset_round
+from app.services.assignment_service import log_assignment, refuse_unfit_booster
+from app.services.booster_payouts import refuse_if_paid
+from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
 from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
@@ -224,6 +224,7 @@ async def assign_booster(
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
     refuse_unfit_booster(order, booster)
+    await refuse_if_paid(db, order.id)
 
     ended_round = None
     if order.status == OrderStatus.ROLLING:
@@ -360,27 +361,13 @@ async def reassign_booster(
     if not new_booster:
         raise HTTPException(status_code=404, detail="Booster not found")
 
-    # 5. Validate new booster role
-    if not (has_role(new_booster, "booster") or has_role(new_booster, "admin")):
-        raise HTTPException(status_code=400, detail="User is not a booster")
-
-    # 6. Validate not same booster
+    # 5. Validate not same booster
     if data.new_booster_id == order.booster_id:
         raise HTTPException(status_code=400, detail="Cannot reassign to the same booster")
 
-    # Self-referral prevention: new booster cannot be the advertiser who sourced the order
-    if order.advertiser_id and order.advertiser_id == data.new_booster_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot reassign to the advertiser who sourced this order (self-referral)",
-        )
-
-    # Prevent customer from boosting their own order
-    if order.customer_id and order.customer_id == data.new_booster_id:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot reassign the customer as booster on their own order",
-        )
+    # 6. The same people as in the other routes that name a booster, and nobody on a paid order
+    refuse_unfit_booster(order, new_booster)
+    await refuse_if_paid(db, order.id)
 
     # 6.5 Optimistic concurrency check
     if data.version is not None and order.version != data.version:
@@ -781,7 +768,7 @@ async def override_order_status(
     if order.status == OrderStatus.ROLLING:
         await reset_round(db, order)
     elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
-        await end_invitations(db, order, order.booster_id)
+        await hand_over(db, order, order.booster_id)
     elif order.status == OrderStatus.COMPLETED:
         await settle_completion(db, order)
     elif order.status == OrderStatus.CANCELLED:
@@ -919,9 +906,11 @@ async def review_partial_completion(
     except Exception:
         logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
 
-    # Re-query with full eager loading for response serialization
+    # Re-query with full eager loading for response serialization. The settlement may have
+    # added a slot, and the collection read above does not have it.
     result = await db.execute(
         select(Order)
+        .execution_options(populate_existing=True)
         .options(
             selectinload(Order.customer),
             selectinload(Order.booster),
