@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('up', 'status', 'check', 'test', 'logs', 'down', 'config')]
+    [ValidateSet('up', 'status', 'check', 'test', 'test-bot', 'logs', 'down', 'config')]
     [string]$Action = 'status',
     [string[]]$Extra = @()
 )

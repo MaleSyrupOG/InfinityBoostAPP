@@ -1,0 +1,230 @@
+"""Small stand-ins for the Discord objects and the API client the cogs touch.
+
+They record what the bot did (messages sent, embeds edited, channels created,
+API calls) so a test can assert on it. Nothing here opens a connection.
+"""
+from __future__ import annotations
+
+import itertools
+from types import SimpleNamespace
+
+import discord
+
+_message_ids = itertools.count(5001)
+_channel_ids = itertools.count(9001)
+
+
+def embed_fields(embed: discord.Embed) -> dict[str, str]:
+    """Field name -> value, in the order the embed shows them."""
+    return {field.name: field.value for field in embed.fields}
+
+
+def forbidden() -> discord.Forbidden:
+    """What discord.py raises when a member has DMs closed."""
+    return discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "Cannot send messages to this user")
+
+
+def not_found() -> discord.NotFound:
+    """What discord.py raises when a member or user does not exist."""
+    return discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Member")
+
+
+class FakeAPI:
+    """Stands in for shared_api.SharedAPIClient.
+
+    Every method is async, records its call and returns the canned answer
+    stored under its name in ``responses`` (a value, or a callable that
+    receives the same arguments).
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple, dict]] = []
+        self.responses: dict[str, object] = {"list_orders": [], "update_order": True}
+
+    def called(self, name: str) -> list[tuple[tuple, dict]]:
+        return [(args, kwargs) for called_name, args, kwargs in self.calls if called_name == name]
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        async def method(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+            answer = self.responses.get(name)
+            return answer(*args, **kwargs) if callable(answer) else answer
+
+        method.__name__ = name
+        return method
+
+
+class FakeMessage:
+    def __init__(self, embed=None, view=None, content=None, author=None) -> None:
+        self.id = next(_message_ids)
+        self.content = content
+        self.embeds = [embed] if embed is not None else []
+        self.view = view
+        self.author = author
+        self.edits: list[dict] = []
+        self.sent_with: dict = {}  # every keyword FakeChannel.send got, e.g. allowed_mentions
+        self.deleted = False
+
+    @property
+    def embed(self):
+        return self.embeds[0] if self.embeds else None
+
+    async def edit(self, **kwargs) -> "FakeMessage":
+        self.edits.append(kwargs)
+        if "embed" in kwargs:
+            self.embeds = [kwargs["embed"]] if kwargs["embed"] is not None else []
+        if "view" in kwargs:
+            self.view = kwargs["view"]
+        if "content" in kwargs:
+            self.content = kwargs["content"]
+        return self
+
+    async def delete(self, **kwargs) -> None:
+        self.deleted = True
+
+
+class FakeChannel:
+    """A text channel; with ``text_channels`` it also passes for a category."""
+
+    def __init__(self, id: int = 1, name: str = "channel", category_id: int | None = None) -> None:
+        self.id = id
+        self.name = name
+        self.category_id = category_id
+        self.mention = f"<#{id}>"
+        self.me = None  # set by FakeGuild.add_channel: the author of what the bot sends here
+        self.sent: list[FakeMessage] = []
+        self.deleted = False
+        self.permissions: list[tuple[object, dict]] = []
+        self.text_channels: list[FakeChannel] = []
+        self.overwrites: dict = {}
+
+    async def send(self, content=None, **kwargs) -> FakeMessage:
+        message = FakeMessage(
+            embed=kwargs.get("embed"), view=kwargs.get("view"), content=content, author=self.me,
+        )
+        message.sent_with = kwargs
+        self.sent.append(message)
+        return message
+
+    async def history(self, limit: int | None = 100):
+        visible = [message for message in reversed(self.sent) if not message.deleted]
+        for message in visible[:limit]:
+            yield message
+
+    async def delete(self, reason=None) -> None:
+        self.deleted = True
+
+    async def set_permissions(self, target, **kwargs) -> None:
+        self.permissions.append((target, kwargs))
+
+
+class FakeRole:
+    def __init__(self, id: int, name: str = "role") -> None:
+        self.id = id
+        self.name = name
+        self.mention = f"<@&{id}>"
+
+
+class FakeMember:
+    """A guild member or a plain user: both only need an id, a name and DMs here."""
+
+    def __init__(self, id: int, name: str = "Booster", role_ids=(), dm_error: Exception | None = None) -> None:
+        self.id = id
+        self.name = name
+        self.display_name = name
+        self.mention = f"<@{id}>"
+        self.roles = [FakeRole(role_id) for role_id in role_ids]
+        self.guild_permissions = SimpleNamespace(administrator=False)
+        self.dms: list[dict] = []
+        self.dm_error = dm_error
+
+    async def send(self, content=None, **kwargs) -> FakeMessage:
+        if self.dm_error is not None:
+            raise self.dm_error
+        self.dms.append({"content": content, **kwargs})
+        return FakeMessage(embed=kwargs.get("embed"), view=kwargs.get("view"), content=content)
+
+
+class FakeGuild:
+    def __init__(self, channels=(), members=(), roles=(), id: int = 1, name: str = "Test Guild") -> None:
+        self.id = id
+        self.name = name
+        self.default_role = FakeRole(id, "@everyone")
+        self.me = FakeMember(999, "InfinityBot")
+        self.channels: dict[int, FakeChannel] = {}
+        self.members: dict[int, FakeMember] = {}
+        self.roles: dict[int, FakeRole] = {role.id: role for role in roles}
+        self.created: list[dict] = []
+        for channel in channels:
+            self.add_channel(channel)
+        for member in members:
+            self.add_member(member)
+
+    def add_channel(self, channel: FakeChannel) -> FakeChannel:
+        channel.me = self.me
+        self.channels[channel.id] = channel
+        return channel
+
+    def add_member(self, member: FakeMember) -> FakeMember:
+        self.members[member.id] = member
+        return member
+
+    def get_channel(self, channel_id: int):
+        channel = self.channels.get(channel_id)
+        return None if channel is None or channel.deleted else channel
+
+    def get_member(self, member_id: int):
+        return self.members.get(member_id)
+
+    async def fetch_member(self, member_id: int) -> FakeMember:
+        member = self.members.get(member_id)
+        if member is None:
+            raise not_found()
+        return member
+
+    def get_role(self, role_id: int):
+        return self.roles.get(role_id)
+
+    async def create_text_channel(self, **kwargs) -> FakeChannel:
+        channel = FakeChannel(
+            id=next(_channel_ids),
+            name=kwargs.get("name", "channel"),
+            category_id=getattr(kwargs.get("category"), "id", None),
+        )
+        self.add_channel(channel)
+        self.created.append({**kwargs, "channel": channel})
+        return channel
+
+
+class FakeBot:
+    def __init__(self, api: FakeAPI, guild: FakeGuild) -> None:
+        self.shared_api = api
+        self.guild = guild
+        self.user = guild.me
+        self.cogs: dict[str, object] = {}
+        self.views: list = []
+        self.users: dict[int, FakeMember] = {}
+
+    def get_guild(self, guild_id: int):
+        return self.guild if guild_id == self.guild.id else None
+
+    def get_channel(self, channel_id: int):
+        return self.guild.get_channel(channel_id)
+
+    def get_cog(self, name: str):
+        return self.cogs.get(name)
+
+    async def fetch_user(self, user_id: int) -> FakeMember:
+        user = self.users.get(user_id) or self.guild.members.get(user_id)
+        if user is None:
+            raise not_found()
+        return user
+
+    def add_view(self, view, **kwargs) -> None:
+        self.views.append(view)
+
+    async def wait_until_ready(self) -> None:
+        return None
