@@ -5,7 +5,7 @@ import logging
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
-from cogs.orders import add_payment_deadline
+from cogs.orders import add_custom_request, add_payment_deadline
 from discord import app_commands
 from config import Config
 from validation import validate_order_number
@@ -123,6 +123,7 @@ class AdminCog(BaseCog):
                 description=f"Booster {booster.mention} has been assigned to this order.",
                 color=discord.Color.green()
             )
+            add_custom_request(embed, order)
             embed.add_field(name="Customer", value=customer_mention, inline=True)
             embed.add_field(name="Booster", value=booster.mention, inline=True)
             embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -336,8 +337,9 @@ class AdminCog(BaseCog):
             transaction_data["total_gold"] = total_gold
 
         result = await self.api.create_transaction(transaction_data)
-        if not result:
-            await interaction.response.send_message("Failed to record transaction.", ephemeral=True)
+        if not result or "error" in result:
+            reason = result["error"] if result else "Failed to record transaction."
+            await interaction.response.send_message(reason, ephemeral=True)
             return
 
         if result.get("fully_paid"):
@@ -674,17 +676,19 @@ class AdminCog(BaseCog):
         gold_amount: int
     ):
         """Set the price for a custom order after negotiation."""
+        # The first price also writes to the customer before the API answers, and Discord waits three seconds.
+        await interaction.response.defer(ephemeral=True)
         order_number = validate_order_number(order_number)
         if not order_number:
-            await interaction.response.send_message("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
+            await interaction.followup.send("Invalid order number format. Expected e.g. WOW-0001.", ephemeral=True)
             return
         order = await self.api.get_order(order_number)
         if not order:
-            await interaction.response.send_message("Order not found.", ephemeral=True)
+            await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
         if order["status"] not in ["pending", "confirmed"]:
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 "Can only set price for pending or confirmed orders.",
                 ephemeral=True
             )
@@ -696,7 +700,7 @@ class AdminCog(BaseCog):
         })
 
         if not success:
-            await interaction.response.send_message("Failed to update price.", ephemeral=True)
+            await interaction.followup.send("Failed to update price.", ephemeral=True)
             return
 
         embed = discord.Embed(
@@ -708,7 +712,7 @@ class AdminCog(BaseCog):
         embed.add_field(name="New Price", value=f"{gold_amount:,}g", inline=True)
         embed.add_field(name="Previous Price", value=f"{order['total_gold']:,}g", inline=True)
 
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
         # Update the payment ticket channel if it exists
         if order.get("discord_channel_id"):
@@ -818,8 +822,9 @@ class AdminCog(BaseCog):
         }
 
         result = await self.api.create_transaction(transaction_data)
-        if not result:
-            await interaction.response.send_message("Failed to record payout.", ephemeral=True)
+        if not result or "error" in result:
+            reason = result["error"] if result else "Failed to record payout."
+            await interaction.response.send_message(reason, ephemeral=True)
             return
 
         embed = discord.Embed(

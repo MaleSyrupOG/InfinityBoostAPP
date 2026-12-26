@@ -97,6 +97,11 @@ def customer_status(order: dict) -> str:
     )
 
 
+def order_price(order: dict) -> str:
+    """The web says the same of a custom request that nobody has priced yet."""
+    return "Price TBD" if order.get("needs_price") else f"{order['total_gold']:,}g"
+
+
 def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
     """Say until when the order can be paid, if the backend cancels it at the time saved in it.
 
@@ -115,6 +120,14 @@ def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
         ),
         inline=False,
     )
+
+
+def add_custom_request(embed: discord.Embed, order: dict) -> None:
+    """Show the whole request of a custom order: its name is only the beginning, and there is no other description."""
+    notes = order.get("notes") or ""
+    if notes.startswith("Custom Request: "):
+        # In the description because a field takes 1024 characters, and the form can send that many.
+        embed.description += f"\n\n**Request**\n{notes.removeprefix('Custom Request: ')[:1900]}"
 
 
 class OrdersCog(BaseCog):
@@ -183,10 +196,14 @@ class OrdersCog(BaseCog):
                 reason=f"Payment ticket for {order_number}"
             )
 
-            # Check if this is a custom order (price TBD)
-            is_custom_order = total_gold == 0 or service_name.startswith("[CUSTOM]")
+            # A total of 0 is not always a price to set: a balance can cover the whole order. The API knows.
+            # If it does not answer, the name says it: the form gives one of these and the web the other.
+            order = await self.api.get_order(order_number)
+            needs_price = (
+                order.get("needs_price") if order else service_name.startswith(("[CUSTOM]", "[Custom Order]"))
+            )
 
-            if is_custom_order:
+            if needs_price:
                 # Custom order - price needs to be discussed
                 embed = discord.Embed(
                     title=f"✨ Custom Order: {order_number}",
@@ -201,41 +218,57 @@ class OrdersCog(BaseCog):
                     name="📋 What Happens Next",
                     value=(
                         "1. An admin will review your request\n"
-                        "2. We'll discuss the details and provide a quote\n"
-                        "3. Once agreed, you'll trade gold to complete the order\n"
-                        "4. Your boost begins!"
+                        "2. We'll discuss the details here and set the price\n"
+                        "3. You trade the gold and an admin confirms your payment\n"
+                        "4. Boosters roll for your order, and a new ticket opens when one is assigned"
                     ),
                     inline=False
                 )
-                embed.set_footer(text="An admin will be with you shortly!")
+                embed.set_footer(text="There is nothing to pay until the price is set.")
             else:
                 # Standard order with fixed price
                 embed = discord.Embed(
-                    title=f"💰 Payment Required: {order_number}",
-                    description=f"Hello {customer.mention}!\n\nYour order has been created and is awaiting payment.",
+                    title=f"💰 Payment Required: {order_number}" if total_gold else f"📦 Order Created: {order_number}",
+                    description=(
+                        f"Hello {customer.mention}!\n\nYour order has been created and is awaiting "
+                        + ("payment." if total_gold else "review.")
+                    ),
                     color=discord.Color.gold()
                 )
                 embed.add_field(name="Service", value=service_name, inline=True)
                 embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=False)
-                embed.add_field(
-                    name="📋 Payment Instructions",
-                    value=(
-                        "1. Trade gold to our designated character\n"
-                        "2. Take a screenshot of the trade\n"
-                        "3. Post it in this channel\n"
-                        "4. An admin will confirm your payment"
-                    ),
-                    inline=False
-                )
-                add_payment_deadline(embed, await self.api.get_order(order_number))
+                if total_gold:
+                    embed.add_field(
+                        name="📋 Payment Instructions",
+                        value=(
+                            "1. Trade gold to our designated character\n"
+                            "2. Take a screenshot of the trade\n"
+                            "3. Post it in this channel\n"
+                            "4. An admin will confirm your payment"
+                        ),
+                        inline=False
+                    )
+                    add_payment_deadline(embed, order)
+                else:
+                    embed.add_field(
+                        name="📋 What Happens Next",
+                        value="The total is 0g: there is no gold to trade now. An admin will review your order.",
+                        inline=False
+                    )
 
             await channel.send(embed=embed)
 
             # Ping admin
             if Config.ADMIN_ROLE_ID:
-                await channel.send(f"<@&{Config.ADMIN_ROLE_ID}> New order awaiting payment!")
+                if needs_price:
+                    task = "New custom order! Set its price with `/admin setprice`."
+                elif total_gold:
+                    task = "New order awaiting payment!"
+                else:
+                    task = "New order with a total of 0g! Review it in the admin panel."
+                await channel.send(f"<@&{Config.ADMIN_ROLE_ID}> {task}")
 
             # Update order with payment channel ID
             await self.api.update_order(order_number, {"discord_channel_id": str(channel.id)})
@@ -473,7 +506,7 @@ class OrdersCog(BaseCog):
             status_emoji = STATUS_ICONS.get(order["status"], "•")
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
-                value=f"**{order['service_name']}**\n{order['total_gold']:,}g | {customer_status(order)}",
+                value=f"**{order['service_name']}**\n{order_price(order)} | {customer_status(order)}",
                 inline=True
             )
 
@@ -747,7 +780,13 @@ class OrdersCog(BaseCog):
 
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Status", value=f"{STATUS_ICONS.get(status, '•')} {label}", inline=True)
-        embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+        embed.add_field(name="Total", value=order_price(order), inline=True)
+        if status == "pending" and order.get("needs_price"):
+            embed.add_field(
+                name="Awaiting Quote",
+                value="An admin will review your request and set the price. There is nothing to pay yet.",
+                inline=False,
+            )
         if order.get("refund"):
             refund = order["refund"]
             detail = f"{refund['amount']:,}g"
@@ -924,7 +963,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             "discord_id": str(interaction.user.id),
             "discord_username": str(interaction.user),
             "discord_avatar": str(interaction.user.display_avatar.url) if interaction.user.display_avatar else None,
-            "service_name": f"[CUSTOM] {self.service_description.value[:80]}",
+            "service_name": f"[CUSTOM] {self.service_description.value}",
             "character_name": self.character.value,
             "character_realm": self.realm.value,
             "region": region.lower(),
@@ -952,16 +991,16 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
             color=discord.Color.purple()
         )
 
-        embed.add_field(name="Request", value=self.service_description.value[:200], inline=False)
+        embed.add_field(name="Request", value=self.service_description.value, inline=False)
         embed.add_field(name="Character", value=f"{self.character.value}-{self.realm.value}", inline=True)
         embed.add_field(name="Region", value=region.upper(), inline=True)
         embed.add_field(name="Price", value="**To Be Discussed**", inline=True)
 
         next_steps = (
-            "1. Wait for staff to contact you about the price\n"
-            "2. An admin will review your request and provide a quote\n"
-            "3. Once you agree on the price, you can proceed with payment\n\n"
-            f"Use `/my-status {order_number}` to check your order."
+            "1. An admin will review your request and set the price\n"
+            "2. Your time to pay starts when the price is set\n"
+            "3. When your payment is confirmed, we look for a booster\n\n"
+            f"Use `/my-status {order_number}` to see the price and check your order."
         )
 
         embed.add_field(
@@ -978,7 +1017,7 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
                 guild=interaction.guild,
                 order_number=order_number,
                 customer=interaction.user,
-                service_name=f"[CUSTOM] {self.service_description.value[:60]}",
+                service_name=f"[CUSTOM] {self.service_description.value}",
                 total_gold=total_gold,
                 character_name=self.character.value,
                 character_realm=self.realm.value,

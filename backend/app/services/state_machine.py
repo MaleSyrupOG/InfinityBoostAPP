@@ -16,6 +16,7 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.services.booster_stats import refresh_completed_counts
+from app.services.payment_deadline import refuse_without_price
 
 
 ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
@@ -156,6 +157,8 @@ async def execute_status_transition(
     old_status = order.status
 
     validate_status_transition(old_status, new_status, is_override=is_override)
+    if old_status == OrderStatus.PENDING and new_status == OrderStatus.CONFIRMED:
+        refuse_without_price(order)
 
     await record_transition(
         db=db,

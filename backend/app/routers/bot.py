@@ -93,13 +93,13 @@ class BotOrderCreate(BaseModel):
     discord_username: str = Field(..., max_length=100)
     discord_avatar: str | None = Field(None, max_length=500)
     service_id: str | None = Field(None, max_length=100)
-    service_name: str = Field(..., max_length=200)
+    service_name: str = Field(..., max_length=600)  # a custom request brings its whole text here
     character_name: str = Field(..., max_length=50)
     character_realm: str = Field(..., max_length=100)
     region: str = Field(..., max_length=10)
     faction: str = Field("horde", max_length=10)
     notes: str | None = Field(None, max_length=2000)
-    total_gold: int = Field(..., gt=0, le=999_999_999)
+    total_gold: int = Field(..., le=999_999_999)  # the route says why it refuses a price that is too low
     advertiser_discord_id: str | None = Field(None, max_length=50)
     scheduled_for: str | None = Field(None, max_length=50)
 
@@ -111,6 +111,7 @@ class BotOrderResponse(BaseModel):
     status: str
     current_step: BoostStep | None = None
     total_gold: int
+    needs_price: bool = False
     gold_paid: int = 0
     customer_discord_id: str
     booster_discord_id: str | None = None
@@ -150,6 +151,12 @@ async def create_bot_order(
     _: bool = Depends(verify_bot_key)
 ):
     """Create an order from the Discord bot."""
+    if data.total_gold < 0:
+        raise HTTPException(422, "The price cannot be negative")
+    # An admin sets the price of a custom request later, as on the web.
+    if data.total_gold == 0 and not data.service_name.startswith("[CUSTOM]"):
+        raise HTTPException(422, "This order needs a price. Only a custom request can wait for one.")
+
     scheduled_for = None
     if data.scheduled_for is not None:
         try:
@@ -291,6 +298,7 @@ async def create_bot_order(
         order_number=order.order_number,
         status=order.status.value,
         total_gold=order.total_gold,
+        needs_price=order.needs_price,
         customer_discord_id=data.discord_id,
         service_name=data.service_name,
         scheduled_for=order.scheduled_for,
@@ -361,6 +369,7 @@ async def get_bot_order(
         order_number=order.order_number,
         status=order.status.value,
         total_gold=order.total_gold,
+        needs_price=order.needs_price,
         gold_paid=order.gold_paid,
         refund=order.refund,
         customer_discord_id=customer.discord_id,
@@ -509,6 +518,7 @@ async def list_bot_orders(
             "order_number": order.order_number,
             "status": order.status.value,
             "total_gold": order.total_gold,
+            "needs_price": order.needs_price,
             "gold_paid": order.gold_paid,
             "refund": order.refund,
             "customer_discord_id": customer.discord_id,

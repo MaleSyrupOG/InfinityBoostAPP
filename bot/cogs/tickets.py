@@ -8,6 +8,7 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog
+from cogs.orders import add_custom_request
 from config import Config
 from roll_embed import (
     build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed, countdown,
@@ -1189,6 +1190,7 @@ class BoosterCog(BaseCog):
             ),
             color=discord.Color.green()
         )
+        add_custom_request(embed, order)
         embed.add_field(name="Customer", value=customer_mention, inline=True)
         embed.add_field(name="Booster", value=booster.mention, inline=True)
         embed.add_field(name="Service", value=order["service_name"], inline=True)

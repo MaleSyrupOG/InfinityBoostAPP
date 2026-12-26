@@ -250,14 +250,12 @@ class SharedAPIClient:
     # ======================== Transactions ========================
 
     async def create_transaction(self, data: dict) -> dict | None:
-        """POST /bot/transactions"""
+        """POST /bot/transactions. The admin wants to read why it was refused."""
         try:
             async with self._session.post("/bot/transactions", json=data) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
+                if resp.status != 200:
                     logger.error("Transaction API Error: %s", await resp.text())
-                    return None
+                return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (create_transaction): %s", e)
             return None

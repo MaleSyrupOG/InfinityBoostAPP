@@ -7,6 +7,7 @@ deadline. The task that cancels is in main.py.
 """
 from datetime import datetime, timedelta
 
+from fastapi import HTTPException
 from sqlalchemy import or_, select
 
 from app.config import get_settings
@@ -49,6 +50,12 @@ def set_price(order: Order, total_gold: int) -> None:
     order.total_gold = total_gold
     if is_first:
         restart_period(order)
+
+
+def refuse_without_price(order: Order) -> None:
+    """Nothing paid of nothing due is not a paid order: a custom request needs its price first."""
+    if order.needs_price:
+        raise HTTPException(400, "This order has no price yet. It needs one before it can be paid or confirmed.")
 
 
 def overdue() -> tuple:

@@ -64,7 +64,7 @@ async def test_the_ticket_says_until_when_the_order_can_be_paid(open_ticket):
 
 @pytest.mark.parametrize("order", [
     {"payment_due_at": None},
-    {"payment_due_at": None, "total_gold": 0},  # the ticket of a custom order: it waits for a price
+    {"payment_due_at": None, "total_gold": 0, "needs_price": True},  # a custom order: it waits for a price
 ], ids=["no deadline", "no price"])
 async def test_the_ticket_promises_nothing_without_a_deadline(order, open_ticket):
     embed = await open_ticket(**order)
@@ -101,11 +101,13 @@ def set_price(fake_bot, fake_api, fake_guild, make_order):
             order.update(changes, **saved)  # the backend starts the period with the first price
             return True
 
-        async def send_message(*args, **kwargs):
+        async def reply(*args, **kwargs):
             return None
 
         fake_api.responses["update_order"] = update_order
-        interaction = SimpleNamespace(guild=fake_guild, response=SimpleNamespace(send_message=send_message))
+        interaction = SimpleNamespace(
+            guild=fake_guild, response=SimpleNamespace(defer=reply), followup=SimpleNamespace(send=reply),
+        )
         await AdminCog.set_price.callback(AdminCog(fake_bot), interaction, NUMBER, 90000)
         return embed_fields(ticket.sent[0].embed)
     return run

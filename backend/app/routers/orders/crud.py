@@ -34,6 +34,7 @@ from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
+from app.services.payment_deadline import refuse_without_price
 from app.services.roll_service import (
     assign_over_roll, hand_over, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
 )
@@ -570,6 +571,7 @@ async def submit_payment(
         raise HTTPException(status_code=400, detail="Order is not in pending status")
     if order.payment_submitted_at is not None:
         raise HTTPException(status_code=409, detail="Payment already marked as submitted")
+    refuse_without_price(order)
 
     order.payment_submitted_at = _utc_now_naive()
     order.payment_rejection_reason = None  # Clear any previous rejection on resubmission

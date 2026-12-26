@@ -6,6 +6,7 @@ API calls) so a test can assert on it. Nothing here opens a connection.
 from __future__ import annotations
 
 import itertools
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -64,6 +65,25 @@ class FakeAPI:
 
         method.__name__ = name
         return method
+
+
+class FakeReply:
+    """What aiohttp gives for a request, to run the real API client without a server."""
+
+    def __init__(self, status, payload) -> None:
+        self.status, self.payload = status, payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def json(self):
+        return self.payload
+
+    async def text(self):
+        return json.dumps(self.payload)
 
 
 class FakeMessage:

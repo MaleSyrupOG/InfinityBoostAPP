@@ -157,6 +157,53 @@ async def checkout(name):
             assert await api.update_order(number, {"status": "cancelled"})
 
 
+async def check_custom_order():
+    """The Custom Order form against the real API: it waits for its price, then for its payment, then for a roll."""
+    from cogs.orders import CustomOrderModal
+
+    api, request = bot.shared_api, "Heroic raid with loot. " * 21
+    modal, event = CustomOrderModal(bot.get_cog("OrdersCog")), interaction()
+    for name, value in {
+        "service_description": request, "character": "Customcheck", "realm": "Silvermoon", "region": "EU",
+        "additional_info": "Evenings",
+    }.items():
+        getattr(modal, name)._value = value
+    await modal.on_submit(event)
+    embed = event.followup.send.call_args.kwargs["embed"]
+    assert embed.title == "Custom Order Created!", embed.title
+    number = (await api.list_orders(customer_discord_id=str(event.user.id), limit=1))[0]["order_number"]
+    assert number in embed.description
+    gold = {
+        "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
+        "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
+    }
+    try:
+        order = await api.get_order(number)
+        assert request in order["notes"] and order["needs_price"] and order["payment_due_at"] is None
+        status = (await invoke("my-status")).followup.send.call_args.kwargs["embed"]
+        assert "Price TBD" in [field.value for field in status.fields]
+        assert "no price yet" in (await api.create_transaction({**gold, "type": "payment"}))["error"]
+        assert (await api.get_transactions(number))["transactions"] == []
+
+        setprice = bot.tree.get_command("admin").get_command("setprice")
+        with patch.object(bot, "fetch_user", AsyncMock()) as customer:
+            await setprice.callback(setprice.binding, interaction(), number, 50000)
+        customer.return_value.send.assert_awaited_once()
+        order = await api.get_order(number)
+        assert order["total_gold"] == 50000 and order["payment_due_at"] and order["status"] == "pending"
+
+        assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+        async with asyncio.timeout(15):  # offline_bot.py opens the round of a paid order, as the real bot does
+            while (await api.get_order(number))["status"] != "rolling":
+                await asyncio.sleep(0.5)
+    finally:
+        # Cancelled like the orders of the commands, and without gold that somebody has to give back.
+        if (await api.get_order(number))["gold_paid"]:
+            assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
+        assert await api.update_order(number, {"status": "cancelled"})
+    print("OK Custom Order without a price, first price, payment and roll")
+
+
 async def check_team_discord():
     """Run the actual webhook, roll view and invitation callbacks without Discord."""
     from cogs.recruitment import _find_lead_in_group
@@ -416,7 +463,7 @@ async def check_solo_discord():
         finally:
             # Cancelled like the orders of the commands, and without gold that somebody has to give back.
             if (await api.get_order(number))["gold_paid"]:
-                assert await api.create_transaction({**gold, "type": "refund"})
+                assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
             assert await api.update_order(number, {"status": "cancelled"})
     print("OK Solo roll from Discord and the web, closed by the backend, accepted in Discord, one ticket")
 
@@ -443,6 +490,7 @@ async def main():
         print("OK /ping, /help, /services")
         await checkout("order")
         await checkout("schedule")
+        await check_custom_order()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Your Earnings"),

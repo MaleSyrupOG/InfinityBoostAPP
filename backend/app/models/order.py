@@ -301,6 +301,15 @@ class Order(Base):
     )
 
     @property
+    def needs_price(self) -> bool:
+        """A custom request that nobody has priced yet.
+
+        An order can also cost nothing because a balance or a discount covers its whole price.
+        """
+        covered = self.affiliate_balance_used or self.loyalty_balance_used or self.loyalty_discount_gold
+        return self.service_id is None and not self.total_gold and not covered
+
+    @property
     def is_paid(self) -> bool:
         return self.gold_paid >= self.total_gold
 

@@ -1,5 +1,4 @@
 """/schedule: the form says how far ahead a time can be, and a refusal says why. The backend owns the limit."""
-import json
 from types import SimpleNamespace
 
 import aiohttp
@@ -8,6 +7,7 @@ import pytest
 from cogs.advertiser import BookOrderModal
 from cogs.orders import CustomOrderModal, OrderModal, OrdersCog
 from shared_api import SharedAPIClient
+from tests.fakes import FakeReply
 
 SERVICE = {"id": "s-1", "name": "Mythic+ 10", "category": "mythic_plus", "price_eu": 100000}
 REASON = "Provide a time within the next 45 days"
@@ -17,23 +17,6 @@ ASK_AN_ADMIN = "Failed to create order. Please try again or contact an admin."
 MALFORMED = (422, {"detail": [{"loc": ["body", "total_gold"], "msg": "Input should be greater than 0"}]})
 BROKEN = (500, {"detail": "Internal server error (KeyError)"})
 UNREACHABLE = None
-
-
-class Reply:
-    def __init__(self, status, payload) -> None:
-        self.status, self.payload = status, payload
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def json(self):
-        return self.payload
-
-    async def text(self):
-        return json.dumps(self.payload)
 
 
 @pytest.fixture
@@ -50,7 +33,7 @@ def backend(fake_bot):
         asked.append((url, kwargs.get("json")))
         if answers[url] is UNREACHABLE:
             raise aiohttp.ClientConnectionError("no route")
-        return Reply(*answers[url])
+        return FakeReply(*answers[url])
 
     session = SimpleNamespace(get=request, post=request)
     fake_bot.shared_api = SharedAPIClient(SimpleNamespace(api_client=SimpleNamespace(session=session)))
