@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
+import { dismissAssigned } from '../../utils/liveNotices'
 import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
@@ -36,6 +37,9 @@ export default function AssignedPage() {
   const queryClient = useQueryClient()
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [showDeclineConfirm, setShowDeclineConfirm] = useState<string | null>(null)
+
+  // Whoever is here, or opens an order, has seen it: the pop-up would only be in the way.
+  useEffect(() => dismissAssigned(), [selectedOrderId])
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 

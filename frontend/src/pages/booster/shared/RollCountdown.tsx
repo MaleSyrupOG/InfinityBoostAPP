@@ -5,7 +5,7 @@ export function deadline(value: string) {
   return new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + 'Z')
 }
 
-export default function RollCountdown({ endTime }: { endTime: string }) {
+export default function RollCountdown({ endTime, onEnd }: { endTime: string; onEnd?: () => void }) {
   const [timeLeft, setTimeLeft] = useState('')
 
   useEffect(() => {
@@ -16,6 +16,7 @@ export default function RollCountdown({ endTime }: { endTime: string }) {
 
       if (diff <= 0) {
         setTimeLeft('Ended')
+        onEnd?.()
         return
       }
 
@@ -27,7 +28,7 @@ export default function RollCountdown({ endTime }: { endTime: string }) {
     updateTimer()
     const interval = setInterval(updateTimer, 1000)
     return () => clearInterval(interval)
-  }, [endTime])
+  }, [endTime, onEnd])
 
   return (
     <span className={`font-mono font-bold ${timeLeft === 'Ended' ? 'text-red-400' : 'text-wow-gold'}`}>

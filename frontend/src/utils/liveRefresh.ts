@@ -11,6 +11,7 @@ const MIN_GAP_MS = 2000
  */
 export function createLiveRefresh(client: QueryClient) {
   let pending: QueryKey[] = []
+  let later: QueryKey[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let lastRun = -Infinity
 
@@ -18,16 +19,29 @@ export function createLiveRefresh(client: QueryClient) {
     timer = undefined
     lastRun = performance.now()
     const keys = pending
-    pending = []
+    pending = later
+    later = []
+    if (pending.length) schedule()
     void client.invalidateQueries({
       predicate: query => keys.some(queryKey => matchQuery({ queryKey }, query)),
     })
   }
 
+  const schedule = () => {
+    timer ??= setTimeout(run, Math.max(MERGE_MS, lastRun + MIN_GAP_MS - performance.now()))
+  }
+
+  const refresh = (...keys: QueryKey[]) => {
+    pending.push(...keys)
+    schedule()
+  }
+
   return {
-    refresh(...keys: QueryKey[]) {
-      pending.push(...keys)
-      timer ??= setTimeout(run, Math.max(MERGE_MS, lastRun + MIN_GAP_MS - performance.now()))
+    refresh,
+    /** For what the server announces before it saves it: the first answer may still be the old one. */
+    refreshTwice(...keys: QueryKey[]) {
+      later.push(...keys)
+      refresh(...keys)
     },
     stop() {
       clearTimeout(timer)

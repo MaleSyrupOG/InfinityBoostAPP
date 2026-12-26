@@ -1,32 +1,37 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
+import { hasRole } from '../services/api/auth'
+import { dismissAssigned, showAssigned, showNotice } from '../utils/liveNotices'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { PAYOUT_KEYS } from '../utils/payouts'
 
 interface WebSocketMessage {
-  type: 'order_update' | 'new_order' | 'progress_update' | 'booster_assigned'
-    | 'order_completed' | 'rolling_update' | 'step_update' | 'notification'
-    | 'milestone' | 'sla_alert' | 'payout_update' | 'team_update'
+  type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
+    | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
+    | 'payout_update' | 'team_update'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
     order_id?: string
     order_number?: string
+    /** The order's, in `order_update`. Many senders leave it out. */
+    status?: string
     message?: string
-    progress_percent?: number
     booster_name?: string
     booster_id?: string
     step?: string
     step_name?: string
     notification_type?: string
     title?: string
+    /** The order in `new_order` and `order_update`, the notification itself in `notification`. */
     id?: string
     created_at?: string
     service_name?: string
     payout_amount?: number
-    invitation_expires_at?: string
+    invitation_expires_at?: string | null
     // Milestone fields
     milestone?: string
     label?: string
@@ -42,40 +47,27 @@ interface WebSocketMessage {
   }
 }
 
-export interface Notification {
-  id: string
-  type: 'info' | 'success' | 'warning'
-  title: string
-  message: string
-  timestamp: Date
-}
-
 const MAX_RECONNECT_ATTEMPTS = 20
+
+/** Whoever has one of these receives the messages of every order, not only of their own. */
+const STAFF_ROLES = ['admin', 'booster', 'advertiser']
+
+/** The count and the list of the bell. */
+const BELL_KEYS = [['notifications-unread-count'], ['notifications']]
 
 export function useOrderWebSocket() {
   const queryClient = useQueryClient()
-  const userId = useAuth().user?.id
+  const { user } = useAuth()
+  const userId = user?.id
+  const navigate = useNavigate()
+  // The connection outlives many renders, and its messages need the values of the last one.
+  const latest = useRef({ user, navigate })
+  latest.current = { user, navigate }
   const [live] = useState(() => createLiveRefresh(queryClient))
   const wsRef = useRef<WebSocket | null>(null)
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const reconnectAttemptsRef = useRef(0)
-  const [notifications, setNotifications] = useState<Notification[]>([])
   const [isConnected, setIsConnected] = useState(false)
-
-  const addNotification = useCallback((type: Notification['type'], title: string, message: string) => {
-    const notification: Notification = {
-      id: `${Date.now()}-${Math.random()}`,
-      type,
-      title,
-      message,
-      timestamp: new Date()
-    }
-    setNotifications(prev => [notification, ...prev].slice(0, 10))
-  }, [])
-
-  const clearNotification = useCallback((id: string) => {
-    setNotifications(prev => prev.filter(n => n.id !== id))
-  }, [])
 
   // Stable ref for reconnection — declared before connect so the closure can reference it
   const connectRef = useRef<() => void>(() => {})
@@ -137,10 +129,15 @@ export function useOrderWebSocket() {
             live.refresh(...PAYOUT_KEYS)
             break
 
-          case 'order_update':
+          case 'order_update': {
+            const orderId = message.data.order_id ?? message.data.id
             live.refresh(['admin-payout-queue'])
+            // Only a confirmed order waits for its winner, and every roll that closes says so right
+            // after the pop-up. Any other change ends the wait; an admin's comes without a status.
+            if (orderId && (message.data.reassigned || message.data.status !== 'confirmed')) dismissAssigned(orderId)
             if (message.data.reassigned) {
-              toast.info(`Order ${message.data.order_number} has been reassigned to another booster.`)
+              showNotice('info', `Order ${message.data.order_number} has been reassigned to another booster.`,
+                undefined, orderId)
             }
             live.refresh(['booster-orders'])
             live.refresh(['booster-earnings'])
@@ -157,6 +154,7 @@ export function useOrderWebSocket() {
             live.refresh(['order-history'])
             live.refresh(['order'])
             break
+          }
 
           case 'rolling_update':
             live.refresh(['order-lookup', message.data.order_id])
@@ -171,17 +169,10 @@ export function useOrderWebSocket() {
             live.refresh(['orders'])
             live.refresh(['admin-orders'])
             live.refresh(['admin-stats'])
-            addNotification('info', 'New Order', `Order ${message.data.order_number} has been created`)
-            break
-
-          case 'progress_update':
-            live.refresh(['order-progress', message.data.order_id])
-            live.refresh(['order', message.data.order_id])
-            addNotification(
-              'info',
-              'Progress Update',
-              `${message.data.booster_name}: ${message.data.message}${message.data.progress_percent ? ` (${message.data.progress_percent}%)` : ''}`
-            )
+            if (hasRole(latest.current.user, 'admin')) {
+              showNotice('info', 'New Order', `Order ${message.data.order_number} has been created`,
+                message.data.order_id ?? message.data.id)
+            }
             break
 
           case 'booster_assigned':
@@ -189,22 +180,7 @@ export function useOrderWebSocket() {
             live.refresh(['my-orders'])
             live.refresh(['rolling-orders'])
             live.refresh(['rolls'])
-            addNotification(
-              'success',
-              'Order Assigned',
-              `You've been assigned order ${message.data.order_number}! Review and accept within 30 minutes.`
-            )
-            break
-
-          case 'order_completed':
-            live.refresh(['orders'])
-            live.refresh(['my-orders'])
-            live.refresh(['admin-stats'])
-            addNotification(
-              'success',
-              'Order Completed',
-              `Order ${message.data.order_number} has been completed!`
-            )
+            showAssigned(message.data, () => latest.current.navigate('/booster/assigned'))
             break
 
           case 'step_update':
@@ -213,15 +189,15 @@ export function useOrderWebSocket() {
             live.refresh(['eta', message.data.order_id])
             live.refresh(['order-history', message.data.order_id])
             live.refresh(['order', message.data.order_id])
-            if (message.data.step_name) {
-              addNotification('info', 'Progress Update',
-                `Order ${message.data.order_number}: ${message.data.step_name}`)
+            if (message.data.step_name && !STAFF_ROLES.some(role => hasRole(latest.current.user, role))) {
+              showNotice('info', 'Progress Update', `Order ${message.data.order_number}: ${message.data.step_name}`,
+                message.data.order_id)
             }
             break
 
           case 'milestone': {
             live.refresh(['customer-milestones'])
-            live.refresh(['notifications'])
+            live.refreshTwice(...BELL_KEYS)
             const milestoneLabel = message.data.label || 'Milestone'
             const milestoneIcon = message.data.icon || ''
             const milestoneDesc = message.data.description || 'You achieved a milestone!'
@@ -243,33 +219,28 @@ export function useOrderWebSocket() {
             const pct = message.data.percentage ? ` at ${message.data.percentage.toFixed(0)}%` : ''
             const over = message.data.minutes_over ? ` (${message.data.minutes_over} min over)` : ''
             if (alertLevel === 'error') {
-              toast.error(`SLA ${message.data.alert_status?.toUpperCase()}: Order #${message.data.order_number}`, {
-                description: `${message.data.breach_type}${pct}${over}`,
-                duration: 8000,
-              })
+              showNotice('error', `SLA ${message.data.alert_status?.toUpperCase()}: Order #${message.data.order_number}`,
+                `${message.data.breach_type}${pct}${over}`, message.data.order_id, 8000)
             } else {
-              toast.warning(`SLA Warning: Order #${message.data.order_number}`, {
-                description: `${message.data.breach_type}${pct}`,
-                duration: 6000,
-              })
+              showNotice('warning', `SLA Warning: Order #${message.data.order_number}`,
+                `${message.data.breach_type}${pct}`, message.data.order_id, 6000)
             }
-            addNotification(
-              'warning',
-              `SLA ${message.data.alert_status?.toUpperCase() || 'Alert'}`,
-              `Order #${message.data.order_number}: ${message.data.breach_type}${pct}${over}`
-            )
             break
           }
 
           case 'notification': {
-            live.refresh(['notifications'])
+            live.refreshTwice(...BELL_KEYS)
+            const nt = message.data.notification_type
+            // Their `sla_alert` has already shown it: this is the copy for the bell.
+            if (nt === 'sla_warning' || nt === 'sla_breach') break
+            // Whoever was invited has nothing left to answer.
+            if (nt === 'assignment_expired') dismissAssigned(message.data.order_id)
             if (message.data.title && message.data.message) {
-              const nt = message.data.notification_type
-              const severity: Notification['type'] =
+              const severity =
                 nt === 'order_cancelled' ? 'warning' :
                 nt === 'order_completed' || nt === 'payment_received' || nt === 'order_confirmed' || nt === 'booster_assigned' ? 'success' :
                 'info'
-              addNotification(severity, message.data.title, message.data.message)
+              showNotice(severity, message.data.title, message.data.message, message.data.order_id)
             }
             break
           }
@@ -298,7 +269,7 @@ export function useOrderWebSocket() {
     }
 
     wsRef.current = ws
-  }, [live, addNotification])
+  }, [live])
 
   // Keep ref current after each render
   connectRef.current = connect
@@ -322,10 +293,5 @@ export function useOrderWebSocket() {
     }
   }, [live, userId])
 
-  return {
-    socket: wsRef.current,
-    isConnected,
-    notifications,
-    clearNotification
-  }
+  return { isConnected }
 }

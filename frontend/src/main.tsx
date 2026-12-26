@@ -14,6 +14,11 @@ import './index.css'
 
 const localDemo = import.meta.env.VITE_LOCAL_DEMO === 'true'
 
+// Pop-ups leave the header free: the bar of the local demo moves it down. On a phone they are as wide
+// as the screen, so they also leave free the buttons at the end of a panel and the install prompts.
+const belowHeader = localDemo ? 120 : 80
+const abovePhoneButtons = 120
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -45,7 +50,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <GameProvider>
             <ErrorBoundary>
             <App />
-            <Toaster theme="dark" position="bottom-right" toastOptions={{
+            <Toaster theme="dark" position="bottom-right" offset={{ top: belowHeader }}
+              mobileOffset={{ top: belowHeader, bottom: abovePhoneButtons }} toastOptions={{
               className: 'bg-midnight-deep border border-midnight-purple/30 text-white shadow-xl',
               style: {
                 backdropFilter: 'blur(8px)',

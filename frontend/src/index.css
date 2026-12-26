@@ -129,22 +129,6 @@ body::after {
   animation: void-pulse 4s ease-in-out infinite;
 }
 
-/* Notification animation */
-@keyframes slide-in {
-  from {
-    transform: translateX(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
-}
-
-.animate-slide-in {
-  animation: slide-in 0.3s ease-out;
-}
-
 /* Scrollbar styling for midnight theme */
 ::-webkit-scrollbar {
   width: 8px;
