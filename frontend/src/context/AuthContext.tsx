@@ -11,6 +11,9 @@ interface AuthContextType {
   refreshUser: () => Promise<void>
 }
 
+const IDLE_LIMIT_MS = 30 * 60 * 1000
+const LAST_ACTIVITY_KEY = 'last_activity'
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -69,35 +72,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }, [])
 
+  // Ends a session that nobody uses. The tabs share the tokens, so they share the last
+  // activity too: a forgotten tab must not end the session of the one in use.
+  const isAuthenticated = !!user
   useEffect(() => {
-    const token = localStorage.getItem('token')
-    if (!token) return
+    if (!isAuthenticated) return
 
-    let lastActivity = Date.now()
-    const TIMEOUT = 30 * 60 * 1000
-
-    const resetTimer = () => { lastActivity = Date.now() }
+    let saved = 0
+    const markActive = () => {
+      const now = Date.now()
+      if (now - saved < 1000) return // scrolling fires many events
+      saved = now
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now))
+    }
+    markActive()
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const
-    events.forEach(e => window.addEventListener(e, resetTimer))
+    events.forEach(e => window.addEventListener(e, markActive))
 
     const interval = setInterval(() => {
-      if (Date.now() - lastActivity > TIMEOUT) {
+      if (Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY)) > IDLE_LIMIT_MS) {
         logout()
       }
     }, 60_000)
 
     return () => {
-      events.forEach(e => window.removeEventListener(e, resetTimer))
+      events.forEach(e => window.removeEventListener(e, markActive))
       clearInterval(interval)
     }
-  }, [logout])
+  }, [isAuthenticated, logout])
 
   return (
     <AuthContext.Provider
       value={{
         user,
         isLoading,
-        isAuthenticated: !!user,
+        isAuthenticated,
         login,
         logout,
         refreshUser,

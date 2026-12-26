@@ -1,0 +1,105 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * A session that nobody uses for 30 minutes ends by itself. The tabs of a browser share the
+ * session, so a forgotten tab must neither end the one in use nor keep asking for a logout.
+ */
+
+const CUSTOMER = {
+  id: 'customer-1', discord_id: '900000000000000001', discord_username: 'Idle Customer',
+  role: 'customer', roles: ['customer'], avatar: null, is_banned: false,
+};
+
+/** Mocks the API for every tab and counts the logouts that reach it. */
+async function mockApi(context: BrowserContext) {
+  const logouts: string[] = [];
+  await context.routeWebSocket('**/ws/orders', () => {});
+  await context.route((url) => url.origin === 'http://localhost:8000', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/auth/logout') logouts.push(pathname);
+    const body = pathname === '/auth/me' ? CUSTOMER
+      : pathname === '/auth/discord' ? { access_token: 'discord-token', refresh_token: 'discord-refresh', user: CUSTOMER }
+        : [];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await context.clock.install();
+  return logouts;
+}
+
+const signedIn = (page: Page) => page.getByText(CUSTOMER.discord_username).first();
+const token = (page: Page) => page.evaluate(() => localStorage.getItem('token'));
+
+const signIn = (page: Page, value: string) => page.evaluate((value) => {
+  localStorage.setItem('token', value);
+  localStorage.setItem('refresh_token', value + '-refresh');
+}, value);
+
+async function openSignedIn(page: Page) {
+  await page.goto('/services');
+  await signIn(page, 'first-token');
+  await page.reload();
+  await expect(signedIn(page)).toBeVisible();
+}
+
+/** Every open tab lives these minutes, one by one. */
+async function pass(context: BrowserContext, minutes: number) {
+  for (let i = 0; i < minutes; i++) await context.clock.fastForward(60_000);
+}
+
+test.describe('Session timeout', () => {
+  test('an unused session ends once, and the old tab leaves the next one alone', async ({ page, context }) => {
+    const logouts = await mockApi(context);
+    await openSignedIn(page);
+
+    await pass(context, 29);
+    await expect(signedIn(page)).toBeVisible();
+    await pass(context, 3);
+    await expect(signedIn(page)).toHaveCount(0);
+    expect(await token(page)).toBeNull();
+    await expect.poll(() => logouts.length).toBe(1);
+
+    // Signing in again somewhere else in this browser.
+    await signIn(page, 'second-token');
+    await pass(context, 5);
+    expect(await token(page)).toBe('second-token');
+    expect(logouts).toHaveLength(1);
+  });
+
+  test('a forgotten tab does not end the session of the one in use', async ({ page, context }) => {
+    const logouts = await mockApi(context);
+    await openSignedIn(page);
+    const inUse = await context.newPage();
+    await inUse.goto('/services');
+    await expect(signedIn(inUse)).toBeVisible();
+
+    for (let i = 0; i < 4; i++) {
+      await pass(context, 10);
+      await inUse.keyboard.press('Shift');
+    }
+
+    expect(await token(inUse)).toBe('first-token');
+    await expect(signedIn(page)).toBeVisible();
+    expect(logouts).toHaveLength(0);
+
+    await pass(context, 32);
+    expect(await token(inUse)).toBeNull();
+  });
+
+  test('a session that starts with Discord also ends when nobody uses it', async ({ page, context }) => {
+    const logouts = await mockApi(context);
+    await page.goto('/');
+    await page.evaluate(() => {
+      sessionStorage.setItem('oauth_nonce', 'nonce');
+      sessionStorage.setItem('oauth_return_url', '/services');
+    });
+    await page.goto('/auth/callback?code=code&state=nonce');
+    await expect(page).toHaveURL('/services');
+    await expect(signedIn(page)).toBeVisible();
+
+    await pass(context, 32);
+
+    await expect(signedIn(page)).toHaveCount(0);
+    expect(await token(page)).toBeNull();
+    await expect.poll(() => logouts.length).toBe(1);
+  });
+});
