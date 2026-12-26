@@ -102,6 +102,6 @@ npx playwright test --config playwright.local.config.ts
 npx playwright test --config playwright.mock.config.ts
 ```
 
-La primera batería usa la API local. La segunda levanta Vite en el puerto 49321 y simula respuestas con Chromium. Deja libres los puertos 49321 y 49322. El pipeline separa las pruebas, las compilaciones y las auditorías de cada componente.
+La primera batería usa la API local. La segunda levanta Vite en el puerto 49321 y simula respuestas con Chromium. Deja libre el puerto 49321 y no pongas nada a escuchar en el 19322: las peticiones que una prueba no simula se envían ahí para que fallen al instante. El pipeline separa las pruebas, las compilaciones y las auditorías de cada componente.
 
 Antes de plantear un despliegue, valida las migraciones sobre una copia representativa sin datos personales, concilia los cobros históricos y prueba las integraciones externas en un servidor de ensayo. Esta rama no despliega servicios.
