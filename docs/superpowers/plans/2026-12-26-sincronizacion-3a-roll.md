@@ -91,7 +91,7 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
   - `frontend/local-tests/roll-sync.spec.ts` (etiqueta `@roll`, trabajo `roll`): dos navegadores, cierre en su plazo, rechazo, ronda nueva y aceptación, sin recargar. No tira «como Discord»: haría falta la clave del bot o una ruta local que la usara por el navegador. Esa mitad la cubre la prueba anterior;
   - `@roll` tiene su propio entorno: hace unas 160 peticiones en menos de un minuto y `@team` unas 215, y la API admite 300 por dirección;
   - `bot_check.py` usa los objetos simulados de `bot/tests/fakes.py`, montados en el contenedor del bot de `local/compose.yaml`;
-  - al escribirlas se probaron contra una API simulada, en contenedores sin red. Con la API real las ejecuta el CI;
+  - **comprobadas con la API real** el 2026-12-26 en una copia desechable, con rondas de 10 s: `@roll` pasa en 38 s, `check` completo en 15 s, y `@payout` y `@team` siguen pasando, sin respuestas 429 ni 500. El dueño hizo ese día el recorrido web en su demo con `WOW-0022` (cuatro tiradas, cierre, rechazo, segunda ronda y aceptación);
   - **sin verificar**: el Discord real. Los botones, el canal, los mensajes directos y el ticket son simulados en todas las pruebas.
 - **Pendiente del dueño, visto en la tarea 8** (los dos puntos quedan resueltos con S3):
   - S3 pesa más que antes. Rechazar es ahora normal y deja una plaza rechazada. Si después `/admin assign` nombra a otro booster, este no tiene plaza (Booster Pays no lo lista) y el pago manual se niega porque el pedido ya tiene plazas: no se le puede pagar por el pedido. Le pasa también a quien rechazó y luego es nombrado desde Discord. Reactivar su plaza sin decidir S3 pagaría a dos boosters si el pedido ya tenía otro activo;
