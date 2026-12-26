@@ -46,6 +46,18 @@ services:
       - ../backend/alembic:/app/alembic:ro
       - ../backend/alembic.ini:/app/alembic.ini:ro
     command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
+  bot-test:
+    # Pure unit tests: no database, no Redis, no Discord. The image is rebuilt
+    # on every run, so the code under test is the current bot/. Only the tests
+    # are mounted: they stay out of the image, like the backend's.
+    build: ../bot
+    image: ib-local-bot-checks:dev
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../bot/tests:/app/tests:ro
+      - ../bot/pytest.ini:/app/pytest.ini:ro
+    command: ["python", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q"]
 
 networks:
   default:

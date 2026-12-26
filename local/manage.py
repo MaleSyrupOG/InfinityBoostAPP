@@ -65,8 +65,8 @@ def check_metrics():
 
 def main():
     action, *rest = sys.argv[1:] or ["status"]
-    if action not in ("up", "status", "logs", "check", "test", "down", "config"):
-        raise SystemExit("Uso: python local/manage.py up|status|logs|check|test|down|config")
+    if action not in ("up", "status", "logs", "check", "test", "test-bot", "down", "config"):
+        raise SystemExit("Uso: python local/manage.py up|status|logs|check|test|test-bot|down|config")
     if not ENV.exists():
         if action in ("down", "status", "logs", "check"):
             raise SystemExit("Primero inicia el entorno local con up.")
@@ -95,6 +95,13 @@ def main():
         compose("logs", "--tail", "60", *rest)
     elif action == "down":
         compose("down")
+    elif action == "test-bot":
+        try:
+            compose("build", "bot-test", tests=True)
+            compose("run", "--rm", "-T", "--no-deps", "bot-test", "python", "-m", "pytest",
+                    "-p", "no:cacheprovider", "--tb=short", "-q", *rest, tests=True)
+        finally:
+            compose("down", tests=True)
     else:
         try:
             compose("build", "test", tests=True)

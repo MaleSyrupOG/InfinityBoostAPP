@@ -93,6 +93,8 @@ La prueba del bot ejecuta once comandos con interacciones simuladas y la API loc
 
 `test` ejecuta pytest en el proyecto separado `infinityboost-checks`, con PostgreSQL y Redis temporales. Las pruebas reinicializan la base de pruebas. No establezcas TEST_DATABASE_URL con datos que quieras conservar.
 
+`test-bot` ejecuta las pruebas del bot en ese mismo proyecto, sin base de datos ni conexión a Discord. No la lances a la vez que `test`: las dos acciones retiran el proyecto al terminar.
+
 Para las pruebas web, desde `frontend`, con Node 22 instalado y los servicios locales iniciados, ejecuta lo siguiente.
 
 ```sh
