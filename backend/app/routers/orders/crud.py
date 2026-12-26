@@ -32,7 +32,7 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.roll_service import reset_round
+from app.services.roll_service import refuse_if_assigned, reset_round
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -658,6 +658,8 @@ async def update_order(
         # Guard: prevent completing an already-completed order (would double-count gold)
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Order is already completed")
+        if data.status == OrderStatus.ROLLING:
+            refuse_if_assigned(order)
 
         actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
         await execute_status_transition(

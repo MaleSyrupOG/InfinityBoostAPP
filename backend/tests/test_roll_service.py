@@ -338,6 +338,18 @@ async def test_whoever_declined_can_win_the_next_round(
         assert slots[0].invitation_expires_at is None
 
 
+async def _set_rolling(path: str, order: Order, web_client, bot_client):
+    """The three ways to put an order into ROLLING without the start-roll routes."""
+    if path == "override":
+        return await web_client.post(
+            f"/admin/orders/{order.id}/override-status",
+            json={"status": "rolling", "reason": "Offer it again"},
+        )
+    if path == "web_patch":
+        return await web_client.patch(f"/orders/{order.id}", json={"status": "rolling"})
+    return await bot_client.patch(f"/bot/orders/{order.order_number}", json={"status": "rolling"})
+
+
 @pytest.mark.parametrize("path", ["override", "web_patch", "bot_patch"])
 async def test_a_round_opened_by_a_status_change_starts_clean(
     path, admin_client, booster_client, bot_client, db_session,
@@ -350,15 +362,7 @@ async def test_a_round_opened_by_a_status_change_starts_clean(
     db_session.add(OrderRoll(order_id=order.id, booster_id=booster_user.id, roll_value=100))
     await db_session.commit()
 
-    if path == "override":
-        resp = await admin_client.post(
-            f"/admin/orders/{order.id}/override-status",
-            json={"status": "rolling", "reason": "Offer it again"},
-        )
-    elif path == "web_patch":
-        resp = await admin_client.patch(f"/orders/{order.id}", json={"status": "rolling"})
-    else:
-        resp = await bot_client.patch(f"/bot/orders/{order.order_number}", json={"status": "rolling"})
+    resp = await _set_rolling(path, order, admin_client, bot_client)
 
     assert resp.status_code == 200, resp.text
     await db_session.refresh(order)
@@ -370,6 +374,32 @@ async def test_a_round_opened_by_a_status_change_starts_clean(
     assert again.status_code == 200, again.text
     await db_session.refresh(order)
     assert 0 < _seconds_left(order) <= get_settings().solo_roll_seconds
+
+
+@pytest.mark.parametrize("path", ["override", "web_patch", "own_order", "bot_patch"])
+async def test_a_status_change_cannot_reopen_the_roll_of_an_assigned_order(
+    path, admin_client, booster_client, bot_client, db_session,
+    customer_user, booster_user, test_service,
+):
+    """A second winner would leave two payable slots on an order with one place."""
+    order = await _order(db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED)
+    order.booster_id = booster_user.id
+    db_session.add(OrderBooster(
+        order_id=order.id, booster_id=booster_user.id,
+        role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE,
+    ))
+    await db_session.commit()
+
+    # "own_order": the assigned booster may edit the order, so the rule holds for them too.
+    client = booster_client if path == "own_order" else admin_client
+    resp = await _set_rolling("web_patch" if path == "own_order" else path, order, client, bot_client)
+
+    assert (resp.status_code, resp.json()["detail"]) == (
+        409, "A booster is already assigned. Use reassign instead."
+    )
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.CONFIRMED
+    assert order.booster_id == booster_user.id
 
 
 async def test_solo_roll_seconds_has_the_bounds_of_group_roll_seconds():
