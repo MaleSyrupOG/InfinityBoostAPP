@@ -1,3 +1,4 @@
+import PaymentDeadline from './PaymentDeadline'
 import StatusBadge from './ui/StatusBadge'
 import { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
@@ -9,6 +10,7 @@ interface OrderDetails {
   faction: string
   total_gold: number
   loyalty_discount_display?: string | null
+  payment_due_at?: string | null
 }
 
 interface OrderConfirmationProps {
@@ -155,6 +157,7 @@ export default function OrderConfirmation({
           </div>
         )}
         <div className="mt-3 pt-3 border-t border-gray-700">
+          <PaymentDeadline dueAt={orderDetails.payment_due_at} />
           <div className="flex justify-between text-sm">
             <span className="text-gray-400">Amount Due:</span>
             <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>

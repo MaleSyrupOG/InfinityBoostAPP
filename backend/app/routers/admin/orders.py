@@ -36,6 +36,7 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 from app.services.order_service import generate_order_number
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
+from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
 from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
@@ -659,6 +660,7 @@ async def reject_order_payment(
         select(Order)
         .options(selectinload(Order.customer))
         .where(Order.id == order_id)
+        .with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -672,6 +674,7 @@ async def reject_order_payment(
     # Reject payment — clear submission, record reason
     order.payment_submitted_at = None
     order.payment_rejection_reason = data.reason
+    restart_period(order)
 
     # Audit log
     audit = AuditLog(
@@ -773,6 +776,8 @@ async def override_order_status(
         await settle_completion(db, order)
     elif order.status == OrderStatus.CANCELLED:
         await settle_cancellation(db, order, admin)
+    elif order.status == OrderStatus.PENDING:
+        restart_period(order)
 
     await log_order_event(
         db=db,

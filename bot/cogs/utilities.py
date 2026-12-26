@@ -109,12 +109,10 @@ class UtilitiesCog(BaseCog):
         # Start background tasks
         self.update_order_status_channel.start()
         self.check_inactive_tickets.start()
-        self.check_payment_deadlines.start()
 
     def cog_unload(self):
         self.update_order_status_channel.cancel()
         self.check_inactive_tickets.cancel()
-        self.check_payment_deadlines.cancel()
 
     # ==================== WELCOME DM ====================
 
@@ -410,57 +408,6 @@ class UtilitiesCog(BaseCog):
 
     @check_inactive_tickets.before_loop
     async def before_inactive_check(self):
-        await self.bot.wait_until_ready()
-
-    # ==================== PAYMENT DEADLINE AUTO-CANCEL ====================
-
-    @tasks.loop(minutes=15)
-    async def check_payment_deadlines(self):
-        """Check for orders past payment deadline and cancel them."""
-        try:
-            orders = await self.api.list_orders(status="pending")
-            deadline_hours = Config.PAYMENT_DEADLINE_HOURS
-
-            for order in orders:
-                created_at = datetime.fromisoformat(order["created_at"].replace("Z", "+00:00"))
-                hours_old = (datetime.now(timezone.utc).replace(tzinfo=created_at.tzinfo) - created_at).total_seconds() / 3600
-
-                if hours_old >= deadline_hours:
-                    # Cancel the order
-                    success = await self.api.update_order(order["order_number"], {
-                        "status": "cancelled",
-                        "notes": f"Auto-cancelled: Payment not received within {deadline_hours} hours"
-                    })
-
-                    if success:
-                        logger.info("[PaymentDeadline] Auto-cancelled order %s", order["order_number"])
-
-                        # Notify customer
-                        try:
-                            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-                            if customer:
-                                embed = discord.Embed(
-                                    title="Order Cancelled",
-                                    description=f"Your order **{order['order_number']}** has been automatically cancelled "
-                                                f"because payment was not received within {deadline_hours} hours.",
-                                    color=discord.Color.red()
-                                )
-                                embed.add_field(name="Service", value=order["service_name"], inline=True)
-                                embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
-                                embed.set_footer(text="Feel free to create a new order when you're ready!")
-                                await customer.send(embed=embed)
-                        except discord.Forbidden:
-                            logger.warning("[PaymentDeadline] Cannot DM customer for %s - DMs disabled", order["order_number"])
-                        except discord.HTTPException as e:
-                            logger.error("[PaymentDeadline] Failed to DM customer for %s: %s", order["order_number"], e)
-
-        except discord.HTTPException as e:
-            logger.error("[PaymentDeadline] Discord error: %s", e)
-        except Exception as e:
-            logger.error("[PaymentDeadline] Error: %s", e)
-
-    @check_payment_deadlines.before_loop
-    async def before_payment_check(self):
         await self.bot.wait_until_ready()
 
     # ==================== MANUAL COMMANDS ====================

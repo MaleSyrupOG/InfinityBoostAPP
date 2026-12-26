@@ -1,0 +1,705 @@
+"""The backend cancels the orders whose payment does not arrive in time (decision D3)."""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import hashlib
+import inspect
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import delete, select, text, update
+
+from app import main
+from app.config import get_settings
+from app.models.audit import AuditAction, AuditLog
+from app.models.customer_experience import OrderFavorite
+from app.models.marketing import Bundle, BundleItem
+from app.models.notification import Notification, NotificationType
+from app.models.order import (
+    ActorType, Faction, Order, OrderStatus, OrderTransitionHistory, Region,
+)
+from app.models.partner import ApiPartner
+from app.models.transaction import Transaction
+from app.models.user import User
+from app.routers.admin.orders import reject_order_payment
+from app.routers.orders import _settlement
+from app.routers.orders.crud import submit_payment
+from app.schemas.order import RejectPaymentRequest
+from app.services import notification_service
+from app.utils.code_generation import generate_payment_code
+from app.websocket import manager
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "052_order_payment_due_at.py"
+CHARACTER = {"character_name": "Deadline", "character_realm": "Silvermoon", "region": "eu", "faction": "horde"}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _is_a_full_period(due: datetime | None) -> bool:
+    period = timedelta(hours=get_settings().payment_deadline_hours)
+    return due is not None and period - timedelta(minutes=1) < due - _now() <= period
+
+
+def _new_order(customer_id, service_id, **values) -> Order:
+    """A priced order nobody paid, a minute over its deadline unless a test says otherwise."""
+    return Order(**{
+        "id": uuid.uuid4(),
+        "order_number": f"WOW-D{uuid.uuid4().hex[:6].upper()}",
+        "customer_id": customer_id,
+        "service_id": service_id,
+        "status": OrderStatus.PENDING,
+        "total_gold": 100000,
+        "gold_paid": 0,
+        "character_name": "DeadlineTest",
+        "character_realm": "Silvermoon",
+        "faction": Faction.HORDE,
+        "region": Region.EU,
+        "verification_code": generate_payment_code(),
+        "notes": "Please play after 20:00",
+        "payment_due_at": _now() - timedelta(minutes=1),
+        **values,
+    })
+
+
+@pytest.fixture
+def make_order(db_session, customer_user, test_service):
+    async def build(**values) -> Order:
+        order = _new_order(customer_user.id, test_service.id, **values)
+        db_session.add(order)
+        await db_session.commit()
+        return order
+    return build
+
+
+async def _cancellations(db_session, order: Order) -> list[OrderTransitionHistory]:
+    return list(await db_session.scalars(
+        select(OrderTransitionHistory)
+        .where(OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "cancelled")
+    ))
+
+
+# ----------------------------------------------- every way to create an order
+
+
+async def _from_web(clients, db_session, user, service) -> dict:
+    return await clients.customer.post("/orders/", json={**CHARACTER, "service_id": str(service.id)})
+
+
+async def _custom_from_web(clients, db_session, user, service):
+    return await clients.customer.post("/orders/", json={**CHARACTER, "notes": "A quote, please"})
+
+
+async def _again_from_web(clients, db_session, user, service):
+    done = _new_order(user.id, service.id, status=OrderStatus.COMPLETED, gold_paid=100000)
+    db_session.add(done)
+    await db_session.commit()
+    return await clients.customer.post(
+        "/orders/", json={**CHARACTER, "service_id": str(service.id), "reorder_from_id": str(done.id)}
+    )
+
+
+async def _bundle_from_web(clients, db_session, user, service):
+    bundle = Bundle(
+        name="Deadline bundle", description="One run", discount_type="percentage", discount_value=10,
+        price_eu=80000, price_us=80000, price_kr=80000, price_tw=80000, is_active=True,
+        items=[BundleItem(service_id=service.id, quantity=1)],
+    )
+    db_session.add(bundle)
+    await db_session.commit()
+    return await clients.customer.post("/orders/", json={**CHARACTER, "bundle_id": str(bundle.id)})
+
+
+async def _from_favorite(clients, db_session, user, service):
+    favorite = OrderFavorite(user_id=user.id, service_id=service.id, name="Weekly", **CHARACTER)
+    db_session.add(favorite)
+    await db_session.commit()
+    return await clients.customer.post(f"/customer/favorites/{favorite.id}/reorder")
+
+
+async def _from_discord(clients, db_session, user, service, **values):
+    return await clients.bot.post("/bot/orders", json={
+        **CHARACTER, "discord_id": user.discord_id, "discord_username": user.discord_username,
+        "service_id": str(service.id), "service_name": service.name, "total_gold": service.price_eu, **values,
+    })
+
+
+async def _scheduled_from_discord(clients, db_session, user, service):
+    when = datetime.now(timezone.utc) + timedelta(days=5)
+    return await _from_discord(clients, db_session, user, service, scheduled_for=when.isoformat())
+
+
+async def _from_advertiser(clients, db_session, user, service):
+    return await clients.advertiser.post("/advertiser/orders", json={
+        **CHARACTER, "customer_discord_id": user.discord_id, "service_id": str(service.id), "total_gold": 70000,
+    })
+
+
+async def _from_partner(clients, db_session, user, service):
+    db_session.add(ApiPartner(
+        name="Guild", api_key_hash=hashlib.sha256(b"partner-key").hexdigest(), permissions=["orders:create"],
+    ))
+    await db_session.commit()
+    return await clients.bot.post("/partner/orders", headers={"X-Partner-Key": "partner-key"}, json={
+        **CHARACTER, "customer_discord_id": user.discord_id, "service_id": str(service.id),
+    })
+
+
+async def _from_admin(clients, db_session, user, service):
+    return await clients.admin.post("/admin/orders", json={
+        **CHARACTER, "customer_discord_id": "900000000000000555", "service_id": str(service.id), "total_gold": 70000,
+    })
+
+
+@pytest.fixture
+def clients(customer_client, admin_client, advertiser_client, bot_client):
+    return SimpleNamespace(customer=customer_client, admin=admin_client, advertiser=advertiser_client, bot=bot_client)
+
+
+@pytest.mark.parametrize("create, has_deadline", [
+    (_from_web, True),
+    (_again_from_web, True),
+    (_bundle_from_web, True),
+    (_from_favorite, True),
+    (_from_discord, True),
+    (_scheduled_from_discord, True),
+    (_from_advertiser, True),
+    (_from_partner, True),
+    (_custom_from_web, False),  # it waits for a price
+    (_from_admin, False),  # it is created already paid
+], ids=lambda value: getattr(value, "__name__", None))
+async def test_a_new_order_has_a_deadline_if_the_customer_can_pay_it(
+    create, has_deadline, clients, db_session, customer_user, test_service
+):
+    response = await create(clients, db_session, customer_user, test_service)
+
+    assert response.status_code in (200, 201), response.text
+    order = await db_session.scalar(
+        select(Order).where(Order.order_number == response.json()["order_number"])
+        .execution_options(populate_existing=True)
+    )
+    assert _is_a_full_period(order.payment_due_at) if has_deadline else order.payment_due_at is None
+
+
+async def test_an_order_saved_by_any_other_code_has_it_too(db_session, customer_user, test_service):
+    """No route has to remember it: any code that saves an Order gets it."""
+    order = Order(
+        order_number="WOW-DPLAIN", verification_code=generate_payment_code(), customer_id=customer_user.id,
+        service_id=test_service.id, total_gold=5000, **{**CHARACTER, "faction": Faction.HORDE, "region": Region.EU},
+    )
+    db_session.add(order)
+    await db_session.commit()
+
+    assert _is_a_full_period(order.payment_due_at)
+
+
+@pytest.mark.parametrize("values", [{"gold_paid": 1}, {"status": OrderStatus.CONFIRMED}], ids=["paid", "confirmed"])
+async def test_an_order_that_waits_for_no_payment_has_none(values, make_order):
+    order = await make_order(payment_due_at=None, **values)
+
+    assert order.payment_due_at is None
+
+
+async def test_the_hours_are_a_setting(make_order, monkeypatch):
+    monkeypatch.setattr(get_settings(), "payment_deadline_hours", 3)
+
+    order = await make_order(payment_due_at=None)
+
+    assert timedelta(hours=2) < order.payment_due_at - _now() <= timedelta(hours=3)
+
+
+# ------------------------------------------------------- the period starts again
+
+
+async def _price_from_bot(clients, order, total):
+    return await clients.bot.patch(f"/bot/orders/{order.order_number}", json={"total_gold": total})
+
+
+TRADE = {"gold_amount": 1000, "character_received": "Bank", "realm_received": "Silvermoon"}
+REFUND = {**TRADE, "gold_amount": 40000, "type": "refund"}
+
+
+async def _price_with_a_bot_transaction(clients, order, total):
+    return await clients.bot.post("/bot/transactions", json={
+        **TRADE, "order_number": order.order_number, "confirmed_by_discord_id": "1", "total_gold": total,
+    })
+
+
+async def _price_with_a_transaction(clients, order, total):
+    return await clients.admin.post("/transactions", json={**TRADE, "order_id": str(order.id), "total_gold": total})
+
+
+PRICES = [_price_from_bot, _price_with_a_bot_transaction, _price_with_a_transaction]
+
+
+@pytest.mark.parametrize("set_price", PRICES)
+async def test_the_first_price_starts_a_full_period(set_price, clients, db_session, make_order):
+    """A custom order can wait days for its quote: that time is not the customer's."""
+    order = await make_order(total_gold=0)
+
+    assert (await set_price(clients, order, 90000)).status_code == 200
+
+    await db_session.refresh(order)
+    assert order.total_gold == 90000
+    assert _is_a_full_period(order.payment_due_at)
+
+
+async def test_a_changed_price_does_not_move_the_deadline(clients, db_session, make_order):
+    due = _now() + timedelta(hours=2)
+    order = await make_order(payment_due_at=due)
+
+    assert (await _price_from_bot(clients, order, 90000)).status_code == 200
+
+    await db_session.refresh(order)
+    assert order.total_gold == 90000 and order.payment_due_at == due
+
+
+async def test_a_rejected_payment_starts_a_full_period(clients, db_session, make_order):
+    """Without it, an order older than a day would be cancelled a minute after the rejection."""
+    order = await make_order(payment_submitted_at=_now())
+
+    response = await clients.admin.post(f"/admin/orders/{order.id}/reject-payment", json={"reason": "No trade seen"})
+
+    assert response.status_code == 200, response.text
+    await db_session.refresh(order)
+    assert order.payment_submitted_at is None
+    assert _is_a_full_period(order.payment_due_at)
+
+
+@pytest.mark.parametrize("with_version", [True, False])
+async def test_an_unpaid_order_back_to_pending_starts_a_full_period(with_version, clients, db_session, make_order):
+    order = await make_order(status=OrderStatus.CONFIRMED)
+    body = {"status": "pending", "reason": "Confirmed by mistake"}
+
+    response = await clients.admin.post(
+        f"/admin/orders/{order.id}/override-status", json={**body, "version": order.version} if with_version else body
+    )
+
+    assert response.status_code == 200, response.text
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.PENDING
+    assert _is_a_full_period(order.payment_due_at)
+
+
+async def _refund_from_bot(clients, order):
+    return await clients.bot.post("/bot/transactions", json={
+        **REFUND, "order_number": order.order_number, "confirmed_by_discord_id": "1",
+    })
+
+
+async def _refund(clients, order):
+    return await clients.admin.post("/transactions", json={**REFUND, "order_id": str(order.id)})
+
+
+async def _refund_from_the_panel(clients, order):
+    return await clients.admin.post("/admin/transactions", json={**REFUND, "order_id": str(order.id)})
+
+
+async def _amount_corrected_from_bot(clients, order):
+    return await clients.bot.patch(f"/bot/orders/{order.order_number}", json={"gold_paid": 0})
+
+
+@pytest.mark.parametrize("refund", [_refund_from_bot, _refund, _refund_from_the_panel, _amount_corrected_from_bot])
+async def test_a_part_payment_given_back_starts_a_full_period(refund, clients, db_session, make_order):
+    """The same reason as a rejection: the customer has to pay again, and the old deadline is long gone."""
+    order = await make_order(gold_paid=40000)
+
+    assert (await refund(clients, order)).status_code == 200
+
+    await db_session.refresh(order)
+    assert order.gold_paid == 0
+    assert _is_a_full_period(order.payment_due_at)
+
+
+# --------------------------------------------------------------- who is cancelled
+
+
+async def test_an_order_nobody_paid_in_time_is_cancelled_once(db_session, make_order):
+    order = await make_order()
+    number = order.order_number
+
+    first = [notice["order_number"] for notice in await main.cancel_unpaid_orders(db_session)]
+    second = [notice["order_number"] for notice in await main.cancel_unpaid_orders(db_session)]
+
+    assert first == [number] and second == []
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.CANCELLED
+    # The customer's notes are theirs: the reason goes to the history.
+    assert order.notes == "Please play after 20:00"
+    entry, = await _cancellations(db_session, order)
+    assert (entry.from_value, entry.actor_type, entry.actor_id) == ("pending", ActorType.SYSTEM, None)
+    assert entry.reason == "Payment not received before the deadline"
+
+
+@pytest.mark.parametrize("values", [
+    {"payment_submitted_at": datetime(2026, 1, 1)},
+    {"gold_paid": 1},
+    {"total_gold": 0},
+    {"payment_due_at": datetime(2126, 1, 1)},
+    {"status": OrderStatus.CONFIRMED},
+], ids=["marked as sent", "partly paid", "without a price", "not due yet", "already confirmed"])
+async def test_who_is_never_cancelled(values, db_session, make_order):
+    order = await make_order(**values)
+
+    assert await main.cancel_unpaid_orders(db_session) == []
+
+    await db_session.refresh(order)
+    assert order.status == values.get("status", OrderStatus.PENDING)
+    assert await _cancellations(db_session, order) == []
+
+
+async def test_an_order_without_a_deadline_is_never_cancelled(db_session, make_order):
+    order = await make_order()
+    await db_session.execute(update(Order).where(Order.id == order.id).values(payment_due_at=None))
+    await db_session.commit()
+
+    assert await main.cancel_unpaid_orders(db_session) == []
+
+
+async def test_a_scheduled_order_follows_the_same_deadline(db_session, make_order):
+    """As with the bot until now. The owner was asked whether to leave these out."""
+    order = await make_order(scheduled_for=_now() + timedelta(days=5))
+
+    assert [n["order_number"] for n in await main.cancel_unpaid_orders(db_session)] == [order.order_number]
+
+
+async def test_the_customer_gets_their_balance_back(db_session, make_order, customer_user):
+    order = await make_order(loyalty_balance_used=700)
+    before = await db_session.scalar(select(User.loyalty_balance).where(User.id == customer_user.id)) or 0
+
+    await main.cancel_unpaid_orders(db_session)
+
+    assert await db_session.scalar(select(User.loyalty_balance).where(User.id == customer_user.id)) == before + 700
+    logged = await db_session.scalar(select(AuditLog).where(
+        AuditLog.action == AuditAction.REFUND_ISSUED, AuditLog.resource_id == str(order.id),
+    ))
+    # Nobody did it from Discord any more.
+    assert logged.user_id is None and logged.user_name == "Payment deadline"
+
+
+async def test_an_order_that_fails_does_not_stop_the_next(db_session, make_order, monkeypatch):
+    broken = await make_order(payment_due_at=_now() - timedelta(hours=2))
+    healthy = await make_order()
+    broken_id, broken_number, healthy_number = broken.id, broken.order_number, healthy.order_number
+    real, logged = _settlement.settle_cancellation, []
+
+    async def flaky(db, order, *args, **kwargs):
+        if order.id == broken_id:
+            raise RuntimeError("boom")
+        return await real(db, order, *args, **kwargs)
+
+    monkeypatch.setattr(_settlement, "settle_cancellation", flaky)
+    monkeypatch.setattr(main.audit_logger, "error", lambda message, *args, **kwargs: logged.append(args[0]))
+
+    assert [n["order_number"] for n in await main.cancel_unpaid_orders(db_session)] == [healthy_number]
+    assert logged == [broken_id]
+    # Nothing of the failed one was saved, and the next pass tries again.
+    assert await db_session.scalar(select(Order.status).where(Order.id == broken_id)) == OrderStatus.PENDING
+    monkeypatch.setattr(_settlement, "settle_cancellation", real)
+    assert [n["order_number"] for n in await main.cancel_unpaid_orders(db_session)] == [broken_number]
+
+
+# ------------------------------------------------------------- telling the customer
+
+
+@pytest.fixture
+def told(monkeypatch):
+    """What one pass tells the web (the parties of an order, one user) and Discord."""
+    sent = {"parties": [], "personal": [], "discord": []}
+
+    async def notify_order_update(data, customer_id=None, booster_id=None):
+        sent["parties"].append((data, customer_id, booster_id))
+
+    async def send_personal(message, user_id):
+        sent["personal"].append((message, str(user_id)))
+        return set()
+
+    async def send_discord_notification(**message):
+        sent["discord"].append(message)
+
+    monkeypatch.setattr(manager, "notify_order_update", notify_order_update)
+    monkeypatch.setattr(manager, "send_personal", send_personal)
+    monkeypatch.setattr(notification_service, "send_discord_notification", send_discord_notification)
+    return sent
+
+
+async def test_the_web_hears_it_like_any_cancellation(told, db_session, make_order, customer_user):
+    order = await make_order()
+
+    await main.run_payment_deadlines(db_session)
+
+    assert told["parties"] == [(
+        {"id": str(order.id), "order_number": order.order_number, "status": "cancelled"}, str(customer_user.id), None,
+    )]
+    (message, user_id), = told["personal"]
+    assert user_id == str(customer_user.id) and message["type"] == "notification"
+    assert message["data"]["notification_type"] == "order_cancelled"
+    saved, = await db_session.scalars(select(Notification).where(Notification.order_id == order.id))
+    assert saved.type == NotificationType.ORDER_CANCELLED and saved.user_id == customer_user.id
+
+
+async def test_discord_is_left_to_the_bot(told, customer_client, db_session, make_order):
+    """The bot writes one direct message, with the reason, when it closes the payment ticket."""
+    await make_order()
+    await main.run_payment_deadlines(db_session)
+    assert told["discord"] == []
+
+    # Every other cancellation is told as before.
+    by_hand = await make_order(payment_due_at=_now() + timedelta(hours=1))
+    assert (await customer_client.post(f"/orders/{by_hand.id}/cancel")).status_code == 200
+    assert [message["order_number"] for message in told["discord"]] == [by_hand.order_number]
+
+
+async def test_a_failed_message_does_not_silence_the_rest(told, monkeypatch, db_session, make_order):
+    first = await make_order(payment_due_at=_now() - timedelta(hours=2))
+    second = await make_order()
+    first_number, second_number = first.order_number, second.order_number
+    second_id = second.id
+
+    async def notify_order_update(data, *args):
+        if data["order_number"] == first_number:
+            raise RuntimeError("socket")
+        told["parties"].append(data["order_number"])
+
+    monkeypatch.setattr(manager, "notify_order_update", notify_order_update)
+
+    await main.run_payment_deadlines(db_session)
+
+    assert told["parties"] == [second_number]
+    assert await db_session.scalar(select(Notification.id).where(Notification.order_id == second_id))
+
+
+async def test_the_bot_reads_why_an_order_was_cancelled(clients, db_session, make_order):
+    late = await make_order()
+    await main.cancel_unpaid_orders(db_session)
+    by_hand = await make_order()
+    assert (await clients.customer.post(f"/orders/{by_hand.id}/cancel")).status_code == 200
+
+    listed = (await clients.bot.get("/bot/orders", params={"status": "cancelled", "limit": 200})).json()["orders"]
+
+    why = {order["order_number"]: order["payment_expired"] for order in listed}
+    assert why[late.order_number] is True and why[by_hand.order_number] is False
+
+
+async def test_the_bot_finds_an_old_order_among_newer_cancellations(clients, db_session, make_order):
+    """The bot reads the first 50 cancelled orders, newest first, and nobody else sends this message."""
+    late = await make_order(created_at=_now() - timedelta(days=30))
+    late_id, late_number = late.id, late.order_number
+    db_session.add_all([
+        _new_order(late.customer_id, late.service_id, status=OrderStatus.CANCELLED) for _ in range(50)
+    ])
+    await db_session.commit()
+    await main.cancel_unpaid_orders(db_session)
+
+    async def first_page():
+        listed = (await clients.bot.get("/bot/orders", params={"status": "cancelled"})).json()["orders"]
+        return [order["order_number"] for order in listed]
+
+    assert (await first_page())[0] == late_number
+    # Once told it leaves its place: more than 50 can expire in one pass.
+    assert (await clients.bot.post(f"/bot/orders/{late_id}/mark-cancellation-dm-sent")).status_code == 200
+    assert late_number not in await first_page()
+
+
+# ---------------------------------------------------------------- where it is shown
+
+
+async def test_who_reads_the_deadline(clients, db_session, make_order):
+    created = (await clients.customer.post("/orders/", json={**CHARACTER, "notes": "Quote"})).json()
+    order = await make_order(payment_due_at=datetime(2126, 5, 1, 18, 30))
+    due = "2126-05-01T18:30:00"
+
+    # The checkout and the order page of the customer, and the payment ticket of the bot.
+    assert created["payment_due_at"] is None
+    assert (await clients.customer.get(f"/orders/lookup/{order.order_number}")).json()["payment_due_at"] == due
+    assert (await clients.bot.get(f"/bot/orders/{order.order_number}")).json()["payment_due_at"] == due
+    assert "payment_due_at" not in (await clients.customer.get(f"/orders/{order.id}")).json()
+    listed = (await clients.customer.get("/orders/", params={"my_orders": True})).json()["orders"]
+    assert listed and not any("payment_due_at" in item for item in listed)
+
+
+# ------------------------------------------------------------- nobody crosses the task
+
+
+@asynccontextmanager
+async def _saved(session_factory, order: Order):
+    """An order that several real connections can see. db_session shares one and never commits for real."""
+    order_id = order.id
+    async with session_factory() as session:
+        session.add(order)
+        await session.commit()
+    try:
+        yield order_id
+    finally:
+        async with session_factory() as session:
+            for model in (OrderTransitionHistory, Notification, Transaction):
+                await session.execute(delete(model).where(model.order_id == order_id))
+            await session.execute(delete(Order).where(Order.id == order_id))
+            await session.commit()
+
+
+async def _reader(session_factory, order_id) -> Order:
+    async with session_factory() as session:
+        return await session.get(Order, order_id)
+
+
+async def _is_waiting(task: asyncio.Task) -> bool:
+    done, _ = await asyncio.wait({task}, timeout=0.5)
+    return not done
+
+
+async def test_a_payment_marked_while_the_task_cancels_comes_too_late(
+    session_factory, customer_user, test_service, monkeypatch
+):
+    order = _new_order(customer_user.id, test_service.id)
+    real, clicks, waited = _settlement.settle_cancellation, [], []
+
+    async with _saved(session_factory, order) as order_id:
+        async with session_factory() as canceller, session_factory() as customer:
+
+            async def settle_while_the_customer_clicks(db, order, *args, **kwargs):
+                clicks.append(asyncio.create_task(submit_payment(order_id, db=customer, current_user=customer_user)))
+                waited.append(await _is_waiting(clicks[0]))
+                return await real(db, order, *args, **kwargs)
+
+            monkeypatch.setattr(_settlement, "settle_cancellation", settle_while_the_customer_clicks)
+            await asyncio.wait_for(main.cancel_unpaid_orders(canceller), timeout=10)
+
+            with pytest.raises(HTTPException) as refused:
+                await asyncio.wait_for(clicks[0], timeout=10)
+
+        assert waited == [True] and refused.value.status_code == 400
+        saved = await _reader(session_factory, order_id)
+        assert saved.status == OrderStatus.CANCELLED and saved.payment_submitted_at is None
+
+
+async def test_the_task_does_not_touch_an_order_somebody_is_changing(session_factory, customer_user, test_service):
+    order = _new_order(customer_user.id, test_service.id)
+    async with _saved(session_factory, order) as order_id:
+        async with session_factory() as customer, session_factory() as canceller:
+            await customer.execute(select(Order.id).where(Order.id == order_id).with_for_update())
+
+            skipped = await asyncio.wait_for(main.cancel_unpaid_orders(canceller), timeout=10)
+
+            assert order_id not in [notice["id"] for notice in skipped]
+            await customer.rollback()
+        assert (await _reader(session_factory, order_id)).status == OrderStatus.PENDING
+
+
+async def test_a_payment_marked_after_the_order_was_listed_wins(
+    session_factory, customer_user, test_service, monkeypatch
+):
+    """The pass lists the orders first and locks them one by one: the rule is checked again."""
+    order = _new_order(customer_user.id, test_service.id)
+    async with _saved(session_factory, order) as order_id:
+        async with session_factory() as canceller:
+            listing = canceller.scalars
+
+            async def list_and_submit(statement):
+                listed = await listing(statement)
+                monkeypatch.setattr(canceller, "scalars", listing)
+                async with session_factory() as customer:
+                    await submit_payment(order_id, db=customer, current_user=customer_user)
+                return listed
+
+            monkeypatch.setattr(canceller, "scalars", list_and_submit)
+            await main.cancel_unpaid_orders(canceller)
+
+        saved = await _reader(session_factory, order_id)
+        assert saved.status == OrderStatus.PENDING and saved.payment_submitted_at is not None
+
+
+async def test_a_rejection_waits_for_who_holds_the_order(session_factory, customer_user, admin_user, test_service):
+    """Two admins at once: whoever comes second reads what the first one saved."""
+    order = _new_order(customer_user.id, test_service.id, payment_submitted_at=_now())
+    async with _saved(session_factory, order) as order_id:
+        async with session_factory() as first, session_factory() as second:
+            await first.execute(select(Order.id).where(Order.id == order_id).with_for_update())
+            rejection = asyncio.create_task(reject_order_payment(
+                order_id, RejectPaymentRequest(reason="No trade seen"), SimpleNamespace(client=None),
+                BackgroundTasks(), admin=admin_user, db=second,
+            ))
+            waited = await _is_waiting(rejection)
+            await first.execute(update(Order).where(Order.id == order_id).values(status=OrderStatus.CONFIRMED))
+            await first.commit()
+
+            with pytest.raises(HTTPException) as refused:
+                await asyncio.wait_for(rejection, timeout=10)
+
+        assert waited and refused.value.status_code == 400
+        assert (await _reader(session_factory, order_id)).payment_submitted_at is not None
+
+
+# ------------------------------------------------------------------------ the task
+
+
+async def test_the_task_runs_the_pass_until_the_app_stops(monkeypatch):
+    passes = []
+
+    async def run(db):
+        passes.append(db)
+        if len(passes) == 1:
+            raise RuntimeError("database is away")  # one bad pass does not end the task
+        raise asyncio.CancelledError
+
+    async def no_wait(seconds):
+        assert seconds <= 60
+
+    monkeypatch.setattr(main, "run_payment_deadlines", run)
+    monkeypatch.setattr(main.asyncio, "sleep", no_wait)
+
+    with pytest.raises(asyncio.CancelledError):
+        await main.payment_deadline_task()
+
+    assert len(passes) == 2
+
+
+async def test_the_app_starts_and_stops_the_task():
+    # The tests never run the lifespan: without this, nobody would miss the task.
+    source = inspect.getsource(main.lifespan)
+
+    assert "payment_task = asyncio.create_task(payment_deadline_task())" in source
+    assert "payment_task.cancel()" in source
+
+
+# ------------------------------------------------------------------- the migration
+
+
+def _migration_sql() -> str:
+    """The migration's SQL, read without importing the file (see test_total_completed.py)."""
+    for node in ast.parse(MIGRATION.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "GIVE_DEADLINE" for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError("GIVE_DEADLINE not found in the migration")
+
+
+@pytest.mark.parametrize("values, gets_one", [
+    ({}, True),
+    ({"payment_submitted_at": datetime(2026, 1, 1)}, False),
+    ({"gold_paid": 1}, False),
+    ({"total_gold": 0}, False),
+    ({"status": OrderStatus.CONFIRMED}, False),
+    ({"status": OrderStatus.CANCELLED}, False),
+], ids=["unpaid", "marked as sent", "partly paid", "without a price", "confirmed", "cancelled"])
+async def test_the_orders_of_before_get_a_full_day(values, gets_one, db_session, make_order):
+    """Nobody loses an order the moment the version is installed."""
+    order = await make_order(created_at=_now() - timedelta(days=30), **values)
+    await db_session.execute(update(Order).where(Order.id == order.id).values(payment_due_at=None))
+
+    await db_session.execute(text(_migration_sql()))
+
+    await db_session.refresh(order)
+    if gets_one:
+        assert timedelta(hours=23, minutes=59) < order.payment_due_at - _now() <= timedelta(hours=24)
+    else:
+        assert order.payment_due_at is None

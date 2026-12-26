@@ -50,7 +50,7 @@ Last Updated: 2025-12-19
 
 7. AUTOMATED TASKS
    - Order status channel (live-updating dashboard)
-   - Payment deadline auto-cancel (24h default)
+   - Payment deadline auto-cancel (24h default, done by the backend)
    - Inactive ticket auto-close (48h default)
    - Weekly performance reports (Sundays at 12:00 UTC)
    - Cancellation cleanup (delete tickets, notify users)
@@ -82,7 +82,7 @@ Optional Environment Variables:
 - ORDER_STATUS_CHANNEL_ID (for live order dashboard)
 - TRANSCRIPT_CHANNEL_ID (for ticket transcripts)
 - TICKET_INACTIVE_HOURS (default: 48)
-- PAYMENT_DEADLINE_HOURS (default: 24)
+- PAYMENT_DEADLINE_HOURS (default: 24, read by the backend)
 
   To enable features, add these to your .env:
   AUDIT_LOG_CHANNEL_ID=your_channel_id

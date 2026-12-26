@@ -98,6 +98,14 @@ class AssemblyStatus(str, enum.Enum):
     COMPLETED = "completed"
 
 
+def _first_payment_deadline(context) -> datetime | None:
+    """Whatever creates an order that has to be paid, it gets its deadline: no route has to remember it."""
+    from app.services.payment_deadline import full_period  # it imports this module
+
+    new = context.get_current_parameters()
+    return full_period(new.get("status", OrderStatus.PENDING), new["total_gold"], new.get("gold_paid"))
+
+
 class Order(Base):
     __tablename__ = "orders"
 
@@ -177,6 +185,11 @@ class Order(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # When an unpaid order is cancelled. Null: no deadline. The rules are in services/payment_deadline.py.
+    payment_due_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, default=_first_payment_deadline
+    )
 
     # Payment submission tracking
     payment_submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

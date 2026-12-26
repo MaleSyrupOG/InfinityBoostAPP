@@ -76,9 +76,13 @@ async def notify_order_status_change(
     order: Order,
     old_status: OrderStatus,
     new_status: OrderStatus,
-    service_name: str = None
+    service_name: str = None,
+    discord_dm: bool = True,
 ):
-    """Create notification and send via WebSocket/Discord when order status changes."""
+    """Create notification and send via WebSocket/Discord when order status changes.
+
+    `discord_dm=False` when the bot already tells this change to the customer by itself.
+    """
     if old_status == new_status:
         return
 
@@ -154,7 +158,7 @@ async def notify_order_status_change(
             logger.warning("Failed to send email notification: %s", e)
 
     # Send Discord DM via bot webhook
-    if customer.discord_id:
+    if customer.discord_id and discord_dm:
         # For completed orders, use the order-complete webhook with feedback button
         if new_status == OrderStatus.COMPLETED:
             await send_order_complete_notification(

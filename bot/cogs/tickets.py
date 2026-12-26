@@ -702,6 +702,14 @@ class AssignmentDecisionView(discord.ui.View):
         await interaction.message.edit(content=answer_text(order_number, action), view=None)
 
 
+def cancellation_reason(order: dict) -> str | None:
+    """Why an order was cancelled, as the customer reads it. None if nobody said it."""
+    if order.get("payment_expired"):
+        return "The payment did not arrive in time."
+    notes = order.get("notes") or ""
+    return notes.replace("Cancelled:", "").strip() if notes.startswith("Cancelled:") else None
+
+
 # Booster commands (without claim)
 class BoosterCog(BaseCog):
     def __init__(self, bot):
@@ -943,6 +951,7 @@ class BoosterCog(BaseCog):
                     continue
 
                 logger.info("[CancellationCheck] Processing cancellation for %s", order_number)
+                reason = cancellation_reason(order)
 
                 guild = self.bot.get_guild(Config.GUILD_ID)
                 if not guild:
@@ -956,11 +965,6 @@ class BoosterCog(BaseCog):
                     try:
                         ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
                         if ticket_channel:
-                            # Get cancellation reason from notes
-                            reason = None
-                            if order.get("notes") and order["notes"].startswith("Cancelled:"):
-                                reason = order["notes"].replace("Cancelled:", "").strip()
-
                             # Send cancellation message to the ticket
                             cancel_embed = discord.Embed(
                                 title="Order Cancelled",
@@ -987,10 +991,6 @@ class BoosterCog(BaseCog):
                 try:
                     customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
                     if customer:
-                        reason = None
-                        if order.get("notes") and order["notes"].startswith("Cancelled:"):
-                            reason = order["notes"].replace("Cancelled:", "").strip()
-
                         customer_embed = discord.Embed(
                             title="Order Cancelled",
                             description=f"Your order **{order_number}** has been cancelled.",
@@ -1017,10 +1017,6 @@ class BoosterCog(BaseCog):
                     try:
                         booster = await self.bot.fetch_user(int(order["booster_discord_id"]))
                         if booster:
-                            reason = None
-                            if order.get("notes") and order["notes"].startswith("Cancelled:"):
-                                reason = order["notes"].replace("Cancelled:", "").strip()
-
                             booster_embed = discord.Embed(
                                 title="Order Cancelled",
                                 description=f"Order **{order_number}** that you were assigned to has been cancelled.",

@@ -8,6 +8,7 @@ import { ordersApi, customerApi, Order, OrderTransitionHistory } from '../servic
 import GroupComposition from '../components/GroupComposition'
 import OrderProgressTracker from '../components/OrderProgressTracker'
 import OrderTimeline from '../components/OrderTimeline'
+import PaymentDeadline from '../components/PaymentDeadline'
 import LiveTracker from '../components/LiveTracker'
 import ScreenshotGallery from '../components/ScreenshotGallery'
 import FeedbackSurvey from '../components/FeedbackSurvey'
@@ -30,21 +31,25 @@ function OrderLookup() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const queryClient = useQueryClient()
 
-  // Team changes and refund receipts may arrive from Discord while the lookup is open.
+  // Team changes and refund receipts may arrive from Discord while the lookup is open. An unpaid
+  // order can be cancelled at its deadline: the page must not go on asking for gold.
   const liveTeam = order && order.required_boosters > 1 && !['completed', 'cancelled'].includes(order.status)
   const { data: refreshed } = useQuery({
     queryKey: ['order-lookup', order?.id, user?.id],
     queryFn: async () => (await ordersApi.lookup(order!.order_number)).data as Order,
-    enabled: isAuthenticated && (!!liveTeam || (!!order?.refund && order.refund.status !== 'refunded')),
+    enabled: isAuthenticated && (!!liveTeam || order?.status === 'pending' || (!!order?.refund && order.refund.status !== 'refunded')),
     refetchInterval: 15000,
   })
   useEffect(() => {
     if (refreshed) setOrder(current => current?.id === refreshed.id && current.refund?.status !== 'refunded' ? refreshed : current)
   }, [refreshed])
+  // A refresh that was on its way when the customer paid or cancelled would show the order as it was.
+  const dropEarlierRead = () => queryClient.cancelQueries({ queryKey: ['order-lookup'] })
 
   const submitPaymentMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.submitPayment(orderId),
     onSuccess: (response) => {
+      dropEarlierRead()
       setOrder(response.data)
       setShowPaymentConfirm(false)
       setPaymentError(null)
@@ -65,6 +70,7 @@ function OrderLookup() {
   const cancelOrderMutation = useMutation({
     mutationFn: (orderId: string) => ordersApi.cancel(orderId),
     onSuccess: (response) => {
+      dropEarlierRead()
       setOrder(response.data)
       setShowCancelConfirm(false)
       queryClient.invalidateQueries({ queryKey: ['orders'] })
@@ -405,6 +411,8 @@ function OrderLookup() {
                     <li>Return here and click the button below to notify us</li>
                   </ol>
                   <div className="mt-4 pt-3 border-t border-yellow-500/30">
+                    {/* A partly paid order is never cancelled for this */}
+                    {order.gold_paid === 0 && <PaymentDeadline dueAt={order.payment_due_at} />}
                     <div className="flex justify-between text-sm mb-3">
                       <span className="text-gray-400">Amount Due:</span>
                       <span className="text-wow-gold font-bold">{formatGold(order.total_gold - order.gold_paid)}</span>

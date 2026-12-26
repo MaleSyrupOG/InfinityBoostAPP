@@ -556,7 +556,8 @@ async def submit_payment(
     and not already have payment_submitted_at set.
     Sets payment_submitted_at to current UTC time; keeps status PENDING.
     """
-    result = await db.execute(select(Order).where(Order.id == order_id))
+    # Locked: at the last second, either this counts or the deadline cancels the order, never both.
+    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:

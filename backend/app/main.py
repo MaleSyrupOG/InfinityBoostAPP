@@ -804,6 +804,86 @@ async def expired_roll_task():
             audit_logger.error("[ROLL] Error in roll expiry task: %s", e, exc_info=True)
 
 
+async def cancel_unpaid_orders(db) -> list[dict]:
+    """Cancel every order whose payment did not arrive in time, and return what to tell about each one."""
+    from app.models.order import ActorType, Order, OrderStatus
+    from app.routers.orders._settlement import settle_cancellation
+    from app.services.payment_deadline import UNPAID_REASON, overdue
+    from app.services.state_machine import execute_status_transition
+
+    # Plain ids: a rollback expires every object of the session.
+    order_ids = (await db.scalars(select(Order.id).where(*overdue()).order_by(Order.payment_due_at))).all()
+
+    cancelled: list[dict] = []
+    for order_id in order_ids:
+        # One transaction each: an order that fails must not undo or stop the others.
+        try:
+            # The rule again, now with the row locked: the customer may have marked the payment
+            # meanwhile. If somebody else holds the row it is changing: the next pass looks again.
+            order = await db.scalar(
+                select(Order).where(Order.id == order_id, *overdue())
+                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            if order is None:
+                await db.rollback()
+                continue
+            await execute_status_transition(
+                db=db, order=order, new_status=OrderStatus.CANCELLED, actor_type=ActorType.SYSTEM, actor_id=None,
+                reason=UNPAID_REASON,
+            )
+            await settle_cancellation(db, order, None, actor_name="Payment deadline")
+            notice = {
+                "id": order.id, "order_number": order.order_number, "customer_id": str(order.customer_id),
+                "booster_id": str(order.booster_id) if order.booster_id else None,
+            }
+            await db.commit()
+            cancelled.append(notice)
+        except Exception as e:
+            await db.rollback()
+            audit_logger.error("[PAYMENT] Could not cancel the unpaid order %s: %s", order_id, e, exc_info=True)
+    return cancelled
+
+
+async def run_payment_deadlines(db) -> None:
+    """One pass: cancel the orders nobody paid in time and tell the web, as with any cancellation."""
+    from app.models.order import Order, OrderStatus
+    from app.services.notification_service import notify_order_status_change
+
+    for notice in await cancel_unpaid_orders(db):
+        number = notice["order_number"]
+        audit_logger.info("[PAYMENT] Cancelled order %s: it was not paid in time", number)
+        try:
+            await manager.notify_order_update(
+                {"id": str(notice["id"]), "order_number": number, "status": OrderStatus.CANCELLED.value},
+                notice["customer_id"], notice["booster_id"],
+            )
+            order = await db.get(Order, notice["id"], populate_existing=True)
+            # Not the direct message: the bot writes it, with the reason, when it closes the payment ticket.
+            await notify_order_status_change(
+                db, order, OrderStatus.PENDING, OrderStatus.CANCELLED, discord_dm=False,
+            )
+            await db.commit()
+        except Exception as e:
+            await db.rollback()
+            audit_logger.error("[PAYMENT] Could not announce that %s was cancelled: %s", number, e, exc_info=True)
+
+
+async def payment_deadline_task():
+    """Cancel unpaid orders at their deadline: the backend owns payment_due_at, with or without the bot."""
+    from app.database import async_session
+
+    while True:
+        try:
+            await asyncio.sleep(60)
+            async with async_session() as db:
+                await run_payment_deadlines(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[PAYMENT] Error in payment deadline task: %s", e, exc_info=True)
+
+
 async def stuck_order_monitoring_task():
     """Monitor for stuck orders (no progress beyond 2x SLA thresholds)."""
     from app.database import async_session
@@ -1248,6 +1328,10 @@ async def lifespan(app: FastAPI):
     roll_expiry_task = asyncio.create_task(expired_roll_task())
     logger.info("Roll expiry monitor started")
 
+    # Start payment deadline background task (60s interval)
+    payment_task = asyncio.create_task(payment_deadline_task())
+    logger.info("Payment deadline monitor started")
+
     # Start stale payment monitoring background task
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
@@ -1286,11 +1370,12 @@ async def lifespan(app: FastAPI):
     stuck_task.cancel()
     assignment_task.cancel()
     roll_expiry_task.cancel()
+    payment_task.cancel()
     stale_payment_task.cancel()
     review_reminder_bg_task.cancel()
     tier_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, payment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:

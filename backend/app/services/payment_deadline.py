@@ -1,0 +1,67 @@
+"""How long an order waits for its payment, and who is cancelled when it does not arrive.
+
+The end of the wait is stored in the order (payment_due_at), like the end of a roll. It
+counts from the moment the customer can pay. Null: no deadline. The task that cancels is
+in main.py.
+"""
+from datetime import datetime, timedelta
+
+from sqlalchemy import or_, select
+
+from app.config import get_settings
+from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_now_naive
+
+# Saved in the history of the order. It is also how the bot knows what to tell the customer.
+UNPAID_REASON = "Payment not received before the deadline"
+
+
+def full_period(status: OrderStatus, total_gold: int, gold_paid: int | None) -> datetime | None:
+    """The end of a period that starts now. None if the customer has nothing to pay yet, or paid already."""
+    if status != OrderStatus.PENDING or not total_gold or gold_paid:
+        return None
+    return _utc_now_naive() + timedelta(hours=get_settings().payment_deadline_hours)
+
+
+def restart_period(order: Order) -> None:
+    """The customer has to pay from now on: they get the whole time, however old the order is.
+
+    A new order does not need it: the default of the column does the same.
+    """
+    order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid)
+
+
+def set_price(order: Order, total_gold: int) -> None:
+    """Change the price. Only the first one starts the period: a new amount gives no extra time."""
+    is_first = not order.total_gold
+    order.total_gold = total_gold
+    if is_first:
+        restart_period(order)
+
+
+def overdue() -> tuple:
+    """Conditions on Order: who is cancelled now. The only place that says it.
+
+    Not whoever says they paid, paid a part or waits for a price. An order for a later date
+    (scheduled_for) has the same deadline as the rest.
+    """
+    return (
+        Order.status == OrderStatus.PENDING,
+        Order.payment_due_at < _utc_now_naive(),
+        Order.payment_submitted_at.is_(None),
+        or_(Order.gold_paid == 0, Order.gold_paid.is_(None)),
+        Order.total_gold > 0,
+    )
+
+
+def payment_expired():
+    """Condition on Order: the deadline cancelled it, not a person."""
+    return (
+        select(OrderTransitionHistory.id)
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value,
+            OrderTransitionHistory.reason == UNPAID_REASON,
+        )
+        .correlate(Order)
+        .exists()
+    )

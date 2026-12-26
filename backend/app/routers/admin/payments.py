@@ -28,6 +28,7 @@ from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
 from app.services.commission_service import calculate_commission, order_rate_bp
+from app.services.payment_deadline import restart_period
 from app.services.assembly_service import estimate_payout_per_booster
 from app.routers.admin._helpers import BOT_WEBHOOK_URL
 
@@ -92,6 +93,7 @@ async def record_transaction(
 
     elif data.type == TransactionType.REFUND:
         order.gold_paid -= data.gold_amount
+        restart_period(order)  # what was given back has to be paid again
 
     await db.commit()
     await db.refresh(transaction)

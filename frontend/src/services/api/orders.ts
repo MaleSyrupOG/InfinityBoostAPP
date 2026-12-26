@@ -51,6 +51,8 @@ export interface Order {
   completed_at: string | null
   payment_submitted_at: string | null
   payment_rejection_reason: string | null
+  /** When an unpaid order is cancelled. Only the checkout and the lookup send it. */
+  payment_due_at?: string | null
   // Roll system fields
   roll_ends_at: string | null
   roll_count: number

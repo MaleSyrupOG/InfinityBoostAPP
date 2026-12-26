@@ -97,6 +97,26 @@ def customer_status(order: dict) -> str:
     )
 
 
+def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
+    """Say until when the order can be paid, if the backend cancels it at the time saved in it.
+
+    Nothing edits the message later, so it also says what stops the deadline and where to see a new one.
+    """
+    if not order or not order.get("payment_due_at") or order["status"] != "pending" or order.get("gold_paid"):
+        return
+    due = datetime.fromisoformat(order["payment_due_at"]).replace(tzinfo=timezone.utc)
+    embed.add_field(
+        name="Pay Before",
+        value=(
+            f"{discord.utils.format_dt(due, 'f')} ({discord.utils.format_dt(due, 'R')})\n"
+            "If no payment has arrived or been marked as sent by then, the order is cancelled automatically.\n"
+            f"Already paid? Mark it on [your order page]({Config.FRONTEND_URL}/lookup?order={order['order_number']}), "
+            "which always shows the current deadline."
+        ),
+        inline=False,
+    )
+
+
 class OrdersCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
@@ -208,7 +228,7 @@ class OrdersCog(BaseCog):
                     ),
                     inline=False
                 )
-                embed.set_footer(text=f"Order will be cancelled if payment is not received within {Config.PAYMENT_DEADLINE_HOURS} hours")
+                add_payment_deadline(embed, await self.api.get_order(order_number))
 
             await channel.send(embed=embed)
 

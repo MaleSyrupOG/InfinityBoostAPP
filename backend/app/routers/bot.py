@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy import select, func
+from sqlalchemy import and_, select, func
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
 import secrets
@@ -40,6 +40,7 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
+from app.services.payment_deadline import payment_expired, restart_period, set_price
 from app.websocket import manager
 from app.services.team_sync import refresh_team
 from app.services.assignment_service import expire_assignment, refuse_unfit_booster
@@ -122,6 +123,7 @@ class BotOrderResponse(BaseModel):
     booster_earnings: int = 0
     assembly_status: str | None = None
     created_at: datetime
+    payment_due_at: datetime | None = None
     scheduled_for: datetime | None = None
     pending_acceptance: bool = False
     invitation_expires_at: datetime | None = None
@@ -305,7 +307,8 @@ async def create_bot_order(
         required_boosters=order.required_boosters,
         booster_earnings=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
-        created_at=order.created_at
+        created_at=order.created_at,
+        payment_due_at=order.payment_due_at,
     )
 
 
@@ -380,6 +383,7 @@ async def get_bot_order(
         booster_earnings=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
+        payment_due_at=order.payment_due_at,
         pending_acceptance=pending_acceptance,
         invitation_expires_at=invitation_expires_at,
     )
@@ -467,13 +471,17 @@ async def list_bot_orders(
     _: bool = Depends(verify_bot_key)
 ):
     """List orders for bot."""
-    query = select(Order, *pending_invitation()).options(
+    query = select(Order, *pending_invitation(), payment_expired()).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
 
     if status:
         status_enum = validate_enum(status.lower(), OrderStatus, "status")
         query = query.where(Order.status == status_enum)
+        if status_enum == OrderStatus.CANCELLED:
+            # Only the bot tells the customer about these, and it reads the first page: an old
+            # order must be on it until it is told.
+            query = query.order_by(and_(Order.cancellation_dm_sent.is_(False), payment_expired()).desc())
 
     if customer_discord_id is not None:
         # A first-time Discord user may have no local account yet. Only an
@@ -488,7 +496,7 @@ async def list_bot_orders(
     result = await db.execute(query)
 
     response = []
-    for order, pending_acceptance, invitation_expires_at in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -527,6 +535,7 @@ async def list_bot_orders(
             "booster_earnings": estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
             "created_at": order.created_at.isoformat(),
             "cancellation_dm_sent": order.cancellation_dm_sent,
+            "payment_expired": expired_unpaid,
             "pending_acceptance": pending_acceptance,
             "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
         })
@@ -652,7 +661,10 @@ async def update_bot_order(
     if data.gold_paid is not None:
         if order.status == OrderStatus.CANCELLED:
             raise HTTPException(409, "Use the customer refund flow for cancelled orders.")
+        gives_back = data.gold_paid < (order.gold_paid or 0)
         order.gold_paid = data.gold_paid
+        if gives_back:
+            restart_period(order)  # what was given back has to be paid again
 
     if data.total_gold is not None:
         gold_paid = order.gold_paid or 0
@@ -663,7 +675,7 @@ async def update_bot_order(
             )
         if data.total_gold != order.total_gold:
             old_total = order.total_gold
-            order.total_gold = data.total_gold
+            set_price(order, data.total_gold)
             await log_order_event(
                 db=db,
                 action=AuditAction.ORDER_PRICE_SET,
@@ -992,7 +1004,7 @@ async def create_bot_transaction(
             )
         if data.total_gold != order.total_gold:
             old_total = order.total_gold
-            order.total_gold = data.total_gold
+            set_price(order, data.total_gold)
             await log_order_event(
                 db=db,
                 action=AuditAction.ORDER_PRICE_SET,
@@ -1021,6 +1033,7 @@ async def create_bot_transaction(
             )
     elif transaction_type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+        restart_period(order)  # what was given back has to be paid again
     # PAYOUT transactions don't affect order.gold_paid - they track booster payments separately
 
     await db.commit()

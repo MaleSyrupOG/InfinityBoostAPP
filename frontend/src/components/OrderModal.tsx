@@ -158,6 +158,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         faction: formData.faction,
         total_gold: response.data.total_gold,
         loyalty_discount_display: response.data.loyalty_discount_display,
+        payment_due_at: response.data.payment_due_at,
       })
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })

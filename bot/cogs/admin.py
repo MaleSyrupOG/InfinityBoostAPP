@@ -5,6 +5,7 @@ import logging
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
+from cogs.orders import add_payment_deadline
 from discord import app_commands
 from config import Config
 from validation import validate_order_number
@@ -730,6 +731,8 @@ class AdminCog(BaseCog):
                         ),
                         inline=False
                     )
+                    # Read again: the first price is what starts the deadline.
+                    add_payment_deadline(price_embed, await self.api.get_order(order_number))
                     await ticket_channel.send(embed=price_embed)
 
                     # Ping the customer

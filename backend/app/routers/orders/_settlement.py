@@ -99,7 +99,9 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
     await _process_customer_milestones(db, order, completed_count=_completed_count, customer=_customer)
 
 
-async def settle_cancellation(db: AsyncSession, order: Order, actor: User | None) -> None:
+async def settle_cancellation(
+    db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
+) -> None:
     for source, amount, model, key, attr in (
         ("affiliate", order.affiliate_balance_used, Affiliate, Affiliate.user_id, "available_balance"),
         ("loyalty", order.loyalty_balance_used, User, User.id, "loyalty_balance"),
@@ -114,7 +116,7 @@ async def settle_cancellation(db: AsyncSession, order: Order, actor: User | None
         setattr(account, attr, balance)
         await log_audit_event(
             db, action=AuditAction.REFUND_ISSUED, user=actor,
-            user_name=None if actor else "Discord bot",
+            user_name=None if actor else actor_name,
             resource_type="order", resource_id=str(order.id), resource_name=order.order_number,
             details={"type": f"{source}_balance_refund", "refunded_gold": amount,
                      f"new_{source}_balance": balance},

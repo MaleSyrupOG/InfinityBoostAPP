@@ -14,6 +14,7 @@ from app.database import get_db
 from app.services.booster_payouts import guard_manual_payout
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER_BOOSTER_STATUSES
+from app.services.payment_deadline import restart_period, set_price
 from app.services.state_machine import execute_status_transition
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service
@@ -212,7 +213,7 @@ async def create_transaction(
 
     # Update total_gold if provided (price negotiation)
     if data.total_gold is not None:
-        order.total_gold = data.total_gold
+        set_price(order, data.total_gold)
 
     # Handle different transaction types
     if data.type == TransactionType.PAYMENT:
@@ -222,6 +223,7 @@ async def create_transaction(
             await execute_status_transition(db, order, OrderStatus.CONFIRMED, ActorType.ADMIN, user.id)
     elif data.type == TransactionType.REFUND:
         order.gold_paid = max(0, (order.gold_paid or 0) - data.gold_amount)
+        restart_period(order)  # what was given back has to be paid again
     # PAYOUT doesn't modify order.gold_paid
 
     await db.commit()
