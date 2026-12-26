@@ -2011,10 +2011,14 @@ async def handle_team_update(request):
     if not number:
         raise web.HTTPBadRequest()
     action = data.get("action", "roll")
+    cog = _bot.get_cog("BoosterCog" if action == "roll" else "RecruitmentCog")
+    if cog is None or _bot.get_guild(Config.GUILD_ID) is None:
+        # Nothing can be shown right now: a 200 would hide that the change was lost.
+        return web.json_response({"error": "Discord is not available"}, status=503)
     if action == "roll":
-        await _bot.get_cog("BoosterCog").sync_roll(number)
+        await cog.sync_roll(number)
     else:
-        await _bot.get_cog("RecruitmentCog").apply_web_change(number, action, data)
+        await cog.apply_web_change(number, action, data)
     return web.json_response({"success": True})
 
 

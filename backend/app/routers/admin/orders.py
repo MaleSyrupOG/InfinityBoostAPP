@@ -35,6 +35,7 @@ from app.services.auth import has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import generate_order_number
+from app.services.roll_service import reset_round
 from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event, log_audit_event
@@ -802,7 +803,9 @@ async def override_order_status(
         expected_version=data.version,
     )
 
-    if order.status == OrderStatus.COMPLETED:
+    if order.status == OrderStatus.ROLLING:
+        await reset_round(db, order)
+    elif order.status == OrderStatus.COMPLETED:
         await settle_completion(db, order)
     elif order.status == OrderStatus.CANCELLED:
         await settle_cancellation(db, order, admin)

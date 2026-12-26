@@ -1,6 +1,5 @@
 """Roll system endpoints: start, roll, get rolls, end roll, active rolls."""
 import logging
-import random
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +14,6 @@ from app.websocket import manager
 from app.services.team_sync import notify_team
 
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition
 from app.models.user import User
@@ -23,9 +21,10 @@ from app.schemas.order import (
     OrderResponse, OrderRollResponse, OrderRollResult,
     StartRollRequest, RollWinnerResponse,
 )
-from app.services.auth import get_booster_or_admin, has_role
+from app.services.auth import get_booster_or_admin
 from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.assembly_service import calculate_payout_per_booster, INVITATION_TIMEOUT_MINUTES
+from app.services.assembly_service import calculate_payout_per_booster
+from app.services.roll_service import add_roll, lead_slot, load_rolls, reset_round
 
 from app.routers.orders._helpers import (
     notify_bot_roll_started,
@@ -61,6 +60,8 @@ async def start_roll(
 
     if order.booster_id or order.roll_winner_id:
         raise HTTPException(409, "A leader was already selected")
+
+    await reset_round(db, order)
 
     # Set roll end time and change status via state machine
     await execute_status_transition(
@@ -111,73 +112,21 @@ async def roll_on_order(
 ):
     """Booster rolls on an order. Only during active roll period."""
     result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
-        .where(Order.id == order_id).with_for_update()
+        select(Order).where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.status != OrderStatus.ROLLING:
-        raise HTTPException(status_code=400, detail="Order is not open for rolling")
-
-    if order.required_boosters > 1 and not has_role(user, "booster"):
-        raise HTTPException(403, "A booster role is required to lead a team")
-    if user.is_banned or user.id in (order.customer_id, order.advertiser_id):
-        raise HTTPException(403, "Not eligible for this roll")
-
-    # Check if roll period has ended
-    if order.roll_ends_at and _utc_now_naive() > order.roll_ends_at:
-        raise HTTPException(status_code=400, detail="Roll period has ended")
-
-    # Check if user already rolled
-    existing_roll = next((r for r in order.rolls if r.booster_id == user.id), None)
-    if existing_roll:
-        raise HTTPException(status_code=400, detail="You have already rolled on this order")
-
-    if order.required_boosters > 1 and not order.rolls:
-        order.roll_ends_at = _utc_now_naive() + timedelta(seconds=get_settings().group_roll_seconds)
-
-    # Generate random roll value (1-100)
-    roll_value = random.randint(1, 100)
-
-    # Create roll entry
-    new_roll = OrderRoll(
-        order_id=order.id,
-        booster_id=user.id,
-        roll_value=roll_value
-    )
-    db.add(new_roll)
+    new_roll = await add_roll(db, order, user)
+    rolls = await load_rolls(db, order.id)
 
     # Save fields before commit to avoid MissingGreenlet on expired attributes
-    saved_order_id = str(order.id)
+    saved_order_id = order.id
     saved_order_number = order.order_number
-
-    await db.commit()
-
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {
-            "order_id": saved_order_id,
-            "order_number": saved_order_number,
-        }
-    })
-
-    if order.required_boosters > 1:
-        background_tasks.add_task(notify_team, saved_order_number, "roll")
-
-    # Reload order with relationships for response
-    await db.refresh(order)
-    result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.rolls).selectinload(OrderRoll.booster))
-        .where(Order.id == order_id)
-    )
-    order = result.scalar_one()
-
-    # Build roll responses with usernames
+    saved_roll_ends_at = order.roll_ends_at
+    roll_value = new_roll.roll_value
     roll_responses = [
         OrderRollResponse(
             id=r.id,
@@ -186,15 +135,28 @@ async def roll_on_order(
             roll_value=r.roll_value,
             rolled_at=r.rolled_at
         )
-        for r in sorted(order.rolls, key=lambda x: (-x.roll_value, x.rolled_at, x.id))
+        for r in rolls
     ]
 
+    await db.commit()
+
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {
+            "order_id": str(saved_order_id),
+            "order_number": saved_order_number,
+        }
+    })
+
+    # Solo orders too: Discord shows the same round as the web.
+    background_tasks.add_task(notify_team, saved_order_number, "roll")
+
     return OrderRollResult(
-        order_id=order.id,
-        order_number=order.order_number,
+        order_id=saved_order_id,
+        order_number=saved_order_number,
         roll_value=roll_value,
         current_rolls=roll_responses,
-        roll_ends_at=order.roll_ends_at
+        roll_ends_at=saved_roll_ends_at
     )
 
 
@@ -299,15 +261,7 @@ async def end_roll(
 
     if order.required_boosters > 1:
         # Multi-booster: immediate ACTIVE, enters assembly
-        order_booster = OrderBooster(
-            order_id=order.id,
-            booster_id=winning_roll.booster_id,
-            role=BoosterRole.LEAD,
-            status=OrderBoosterStatus.ACTIVE,
-            invited_at=_utc_now_naive(),
-            accepted_at=_utc_now_naive(),
-        )
-        db.add(order_booster)
+        order_booster = await lead_slot(db, order, winning_roll.booster_id, invited=False)
         await AssemblyService().begin_assembly(db, order)
         await execute_status_transition(
             db=db,
@@ -318,16 +272,7 @@ async def end_roll(
         )
     else:
         # Single-booster: INVITED with acceptance timeout
-        now = _utc_now_naive()
-        order_booster = OrderBooster(
-            order_id=order.id,
-            booster_id=winning_roll.booster_id,
-            role=BoosterRole.LEAD,
-            status=OrderBoosterStatus.INVITED,
-            invited_at=now,
-            invitation_expires_at=now + timedelta(minutes=INVITATION_TIMEOUT_MINUTES),
-        )
-        db.add(order_booster)
+        order_booster = await lead_slot(db, order, winning_roll.booster_id, invited=True)
         await execute_status_transition(
             db=db,
             order=order,

@@ -32,6 +32,7 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
+from app.services.roll_service import reset_round
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -667,6 +668,8 @@ async def update_order(
             actor_id=user.id,
             expected_version=order.version,
         )
+        if data.status == OrderStatus.ROLLING:
+            await reset_round(db, order)
         # Auto-initialize tracking step when entering IN_PROGRESS
         if data.status == OrderStatus.IN_PROGRESS and order.current_step is None:
             await execute_step_transition(

@@ -591,16 +591,18 @@ class OrderRollView(discord.ui.View):
         self.rolled_discord_ids.add(str(interaction.user.id))
         self.rolls = all_rolls
 
-        # Start 10 second timer on first roll
+        # The first roll starts the countdown to the deadline the API just stored
         if not self.roll_started:
             self.arm_timer(interaction.guild)
 
             # Send ephemeral confirmation
             await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
             
-            # Send public announcement
+            # Send public announcement. The role is free text: it must not ping anyone.
             msg = await interaction.channel.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! Timer started - 10 seconds remaining!"
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! "
+                f"Timer started - {round(self.seconds_left())} seconds remaining!",
+                allowed_mentions=discord.AllowedMentions.none(),
             )
             self.roll_messages.append(msg)
         else:
@@ -609,7 +611,8 @@ class OrderRollView(discord.ui.View):
             
             # Send public announcement
             msg = await interaction.channel.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)"
+                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
+                allowed_mentions=discord.AllowedMentions.none(),
             )
             self.roll_messages.append(msg)
 
@@ -651,15 +654,19 @@ class OrderRollView(discord.ui.View):
         except Exception:
             pass
 
+    def seconds_left(self) -> float:
+        """Seconds until the deadline stored on the order. 10 when the API sent none."""
+        ends_at = self.order.get("roll_ends_at")
+        if not ends_at:
+            return 10
+        end = datetime.fromisoformat(ends_at).replace(tzinfo=timezone.utc)
+        return max(0, (end - datetime.now(timezone.utc)).total_seconds())
+
     def arm_timer(self, guild):
         if self.roll_started:
             return
         self.roll_started = True
-        delay = 10
-        if self.order.get("required_boosters", 1) > 1 and self.order.get("roll_ends_at"):
-            end = datetime.fromisoformat(self.order["roll_ends_at"]).replace(tzinfo=timezone.utc)
-            delay = max(0, (end - datetime.now(timezone.utc)).total_seconds())
-        self.roll_task = asyncio.create_task(self.finish_roll(guild, delay))
+        self.roll_task = asyncio.create_task(self.finish_roll(guild, self.seconds_left()))
 
     async def finish_roll(self, guild: discord.Guild, delay: float = 10):
         """Close the shared web/Discord round at the API's deadline."""
@@ -875,13 +882,12 @@ class BoosterCog(BaseCog):
     async def check_orders_task(self):
         """Background task to check for confirmed orders and post them for roll or start pre-assigned orders."""
         try:
-            # Reattach a team round if the gateway restarted or the web opened it.
+            # Reattach any round, solo or team, if the gateway restarted or the web opened it.
             for current in await self.api.list_orders(status="rolling"):
                 number = current["order_number"]
-                if current.get("required_boosters", 1) > 1:
-                    view = self._active_roll_views.get(number)
-                    if not view or not view.roll_started:
-                        await self.sync_roll(number, current)
+                view = self._active_roll_views.get(number)
+                if not view or not view.roll_started:
+                    await self.sync_roll(number, current)
             # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))

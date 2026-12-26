@@ -147,6 +147,9 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Start fresh database, migrations and offline services
         if: matrix.mode != 'mock'
+        env:
+          # The demo gives solo rolls a minute; CI keeps the product's default.
+          IB_SOLO_ROLL_SECONDS: "10"
         run: |
           python3 local/manage.py up
           if [ "${{ matrix.mode }}" = local ]; then python3 local/manage.py check; fi
