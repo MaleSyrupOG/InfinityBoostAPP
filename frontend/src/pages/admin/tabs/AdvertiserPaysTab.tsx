@@ -790,8 +790,7 @@ export default function AdvertiserPaysTab() {
               <h3 className="font-bold text-blue-400 mb-2">Instructions:</h3>
               <ol className="text-sm text-gray-300 space-y-1 list-decimal list-inside">
                 <li>Trade the gold to the advertiser in-game</li>
-                <li>Tell them to confirm with: <code className="bg-wow-accent px-1 rounded">/confirm-payment {generatedPaymentCode}</code></li>
-                <li>Or confirm on the Advertiser Dashboard</li>
+                <li>Ask them to confirm it in their Advertiser Dashboard, under Payments, with code <code className="bg-wow-accent px-1 rounded">{generatedPaymentCode}</code></li>
               </ol>
             </div>
           </div>
