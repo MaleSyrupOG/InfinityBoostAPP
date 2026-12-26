@@ -32,13 +32,13 @@ from app.routers.admin.orders import reject_order_payment
 from app.routers.orders import _settlement
 from app.routers.orders.crud import submit_payment
 from app.schemas.order import RejectPaymentRequest
-from app.services import notification_service
+from app.services import notification_service, payment_deadline
 from app.utils.code_generation import generate_payment_code
 from app.websocket import manager
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "052_order_payment_due_at.py"
+MIGRATIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 CHARACTER = {"character_name": "Deadline", "character_realm": "Silvermoon", "region": "eu", "faction": "horde"}
 
 
@@ -134,11 +134,6 @@ async def _from_discord(clients, db_session, user, service, **values):
     })
 
 
-async def _scheduled_from_discord(clients, db_session, user, service):
-    when = datetime.now(timezone.utc) + timedelta(days=5)
-    return await _from_discord(clients, db_session, user, service, scheduled_for=when.isoformat())
-
-
 async def _from_advertiser(clients, db_session, user, service):
     return await clients.advertiser.post("/advertiser/orders", json={
         **CHARACTER, "customer_discord_id": user.discord_id, "service_id": str(service.id), "total_gold": 70000,
@@ -172,7 +167,6 @@ def clients(customer_client, admin_client, advertiser_client, bot_client):
     (_bundle_from_web, True),
     (_from_favorite, True),
     (_from_discord, True),
-    (_scheduled_from_discord, True),
     (_from_advertiser, True),
     (_from_partner, True),
     (_custom_from_web, False),  # it waits for a price
@@ -321,6 +315,89 @@ async def test_a_part_payment_given_back_starts_a_full_period(refund, clients, d
     assert _is_a_full_period(order.payment_due_at)
 
 
+# ------------------------------------------------------------ an order for a later date
+
+FAR, NEAR, PAST = timedelta(days=5), timedelta(hours=5), timedelta(days=-5)
+UTC, MADRID = timezone.utc, timezone(timedelta(hours=2))
+
+
+def _ends_as_agreed(order: Order, ahead: timedelta) -> bool:
+    """At its time if it is far away. A date that is near or gone leaves the normal hours."""
+    return order.payment_due_at == order.scheduled_for if ahead == FAR else _is_a_full_period(order.payment_due_at)
+
+
+@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST], ids=["far", "near", "past"])
+async def test_an_order_for_a_later_date_can_be_paid_until_then(ahead, make_order):
+    order = await make_order(payment_due_at=None, scheduled_for=_now() + ahead)
+
+    assert _ends_as_agreed(order, ahead)
+
+
+@pytest.mark.parametrize("ahead, clock", [(FAR, UTC), (NEAR, UTC), (FAR, MADRID)], ids=["far", "near", "another clock"])
+async def test_the_customer_of_schedule_reads_the_same_date_everywhere(
+    ahead, clock, clients, db_session, customer_user, test_service
+):
+    """The request is the one of /schedule, which always sends UTC. The route accepts any offset and saves UTC."""
+    when = (datetime.now(clock) + ahead).replace(second=0, microsecond=0)
+
+    response = await _from_discord(
+        clients, db_session, customer_user, test_service,
+        discord_avatar=None, notes=None, scheduled_for=when.isoformat(),
+    )
+
+    assert response.status_code == 200, response.text
+    created = response.json()
+    number = created["order_number"]
+    on_the_web = (await clients.customer.get(f"/orders/lookup/{number}")).json()["payment_due_at"]
+    in_the_ticket = (await clients.bot.get(f"/bot/orders/{number}")).json()["payment_due_at"]
+    assert on_the_web == in_the_ticket == created["payment_due_at"]
+    due = datetime.fromisoformat(on_the_web)
+    assert due == when.astimezone(UTC).replace(tzinfo=None) if ahead == FAR else _is_a_full_period(due)
+
+
+async def _first_price(clients, order):
+    return await _price_from_bot(clients, order, 90000)
+
+
+async def _reject(clients, order):
+    return await clients.admin.post(f"/admin/orders/{order.id}/reject-payment", json={"reason": "No trade seen"})
+
+
+async def _back_to_pending(clients, order):
+    return await clients.admin.post(
+        f"/admin/orders/{order.id}/override-status", json={"status": "pending", "reason": "Confirmed by mistake"}
+    )
+
+
+@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST], ids=["far", "near", "past"])
+@pytest.mark.parametrize("values, start", [
+    ({"total_gold": 0}, _first_price),
+    ({"payment_submitted_at": datetime(2026, 1, 1)}, _reject),
+    ({"status": OrderStatus.CONFIRMED}, _back_to_pending),
+    ({"gold_paid": 40000}, _refund_from_bot),
+], ids=["first price", "rejected payment", "back to pending", "gold given back"])
+async def test_a_period_that_starts_again_looks_at_the_date_too(values, start, ahead, clients, db_session, make_order):
+    order = await make_order(scheduled_for=_now() + ahead, **values)
+
+    assert (await start(clients, order)).status_code == 200
+
+    await db_session.refresh(order)
+    assert _ends_as_agreed(order, ahead)
+
+
+async def test_an_order_for_a_later_date_is_cancelled_at_that_time(db_session, make_order, monkeypatch):
+    when = _now() + FAR
+    number = (await make_order(payment_due_at=None, scheduled_for=when)).order_number
+
+    async def cancelled_at(moment: datetime) -> list[str]:
+        monkeypatch.setattr(payment_deadline, "_utc_now_naive", lambda: moment)
+        return [notice["order_number"] for notice in await main.cancel_unpaid_orders(db_session)]
+
+    assert await cancelled_at(_now() + timedelta(days=2)) == []  # any other order is cancelled by now
+    assert await cancelled_at(when - timedelta(minutes=1)) == []
+    assert await cancelled_at(when + timedelta(minutes=1)) == [number]
+
+
 # --------------------------------------------------------------- who is cancelled
 
 
@@ -364,13 +441,6 @@ async def test_an_order_without_a_deadline_is_never_cancelled(db_session, make_o
     await db_session.commit()
 
     assert await main.cancel_unpaid_orders(db_session) == []
-
-
-async def test_a_scheduled_order_follows_the_same_deadline(db_session, make_order):
-    """As with the bot until now. The owner was asked whether to leave these out."""
-    order = await make_order(scheduled_for=_now() + timedelta(days=5))
-
-    assert [n["order_number"] for n in await main.cancel_unpaid_orders(db_session)] == [order.order_number]
 
 
 async def test_the_customer_gets_their_balance_back(db_session, make_order, customer_user):
@@ -672,15 +742,15 @@ async def test_the_app_starts_and_stops_the_task():
     assert "payment_task.cancel()" in source
 
 
-# ------------------------------------------------------------------- the migration
+# ------------------------------------------------------------------ the migrations
 
 
-def _migration_sql() -> str:
+def _migration_sql(revision: str, name: str) -> str:
     """The migration's SQL, read without importing the file (see test_total_completed.py)."""
-    for node in ast.parse(MIGRATION.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "GIVE_DEADLINE" for t in node.targets):
+    for node in ast.parse((MIGRATIONS / f"{revision}.py").read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return ast.literal_eval(node.value)
-    raise AssertionError("GIVE_DEADLINE not found in the migration")
+    raise AssertionError(f"{name} not found in the migration")
 
 
 @pytest.mark.parametrize("values, gets_one", [
@@ -696,10 +766,30 @@ async def test_the_orders_of_before_get_a_full_day(values, gets_one, db_session,
     order = await make_order(created_at=_now() - timedelta(days=30), **values)
     await db_session.execute(update(Order).where(Order.id == order.id).values(payment_due_at=None))
 
-    await db_session.execute(text(_migration_sql()))
+    await db_session.execute(text(_migration_sql("052_order_payment_due_at", "GIVE_DEADLINE")))
 
     await db_session.refresh(order)
     if gets_one:
         assert timedelta(hours=23, minutes=59) < order.payment_due_at - _now() <= timedelta(hours=24)
     else:
         assert order.payment_due_at is None
+
+
+DUE, LATER = datetime(2126, 5, 1, 18, 30), datetime(2126, 5, 8, 20, 0)
+
+
+@pytest.mark.parametrize("values, expected", [
+    ({"scheduled_for": LATER}, LATER),
+    ({"scheduled_for": DUE - timedelta(hours=5)}, DUE),
+    ({}, DUE),
+    ({"scheduled_for": LATER, "payment_due_at": None, "gold_paid": 1}, None),
+    ({"scheduled_for": LATER, "status": OrderStatus.CONFIRMED}, DUE),
+    ({"scheduled_for": LATER, "status": OrderStatus.CANCELLED}, DUE),
+], ids=["later", "before the deadline", "no date", "without a deadline", "confirmed", "cancelled"])
+async def test_the_orders_already_scheduled_get_their_time(values, expected, db_session, make_order):
+    order = await make_order(**{"payment_due_at": DUE, **values})
+
+    await db_session.execute(text(_migration_sql("053_scheduled_payment_due_at", "USE_SCHEDULED_TIME")))
+
+    await db_session.refresh(order)
+    assert order.payment_due_at == expected

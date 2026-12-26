@@ -103,7 +103,9 @@ def _first_payment_deadline(context) -> datetime | None:
     from app.services.payment_deadline import full_period  # it imports this module
 
     new = context.get_current_parameters()
-    return full_period(new.get("status", OrderStatus.PENDING), new["total_gold"], new.get("gold_paid"))
+    return full_period(
+        new.get("status", OrderStatus.PENDING), new["total_gold"], new.get("gold_paid"), new.get("scheduled_for"),
+    )
 
 
 class Order(Base):

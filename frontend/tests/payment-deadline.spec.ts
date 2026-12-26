@@ -4,7 +4,9 @@ import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 test.use({ timezoneId: 'America/New_York' });
 
 const DUE = '2126-12-27T18:30:00.123456';
-const LINE = 'Pay before Dec 27, 01:30 PM. After that the order is cancelled automatically.';
+// With the year, as in the Discord ticket: an order for a later date can be paid until then.
+const WHEN = 'Dec 27, 2126, 01:30 PM';
+const LINE = `Pay before ${WHEN}. After that the order is cancelled automatically.`;
 
 const SERVICE = {
   id: '00000000-0000-0000-0000-000000000099', name: 'Heroic Raid Carry', category: 'RAID', description: 'One run.',
@@ -60,7 +62,7 @@ test('the order page says until when the order can be paid', async ({ page }) =>
 
   await expect(page.getByText('How to Pay:')).toBeVisible();
   await expect(promise(page)).toHaveText(LINE);
-  await expect(page.locator(`time[datetime="${DUE}Z"]`)).toHaveText('Dec 27, 01:30 PM');
+  await expect(page.locator(`time[datetime="${DUE}Z"]`)).toHaveText(WHEN);
 });
 
 test('it goes away when the customer marks the payment as sent', async ({ page }) => {

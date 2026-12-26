@@ -1,8 +1,8 @@
 """How long an order waits for its payment, and who is cancelled when it does not arrive.
 
 The end of the wait is stored in the order (payment_due_at), like the end of a roll. It
-counts from the moment the customer can pay. Null: no deadline. The task that cancels is
-in main.py.
+counts from the moment the customer can pay. An order for a later date (scheduled_for) can be
+paid until that time. Null: no deadline. The task that cancels is in main.py.
 """
 from datetime import datetime, timedelta
 
@@ -15,11 +15,17 @@ from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_no
 UNPAID_REASON = "Payment not received before the deadline"
 
 
-def full_period(status: OrderStatus, total_gold: int, gold_paid: int | None) -> datetime | None:
-    """The end of a period that starts now. None if the customer has nothing to pay yet, or paid already."""
+def full_period(
+    status: OrderStatus, total_gold: int, gold_paid: int | None, scheduled_for: datetime | None
+) -> datetime | None:
+    """The end of a period that starts now. None if the customer has nothing to pay yet, or paid already.
+
+    A reserved time that is near or gone changes nothing: nobody gets less than the normal hours.
+    """
     if status != OrderStatus.PENDING or not total_gold or gold_paid:
         return None
-    return _utc_now_naive() + timedelta(hours=get_settings().payment_deadline_hours)
+    end = _utc_now_naive() + timedelta(hours=get_settings().payment_deadline_hours)
+    return max(end, scheduled_for) if scheduled_for else end
 
 
 def restart_period(order: Order) -> None:
@@ -27,7 +33,7 @@ def restart_period(order: Order) -> None:
 
     A new order does not need it: the default of the column does the same.
     """
-    order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid)
+    order.payment_due_at = full_period(order.status, order.total_gold, order.gold_paid, order.scheduled_for)
 
 
 def set_price(order: Order, total_gold: int) -> None:
@@ -42,7 +48,7 @@ def overdue() -> tuple:
     """Conditions on Order: who is cancelled now. The only place that says it.
 
     Not whoever says they paid, paid a part or waits for a price. An order for a later date
-    (scheduled_for) has the same deadline as the rest.
+    needs no condition here: its payment_due_at already waits for it.
     """
     return (
         Order.status == OrderStatus.PENDING,

@@ -19,6 +19,6 @@ export function formatDate(value: string): string {
   return new Date(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export function formatDateTime(value: string): string {
-  return new Date(value).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+export function formatDateTime(value: string, year?: 'numeric'): string {
+  return new Date(value).toLocaleDateString(LOCALE, { year, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
