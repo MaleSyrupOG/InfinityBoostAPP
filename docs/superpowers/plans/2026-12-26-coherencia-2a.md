@@ -90,12 +90,12 @@
 - Modify: `backend/app/services/state_machine.py` (final de `execute_status_transition`), `backend/app/services/assembly_service.py:149-152`
 
 **Interfaces:**
-- Produces: `async def refresh_completed_counts(db: AsyncSession, order: Order) -> None`. Recalcula `User.total_completed` de cada booster del pedido como el número de pedidos `COMPLETED` en los que participa (fila `OrderBooster` con estado fuera de `FORMER_BOOSTER_STATUSES`, o `Order.booster_id`).
+- Produces: `async def refresh_completed_counts(db: AsyncSession, order: Order) -> None`. Recalcula `User.total_completed` de cada booster del pedido como el número de pedidos `COMPLETED` en los que participa (fila `OrderBooster` en estado `ACCEPTED`, `ACTIVE` o `COMPLETED`, o `Order.booster_id`). Se excluye también `INVITED`: el recuento se hace justo antes de que la liquidación pase esas plazas a `DECLINED`.
 
-- [ ] **Step 1:** Pruebas que fallan: (a) al completar un pedido individual, `total_completed` del booster pasa de 0 a 1; (b) al completar un pedido de cuatro, sube para los cuatro; (c) un booster reasignado antes de completar no suma; (d) una anulación de administrador que saca el pedido de `COMPLETED` lo descuenta; (e) `GET /orders/booster/performance` devuelve el total real.
+- [ ] **Step 1:** Pruebas que fallan: (a) al completar un pedido individual, `total_completed` del booster pasa de 0 a 1; (b) al completar un pedido de cuatro, sube para los cuatro; (c) un booster reasignado antes de completar no suma; (d) una anulación de administrador que fuerza `COMPLETED` también suma (la versión inicial pedía descontar al salir de `COMPLETED`, pero ese estado es terminal incluso para administradores, así que no hay salida que probar); (e) `GET /orders/booster/performance` devuelve el total real.
 - [ ] **Step 2:** Comprobar que fallan con `engine.sh test tests/test_total_completed.py`.
 - [ ] **Step 3:** Escribir `refresh_completed_counts`: `await db.flush()`, reunir los boosters del pedido y un `UPDATE users SET total_completed = (subconsulta de recuento)` para ellos. Es idempotente.
-- [ ] **Step 4:** Llamarlo al final de `execute_status_transition` cuando el estado anterior o el nuevo es `COMPLETED`, y en `assembly_service` cuando el equipo completa. `assembly_service` devuelve el pedido sin confirmar: comprobar en su llamador que la llamada queda dentro de la misma transacción.
+- [ ] **Step 4:** Llamarlo al final de `execute_status_transition` cuando el estado nuevo es `COMPLETED`, y en `assembly_service` cuando el equipo completa. `assembly_service` devuelve el pedido sin confirmar: comprobar en su llamador que la llamada queda dentro de la misma transacción.
 - [ ] **Step 5:** Migración 051 con el mismo recuento para todos los usuarios y `downgrade` vacío con comentario: el dato anterior era siempre 0.
 - [ ] **Step 6:** `engine.sh test` completo. Commit `fix: keep the booster's completed-order count in step with real orders`.
 - [ ] **Step 7:** Aplicar a la demo con `engine.sh up` y comprobar que Performance del booster de `WOW-0019` deja de decir «No Performance Data Yet» y que la demo conserva 20 pedidos.

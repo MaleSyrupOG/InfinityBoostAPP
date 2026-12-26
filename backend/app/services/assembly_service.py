@@ -17,6 +17,7 @@ from app.models.order import (
 )
 from app.config import get_settings
 from app.models.user import User
+from app.services.booster_stats import refresh_completed_counts
 
 
 def filled_team_slots(boosters) -> int:
@@ -150,6 +151,7 @@ class AssemblyService:
         if new_status is AssemblyStatus.COMPLETED:
             order.status = OrderStatus.COMPLETED
             order.completed_at = _utc_now_naive()
+            await refresh_completed_counts(db, order)
 
         return order
 
