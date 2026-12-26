@@ -33,9 +33,6 @@ const ORDER = {
 /** What the orders endpoint answers for a given `status` filter (null when unfiltered). */
 type OrdersReply = (statusFilter: string | null) => { code: number; orders?: unknown[] };
 
-// A cold dev server plus the query's one-second retry can outlast the default 5 s.
-const SLOW = { timeout: 20_000 };
-
 function isApiRequest(route: Route): boolean {
   const type = route.request().resourceType();
   return type === 'fetch' || type === 'xhr';
@@ -68,15 +65,15 @@ const statusFilter = (page: Page) => page.locator('select').filter({ hasText: 'A
 test.describe('Advertiser: My Orders', () => {
   test('a filter with no results says so and offers to clear it', async ({ page }) => {
     await openMyOrders(page, (filter) => ({ code: 200, orders: filter ? [] : [ORDER] }));
-    await expect(page.getByText('WOW-0101')).toBeVisible(SLOW);
+    await expect(page.getByText('WOW-0101')).toBeVisible();
 
     await statusFilter(page).selectOption('completed');
 
-    await expect(page.getByRole('heading', { name: 'No orders match this filter' })).toBeVisible(SLOW);
+    await expect(page.getByRole('heading', { name: 'No orders match this filter' })).toBeVisible();
     await expect(page.getByText("You haven't created any orders yet")).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Clear filter' }).click();
-    await expect(page.getByText('WOW-0101')).toBeVisible(SLOW);
+    await expect(page.getByText('WOW-0101')).toBeVisible();
     await expect(statusFilter(page)).toHaveValue('');
   });
 
@@ -84,19 +81,20 @@ test.describe('Advertiser: My Orders', () => {
     let failing = true;
     await openMyOrders(page, () => (failing ? { code: 500 } : { code: 200, orders: [ORDER] }));
 
-    await expect(page.getByRole('alert').filter({ hasText: "We couldn't load your orders." })).toBeVisible(SLOW);
+    await expect(page.getByRole('alert').filter({ hasText: "We couldn't load your orders." })).toBeVisible();
     await expect(page.getByText('No Orders Found')).toHaveCount(0);
 
     failing = false;
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByText('WOW-0101')).toBeVisible(SLOW);
+    // The layout's tier card has its own "Try again" when its request fails: use this page's.
+    await page.getByRole('alert').filter({ hasText: 'your orders' }).getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('WOW-0101')).toBeVisible();
   });
 
   test('an advertiser with no orders is invited to create the first one', async ({ page }) => {
     await openMyOrders(page, () => ({ code: 200, orders: [] }));
 
-    await expect(page.getByRole('heading', { name: 'No Orders Found' })).toBeVisible(SLOW);
-    await expect(page.getByText("You haven't created any orders yet")).toBeVisible(SLOW);
+    await expect(page.getByRole('heading', { name: 'No Orders Found' })).toBeVisible();
+    await expect(page.getByText("You haven't created any orders yet")).toBeVisible();
     await expect(page.getByRole('button', { name: 'Clear filter' })).toHaveCount(0);
   });
 });
