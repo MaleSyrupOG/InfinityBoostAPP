@@ -379,7 +379,7 @@ async def sla_monitoring_task():
                     "percentage": percentage,
                     "minutes_over": minutes_over,
                 },
-            })
+            }, audience=("admin",))
         except Exception as e:
             audit_logger.error(f"[SLA] Failed to broadcast WebSocket alert: {e}")
 
@@ -1591,7 +1591,7 @@ async def websocket_orders(websocket: WebSocket):
 
     # Authentication passed — register with broadcast manager.
     # No data is sent to the client until this point.
-    await manager.connect(websocket, user_id)
+    await manager.connect(websocket, user_id, roles=user.roles or [], account_id=user.id)
     _WS_MAX_MSG_SIZE = 65536  # 64KB max per message
     try:
         while True:
