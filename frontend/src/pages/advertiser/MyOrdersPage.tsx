@@ -8,6 +8,7 @@ import { parseDiscordRoles } from '../../utils/discord'
 import { hasRole } from '../../services/api/auth'
 import type { AdvertiserOrder } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
+import QueryError from '../../components/ui/QueryError'
 import { SEO } from '../../components/SEO'
 
 function MyOrdersPage() {
@@ -19,7 +20,7 @@ function MyOrdersPage() {
     parseDiscordRoles(user?.discord_roles).includes(import.meta.env.VITE_ADVERTISER_ROLE_ID)
   )
 
-  const { data: ordersData, isLoading: ordersLoading } = useQuery({
+  const { data: ordersData, isLoading: ordersLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['advertiser-orders', orderStatusFilter],
     queryFn: () => advertiserApi.getMyOrders({ status: orderStatusFilter || undefined }),
     enabled: hasAccess,
@@ -48,6 +49,15 @@ function MyOrdersPage() {
 
       {ordersLoading ? (
         <div className="text-center py-8 text-gray-400">Loading orders...</div>
+      ) : isError ? (
+        <QueryError error={error} onRetry={() => refetch()} what="your orders" retrying={isFetching} />
+      ) : orders.length === 0 && orderStatusFilter ? (
+        <EmptyState
+          variant="orders"
+          title="No orders match this filter"
+          description="None of your orders has this status."
+          action={{ label: 'Clear filter', onClick: () => setOrderStatusFilter('') }}
+        />
       ) : orders.length === 0 ? (
         <EmptyState
           variant="orders"

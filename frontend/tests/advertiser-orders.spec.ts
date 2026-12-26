@@ -1,0 +1,99 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+
+const MOCK_ADVERTISER = {
+  id: 'adv-001',
+  discord_id: '100004',
+  discord_username: 'TestAdvertiser',
+  discord_avatar: null,
+  role: 'advertiser',
+  roles: ['customer', 'advertiser'],
+  has_seen_walkthrough: true,
+  is_guild_member: true,
+};
+
+const ORDER = {
+  id: '00000000-0000-0000-0000-000000000101',
+  order_number: 'WOW-0101',
+  service_name: 'Mythic+ 10 Carry',
+  customer_name: 'TestCustomer',
+  booster_name: null,
+  status: 'confirmed',
+  total_gold: 50000,
+  gold_paid: 50000,
+  advertiser_cut: 5000,
+  commission_rate: 0.1,
+  character_name: 'Testchar',
+  character_realm: 'Silvermoon',
+  region: 'eu',
+  faction: 'horde',
+  created_at: '2026-12-20T10:00:00Z',
+  completed_at: null,
+};
+
+/** What the orders endpoint answers for a given `status` filter (null when unfiltered). */
+type OrdersReply = (statusFilter: string | null) => { code: number; orders?: unknown[] };
+
+function isApiRequest(route: Route): boolean {
+  const type = route.request().resourceType();
+  return type === 'fetch' || type === 'xhr';
+}
+
+async function openMyOrders(page: Page, reply: OrdersReply) {
+  await page.routeWebSocket('**/ws/orders', () => {});
+  await page.addInitScript(() => {
+    localStorage.setItem('token', 'mock-advertiser-token');
+  });
+  await page.route('**/auth/me', async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_ADVERTISER) });
+  });
+  // The page itself lives at /advertiser/orders, so only answer API calls.
+  await page.route(/\/advertiser\/orders(\?.*)?$/, async (route) => {
+    if (!isApiRequest(route)) { await route.fallback(); return; }
+    const statusFilter = new URL(route.request().url()).searchParams.get('status');
+    const { code, orders = [] } = reply(statusFilter);
+    const body = code === 200
+      ? { orders, total: orders.length, page: 1, page_size: 20 }
+      : { detail: 'Internal Server Error' };
+    await route.fulfill({ status: code, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/advertiser/orders');
+}
+
+const statusFilter = (page: Page) => page.locator('select').filter({ hasText: 'All Statuses' });
+
+test.describe('Advertiser: My Orders', () => {
+  test('a filter with no results says so and offers to clear it', async ({ page }) => {
+    await openMyOrders(page, (filter) => ({ code: 200, orders: filter ? [] : [ORDER] }));
+    await expect(page.getByText('WOW-0101')).toBeVisible();
+
+    await statusFilter(page).selectOption('completed');
+
+    await expect(page.getByRole('heading', { name: 'No orders match this filter' })).toBeVisible();
+    await expect(page.getByText("You haven't created any orders yet")).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear filter' }).click();
+    await expect(page.getByText('WOW-0101')).toBeVisible();
+    await expect(statusFilter(page)).toHaveValue('');
+  });
+
+  test('a failed load is reported as an error and can be retried', async ({ page }) => {
+    let failing = true;
+    await openMyOrders(page, () => (failing ? { code: 500 } : { code: 200, orders: [ORDER] }));
+
+    await expect(page.getByRole('alert').filter({ hasText: "We couldn't load your orders." })).toBeVisible();
+    await expect(page.getByText('No Orders Found')).toHaveCount(0);
+
+    failing = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('WOW-0101')).toBeVisible();
+  });
+
+  test('an advertiser with no orders is invited to create the first one', async ({ page }) => {
+    await openMyOrders(page, () => ({ code: 200, orders: [] }));
+
+    await expect(page.getByRole('heading', { name: 'No Orders Found' })).toBeVisible();
+    await expect(page.getByText("You haven't created any orders yet")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear filter' })).toHaveCount(0);
+  });
+});

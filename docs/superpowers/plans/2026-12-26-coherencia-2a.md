@@ -59,6 +59,7 @@
 ### Task 4: «My Orders» del anunciante distingue vacío, filtro y error
 
 **Files:**
+- Create: `frontend/src/components/ui/QueryError.tsx` (adelantado desde la tarea 5: el error de esta página es el mismo bloque)
 - Modify: `frontend/src/pages/advertiser/MyOrdersPage.tsx:24-58`
 - Test: `frontend/tests/advertiser-orders.spec.ts`
 
@@ -70,16 +71,15 @@
 ### Task 5: Un error no es «sin datos» en administración
 
 **Files:**
-- Create: `frontend/src/components/ui/QueryError.tsx`
+- Reuse: `frontend/src/components/ui/QueryError.tsx`, creado en la tarea 4
 - Modify: `frontend/src/pages/admin/tabs/AuditLogTab.tsx:109,216-228`, `TransactionsTab.tsx:117,172-184`, `StatsTab.tsx:7-25`
 - Test: `frontend/tests/admin-errors.spec.ts`
 
 **Interfaces:**
-- Produces: `<QueryError error onRetry what />`. Con estado HTTP 403 muestra «You don't have permission to view {what}.» sin botón. En otro caso, «We couldn't load {what}.» y «Try again».
+- Consumes: `<QueryError error onRetry what retrying? />`. Con estado HTTP 403 muestra «You don't have permission to view {what}.» sin botón. En otro caso, «We couldn't load {what}.» y «Try again».
 
 - [ ] **Step 1:** Pruebas que fallan: con 403 en la consulta principal de cada pestaña aparece el mensaje de permiso y no «No audit logs found»; con 500 aparece «Try again» y, al pulsarlo con la respuesta ya correcta, se ve la tabla.
 - [ ] **Step 2:** Comprobar que fallan.
-- [ ] **Step 3:** Crear `QueryError` con `role="alert"`. El estado se lee de `error.response?.status` (axios).
 - [ ] **Step 4:** En cada pestaña, leer `isError`, `error` y `refetch` y pintar `QueryError` en lugar de la tabla o las tarjetas.
 - [ ] **Step 5:** Tipos, batería y commit `fix: show admin load failures instead of an empty table`.
 
