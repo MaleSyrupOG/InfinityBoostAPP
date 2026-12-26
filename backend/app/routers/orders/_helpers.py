@@ -334,6 +334,24 @@ async def notify_bot_order_complete(order_number: str, customer_discord_id: str,
         logger.warning("Failed to notify bot of order completion %s: %s", order_number, e)
 
 
+async def announce_new_order(order: Order, service_name: str) -> None:
+    """Tell the web sessions of the staff that an order exists, after the commit of whatever created it.
+
+    The order is saved, so a message that fails is only logged. Every booster and
+    advertiser gets it too: nothing about the customer or the character goes in it.
+    """
+    try:
+        await manager.notify_new_order({
+            "id": str(order.id),
+            "order_number": order.order_number,
+            "status": order.status.value,
+            "total_gold": order.total_gold,
+            "service_name": service_name,
+        })
+    except Exception:
+        logger.warning("Could not announce the new order %s", order.order_number, exc_info=True)
+
+
 async def notify_bot_order_created(
     order_number: str,
     customer_discord_id: str,

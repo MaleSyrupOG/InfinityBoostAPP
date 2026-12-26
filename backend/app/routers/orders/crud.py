@@ -42,6 +42,7 @@ from app.models.audit import AuditLog, AuditAction
 
 from app.routers.orders._helpers import (
     announce_assigned_over_roll,
+    announce_new_order,
     notify_bot_order_created,
 )
 
@@ -517,6 +518,7 @@ async def create_order(
 
     await db.commit()
     await db.refresh(order)
+    await announce_new_order(order, service_name)
 
     # Track referral if code provided (links customer to affiliate)
     if data.referral_code:

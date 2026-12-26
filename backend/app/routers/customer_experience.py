@@ -22,6 +22,7 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
+from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_current_user, has_role
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
@@ -343,6 +344,7 @@ async def reorder_from_favorite(
 
     await db.commit()
     await db.refresh(order)
+    await announce_new_order(order, service.name)
 
     return {
         "success": True,

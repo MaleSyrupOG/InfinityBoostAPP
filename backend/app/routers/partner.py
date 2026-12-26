@@ -17,6 +17,7 @@ from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
+from app.routers.orders._helpers import announce_new_order
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,7 @@ async def partner_create_order(
     await db.flush()
 
     await db.commit()
+    await announce_new_order(order, service.name)
 
     return PartnerOrderResponse(
         id=order.id,

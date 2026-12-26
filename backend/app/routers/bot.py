@@ -49,7 +49,8 @@ from app.services.roll_service import (
     reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
-    announce_assigned_over_roll, announce_roll_closed_by_request, notify_bot_assignment, notify_bot_roll_state,
+    announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_assignment,
+    notify_bot_roll_state,
 )
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
@@ -283,17 +284,7 @@ async def create_bot_order(
     await db.commit()
     await db.refresh(order)
 
-    # Notify web clients of new order
-    try:
-        await manager.notify_new_order({
-            "id": str(order.id),
-            "order_number": order.order_number,
-            "status": order.status.value,
-            "total_gold": order.total_gold,
-            "service_name": data.service_name,
-        })
-    except Exception:
-        pass
+    await announce_new_order(order, data.service_name)
 
     return BotOrderResponse(
         id=str(order.id),

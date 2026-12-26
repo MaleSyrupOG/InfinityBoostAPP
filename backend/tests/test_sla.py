@@ -183,12 +183,12 @@ class TestSLABreachDetection:
     async def test_order_within_sla_returns_ok(
         self, admin_client, db_session, customer_user, test_service
     ):
-        """A recently created pending order is within SLA (no breaches)."""
+        """A recently paid order is within SLA (no breaches)."""
         # Create a global SLA config with generous times
         await _ensure_single_global_sla_config(db_session, max_assignment_time=9999)
 
         order = await _create_order_in_db(
-            db_session, customer_user.id, test_service.id
+            db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED
         )
         resp = await admin_client.get(f"/operations/sla/check/{order.id}")
         assert resp.status_code == 200, resp.text
@@ -199,7 +199,7 @@ class TestSLABreachDetection:
     async def test_assignment_breach_detected(
         self, admin_client, db_session, customer_user, test_service
     ):
-        """A pending order created well past the assignment SLA is flagged as breached."""
+        """A paid order without a booster well past the assignment SLA is flagged as breached."""
         # Insert a tight SLA config: assignment must happen within 10 minutes
         config = await _ensure_single_global_sla_config(
             db_session, max_assignment_time=10, max_start_time=120
@@ -211,7 +211,7 @@ class TestSLABreachDetection:
             db_session,
             customer_user.id,
             test_service.id,
-            status=OrderStatus.PENDING,
+            status=OrderStatus.CONFIRMED,
             created_at=past,
         )
 
@@ -232,7 +232,7 @@ class TestSLABreachDetection:
     async def test_assignment_warning_detected(
         self, admin_client, db_session, customer_user, test_service
     ):
-        """A pending order past the warning threshold but not yet breached shows warning."""
+        """A paid order past the warning threshold but not yet breached shows warning."""
         # SLA: 100 min assignment, warning at 75% (75 min), critical at 90% (90 min)
         config = await _ensure_single_global_sla_config(
             db_session,
@@ -248,7 +248,7 @@ class TestSLABreachDetection:
             db_session,
             customer_user.id,
             test_service.id,
-            status=OrderStatus.PENDING,
+            status=OrderStatus.CONFIRMED,
             created_at=past,
         )
 
@@ -646,7 +646,7 @@ class TestBatchSLAEndpoint:
 
         await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING,
+            status=OrderStatus.CONFIRMED,
         )
 
         resp = await admin_client.get("/operations/sla/active")
@@ -668,7 +668,7 @@ class TestBatchSLAEndpoint:
         past = _utc_now_naive() - timedelta(minutes=60)
         await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING,
+            status=OrderStatus.CONFIRMED,
             created_at=past,
         )
 
@@ -725,7 +725,7 @@ class TestThresholdWarnings:
         past = _utc_now_naive() - timedelta(minutes=76)
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past,
+            status=OrderStatus.CONFIRMED, created_at=past,
         )
 
         result_q = await db_session.execute(
@@ -754,7 +754,7 @@ class TestThresholdWarnings:
         past = _utc_now_naive() - timedelta(minutes=91)
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past,
+            status=OrderStatus.CONFIRMED, created_at=past,
         )
 
         result_q = await db_session.execute(
@@ -783,7 +783,7 @@ class TestThresholdWarnings:
         past = _utc_now_naive() - timedelta(minutes=60)
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past,
+            status=OrderStatus.CONFIRMED, created_at=past,
         )
 
         result_q = await db_session.execute(
@@ -810,7 +810,7 @@ class TestThresholdWarnings:
         past_warn = _utc_now_naive() - timedelta(minutes=61)
         order_warn = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past_warn,
+            status=OrderStatus.CONFIRMED, created_at=past_warn,
         )
         result_q = await db_session.execute(
             select(Order).options(selectinload(Order.service)).where(Order.id == order_warn.id)
@@ -825,7 +825,7 @@ class TestThresholdWarnings:
         past_crit = _utc_now_naive() - timedelta(minutes=81)
         order_crit = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past_crit,
+            status=OrderStatus.CONFIRMED, created_at=past_crit,
         )
         result_q2 = await db_session.execute(
             select(Order).options(selectinload(Order.service)).where(Order.id == order_crit.id)
@@ -898,7 +898,7 @@ class TestThresholdWarnings:
         past = _utc_now_naive() - timedelta(minutes=76)
         await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past,
+            status=OrderStatus.CONFIRMED, created_at=past,
         )
 
         resp = await admin_client.get("/operations/sla/active?status_filter=warning")
@@ -970,7 +970,7 @@ class TestDiscordNotifications:
         past = _utc_now_naive() - timedelta(minutes=60)
         order = await _create_order_in_db(
             db_session, customer_user.id, test_service.id,
-            status=OrderStatus.PENDING, created_at=past,
+            status=OrderStatus.CONFIRMED, created_at=past,
         )
         result = await db_session.execute(
             select(Order).options(selectinload(Order.service)).where(Order.id == order.id)

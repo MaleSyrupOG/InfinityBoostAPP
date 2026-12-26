@@ -1342,33 +1342,18 @@ async def get_active_sla_status(
 ):
     """Batch SLA status for all active orders (admin dashboard).
 
-    Returns SLA check results for every PENDING, CONFIRMED, or IN_PROGRESS order.
+    Returns SLA check results for every CONFIRMED, ROLLING, or IN_PROGRESS order.
     Optionally filters to only orders whose worst SLA status matches *status_filter*.
     """
-    from app.models.order import Order, OrderStatus
-    from sqlalchemy import select
-    from sqlalchemy.orm import selectinload
-
-    result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service), selectinload(Order.booster))
-        .where(Order.status.in_([
-            OrderStatus.PENDING,
-            OrderStatus.CONFIRMED,
-            OrderStatus.IN_PROGRESS,
-        ]))
-    )
-    orders = result.scalars().all()
-
     # Parse optional status filter
     allowed_statuses = None
     if status_filter:
         allowed_statuses = {s.strip().lower() for s in status_filter.split(",")}
 
     items = []
-    for order in orders:
+    for order, paid_at in await operations_service.get_sla_orders(db):
         try:
-            sla = await operations_service.check_order_sla(db, order)
+            sla = await operations_service.check_order_sla(db, order, paid_at)
         except Exception:
             logger.exception("SLA check failed for order %s", order.id)
             continue

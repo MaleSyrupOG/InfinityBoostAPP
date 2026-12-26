@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_advertiser_or_admin
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
@@ -684,6 +685,7 @@ async def create_order_for_customer(
     db.add(order)
     await db.commit()
     await db.refresh(order)
+    await announce_new_order(order, service_name)
 
     # Trigger payment ticket creation via bot webhook
     try:

@@ -23,8 +23,34 @@ from app.models.operations import (
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreach, SLABreachStatus
 )
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, OrderTransitionHistory, TransitionType
 from app.models.user import User, UserRole
+
+
+def when_paid():
+    """Column for a query on Order: since when its customer waits for a booster.
+
+    The step to confirmed that followed its last pending, or the first one of an order that an
+    admin created already paid. A roll, a decline or a change of booster also ends in confirmed,
+    but from another status: the customer has been waiting since before.
+    An order older than the history (March 2026) counts from its creation. It is late anyway,
+    and without a date nobody would hear about it.
+    """
+    paid = (
+        select(func.max(OrderTransitionHistory.created_at))
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.transition_type == TransitionType.STATUS,
+            OrderTransitionHistory.to_value == OrderStatus.CONFIRMED.value,
+            or_(
+                OrderTransitionHistory.from_value.is_(None),
+                OrderTransitionHistory.from_value == OrderStatus.PENDING.value,
+            ),
+        )
+        .correlate(Order)
+        .scalar_subquery()
+    )
+    return func.coalesce(paid, Order.created_at)
 
 
 class OperationsService:
@@ -951,12 +977,34 @@ class OperationsService:
         await db.refresh(config)
         return config
 
+    async def get_sla_orders(
+        self, db: AsyncSession, order_id: Optional[uuid.UUID] = None
+    ) -> list[tuple[Order, datetime]]:
+        """Every order that can be late, or only `order_id` if it can, with its when_paid().
+
+        The monitor and the panel use the same list. Not the pending ones: until
+        they are paid nobody has to do anything.
+        """
+        query = (
+            select(Order, when_paid())
+            .options(selectinload(Order.service), selectinload(Order.booster))
+            .where(Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS]))
+        )
+        if order_id:
+            query = query.where(Order.id == order_id)
+        result = await db.execute(query)
+        return [(order, paid_at) for order, paid_at in result.all()]
+
     async def check_order_sla(
         self,
         db: AsyncSession,
-        order: Order
+        order: Order,
+        paid_at: Optional[datetime] = None
     ) -> dict:
         """Check SLA status for an order.
+
+        `paid_at` is the when_paid() of the order. Whoever checks many reads it with
+        them: without it, each order that waits for a booster takes one more query.
 
         Completion SLA uses a two-level fallback:
         1. SLAConfig.max_completion_time (if config exists and field is set)
@@ -986,10 +1034,16 @@ class OperationsService:
         warning_threshold = config.warning_threshold if config else 75
         critical_threshold = config.critical_threshold if config else 90
 
-        # Check assignment SLA (requires config)
-        if config and order.status == OrderStatus.PENDING and not order.booster_id:
-            expected_by = order.created_at + timedelta(minutes=config.max_assignment_time)
-            elapsed = (now - order.created_at).total_seconds() / 60
+        # Check assignment SLA (requires config): it is paid and nobody has it
+        if config and order.status in (OrderStatus.CONFIRMED, OrderStatus.ROLLING) and not order.booster_id:
+            if paid_at is None:
+                paid_at = await db.scalar(select(when_paid()).where(Order.id == order.id))
+            allowed = timedelta(minutes=config.max_assignment_time)
+            expected_by = paid_at + allowed
+            if order.scheduled_for:
+                # Nobody is late before the time the customer asked for.
+                expected_by = max(expected_by, order.scheduled_for)
+            elapsed = (now - (expected_by - allowed)).total_seconds() / 60
             percentage = (elapsed / config.max_assignment_time) * 100
 
             if percentage >= 100:

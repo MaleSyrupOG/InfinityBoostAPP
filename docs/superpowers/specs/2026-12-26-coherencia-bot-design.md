@@ -45,6 +45,7 @@ Amplía la [coherencia funcional](2026-12-25-coherencia-funcional-design.md). El
 | S23 | Las acciones de equipo hechas en la web no se anuncian en el canal; las de Discord sí | `bot/cogs/recruitment.py:168-253,575-588,1149-1229` |
 | S7 | El mensaje de pago al booster sale antes de enviar el oro y no se actualiza al cancelar o renovar el código: el botón responde «Invalid request». Confirmar desde Discord no refresca la web | `booster_payments.py:361-362,423-545,1138-1205`, `webhook_handlers.py:1553-1576` |
 | S29 | Un cambio de paso desde la web no escribe en el ticket; `/booster progress` no avisa a la web; el frontend espera `progress_update` y `order_completed`, que nadie emite | `tickets.py:1611-1624`, `bot.py:736`, `useWebSocket.ts:173,195` |
+| S30 | **Hecho (2026-12-26)**: todas las formas de crear un pedido avisan igual a los administradores, con una sola función (`announce_new_order`) y después de guardarlo. Antes: solo avisaban los pedidos creados desde Discord; los de la web, favoritos, anunciantes y API de socios no avisaban, y el creado por un administrador enviaba otro mensaje que no lo mostraba | `bot.py:287`, `orders/crud.py:521`, `customer_experience.py:347`, `advertiser.py:688`, `partner.py:208`, `admin/orders.py:169` |
 
 ### A3. Mensajes erróneos, duplicados o que fallan
 
@@ -60,6 +61,7 @@ Amplía la [coherencia funcional](2026-12-25-coherencia-funcional-design.md). El
 | S27 | Los fallos de webhook no se registran (sin `raise_for_status`). Ejemplo: cliente fuera del servidor, 400, y el pedido web se queda sin ticket | emisores de `backend/app`, `webhook_handlers.py:219-221` |
 | S8 | La resolución de disputa no muestra el importe en reembolsos completos | `operations.py:871`, `webhook_handlers.py:1428,1491` |
 | S28 | Enlaces e instrucciones sin respaldo: `/orders` en avisos push, «Cancel and re-initiate» cuando ya no se puede cancelar | `notification_service.py:135,225,305`, `webhook_handlers.py:1876` |
+| S31 | **Hecho (2026-12-26)**: cada alerta de retraso (SLA) sale una vez cada 4 horas por pedido, tipo y nivel, y un nivel peor sale en el acto. El plazo para asignar booster cuenta desde el pago (`when_paid`), también si un booster rechaza, y un pedido reservado no va tarde antes de su hora. La tarea y el panel usan la misma lista. Lo que el bot no recibe se le vuelve a enviar durante esas 4 horas, una vez y solo si sigue siendo cierto, y ningún pedido queda bloqueado mientras el bot contesta. Antes: el filtro de 4 horas nunca encontraba la alerta anterior y se repetía cada 5 minutos, los reintentos al bot no encontraban ninguna, y solo se medían los pedidos sin pagar, desde su creación | `main.py:267-553`, `operations_service.py:30-53,980-1046`, `routers/operations.py:1335-1360` |
 
 ## B. Vocabulario y presentación
 

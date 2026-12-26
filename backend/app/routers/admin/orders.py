@@ -44,7 +44,7 @@ from app.services.audit_service import log_order_event
 from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
-from app.routers.orders._helpers import announce_assigned_over_roll
+from app.routers.orders._helpers import announce_assigned_over_roll, announce_new_order
 
 logger = logging.getLogger(__name__)
 
@@ -166,18 +166,10 @@ async def create_admin_order(
 
     await db.commit()
     await db.refresh(order)
+    await announce_new_order(order, service.name)
 
     # Calculate payout preview
     payout = estimate_payout_per_booster(data.total_gold, data.required_boosters, get_settings().booster_earnings_rate_bp)
-
-    # WebSocket broadcast
-    try:
-        await manager.broadcast({
-            "type": "order_update",
-            "data": {"order_id": str(order.id), "action": "created", "order_number": order_number},
-        })
-    except Exception:
-        logger.warning("WebSocket broadcast failed for admin order creation", exc_info=True)
 
     response_data = AdminOrderResponse.model_validate(order)
     response_data.payout_per_booster = payout
