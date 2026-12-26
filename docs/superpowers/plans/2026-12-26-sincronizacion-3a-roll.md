@@ -11,18 +11,85 @@
 ## Global Constraints
 
 - Se trabaja solo en la rama `codex/entorno-local-aislado`. Sin PR a `main`. Cada commit se sube a `origin/codex/entorno-local-aislado` cuando sus comprobaciones pasan.
-- Un commit por tarea. Mensajes en inglés, en imperativo, explicando el porqué, y terminados exactamente con estas dos líneas:
-  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`
-  `Claude-Session: https://claude.ai/code/session_016UFvWJLLTSy4dQo9TtTSMQ`
+- Un commit por tarea. Mensajes en inglés, en imperativo, explicando el porqué, y terminados con las dos líneas de atribución (`Co-Authored-By` y `Claude-Session`) de la sesión que ejecuta la tarea, no con las que aparecen escritas en los pasos de commit.
 - Las etiquetas de los enum de PostgreSQL van en mayúsculas (`'COMPLETED'`, `'ACCEPTED'`, `'ACTIVE'`). La cabeza de Alembic es `051_backfill_total_completed` y este plan no añade migraciones: `roll_ends_at` ya existe y no se crea ninguna columna.
 - Pruebas de backend, dentro del contenedor de comprobaciones, desde la raíz del repo en PowerShell:
-  `wsl.exe --distribution InfinityBoost-Local --user root --exec /bin/sh local/engine.sh test [argumentos de pytest]` (por ejemplo `tests/test_roll_web.py -q`). Línea base: 899 pasan (890 más las 9 de las tareas 1 y 2).
+  `wsl.exe --distribution InfinityBoost-Local --user root --exec /bin/sh local/engine.sh test [argumentos de pytest]` (por ejemplo `tests/test_roll_web.py`; sin `-q`, que `local/manage.py` ya añade: con dos no se imprime el recuento). Línea base: 899 pasan (890 más las 9 de las tareas 1 y 2).
 - Pruebas del bot: `wsl.exe --distribution InfinityBoost-Local --user root --exec /bin/sh local/engine.sh test-bot [argumentos de pytest]`. El comando se crea en la tarea 3.
 - Comprobaciones de la web, desde `frontend/` en Git Bash: `npx tsc --noEmit -p .` y `npx playwright test --config playwright.mock.config.ts --workers=7 --reporter=line` (hoy pasan 236).
-- Nunca se ejecuta `local/manage.py check`, nunca se define `IB_DISPOSABLE_DEMO`, nunca se ejecuta `Probar-InfinityBOT.cmd` y nunca se leen archivos `.env`.
+- Nunca se ejecuta `local/manage.py check` ni se define `IB_DISPOSABLE_DEMO` sobre la demo del dueño (sí en el CI y en la copia desechable `ib-verify`, con la demo parada), nunca se ejecuta `Probar-InfinityBOT.cmd` y nunca se leen archivos `.env`.
 - Los textos que ve el usuario del producto siguen en inglés, como hoy.
 - Lo que no forma parte de D1 y D2 no cambia: los rolls de equipo siguen entrando en montaje y las respuestas de la API solo ganan campos.
-- Cada tarea, subida por separado, deja la web y el bot coherentes entre sí.
+- Las tareas 3 y 4 se suben por separado. Las tareas 5 a 8 llevan un commit cada una y se suben juntas, porque entre medias un ganador que rechaza o caduca no se vería en Discord. La demo no se actualiza hasta terminar la 8.
+
+## Correcciones tras la revisión (2026-12-26)
+
+El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por tarea y lado, más contratos, decisiones, concurrencia, infraestructura y Discord) y un segundo lector por cada uno. Quedaron 119 hallazgos confirmados y 1 descartado; muchos describen el mismo problema. **Esta sección manda sobre el texto de las tareas.** Los recuentos de pruebas de los pasos son orientativos.
+
+### Respuestas del dueño (2026-12-26)
+
+- Acepta las decisiones 1 (una ronda nueva borra las tiradas anteriores), 2 (la caducidad individual es solo del backend), 5 (el backend cierra también los rolls de equipo) y 6 (el mensaje no se borra con ganador pendiente).
+- Decisión 3: un roll que vence sin tiradas se cierra y el pedido se vuelve a anunciar.
+- Decisión 8: en la demo el roll individual dura 60 segundos; el valor por defecto sigue siendo 10.
+- El recorrido final puede hacerse en su demo con un pedido de prueba (`WOW-0021`, ya creado).
+
+### Todas las tareas
+
+- **C1. El bot se pone al día solo.** Los webhooks son el camino rápido y el estado del backend es la verdad. `check_orders_task` (cada 15 s) repasa: (a) un roll que el bot muestra abierto y ya no está en `rolling`: pide su estado y, si está cerrado con ganador o sin tiradas, lo aplica; (b) una vez por arranque del bot, los pedidos con `pending_acceptance` y los equipos con líder y sin ticket, y solo si el mensaje del canal sigue titulado «Order Available: N»; (c) `_pending_winners` (pedido → id de Discord): cuando deja de estar pendiente, `in_progress` abre el ticket y `confirmed` sin booster lo devuelve a la cola. No abre tickets de pedidos que este proceso no vio pendientes.
+- **C2. Un aviso que el bot no puede atender responde 503** (servidor de Discord o cog no disponibles), no 200. `notify_bot_assignment` reintenta el aviso `accepted` hasta 3 veces con espera corta ante error de conexión, de tiempo o 5xx; el resto no reintenta porque lo cubre C1.
+- **C3. Orden de bloqueo:** primero el pedido y después la plaza, en aceptar, rechazar y caducar. Los bucles recogen ids simples antes de empezar y vuelven a leer cada fila; no usan objetos del ORM después de un `rollback`.
+- **C4. `local/` también cuenta.** `local/bot_check.py` (lo ejecuta el CI) y `local/offline_bot.py` se actualizan en el mismo commit que cambia lo que usan.
+
+### Tarea 3
+
+- Las pruebas del bot no van dentro de la imagen: `tests/` y `pytest.ini` en `bot/.dockerignore` y montados en solo lectura en `local/checks.yaml`, como el backend.
+- `local/windows.ps1` admite `test-bot`.
+- Se añaden pruebas de `OrderRollView.handle_roll` (primera tirada) y del `sync_roll` real, que las tareas siguientes cambian.
+- Las pruebas no esperan con `asyncio.sleep` (está sustituido): esperan la tarea o usan `REAL_SLEEP`.
+
+### Tarea 4
+
+- `reset_round` se adelanta aquí desde la tarea 8 (paso 8), en las dos rutas que abren un roll, con sus pruebas. Sin él, una ronda reabierta no aplica el plazo corto.
+- `SOLO_ROLL_SECONDS: "${IB_SOLO_ROLL_SECONDS:-60}"` en `local/compose.yaml`; el CI define 10.
+- El anuncio público de una tirada se envía con `allowed_mentions` vacío: lleva texto libre del booster.
+
+### Tarea 5
+
+- `was_invited` se lee antes de activar la plaza y solo entonces se avisa al bot: una reasignación desde la web no abre otro ticket.
+- `open_accepted_order` no escribe al cliente: ya lo hace el aviso `Booster Assigned` del backend, y se le menciona en el ticket.
+- `pending_acceptance` e `invitation_expires_at` salen de la misma consulta que el pedido. `PATCH /bot/orders/{n}` a `in_progress` de un pedido individual sin `booster_discord_id` y con la plaza `INVITED` (o sin booster) responde 409.
+- Los dos avisos nuevos tienen prueba propia de destinatario, ruta y claves.
+
+### Tarea 6
+
+- `GET /bot/orders/{n}/rolls` devuelve ya aquí el estado completo (lo necesita C1); la tarea 7 solo cambia quién lo envía.
+- El cuerpo del bucle va en `run_roll_expiry(db)`, con prueba; la tarea de fondo solo espera y la llama. El aviso al bot no bloquea el cierre de los demás rolls.
+- Un cierre por plazo avisa a cliente y ganador igual que un cierre por ruta (`order_update`).
+- `bot/webhook_server.py` conserva `handle_assignment_update` y su ruta. Una prueba construye la aplicación y comprueba la lista de rutas.
+- `test_find_roll_message_scans_the_orders_channel` se reescribe con el renderizador nuevo. Las pruebas de «una sola vez» dan respuesta a `get_order` para llegar a la segunda llamada, y hay prueba de un cierre sin vista en memoria.
+- La lista de tiradas se recorta a 1.024 caracteres. El mensaje «Roll Expired» se borra con los demás. Si el ganador tiene cerrados los mensajes directos, se le menciona en el canal.
+- El cierre retira la vista dentro de `_publish_lock`; ningún estado abierto se pinta después de uno cerrado, y se ignora el que trae menos tiradas con el mismo plazo.
+- `local/offline_bot.py` deja de cerrar rolls.
+
+### Tarea 7
+
+- Los imports se amplían, no se sustituyen: `routers/bot.py` conserva `pending_invitations` y `webhook_server.py` conserva `handle_assignment_update`.
+- `test_web_solo_roll_reaches_discord` se elimina: su regla queda cubierta por la prueba nueva. La prueba del aviso al ganador se parametriza por las dos rutas.
+- El commit incluye las pruebas borradas y las editadas de tareas anteriores.
+
+### Tarea 8
+
+- Caducar suelta el pedido solo si sigue `CONFIRMED` y su booster es el invitado; si no, marca la plaza y no avisa.
+- Las rutas del bot rechazan una cuenta suspendida, como la web.
+- `release_assignment` usa `_delete_later`, no toca el mensaje si el pedido ya tiene una ronda nueva y siempre lo quita de `posted_orders`.
+- Los botones del mensaje directo se desactivan cuando la decisión llega por otro lado, y un botón tardío explica que la asignación caducó.
+- La prueba del cliente inyecta la sesión por el constructor real. Hay prueba de que el webhook admite `declined` y `expired`.
+
+### Tarea 9
+
+- El ejemplo del dueño se prueba en `frontend/local-tests/roll-sync.spec.ts` (dos sesiones; se espera el mensaje `rolling_update` del WebSocket, no el sondeo) y en un escenario individual de `local/bot_check.py` contra la API real. Los dos corren en el CI.
+- El recorrido con el Discord real no tiene lanzador hoy (`Probar-InfinityBOT.cmd` no arranca webhooks ni tareas): queda como **no verificado** y se dice así.
+- La demo no tiene ningún control para abrir un roll individual: se abre con `POST /orders/{id}/start-roll` desde la sesión de administrador.
 
 ## Reparto de tareas
 
@@ -6788,7 +6855,7 @@ wsl.exe --distribution InfinityBoost-Local --user root --exec docker exec infini
 
 **Estado de la revisión (2026-12-26).** El plan lo redactó un agente leyendo el código y parte de las tareas se escribieron en paralelo. Comprobado de forma mecánica: toda función de `roll_service`, `assignment_service`, `roll_embed` y del cliente del bot que el plan usa está definida en el plan o existe en el repo. No está leído línea a línea: al ejecutar cada tarea, su bloque de código se contrasta con el archivo real antes de aplicarlo, y manda lo que digan las pruebas.
 
-**Pendiente del dueño antes de ejecutar.** Las decisiones 1, 2, 3, 5, 6 y 8 de la lista siguiente cambian comportamientos que D1 y D2 no nombran, y el recorrido manual de la tarea 9 añade un pedido de prueba a la demo. Se le enseñan antes de empezar.
+**Respondido por el dueño (ver «Correcciones tras la revisión»).** Las decisiones 1, 2, 3, 5, 6 y 8 de la lista siguiente cambian comportamientos que D1 y D2 no nombran, y el recorrido manual de la tarea 9 añade un pedido de prueba a la demo. Se le enseñan antes de empezar.
 
 Nada de este plan se ha ejecutado: las tareas se escribieron leyendo el código. Los recuentos esperados («7 failed, 5 passed» y similares) salen de esa lectura y la primera ejecución de cada paso es la que los confirma. Las tareas 3, 5, 6, 7 y 8 se redactaron en paralelo contra un mismo contrato de nombres; si una prueba del bot no encaja con el arnés de la tarea 3 (por ejemplo, qué guarda `FakeMember.dms`), se corrige la prueba y no el código de producción.
 
