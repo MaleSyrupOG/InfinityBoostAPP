@@ -15,6 +15,7 @@ from app.models.order import (
     OrderTransitionHistory,
     _utc_now_naive,
 )
+from app.services.booster_stats import refresh_completed_counts
 
 
 ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
@@ -235,6 +236,10 @@ async def execute_status_transition(
                 order.current_step = None
             elif new_status == OrderStatus.IN_PROGRESS:
                 order.completed_at = None
+
+    # COMPLETED is terminal, so entering it is the only moment the boosters' count changes.
+    if new_status == OrderStatus.COMPLETED:
+        await refresh_completed_counts(db, order)
 
     return order
 
