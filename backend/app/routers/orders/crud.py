@@ -518,7 +518,7 @@ async def create_order(
 
     await db.commit()
     await db.refresh(order)
-    await announce_new_order(order, service_name)
+    await announce_new_order(order)
 
     # Track referral if code provided (links customer to affiliate)
     if data.referral_code:

@@ -26,18 +26,10 @@ from tests.test_websocket_manager import FakeSocket
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-SERVICE = "Mythic+ 10 Carry"
-ROUTES = {
-    _from_web: SERVICE,
-    _again_from_web: SERVICE,
-    _bundle_from_web: "[BUNDLE] Deadline bundle",
-    _custom_from_web: "[Custom Order]",
-    _from_favorite: SERVICE,
-    _from_discord: SERVICE,
-    _from_advertiser: SERVICE,
-    _from_partner: SERVICE,
-    _from_admin: SERVICE,
-}
+ROUTES = (
+    _from_web, _again_from_web, _bundle_from_web, _custom_from_web, _from_favorite,
+    _from_discord, _from_advertiser, _from_partner, _from_admin,
+)
 every_route = pytest.mark.parametrize("create", ROUTES, ids=lambda create: create.__name__)
 
 
@@ -71,14 +63,8 @@ async def test_every_new_order_is_announced_once(
     order = await _saved(db_session, response.json()["order_number"])
     message = {
         "type": "new_order",
-        # Nothing about the customer or the character: every booster gets it.
-        "data": {
-            "id": str(order.id),
-            "order_number": order.order_number,
-            "status": order.status.value,
-            "total_gold": order.total_gold,
-            "service_name": ROUTES[create],
-        },
+        # No price, no service and no text of the customer: every booster and advertiser gets it.
+        "data": {"id": str(order.id), "order_number": order.order_number, "status": order.status.value},
     }
     assert sockets["admin"].sent == [message]
     assert sockets["booster"].sent == [message]

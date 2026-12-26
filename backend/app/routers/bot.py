@@ -284,7 +284,7 @@ async def create_bot_order(
     await db.commit()
     await db.refresh(order)
 
-    await announce_new_order(order, data.service_name)
+    await announce_new_order(order)
 
     return BotOrderResponse(
         id=str(order.id),

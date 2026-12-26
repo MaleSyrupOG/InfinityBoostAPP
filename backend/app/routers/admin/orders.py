@@ -166,7 +166,7 @@ async def create_admin_order(
 
     await db.commit()
     await db.refresh(order)
-    await announce_new_order(order, service.name)
+    await announce_new_order(order)
 
     # Calculate payout preview
     payout = estimate_payout_per_booster(data.total_gold, data.required_boosters, get_settings().booster_earnings_rate_bp)

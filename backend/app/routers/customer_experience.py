@@ -344,7 +344,7 @@ async def reorder_from_favorite(
 
     await db.commit()
     await db.refresh(order)
-    await announce_new_order(order, service.name)
+    await announce_new_order(order)
 
     return {
         "success": True,

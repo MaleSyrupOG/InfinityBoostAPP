@@ -685,7 +685,7 @@ async def create_order_for_customer(
     db.add(order)
     await db.commit()
     await db.refresh(order)
-    await announce_new_order(order, service_name)
+    await announce_new_order(order)
 
     # Trigger payment ticket creation via bot webhook
     try:

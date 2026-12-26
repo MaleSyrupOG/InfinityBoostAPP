@@ -205,7 +205,7 @@ async def partner_create_order(
     await db.flush()
 
     await db.commit()
-    await announce_new_order(order, service.name)
+    await announce_new_order(order)
 
     return PartnerOrderResponse(
         id=order.id,
