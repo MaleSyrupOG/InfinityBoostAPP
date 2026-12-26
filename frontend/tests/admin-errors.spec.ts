@@ -107,6 +107,9 @@ const TABS: Tab[] = [
   },
 ];
 
+// A cold dev server plus the query's one-second retry can outlast the default 5 s.
+const SLOW = { timeout: 20_000 };
+
 function isApiRequest(route: Route): boolean {
   const type = route.request().resourceType();
   return type === 'fetch' || type === 'xhr';
@@ -144,7 +147,7 @@ for (const tab of TABS) {
       await openTab(page, tab, () => 403);
 
       const alert = page.getByRole('alert').filter({ hasText: `You don't have permission to view ${tab.what}.` });
-      await expect(alert).toBeVisible();
+      await expect(alert).toBeVisible(SLOW);
       // Retrying cannot grant a permission.
       await expect(alert.getByRole('button')).toHaveCount(0);
       await expect(page.getByText(tab.emptyText)).toHaveCount(0);
@@ -154,12 +157,12 @@ for (const tab of TABS) {
       let code = 500;
       await openTab(page, tab, () => code);
 
-      await expect(page.getByRole('alert').filter({ hasText: `We couldn't load ${tab.what}.` })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: `We couldn't load ${tab.what}.` })).toBeVisible(SLOW);
       await expect(page.getByText(tab.emptyText)).toHaveCount(0);
 
       code = 200;
       await page.getByRole('button', { name: 'Try again' }).click();
-      await expect(page.getByText(tab.loadedText).first()).toBeVisible();
+      await expect(page.getByText(tab.loadedText).first()).toBeVisible(SLOW);
       await expect(page.getByRole('alert').filter({ hasText: tab.what })).toHaveCount(0);
     });
   });
@@ -170,7 +173,7 @@ test('the admin header shows no figures it could not load', async ({ page }) => 
   await openTab(page, TABS[2], () => 500);
 
   const bar = page.locator('[data-walkthrough="stats-bar"]');
-  await expect(bar.getByText('Total Orders')).toBeVisible();
+  await expect(bar.getByText('Total Orders')).toBeVisible(SLOW);
   await expect(bar.getByText('0g')).toHaveCount(0);
   await expect(bar.getByText('—', { exact: true })).toHaveCount(4);
 });
