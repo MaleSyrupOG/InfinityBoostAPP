@@ -35,13 +35,14 @@ from app.services.auth import has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import generate_order_number
-from app.services.roll_service import refuse_if_assigned, reset_round
+from app.services.roll_service import assign_over_roll, refuse_if_assigned, reset_round
 from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event, log_audit_event
 from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
+from app.routers.orders._helpers import announce_assigned_over_roll
 
 logger = logging.getLogger(__name__)
 
@@ -238,39 +239,43 @@ async def assign_booster(
             detail="Cannot assign the customer as booster on their own order",
         )
 
-    order.booster_id = booster_id
-
-    # Dual-write: create OrderBooster record for lead booster
-    order_booster = OrderBooster(
-        order_id=order.id,
-        booster_id=booster_id,
-        role=BoosterRole.LEAD,
-        status=OrderBoosterStatus.ACTIVE,
-        invited_at=_utc_now_naive(),
-        accepted_at=_utc_now_naive(),
-    )
-    db.add(order_booster)
-
-    if order.status == OrderStatus.CONFIRMED:
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.IN_PROGRESS,
-            actor_type=ActorType.ADMIN,
-            actor_id=admin.id,
-            expected_version=version,
-        )
-        # Initialize tracking step to WAITING (same as accept_assignment)
-        await execute_step_transition(
-            db=db,
-            order=order,
-            new_step=BoostStep.WAITING,
-            actor_type=ActorType.SYSTEM,
-            actor_id=None,
-        )
+    ended_round = None
+    if order.status == OrderStatus.ROLLING:
+        ended_round = await assign_over_roll(db, order, booster_id, ActorType.ADMIN, admin.id)
     else:
-        # Non-CONFIRMED assignment (e.g., ROLLING) — still bump version
-        order.version += 1
+        order.booster_id = booster_id
+
+        # Dual-write: create OrderBooster record for lead booster
+        order_booster = OrderBooster(
+            order_id=order.id,
+            booster_id=booster_id,
+            role=BoosterRole.LEAD,
+            status=OrderBoosterStatus.ACTIVE,
+            invited_at=_utc_now_naive(),
+            accepted_at=_utc_now_naive(),
+        )
+        db.add(order_booster)
+
+        if order.status == OrderStatus.CONFIRMED:
+            await execute_status_transition(
+                db=db,
+                order=order,
+                new_status=OrderStatus.IN_PROGRESS,
+                actor_type=ActorType.ADMIN,
+                actor_id=admin.id,
+                expected_version=version,
+            )
+            # Initialize tracking step to WAITING (same as accept_assignment)
+            await execute_step_transition(
+                db=db,
+                order=order,
+                new_step=BoostStep.WAITING,
+                actor_type=ActorType.SYSTEM,
+                actor_id=None,
+            )
+        else:
+            # Not started yet (e.g., PENDING) — still bump version
+            order.version += 1
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -297,6 +302,9 @@ async def assign_booster(
     )
 
     await db.commit()
+
+    if ended_round:
+        await announce_assigned_over_roll(ended_round, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:

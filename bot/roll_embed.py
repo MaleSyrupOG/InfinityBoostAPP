@@ -1,0 +1,189 @@
+"""What the roll message of an order looks like in the orders channel.
+
+One pure function paints every moment of a round from the state the backend sends,
+so a roll made on the web and one made in Discord look the same. No Discord calls,
+no API calls and no cog imports.
+"""
+from datetime import datetime, timezone
+
+import discord
+
+MAX_NAME = 32
+# Discord refuses a field over 1024 characters, and the whole edit with it. The margin
+# is for the line that says how many rolls are missing, and for emojis counted twice.
+MAX_ROLLS_TEXT = 900
+
+
+def empty_roll_state(order: dict) -> dict:
+    """The state of a round nobody has rolled on yet, with the keys the backend sends."""
+    return {
+        "order_number": order["order_number"],
+        "status": "rolling",
+        "closed": False,
+        "required_boosters": order.get("required_boosters", 1),
+        "roll_ends_at": order.get("roll_ends_at"),
+        "rolls": [],
+        "winner": None,
+        "booster": None,
+        "pending_acceptance": False,
+        "invitation_expires_at": None,
+    }
+
+
+def _utc(naive_iso: str) -> datetime:
+    """The API sends UTC times without saying so."""
+    return datetime.fromisoformat(naive_iso).replace(tzinfo=timezone.utc)
+
+
+def seconds_left(naive_iso: str | None, now: datetime | None = None) -> int:
+    """Whole seconds until a time the backend stored. Zero once it passed, or without one."""
+    if not naive_iso:
+        return 0
+    return max(0, round((_utc(naive_iso) - (now or datetime.now(timezone.utc))).total_seconds()))
+
+
+def countdown(naive_iso: str) -> str:
+    """The mark Discord turns into the time left. It works in a text or a field, not in a footer."""
+    return f"<t:{int(_utc(naive_iso).timestamp())}:R>"
+
+
+def roll_lines(state: dict) -> str:
+    """One line per roll, highest first, as many as fit in a field."""
+    rolls = state.get("rolls") or []
+    winner_id = (state.get("winner") or {}).get("discord_id")
+    lines: list[str] = []
+    length = 0
+    for index, roll in enumerate(rolls):
+        if state.get("closed"):
+            icon = "🏆" if winner_id and roll.get("discord_id") == winner_id else "🎲"
+        else:
+            icon = "🥇" if index == 0 else "🎲"
+        line = f"{icon} {(roll.get('username') or 'Unknown')[:MAX_NAME]}: **{roll.get('roll_value', 0)}**"
+        if length + len(line) > MAX_ROLLS_TEXT:
+            lines.append(f"… and {len(rolls) - index} more")
+            break
+        lines.append(line)
+        length += len(line) + 1
+    return "\n".join(lines)
+
+
+def offer_title(order_number: str) -> str:
+    """Title of the message while it asks to roll. It tells the bot that nobody closed it yet."""
+    return f"Order Available: {order_number}"
+
+
+def build_order_assigned_embed(
+    order_number: str, username: str, ticket_mention: str | None = None
+) -> discord.Embed:
+    """Channel embed once the winner of a solo roll accepted the order."""
+    embed = discord.Embed(
+        title=f"🎉 Order Assigned: {order_number}",
+        description=f"**{username}** accepted the order.",
+        color=discord.Color.green()
+    )
+    if ticket_mention:
+        embed.add_field(name="Ticket", value=ticket_mention, inline=False)
+    return embed
+
+
+def build_roll_closed_embed(
+    order_number: str, reason: str = "The winner no longer has to accept this order."
+) -> discord.Embed:
+    """Channel embed of a roll whose order went on without its winner's answer, or without a winner."""
+    return discord.Embed(
+        title=f"🎲 Roll Closed: {order_number}",
+        description=reason,
+        color=discord.Color.light_grey()
+    )
+
+
+def _open_embed(order: dict, state: dict) -> discord.Embed:
+    required = order.get("required_boosters", 1)
+    rolls = state.get("rolls")
+    if rolls:
+        description = "A new order is ready for boosters! Click the button to roll. **Highest roll wins!**"
+    elif required > 1:
+        description = (
+            f"Highest roll leads a team of **{required}**. "
+            "The leader chooses the rest of the group in My Orders or with /invite."
+        )
+    else:
+        description = "A new order is ready for boosters! Click the button to roll."
+
+    embed = discord.Embed(
+        title=offer_title(order["order_number"]), description=description, color=discord.Color.gold()
+    )
+    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Region", value=order["region"].upper(), inline=True)
+    if rolls:
+        embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+    else:
+        embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+    embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
+
+    if not rolls:
+        embed.set_footer(text="Click the button below to roll for this order!")
+        return embed
+
+    if required > 1:
+        embed.add_field(name="Leader roll", value=f"{required} boosters · {order['booster_earnings']:,}g each")
+    embed.add_field(name="🎲 Current Rolls", value=roll_lines(state), inline=False)
+    if state.get("roll_ends_at"):
+        embed.add_field(
+            name="Roll timer",
+            value=f"⏱️ Roll closes {countdown(state['roll_ends_at'])}. Highest roll wins!",
+            inline=False,
+        )
+    return embed
+
+
+def build_roll_embed(order: dict, state: dict) -> discord.Embed:
+    """The roll message of this order in this state."""
+    if not state.get("closed"):
+        return _open_embed(order, state)
+
+    number = order["order_number"]
+    winner, booster = state.get("winner"), state.get("booster")
+    if state.get("status") == "cancelled":
+        # It keeps its winner and its booster, who are not going to do it.
+        return build_roll_closed_embed(number, "This order is no longer open for rolls.")
+    if not winner:
+        if booster:
+            return discord.Embed(
+                title=f"🎉 Order Assigned: {number}",
+                description=f"**{booster['username']}** has been assigned to this order.",
+                color=discord.Color.green()
+            )
+        if state.get("status") == "confirmed" and not state.get("rolls"):
+            return discord.Embed(
+                title=f"⏰ Roll Expired: {number}",
+                description="No boosters rolled for this order.",
+                color=discord.Color.orange()
+            )
+        return build_roll_closed_embed(number, "This order is no longer open for rolls.")
+
+    username, value = winner["username"], winner["roll_value"]
+    is_team = order.get("required_boosters", 1) > 1
+    if not is_team and not state.get("pending_acceptance"):
+        return build_order_assigned_embed(number, username)
+
+    if is_team:
+        embed = discord.Embed(
+            title=f"🎉 Order Assigned: {number}",
+            description=f"**{username}** won with a roll of **{value}**!",
+            color=discord.Color.green()
+        )
+    else:
+        embed = discord.Embed(
+            title=f"🎲 Roll Won: {number}",
+            description=f"**{username}** won the roll with **{value}**. Pending acceptance.",
+            color=discord.Color.blue()
+        )
+    mention = f"<@{winner['discord_id']}>" if winner.get("discord_id") else username
+    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Region", value=order["region"].upper(), inline=True)
+    embed.add_field(name="Winner", value=f"{mention} (🎲 {value})", inline=True)
+    if state.get("pending_acceptance") and state.get("invitation_expires_at"):
+        embed.add_field(name="Time to accept", value=f"⏱️ Ends {countdown(state['invitation_expires_at'])}", inline=False)
+    embed.add_field(name="All Rolls", value=roll_lines(state), inline=False)
+    return embed

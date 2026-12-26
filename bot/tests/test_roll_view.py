@@ -1,10 +1,8 @@
-"""Pins what the roll view shows and does today (bot/cogs/tickets.py:513-849).
-
-Later tasks change these rules on purpose: each change must first turn the
-matching test red and then update it.
-"""
+"""The roll button: it sends the roll to the backend, announces it and paints what the backend answers."""
 import re
 from types import SimpleNamespace
+
+import pytest
 
 from tests.fakes import FakeMember, embed_fields, iso_in
 
@@ -19,61 +17,23 @@ class Followup:
         self.sent.append((content, kwargs))
 
 
-async def test_embed_before_first_roll_invites_to_roll(make_order, make_roll_view):
+@pytest.fixture
+def interaction(fake_guild, orders_channel):
+    def build(member) -> SimpleNamespace:
+        return SimpleNamespace(user=member, guild=fake_guild, channel=orders_channel, followup=Followup())
+    return build
+
+
+async def test_the_view_keeps_no_countdown_of_its_own(make_order, make_roll_view):
     view = make_roll_view(make_order())
 
-    await view.update_embed()
-
-    edit = view.message.edits[-1]
-    embed = edit["embed"]
-    assert edit["view"] is view
-    assert embed.title == "Order Available: WOW-0001"
-    assert embed.description == (
-        "A new order is ready for boosters! Click the button to roll. **Highest roll wins!**"
-    )
-    assert embed_fields(embed) == {
-        "Service": "Mythic+ 10",
-        "Region": "EU",
-        "Total": "100,000g",
-        "Character": "Thrall-Draenor",
-    }
-    assert embed.footer.text == "Click the button below to roll for this order!"
+    # The backend closes the round, also when the bot is not there to do it.
+    for gone in ("arm_timer", "finish_roll", "roll_task", "roll_started"):
+        assert not hasattr(view, gone)
 
 
-async def test_embed_after_first_roll_lists_rolls_and_promises_ten_seconds(make_order, make_roll_view):
-    view = make_roll_view(make_order())
-    view.rolls = [
-        {"discord_id": "333", "username": "Ben", "roll_value": 12},
-        {"discord_id": "111", "username": "Ana", "roll_value": 87},
-    ]
-    view.roll_started = True
-
-    await view.update_embed()
-
-    embed = view.message.edits[-1]["embed"]
-    assert embed_fields(embed)["🎲 Current Rolls"] == "🥇 Ana: **87**\n🎲 Ben: **12**"
-    assert embed.footer.text == "⏱️ Roll ends in 10 seconds from first roll! Highest roll wins!"
-
-
-async def test_embed_with_timer_started_and_no_known_rolls_says_no_one_yet(make_order, make_roll_view):
-    view = make_roll_view(make_order())
-    view.roll_started = True
-
-    await view.update_embed()
-
-    assert embed_fields(view.message.edits[-1]["embed"])["🎲 Current Rolls"] == "No one yet"
-
-
-async def test_team_embed_shows_the_leader_roll_line(make_order, make_roll_view):
-    view = make_roll_view(make_order(required_boosters=4, booster_earnings=16250))
-
-    await view.update_embed()
-
-    assert embed_fields(view.message.edits[-1]["embed"])["Leader roll"] == "4 boosters · 16,250g each"
-
-
-async def test_first_roll_is_announced_and_arms_the_close_at_the_deadline(
-    make_order, make_roll_view, fake_api, fake_guild, orders_channel, booster_member, no_sleep,
+async def test_first_roll_is_announced_with_the_deadline_the_backend_stored(
+    make_order, make_roll_view, fake_api, orders_channel, booster_member, interaction, no_sleep,
 ):
     # Posted with the long deadline of a round nobody rolled on yet.
     view = make_roll_view(make_order(roll_ends_at=iso_in(3600)))
@@ -83,14 +43,12 @@ async def test_first_roll_is_announced_and_arms_the_close_at_the_deadline(
         "all_rolls": [{"discord_id": "111", "username": "Ana", "roll_value": 87}],
         "roll_ends_at": iso_in(45),
     }
-    interaction = SimpleNamespace(
-        user=booster_member, guild=fake_guild, channel=orders_channel, followup=Followup(),
-    )
+    event = interaction(booster_member)
 
-    await view.handle_roll(interaction, "Tank")
+    await view.handle_roll(event, "Tank")
 
     assert fake_api.called("roll_on_order") == [(("WOW-0001", "111"), {"metadata": {"role": "Tank"}})]
-    assert interaction.followup.sent == [("You rolled 87 as Tank!", {"ephemeral": True})]
+    assert event.followup.sent == [("You rolled 87 as Tank!", {"ephemeral": True})]
     announced = re.fullmatch(
         r"🎲 \*\*Ana\*\* \(Tank\) rolled \*\*87\*\*! Timer started - (\d+) seconds remaining!",
         orders_channel.sent[0].content,
@@ -99,17 +57,12 @@ async def test_first_roll_is_announced_and_arms_the_close_at_the_deadline(
     assert 40 < int(announced[1]) <= 45
     assert len(orders_channel.sent) == 1
     assert embed_fields(view.message.edits[-1]["embed"])["🎲 Current Rolls"] == "🥇 Ana: **87**"
-    assert fake_api.called("end_roll") == []
-
-    await view.roll_task
-
-    assert len(no_sleep) == 1
-    assert 40 < no_sleep[0] <= 45
-    assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
+    # Nothing waits here for the deadline.
+    assert no_sleep == [] and fake_api.called("end_roll") == []
 
 
 async def test_roll_announcements_never_ping_whoever_the_booster_typed(
-    make_order, make_roll_view, fake_api, fake_guild, orders_channel, booster_member,
+    make_order, make_roll_view, fake_api, orders_channel, booster_member, interaction,
 ):
     view = make_roll_view(make_order())
     rolls = []
@@ -120,10 +73,7 @@ async def test_roll_announcements_never_ping_whoever_the_booster_typed(
 
     fake_api.responses["roll_on_order"] = roll
     for member in (booster_member, FakeMember(333, "Ben")):
-        interaction = SimpleNamespace(
-            user=member, guild=fake_guild, channel=orders_channel, followup=Followup(),
-        )
-        await view.handle_roll(interaction, "@everyone")
+        await view.handle_roll(interaction(member), "@everyone")
 
     first, later = orders_channel.sent
     assert "Timer started" in first.content
@@ -134,69 +84,46 @@ async def test_roll_announcements_never_ping_whoever_the_booster_typed(
     ]
 
 
-async def test_finish_roll_of_a_team_closes_through_the_api_and_opens_the_ticket_at_once(
-    make_order, make_roll_view, fake_api, fake_guild, booster_cog, booster_member, customer_member, no_sleep,
+@pytest.mark.parametrize("answer, shown", [
+    ({"error": "Roll period has ended"}, "Roll period has ended"),
+    (None, "Failed to register roll. Please try again."),
+])
+async def test_a_refused_roll_is_only_told_to_the_booster(
+    answer, shown, make_order, make_roll_view, fake_api, orders_channel, booster_member, interaction,
 ):
-    view = make_roll_view(make_order(required_boosters=4, booster_earnings=16250))
-    fake_api.responses["end_roll"] = {
-        "order_number": "WOW-0001",
-        "winner": {"discord_id": "111", "username": "Ana", "roll_value": 87},
-        "all_rolls": [
-            {"discord_id": "111", "username": "Ana", "roll_value": 87},
-            {"discord_id": "333", "username": "Ben", "roll_value": 12},
-        ],
-        "status": "confirmed",
-        "required_boosters": 4,
-        "assembly_status": "assembling",
-        "pending_acceptance": False,
-        "invitation_expires_at": None,
-    }
-
-    await view.finish_roll(fake_guild, 0)
-
-    assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
-    assert "WOW-0001" not in booster_cog._active_roll_views
-    assert all(child.disabled for child in view.children)
-
-    # A team leader has nothing to accept: the ticket is where the group is recruited.
-    assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
-    ticket = fake_guild.created[0]["channel"]
-    assert fake_api.called("update_order") == [
-        (("WOW-0001", {"discord_channel_id": str(ticket.id)}), {}),
-    ]
-
-    final = view.message.edits[-1]["embed"]
-    assert final.title == "🎉 Order Assigned: WOW-0001"
-    assert final.description == "**Ana** won with a roll of **87**!"
-    assert embed_fields(final)["Winner"] == "<@111> (🎲 87)"
-    assert embed_fields(final)["All Rolls"] == "🏆 Ana: **87**\n🎲 Ben: **12**"
-    assert embed_fields(final)["Ticket"] == ticket.mention
-
-    winner_dm = booster_member.dms[0]["embed"]
-    assert winner_dm.title == "🎉 You won the roll!"
-    assert winner_dm.description == "You have been assigned to order **WOW-0001**"
-    assert embed_fields(winner_dm)["Your Earnings"] == "16,250g"
-
-    customer_dm = customer_member.dms[0]["embed"]
-    assert customer_dm.title == "Booster Assigned!"
-    assert customer_dm.description == "**Ana** has been assigned to your order **WOW-0001**"
-
-    # The announcement is removed 20 s later.
-    assert 20 in no_sleep
-    assert view.message.deleted is True
-
-
-async def test_finish_roll_without_rolls_shows_roll_expired(make_order, make_roll_view, fake_api, fake_guild):
     view = make_roll_view(make_order())
-    fake_api.responses["end_roll"] = {
-        "order_number": "WOW-0001",
-        "winner": None,
-        "message": "No boosters rolled. Order returned to confirmed status.",
-    }
+    fake_api.responses["roll_on_order"] = answer
+    event = interaction(booster_member)
 
-    await view.finish_roll(fake_guild, 0)
+    await view.handle_roll(event, "Tank")
 
-    final = view.message.edits[-1]["embed"]
-    assert final.title == "⏰ Roll Expired: WOW-0001"
-    assert final.description == "No boosters rolled for this order."
-    assert fake_guild.created == []
+    assert event.followup.sent == [(shown, {"ephemeral": True})]
+    assert orders_channel.sent == [] and view.message.edits == []
+
+
+async def test_a_roll_announced_after_the_close_leaves_nothing_behind(
+    make_order, make_roll_view, fake_api, orders_channel, booster_cog, booster_member, interaction,
+):
+    """The round can close between the roll and its announcement: both are messages Discord takes a while to send."""
+    view = make_roll_view(make_order())
+    roll = {"discord_id": "111", "username": "Ana", "roll_value": 87}
+    fake_api.responses["get_order"] = make_order(status="confirmed")
+    fake_api.responses["roll_on_order"] = {"your_roll": 87, "all_rolls": [roll], "roll_ends_at": iso_in(1)}
+    event = interaction(booster_member)
+
+    async def close_first(content=None, **kwargs):
+        await booster_cog.apply_roll_state({
+            "order_number": "WOW-0001", "status": "confirmed", "closed": True, "required_boosters": 1,
+            "roll_ends_at": None, "rolls": [roll], "winner": roll,
+            "booster": {"discord_id": "111", "username": "Ana"},
+            "pending_acceptance": True, "invitation_expires_at": iso_in(1800),
+        })
+
+    event.followup.send = close_first
+    await view.handle_roll(event, "Tank")
+    for task in list(booster_cog._cleanup_tasks):
+        await task
+
+    assert view.message.embed.title == "🎲 Roll Won: WOW-0001"
+    assert orders_channel.sent[-1].content.startswith("🎲 **Ana** (Tank) rolled **87**!")
+    assert orders_channel.sent[-1].deleted is True

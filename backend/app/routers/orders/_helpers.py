@@ -8,6 +8,8 @@ import logging
 
 import httpx
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
+from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -369,7 +371,7 @@ async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, tot
     """Notify the bot that rolling has started for an order."""
     try:
         async with httpx.AsyncClient() as client:
-            await client.post(
+            response = await client.post(
                 f"{BOT_WEBHOOK_URL}/webhook/roll-started",
                 json={
                     "order_number": order_number,
@@ -380,6 +382,7 @@ async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, tot
                 headers={"X-Bot-Key": get_settings().bot_api_key},
                 timeout=10.0
             )
+            response.raise_for_status()
             logger.info("Notified bot of roll start: %s", order_number)
     except httpx.HTTPError as e:
         logger.warning("Failed to notify bot of roll start %s: %s", order_number, e)
@@ -431,6 +434,53 @@ async def notify_web_pending_acceptance(
     }, booster_id)
 
 
+async def notify_bot_roll_state(state: dict) -> None:
+    """Send the bot the whole round, after the commit: Discord shows what the database says.
+
+    A state that does not arrive is not repeated. The bot reads it in its order check.
+    """
+    if not BOT_WEBHOOK_URL:
+        return
+    number = state["order_number"]
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"{BOT_WEBHOOK_URL}/webhook/roll-state",
+                json=state,
+                headers={"X-Bot-Key": get_settings().bot_api_key},
+                timeout=10.0
+            )
+            response.raise_for_status()
+            logger.info("Sent the roll state of %s to the bot", number)
+    except httpx.HTTPError as e:
+        logger.warning("Failed to send the roll state of %s to the bot: %s", number, e)
+
+
+async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
+    """Tell the web that a round is over, after the commit, whoever closed it.
+
+    The staff reload their lists, the customer and the winner see the order change,
+    and a solo winner gets the message that starts the 30 minutes to accept.
+    """
+    order_id, number = state["order_id"], state["order_number"]
+    await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
+
+    order = (await db.execute(
+        select(Order.customer_id, Order.booster_id, Order.total_gold, Order.required_boosters, Service.name)
+        .outerjoin(Service, Service.id == Order.service_id)
+        .where(Order.id == UUID(order_id))
+    )).one()
+    booster_id = str(order.booster_id) if order.booster_id else None
+    if state["pending_acceptance"] and booster_id:
+        await notify_web_pending_acceptance(
+            order_id, number, booster_id, order.name, order.total_gold, order.required_boosters,
+            datetime.fromisoformat(state["invitation_expires_at"]),
+        )
+    await manager.notify_order_update(
+        {"id": order_id, "order_number": number, "status": state["status"]}, str(order.customer_id), booster_id,
+    )
+
+
 # Seconds before the second and the third attempt: enough for a bot that is reconnecting.
 _ACCEPTED_RETRY_DELAYS = (1, 3)
 
@@ -467,6 +517,18 @@ async def notify_bot_assignment(order_number: str, action: str, booster_discord_
             if refused or not delays:
                 return
         await asyncio.sleep(delays.pop(0))
+
+
+async def announce_assigned_over_roll(state: dict, background_tasks: BackgroundTasks) -> None:
+    """After the commit: the round went away because an admin named the booster.
+
+    The route already tells the customer and the booster that the order changed.
+    """
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {"order_id": state["order_id"], "order_number": state["order_number"]},
+    })
+    background_tasks.add_task(notify_bot_roll_state, state)
 
 
 async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:

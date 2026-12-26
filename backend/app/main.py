@@ -13,7 +13,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select, cast, String
+from sqlalchemy import select, cast, or_, String
 from sqlalchemy.orm import selectinload
 from sqlalchemy import text
 
@@ -718,6 +718,92 @@ async def expired_assignment_task():
             audit_logger.error("[ASSIGNMENT] Error in expiry task: %s", e, exc_info=True)
 
 
+# Orders whose roll could not be closed. The pass runs every two seconds: their reason is logged once.
+_unclosable_rolls: set = set()
+
+
+async def close_expired_rolls(db) -> list[dict]:
+    """Close every roll whose deadline has passed and return the state of each one.
+
+    A round opened by a status change has no deadline until somebody rolls. It gets
+    the default one of start-roll, or it could stay open for ever.
+    """
+    from app.models.order import ActorType, Order, OrderStatus, _utc_now_naive
+    from app.schemas.order import StartRollRequest
+    from app.services import roll_service
+
+    due = (
+        Order.status == OrderStatus.ROLLING,
+        or_(Order.roll_ends_at.is_(None), Order.roll_ends_at < _utc_now_naive()),
+    )
+    order_ids = (await db.scalars(select(Order.id).where(*due).order_by(Order.roll_ends_at))).all()
+
+    states: list[dict] = []
+    for order_id in order_ids:
+        # One transaction each: an order that fails must not undo or stop the others.
+        try:
+            # A row somebody else holds is being closed or started: the next pass looks again.
+            order = await db.scalar(
+                select(Order).where(Order.id == order_id, *due)
+                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            if order is None:
+                await db.rollback()
+                continue
+            if order.roll_ends_at is None:
+                order.roll_ends_at = _utc_now_naive() + timedelta(minutes=StartRollRequest().roll_duration_minutes)
+                await db.commit()
+                continue
+            await roll_service.close_roll(db, order, ActorType.SYSTEM, None)
+            state = await roll_service.roll_state(db, order)
+            await db.commit()
+            states.append(state)
+            _unclosable_rolls.discard(order_id)
+        except Exception as e:
+            await db.rollback()
+            if order_id not in _unclosable_rolls:
+                _unclosable_rolls.add(order_id)
+                audit_logger.error("[ROLL] Could not close the expired roll of order %s: %s", order_id, e, exc_info=True)
+    return states
+
+
+# Notices to the bot still on their way: asyncio only keeps a weak reference to a task.
+_roll_notices: set[asyncio.Task] = set()
+
+
+async def run_roll_expiry(db) -> None:
+    """One pass: close the expired rolls and tell the web and the bot."""
+    from app.routers.orders import _helpers
+
+    for state in await close_expired_rolls(db):
+        audit_logger.info("[ROLL] Closed the expired roll of order %s", state["order_number"])
+        try:
+            await _helpers.announce_closed_roll(db, state)
+        except Exception as e:
+            await db.rollback()
+            audit_logger.error("[ROLL] Could not announce the closed roll of %s: %s", state["order_number"], e, exc_info=True)
+        # The bot opens tickets before it answers: the next roll must not wait for it.
+        notice = asyncio.create_task(_helpers.notify_bot_roll_state(state))
+        _roll_notices.add(notice)
+        notice.add_done_callback(_roll_notices.discard)
+
+
+async def expired_roll_task():
+    """Close rolls at their deadline: the backend owns roll_ends_at, no side keeps its own timer."""
+    from app.database import async_session
+
+    while True:
+        try:
+            await asyncio.sleep(2)
+            async with async_session() as db:
+                await run_roll_expiry(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            audit_logger.error("[ROLL] Error in roll expiry task: %s", e, exc_info=True)
+
+
 async def stuck_order_monitoring_task():
     """Monitor for stuck orders (no progress beyond 2x SLA thresholds)."""
     from app.database import async_session
@@ -1158,6 +1244,10 @@ async def lifespan(app: FastAPI):
     assignment_task = asyncio.create_task(expired_assignment_task())
     logger.info("Assignment expiry monitor started")
 
+    # Start expired roll monitoring background task (2s interval)
+    roll_expiry_task = asyncio.create_task(expired_roll_task())
+    logger.info("Roll expiry monitor started")
+
     # Start stale payment monitoring background task
     stale_payment_task = asyncio.create_task(stale_payment_monitoring_task())
     logger.info("Stale payment monitor started")
@@ -1195,11 +1285,12 @@ async def lifespan(app: FastAPI):
     sla_retry_task.cancel()
     stuck_task.cancel()
     assignment_task.cancel()
+    roll_expiry_task.cancel()
     stale_payment_task.cancel()
     review_reminder_bg_task.cancel()
     tier_task.cancel()
     role_sync_task.cancel()
-    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
+    for task in [sla_task, sla_retry_task, stuck_task, assignment_task, roll_expiry_task, stale_payment_task, review_reminder_bg_task, tier_task, role_sync_task]:
         try:
             await task
         except asyncio.CancelledError:

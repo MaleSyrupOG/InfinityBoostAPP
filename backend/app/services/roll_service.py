@@ -12,12 +12,13 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.order import (
-    ActorType, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus, _utc_now_naive,
+    ActorType, BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
+    _utc_now_naive,
 )
 from app.models.user import User
 from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service
 from app.services.auth import has_role
-from app.services.state_machine import execute_status_transition
+from app.services.state_machine import execute_status_transition, execute_step_transition
 
 
 def sort_rolls(rolls: Iterable[OrderRoll]) -> list[OrderRoll]:
@@ -35,14 +36,17 @@ async def load_rolls(db: AsyncSession, order_id: uuid.UUID) -> list[OrderRoll]:
     return sort_rolls(result.scalars().all())
 
 
-def refuse_if_assigned(order: Order) -> None:
+def refuse_if_assigned(order: Order, named: object = None) -> None:
     """A status change must not reopen the roll of an order that has a booster.
 
     The start-roll routes refuse it already. The winner would get a second slot
-    next to the first one, and completing the order would pay both.
+    next to the first one, and completing the order would pay both. The same goes
+    for a booster `named` in the request that opens the roll.
     """
     if order.booster_id or order.roll_winner_id:
         raise HTTPException(409, "A booster is already assigned. Use reassign instead.")
+    if named:
+        raise HTTPException(409, "Open the roll or assign a booster, not both.")
 
 
 async def reset_round(db: AsyncSession, order: Order) -> None:
@@ -140,7 +144,9 @@ async def close_roll(
         raise HTTPException(status_code=400, detail="Order is not in rolling state")
 
     rolls = await load_rolls(db, order.id)
-    winning = rolls[0] if rolls else None
+    # An order assigned by hand before that ended the round may still be here: its
+    # booster stays. A winner next to them would leave two payable slots.
+    winning = rolls[0] if rolls and not order.booster_id else None
     solo = order.required_boosters == 1
     slot = None
 
@@ -168,6 +174,32 @@ async def close_roll(
     )
 
 
+async def assign_over_roll(
+    db: AsyncSession, order: Order, booster_id: uuid.UUID, actor_type: ActorType, actor_id: uuid.UUID | None,
+    *, with_slot: bool = True,
+) -> dict:
+    """An admin names the booster of a solo order while its roll is open.
+
+    The round ends without a winner and the order starts with that booster, as if
+    nobody had opened the roll. Discord's /admin assign passes with_slot=False: it
+    creates neither the slot nor the first step on a confirmed order either.
+    The caller holds the order row lock and commits. Returns the state to announce.
+    """
+    await reset_round(db, order)
+    order.roll_winner_id = None
+    order.booster_id = booster_id
+    await execute_status_transition(
+        db=db, order=order, new_status=OrderStatus.IN_PROGRESS, actor_type=actor_type, actor_id=actor_id,
+        reason="Assigned by hand while the roll was open",
+    )
+    if with_slot:
+        await lead_slot(db, order, booster_id, invited=False)
+        await execute_step_transition(
+            db=db, order=order, new_step=BoostStep.WAITING, actor_type=ActorType.SYSTEM, actor_id=None,
+        )
+    return await roll_state(db, order)
+
+
 def pending_invitation():
     """Two columns for a query on Order: does its solo winner still have to answer, and until when.
 
@@ -190,3 +222,48 @@ def pending_invitation():
         invitation.exists().label("pending_acceptance"),
         invitation.scalar_subquery().label("invitation_expires_at"),
     )
+
+
+async def roll_state(db: AsyncSession, order: Order) -> dict:
+    """The whole round of an order: the one thing Discord renders from.
+
+    `winner` is the roll winner while the order is theirs. `booster` is whoever has
+    the order now: when there is no winner, an admin assigned them by hand. A route
+    that changes the order calls this before the commit, while it holds the row.
+    """
+    # One statement, so that the booster and their pending answer belong together.
+    row = (await db.execute(
+        select(
+            Order.status, Order.booster_id, Order.roll_winner_id, Order.roll_ends_at,
+            User.discord_id, User.discord_username, *pending_invitation(),
+        )
+        .outerjoin(User, User.id == Order.booster_id)
+        .where(Order.id == order.id)
+    )).one()
+    rolls = [
+        {
+            "discord_id": r.booster.discord_id if r.booster else None,
+            "username": r.booster.discord_username if r.booster else "Unknown",
+            "roll_value": r.roll_value,
+        }
+        for r in await load_rolls(db, order.id)
+    ]
+    winner = booster = None
+    if row.booster_id:
+        booster = {"discord_id": row.discord_id, "username": row.discord_username}
+        if row.booster_id == row.roll_winner_id:
+            winner = next((r for r in rolls if r["discord_id"] == row.discord_id), None)
+
+    return {
+        "order_id": str(order.id),
+        "order_number": order.order_number,
+        "status": row.status.value,
+        "closed": row.status != OrderStatus.ROLLING,
+        "required_boosters": order.required_boosters,
+        "roll_ends_at": row.roll_ends_at.isoformat() if row.roll_ends_at else None,
+        "rolls": rolls,
+        "winner": winner,
+        "booster": booster,
+        "pending_acceptance": row.pending_acceptance,
+        "invitation_expires_at": row.invitation_expires_at.isoformat() if row.invitation_expires_at else None,
+    }

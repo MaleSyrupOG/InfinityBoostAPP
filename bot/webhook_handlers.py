@@ -2022,8 +2022,33 @@ async def handle_team_update(request):
     return web.json_response({"success": True})
 
 
+async def handle_roll_state(request):
+    """Show the round the backend sends: the database decides, Discord follows."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    try:
+        state = await request.json()
+    except json.JSONDecodeError:
+        state = None
+    if not isinstance(state, dict) or not {"order_number", "status", "closed", "roll_ends_at", "rolls"} <= state.keys():
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+
+    booster_cog = _bot.get_cog("BoosterCog")
+    if booster_cog is None or _bot.get_guild(Config.GUILD_ID) is None:
+        # The order check reads the round again once Discord is back.
+        return web.json_response({"error": "Discord is not available"}, status=503)
+    try:
+        shown = await booster_cog.apply_roll_state(state)
+    except Exception as e:
+        logger.error("[Webhook] Roll state error for %s: %s", state["order_number"], e, exc_info=True)
+        return web.json_response({"error": "Internal server error"}, status=500)
+    if shown is False:
+        return web.json_response({"error": "The order could not be read"}, status=503)
+    return web.json_response({"success": True})
+
+
 async def handle_roll_winner(request):
-    """Handle roll winner webhook from backend.
+    """The web closed a roll by hand: read the round and show its end, as at the deadline.
 
     A team leader gets the ticket now. A solo winner only gets the DM: the
     ticket waits until they accept (/webhook/assignment-update).
@@ -2053,90 +2078,15 @@ async def handle_roll_winner(request):
             logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
             return web.json_response({"error": "Guild not found"}, status=500)
 
-        # Get the booster cog for ticket creation
         booster_cog = _bot.get_cog("BoosterCog")
         if not booster_cog:
             logger.error("[Webhook] BoosterCog not found")
             return web.json_response({"error": "BoosterCog not found"}, status=500)
 
-        # Get order details from API
-        order = await booster_cog.api.get_order(order_number)
-        if not order:
-            logger.error("[Webhook] Order not found: %s", order_number)
-            return web.json_response({"error": "Order not found"}, status=404)
-
-        # Get the winner member
-        try:
-            winner = guild.get_member(int(winner_discord_id))
-            if not winner:
-                winner = await guild.fetch_member(int(winner_discord_id))
-        except discord.HTTPException as e:
-            logger.warning("[Webhook] Could not find winner member %s: %s", winner_discord_id, e)
-            winner = None
-
-        if order.get("required_boosters", 1) == 1:
-            # The acceptance may even have arrived before this notice: it has its own.
-            pending = bool(order.get("pending_acceptance"))
-            if pending:
-                booster_cog._pending_winners[order_number] = winner_discord_id
-                if winner:
-                    await booster_cog.send_pending_acceptance_dm(winner, order)
-            return web.json_response({
-                "success": True,
-                "ticket_channel_id": None,
-                "pending_acceptance": pending
-            })
-
-        ticket_channel = None
-        if winner:
-            # Create ticket channel
-            customer_discord_id = order.get("customer_discord_id")
-            if customer_discord_id:
-                ticket_channel = await booster_cog.create_order_ticket(
-                    guild,
-                    order,
-                    winner,
-                    int(customer_discord_id)
-                )
-
-                # Update order with ticket channel ID
-                if ticket_channel:
-                    await booster_cog.api.update_order(order_number, {
-                        "discord_channel_id": str(ticket_channel.id)
-                    })
-                    logger.info("[Webhook] Created ticket channel %s for %s", ticket_channel.id, order_number)
-
-            booster_earnings = order["booster_earnings"]
-
-            # Send DM to winner
-            try:
-                winner_embed = discord.Embed(
-                    title="\U0001f389 You won the roll!",
-                    description=f"You have been assigned to order **{order_number}**",
-                    color=discord.Color.green()
-                )
-                winner_embed.add_field(name="Service", value=order.get("service_name", "Unknown"), inline=True)
-                winner_embed.add_field(name="\U0001f4b0 Your Earnings", value=f"{booster_earnings:,}g", inline=True)
-                winner_embed.add_field(name="\U0001f3b2 Your Roll", value=str(roll_value), inline=True)
-                winner_embed.add_field(
-                    name="Character",
-                    value=f"{order.get('character_name', 'Unknown')}-{order.get('character_realm', 'Unknown')} ({order.get('region', 'EU').upper()})",
-                    inline=False
-                )
-                if ticket_channel:
-                    winner_embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
-                winner_embed.set_footer(text="Good luck with the boost!")
-                await winner.send(embed=winner_embed)
-                logger.info("[Webhook] Sent roll winner DM to %s", winner_discord_id)
-            except discord.Forbidden:
-                logger.warning("[Webhook] Cannot DM winner %s - DMs disabled", winner_discord_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to DM winner: %s", e)
-
-        return web.json_response({
-            "success": True,
-            "ticket_channel_id": str(ticket_channel.id) if ticket_channel else None
-        })
+        # One way to close a round: the order check may find the same one, and the winner is told once.
+        if not await booster_cog.sync_roll(order_number):
+            return web.json_response({"error": "The order could not be read"}, status=503)
+        return web.json_response({"success": True})
 
     except (json.JSONDecodeError, KeyError, ValueError) as e:
         logger.warning("[Webhook] Roll winner bad payload: %s", e)

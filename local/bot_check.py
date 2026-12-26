@@ -155,7 +155,7 @@ async def checkout(name):
 async def check_team_discord():
     """Run the actual webhook, roll view and invitation callbacks without Discord."""
     from cogs.recruitment import _find_lead_in_group
-    from webhook_handlers import handle_team_update
+    from webhook_handlers import handle_roll_state, handle_team_update
 
     number, target = "WOW-9123", "900000000000000007"
     member_id = "11111111-2222-4333-8444-000000000007"
@@ -187,8 +187,17 @@ async def check_team_discord():
     member = SimpleNamespace(id=int(target), send=AsyncMock())
     guild = SimpleNamespace(text_channels=[ticket], get_channel=lambda i: channel if i == 42 else None,
                             get_member=lambda i: member if i == member.id else None)
-    rolls = {"status": "rolling", "rolls": [], "roll_ends_at": None}
     cog, recruitment = bot.get_cog("BoosterCog"), bot.get_cog("RecruitmentCog")
+
+    async def show_round(**changes):
+        """Send the whole round, as the backend does."""
+        state = {
+            "order_id": "11111111-2222-4333-8444-000000009123", "order_number": number, "status": "rolling",
+            "closed": False, "required_boosters": 4, "roll_ends_at": None, "rolls": [], "winner": None,
+            "booster": None, "pending_acceptance": False, "invitation_expires_at": None, **changes,
+        }
+        request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=state))
+        assert (await handle_roll_state(request)).status == 200
 
     async def dispatch(action):
         payload = {"order_number": number, "action": action, "discord_id": target,
@@ -198,19 +207,17 @@ async def check_team_discord():
 
     with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
             patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)), \
-            patch.object(bot.shared_api, "get_order_rolls", AsyncMock(return_value=rolls)), \
             patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)), \
             patch.object(recruitment, "update_group_embed", AsyncMock()):
-        await dispatch("roll")
+        await show_round()
         view = channel.send.call_args.kwargs["view"]
         assert "Highest roll leads" in channel.send.call_args.kwargs["embed"].description
-        rolls.update(rolls=[{"username": "Local", "roll_value": 98}],
-                     roll_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
-        await dispatch("roll")
+        rolls = [{"discord_id": lead["discord_id"], "username": "Local", "roll_value": 98}]
+        await show_round(rolls=rolls, roll_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
         channel.send.assert_awaited_once()
-        assert "8,125g each" in str(message.edit.call_args.kwargs["embed"].to_dict())
-        assert view.roll_started
-        await view.on_timeout()
+        painted = str(message.edit.call_args.kwargs["embed"].to_dict())
+        assert "8,125g each" in painted and "Local: **98**" in painted
+        assert view.rolls == rolls
         view.stop()
         cog._active_roll_views.pop(number)
         await dispatch("invite")

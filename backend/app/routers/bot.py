@@ -1,7 +1,7 @@
 """Bot-specific API endpoints for Discord bot integration."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
@@ -43,9 +43,10 @@ from app.services.notification_service import notify_order_status_change, notify
 from app.websocket import manager
 from app.services.team_sync import refresh_team
 from app.services.roll_service import (
-    add_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
+    add_roll, assign_over_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
+    roll_state,
 )
-from app.routers.orders._helpers import notify_web_pending_acceptance
+from app.routers.orders._helpers import announce_assigned_over_roll, notify_web_pending_acceptance
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
 import httpx
@@ -531,6 +532,7 @@ async def list_bot_orders(
 async def update_bot_order(
     order_number: str,
     data: BotOrderUpdate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -548,8 +550,15 @@ async def update_bot_order(
     old_total_gold = order.total_gold
     old_booster_id = order.booster_id
 
-    if data.status:
-        new_status = validate_enum(data.status.lower(), OrderStatus, "status")
+    new_status = validate_enum(data.status.lower(), OrderStatus, "status") if data.status else None
+    # /admin assign sends back the status it read, so "rolling" is one of these too.
+    # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
+    ends_round = (
+        data.booster_discord_id and order.required_boosters == 1 and order.status == OrderStatus.ROLLING
+        and new_status in (None, OrderStatus.ROLLING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
+    )
+    ended_round = None
+    if new_status and not ends_round:
         if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS and new_status != order.status:
             raise HTTPException(409, "Start a group through the team endpoint")
         if new_status == OrderStatus.IN_PROGRESS and new_status != order.status and not data.booster_discord_id:
@@ -560,7 +569,7 @@ async def update_bot_order(
                 raise HTTPException(409, "No booster has accepted this order yet")
         if new_status != order.status:
             if new_status == OrderStatus.ROLLING:
-                refuse_if_assigned(order)
+                refuse_if_assigned(order, data.booster_discord_id)
             await execute_status_transition(
                 db=db,
                 order=order,
@@ -603,7 +612,12 @@ async def update_bot_order(
             booster.role = UserRole.BOOSTER
             booster.roles = list(dict.fromkeys((booster.roles or ["customer"]) + ["booster"]))
 
-        order.booster_id = booster.id
+        if ends_round:
+            ended_round = await assign_over_roll(
+                db, order, booster.id, ActorType.SYSTEM, None, with_slot=False,
+            )
+        else:
+            order.booster_id = booster.id
         booster_name = booster.discord_username
 
     if data.gold_paid is not None:
@@ -660,6 +674,9 @@ async def update_bot_order(
         await notify_booster_assigned(db, order, booster_name)
 
     await db.commit()
+
+    if ended_round:
+        await announce_assigned_over_roll(ended_round, background_tasks)
 
     # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
     try:
@@ -1503,7 +1520,7 @@ async def bot_get_rolls(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """Get all rolls for an order."""
+    """Get the whole round of an order: what the bot shows when a notice did not reach it."""
     result = await db.execute(
         select(Order).where(Order.order_number == order_number.upper())
     )
@@ -1512,32 +1529,20 @@ async def bot_get_rolls(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Get all rolls for this order
-    rolls_result = await db.execute(
-        select(OrderRoll)
-        .where(OrderRoll.order_id == order.id)
-        .order_by(OrderRoll.roll_value.desc(), OrderRoll.rolled_at, OrderRoll.id)
-    )
-    all_rolls = rolls_result.scalars().all()
-
-    # Get usernames for rolls
-    roll_list = []
-    for roll in all_rolls:
-        booster_result = await db.execute(select(User).where(User.id == roll.booster_id))
-        booster = booster_result.scalar_one_or_none()
-        roll_list.append({
-            "discord_id": booster.discord_id if booster else None,
-            "username": booster.discord_username if booster else "Unknown",
-            "roll_value": roll.roll_value,
-            "rolled_at": roll.rolled_at.isoformat()
-        })
-
+    state = await roll_state(db, order)
+    rolls = await load_rolls(db, order.id)
     return {
-        "order_number": order.order_number,
-        "status": order.status.value,
-        "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
-        "rolls": roll_list,
-        "roll_count": len(roll_list)
+        **state,
+        "rolls": [
+            {
+                "discord_id": r.booster.discord_id if r.booster else None,
+                "username": r.booster.discord_username if r.booster else "Unknown",
+                "roll_value": r.roll_value,
+                "rolled_at": r.rolled_at.isoformat()
+            }
+            for r in rolls
+        ],
+        "roll_count": len(rolls)
     }
 
 

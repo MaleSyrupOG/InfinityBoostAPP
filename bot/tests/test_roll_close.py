@@ -7,29 +7,29 @@ import discord
 import pytest
 
 import webhook_handlers
-from cogs.tickets import build_order_assigned_embed, build_pending_dm_embed
+from cogs.tickets import build_pending_dm_embed
 from config import Config
-from tests.fakes import FakeMember, FakeMessage, embed_fields
+from roll_embed import build_roll_embed, countdown, empty_roll_state
+from tests.fakes import FakeMember, embed_fields
 from webhook_server import create_webhook_app
 
 NUMBER = "WOW-0001"
 WINNER = "111"
 
 
-def pending_result():
-    """What the API answers when it closes a solo round."""
+def closed_state(**changes):
+    """The state of a round that is over, with a solo winner who has to accept."""
+    winner = {"discord_id": WINNER, "username": "Ana", "roll_value": 87}
     return {
-        "order_number": NUMBER,
-        "winner": {"discord_id": WINNER, "username": "Ana", "roll_value": 87},
-        "all_rolls": [
-            {"discord_id": WINNER, "username": "Ana", "roll_value": 87},
-            {"discord_id": "333", "username": "Ben", "roll_value": 12},
-        ],
+        **empty_roll_state({"order_number": NUMBER}),
         "status": "confirmed",
-        "required_boosters": 1,
-        "assembly_status": None,
+        "closed": True,
+        "rolls": [winner, {"discord_id": "333", "username": "Ben", "roll_value": 12}],
+        "winner": winner,
+        "booster": {"discord_id": WINNER, "username": "Ana"},
         "pending_acceptance": True,
         "invitation_expires_at": "2026-12-26T10:30:00",
+        **changes,
     }
 
 
@@ -81,12 +81,13 @@ def discord_down():
 
 
 def test_pending_dm_tells_the_winner_to_accept(make_order):
-    embed = build_pending_dm_embed(make_order())
+    embed = build_pending_dm_embed(make_order(invitation_expires_at="2026-12-26T10:30:00"))
 
     assert embed.title == "🎉 You won the roll!"
+    # Until when, and not how long: the bot can write this well after the round closed.
     assert embed.description == (
         "You won the roll for order **WOW-0001**. "
-        "Accept it within 30 minutes or it goes back to the queue."
+        f"Accept it before it goes back to the queue {countdown('2026-12-26T10:30:00')}."
     )
     assert embed_fields(embed) == {
         "Service": "Mythic+ 10",
@@ -95,40 +96,6 @@ def test_pending_dm_tells_the_winner_to_accept(make_order):
         "Accept or decline": "[Open your assigned orders](https://app.test/booster/assigned)",
     }
     assert embed.footer.text == "Order WOW-0001"
-
-
-async def test_solo_winner_is_announced_as_pending_acceptance(
-    booster_cog, fake_api, fake_guild, make_order, make_roll_view, booster_member, customer_member, no_sleep,
-):
-    view = make_roll_view(make_order())
-    announcement = FakeMessage(content="Ana rolled 87")
-    view.roll_messages.append(announcement)
-    fake_api.responses["end_roll"] = pending_result()
-
-    await view.finish_roll(fake_guild, 0)
-    await asyncio.gather(*booster_cog._cleanup_tasks)
-
-    assert fake_guild.created == []
-    assert fake_api.called("update_order") == []
-    edit = view.message.edits[-1]
-    assert all(child.disabled for child in edit["view"].children)
-    embed = edit["embed"]
-    assert embed.title == "🎲 Roll Won: WOW-0001"
-    assert embed.description == "**Ana** won the roll with **87**. Pending acceptance."
-    assert embed.footer.text == "The winner has 30 minutes to accept."
-    assert embed_fields(embed) == {
-        "Service": "Mythic+ 10",
-        "Region": "EU",
-        "Winner": "<@111> (🎲 87)",
-        "All Rolls": "🏆 Ana: **87**\n🎲 Ben: **12**",
-    }
-    assert [dm["embed"].footer.text for dm in booster_member.dms] == ["Order WOW-0001"]
-    # The customer has no booster yet.
-    assert customer_member.dms == []
-    # The roll message stays while the answer is missing; the "X rolled" lines go after 20 s.
-    assert view.message.deleted is False
-    assert announcement.deleted is True
-    assert 20 in no_sleep
 
 
 async def test_check_orders_leaves_a_pending_winner_alone(booster_cog, fake_api, fake_guild, pending):
@@ -146,10 +113,11 @@ async def test_roll_closed_on_the_web_opens_no_ticket_for_a_pending_winner(
     send, booster_cog, fake_api, fake_guild, pending, booster_member,
 ):
     fake_api.responses["get_order"] = pending
+    fake_api.responses["get_order_rolls"] = closed_state()
 
     answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
 
-    assert answer == (200, {"success": True, "ticket_channel_id": None, "pending_acceptance": True})
+    assert answer == (200, {"success": True})
     assert fake_guild.created == []
     assert fake_api.called("update_order") == []
     assert [dm["embed"].description for dm in booster_member.dms] == [build_pending_dm_embed(pending).description]
@@ -160,10 +128,13 @@ async def test_a_closing_notice_that_arrives_after_the_acceptance_opens_no_ticke
 ):
     # The acceptance has its own notice. Both opening a ticket would leave two.
     fake_api.responses["get_order"] = accepted
+    fake_api.responses["get_order_rolls"] = closed_state(
+        status="in_progress", pending_acceptance=False, invitation_expires_at=None,
+    )
 
     answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
 
-    assert answer == (200, {"success": True, "ticket_channel_id": None, "pending_acceptance": False})
+    assert answer == (200, {"success": True})
     assert fake_guild.created == []
     assert booster_member.dms == []
 
@@ -172,22 +143,29 @@ async def test_roll_closed_on_the_web_opens_the_ticket_of_a_team_leader(
     send, booster_cog, fake_api, fake_guild, make_order, booster_member,
 ):
     fake_api.responses["get_order"] = make_order(status="confirmed", required_boosters=4)
+    fake_api.responses["get_order_rolls"] = closed_state(
+        required_boosters=4, pending_acceptance=False, invitation_expires_at=None,
+    )
 
-    status, body = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
+    answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
 
+    assert answer == (200, {"success": True})
     ticket = fake_guild.created[0]["channel"]
-    assert (status, body["ticket_channel_id"]) == (200, str(ticket.id))
+    assert fake_api.called("update_order") == [((NUMBER, {"discord_channel_id": str(ticket.id)}), {})]
     assert booster_member.dms[0]["embed"].description == "You have been assigned to order **WOW-0001**"
 
 
 # ---------------------------------------------------------------- accepting
 
 
-async def test_find_roll_message_scans_the_orders_channel(booster_cog, orders_channel):
+async def test_find_roll_message_scans_the_orders_channel(booster_cog, orders_channel, make_order):
     # After a restart no view is left in memory: the channel is all there is.
-    await orders_channel.send(embed=build_order_assigned_embed("WOW-0009", "Ben"))
-    wanted = await orders_channel.send(embed=build_order_assigned_embed("WOW-0005", "Ana"))
-    copied = await orders_channel.send(embed=build_order_assigned_embed("WOW-0005", "Ana"))
+    def won(number):
+        return build_roll_embed(make_order(order_number=number), closed_state(order_number=number))
+
+    await orders_channel.send(embed=won("WOW-0009"))
+    wanted = await orders_channel.send(embed=won("WOW-0005"))
+    copied = await orders_channel.send(embed=won("WOW-0005"))
     copied.author = FakeMember(444, "Someone else")
     await orders_channel.send("a plain message")
 
@@ -427,23 +405,24 @@ async def _seen_in_the_order_check(cog, fake_api, pending, **_):
     await check_orders(cog)
 
 
-async def _closed_by_the_bot(cog, fake_api, pending, make_roll_view, make_order, fake_guild, **_):
-    fake_api.responses["end_roll"] = pending_result()
-    await make_roll_view(make_order()).finish_roll(fake_guild, 0)
+async def _closed_at_the_deadline(cog, fake_api, pending, make_roll_view, make_order, **_):
+    make_roll_view(make_order())
+    await cog.apply_roll_state(closed_state())
 
 
 async def _closed_on_the_web(cog, fake_api, pending, send, **_):
     fake_api.responses["get_order"] = pending
+    fake_api.responses["get_order_rolls"] = closed_state()
     await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
 
 
-@pytest.mark.parametrize("become_pending", [_seen_in_the_order_check, _closed_by_the_bot, _closed_on_the_web])
+@pytest.mark.parametrize("become_pending", [_seen_in_the_order_check, _closed_at_the_deadline, _closed_on_the_web])
 async def test_the_order_check_opens_the_ticket_of_a_lost_acceptance(
     become_pending, booster_cog, fake_api, fake_guild, pending, accepted, make_roll_view, make_order, send,
 ):
     await become_pending(
         booster_cog, fake_api, pending,
-        make_roll_view=make_roll_view, make_order=make_order, fake_guild=fake_guild, send=send,
+        make_roll_view=make_roll_view, make_order=make_order, send=send,
     )
     assert fake_guild.created == []
 

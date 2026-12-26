@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import nullcontext
 import logging
 
 import discord
@@ -209,29 +210,31 @@ class AdminCog(BaseCog):
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        # Update order with booster
-        success = await self.api.update_order(order_number, {
-            "booster_discord_id": str(booster.id),
-            "status": "in_progress" if order["status"] == "confirmed" else order["status"]
-        })
-
-        if not success:
-            await interaction.followup.send("Failed to assign booster.", ephemeral=True)
-            return
-
-        # Create ticket channel for booster, customer, and admins
-        ticket_channel = await self.create_order_ticket(
-            interaction.guild,
-            order,
-            booster,
-            int(order["customer_discord_id"])
-        )
-
-        # Update order with ticket channel ID
-        if ticket_channel:
-            await self.api.update_order(order_number, {
-                "discord_channel_id": str(ticket_channel.id)
+        booster_cog = self.bot.get_cog("BoosterCog")
+        with booster_cog.opening_ticket(order_number) if booster_cog else nullcontext():
+            # Update order with booster
+            success = await self.api.update_order(order_number, {
+                "booster_discord_id": str(booster.id),
+                "status": "in_progress" if order["status"] == "confirmed" else order["status"]
             })
+
+            if not success:
+                await interaction.followup.send("Failed to assign booster.", ephemeral=True)
+                return
+
+            # Create ticket channel for booster, customer, and admins
+            ticket_channel = await self.create_order_ticket(
+                interaction.guild,
+                order,
+                booster,
+                int(order["customer_discord_id"])
+            )
+
+            # Update order with ticket channel ID
+            if ticket_channel:
+                await self.api.update_order(order_number, {
+                    "discord_channel_id": str(ticket_channel.id)
+                })
 
         embed = discord.Embed(
             title="Booster Assigned",

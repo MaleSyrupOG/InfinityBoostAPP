@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from contextlib import contextmanager
 import logging
 import random
 
@@ -9,9 +9,18 @@ from discord.ext import commands, tasks
 from discord import app_commands
 from cogs.base import BaseCog
 from config import Config
+from roll_embed import (
+    build_order_assigned_embed, build_roll_closed_embed, build_roll_embed, countdown, empty_roll_state,
+    offer_title, seconds_left,
+)
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
+
+
+def accept_in_time(expires_at: str | None) -> str:
+    """Ask a winner to accept. With the time left: the bot can write this well after the round closed."""
+    return "Accept it before it goes back to the queue" + (f" {countdown(expires_at)}" if expires_at else "")
 
 
 def build_pending_dm_embed(order: dict) -> discord.Embed:
@@ -19,10 +28,7 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
     number = order["order_number"]
     embed = discord.Embed(
         title="🎉 You won the roll!",
-        description=(
-            f"You won the roll for order **{number}**. "
-            "Accept it within 30 minutes or it goes back to the queue."
-        ),
+        description=f"You won the roll for order **{number}**. {accept_in_time(order['invitation_expires_at'])}.",
         color=discord.Color.green()
     )
     embed.add_field(name="Service", value=order["service_name"], inline=True)
@@ -35,52 +41,6 @@ def build_pending_dm_embed(order: dict) -> discord.Embed:
     )
     embed.set_footer(text=f"Order {number}")
     return embed
-
-
-def build_roll_won_embed(order: dict, winner: dict, rolls: list[dict]) -> discord.Embed:
-    """Channel embed of a closed solo round while the winner has not accepted."""
-    winner_id, username, roll_value = winner.get("discord_id"), winner["username"], winner["roll_value"]
-    embed = discord.Embed(
-        title=f"🎲 Roll Won: {order['order_number']}",
-        description=f"**{username}** won the roll with **{roll_value}**. Pending acceptance.",
-        color=discord.Color.blue()
-    )
-    embed.add_field(name="Service", value=order["service_name"], inline=True)
-    embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-    embed.add_field(name="Winner", value=f"{f'<@{winner_id}>' if winner_id else username} (🎲 {roll_value})", inline=True)
-    # The API sends the rolls with the winner first.
-    embed.add_field(
-        name="All Rolls",
-        value="\n".join(
-            f"{'🏆' if i == 0 else '🎲'} {r['username']}: **{r['roll_value']}**" for i, r in enumerate(rolls)
-        ),
-        inline=False,
-    )
-    embed.set_footer(text="The winner has 30 minutes to accept.")
-    return embed
-
-
-def build_order_assigned_embed(
-    order_number: str, username: str, ticket_mention: str | None = None
-) -> discord.Embed:
-    """Channel embed once the winner of a solo roll accepted the order."""
-    embed = discord.Embed(
-        title=f"🎉 Order Assigned: {order_number}",
-        description=f"**{username}** accepted the order.",
-        color=discord.Color.green()
-    )
-    if ticket_mention:
-        embed.add_field(name="Ticket", value=ticket_mention, inline=False)
-    return embed
-
-
-def build_roll_closed_embed(order_number: str) -> discord.Embed:
-    """Channel embed of a solo roll whose order went on without its winner's answer."""
-    return discord.Embed(
-        title=f"🎲 Roll Closed: {order_number}",
-        description="The winner no longer has to accept this order.",
-        color=discord.Color.light_grey()
-    )
 
 
 def is_booster_or_admin():
@@ -580,25 +540,22 @@ class StaleOrderRollView(discord.ui.View):
 
 
 class OrderRollView(discord.ui.View):
-    """View with Roll button for boosters to claim orders. Uses backend API for synchronized rolls."""
+    """Roll button of an order. The round lives in the backend: this rolls and shows its state."""
 
-    def __init__(self, bot, order: dict, cog):
+    def __init__(self, bot, order: dict, cog, state: dict | None = None):
         super().__init__(timeout=None)  # Persistent view
         self.bot = bot
         self.order = order
         self.cog = cog
         self.api = bot.shared_api
-        self.rolls: list[dict] = []  # Stores roll data from API {discord_id, username, roll_value}
+        self.state: dict = state or empty_roll_state(order)  # The round as the message shows it
         self.rolled_discord_ids: set[str] = set()  # Track who has rolled locally for quick checks
-        self.roll_started = False
-        self.roll_task = None
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
 
-    async def on_timeout(self) -> None:
-        """Cancel any pending finish_roll task to avoid leaked background tasks."""
-        if self.roll_task and not self.roll_task.done():
-            self.roll_task.cancel()
+    @property
+    def rolls(self) -> list[dict]:
+        return self.state["rolls"]
 
     @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
     async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -651,294 +608,42 @@ class OrderRollView(discord.ui.View):
             )
             return
 
-        self.order["roll_ends_at"] = result.get("roll_ends_at")
         # Get the roll value from API response
         roll_value = result.get("your_roll", 0)
         all_rolls = result.get("all_rolls", [])
+        roll_ends_at = result.get("roll_ends_at")
 
         # Update local tracking
         self.rolled_discord_ids.add(str(interaction.user.id))
-        self.rolls = all_rolls
 
-        # The first roll starts the countdown to the deadline the API just stored
-        if not self.roll_started:
-            self.arm_timer(interaction.guild)
+        # Send ephemeral confirmation
+        await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
 
-            # Send ephemeral confirmation
-            await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
-            
-            # Send public announcement. The role is free text: it must not ping anyone.
-            msg = await interaction.channel.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! "
-                f"Timer started - {round(self.seconds_left())} seconds remaining!",
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            self.roll_messages.append(msg)
+        # Send public announcement. The first roll starts the countdown to the deadline the API stored.
+        if len(all_rolls) == 1:
+            note = f"Timer started - {seconds_left(roll_ends_at)} seconds remaining!"
         else:
-            # Send ephemeral confirmation
-            await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
-            
-            # Send public announcement
-            msg = await interaction.channel.send(
-                f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! ({len(self.rolls)} boosters in the roll)",
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            self.roll_messages.append(msg)
+            note = f"({len(all_rolls)} boosters in the roll)"
+        msg = await interaction.channel.send(
+            f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! {note}",
+            # The role is free text: it must not ping anyone.
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        self.roll_messages.append(msg)
 
-        # Update the embed to show who rolled
-        await self.update_embed()
+        # Show who rolled, unless the round closed meanwhile
+        await self.cog.apply_roll_state(
+            {**empty_roll_state(self.order), "rolls": all_rolls, "roll_ends_at": roll_ends_at}
+        )
 
     async def update_embed(self):
-        """Update the embed to show current rollers with their roll values."""
+        """Paint the state of the round on its message."""
         if not self.message:
             return
-
-        # Sort rolls by value descending to show leader at top
-        sorted_rolls = sorted(self.rolls, key=lambda x: x.get("roll_value", 0), reverse=True)
-        rollers_text = "\n".join([
-            f"{'🥇' if i == 0 else '🎲'} {r.get('username', 'Unknown')}: **{r.get('roll_value', 0)}**"
-            for i, r in enumerate(sorted_rolls)
-        ]) or "No one yet"
-
-        embed = discord.Embed(
-            title=f"Order Available: {self.order['order_number']}",
-            description="A new order is ready for boosters! Click the button to roll. **Highest roll wins!**",
-            color=discord.Color.gold()
-        )
-        embed.add_field(name="Service", value=self.order["service_name"], inline=True)
-        embed.add_field(name="Region", value=self.order["region"].upper(), inline=True)
-        embed.add_field(name="Total", value=f"{self.order['total_gold']:,}g", inline=True)
-        embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=True)
-
-        if self.order.get("required_boosters", 1) > 1:
-            embed.add_field(name="Leader roll", value=f"{self.order['required_boosters']} boosters · {self.order['booster_earnings']:,}g each")
-        if self.roll_started:
-            embed.add_field(name="🎲 Current Rolls", value=rollers_text, inline=False)
-            embed.set_footer(text="⏱️ Roll ends in 10 seconds from first roll! Highest roll wins!")
-        else:
-            embed.set_footer(text="Click the button below to roll for this order!")
-
         try:
-            await self.message.edit(embed=embed, view=self)
-        except Exception:
-            pass
-
-    def seconds_left(self) -> float:
-        """Seconds until the deadline stored on the order. 10 when the API sent none."""
-        ends_at = self.order.get("roll_ends_at")
-        if not ends_at:
-            return 10
-        end = datetime.fromisoformat(ends_at).replace(tzinfo=timezone.utc)
-        return max(0, (end - datetime.now(timezone.utc)).total_seconds())
-
-    def arm_timer(self, guild):
-        if self.roll_started:
-            return
-        self.roll_started = True
-        self.roll_task = asyncio.create_task(self.finish_roll(guild, self.seconds_left()))
-
-    async def finish_roll(self, guild: discord.Guild, delay: float = 10):
-        """Close the shared web/Discord round at the API's deadline."""
-        await asyncio.sleep(delay)
-        self.cog._active_roll_views.pop(self.order["order_number"], None)
-
-        # Disable the button
-        for child in self.children:
-            child.disabled = True
-
-        # Call backend API to end roll and get winner
-        result = await self.api.end_roll(self.order["order_number"])
-        self.stop()
-
-        if not result:
-            # Fallback: No winner
-            try:
-                embed = discord.Embed(
-                    title=f"❌ Roll Failed: {self.order['order_number']}",
-                    description="Failed to determine winner. Please contact an admin.",
-                    color=discord.Color.red()
-                )
-                await self.message.edit(embed=embed, view=self)
-            except Exception:
-                pass
-            return
-
-        winner_data = result.get("winner")
-        all_rolls = result.get("all_rolls", [])
-
-        if not winner_data:
-            # No one rolled
-            try:
-                embed = discord.Embed(
-                    title=f"⏰ Roll Expired: {self.order['order_number']}",
-                    description="No boosters rolled for this order.",
-                    color=discord.Color.orange()
-                )
-                await self.message.edit(embed=embed, view=self)
-            except Exception:
-                pass
-            return
-
-        # Get winner Discord member
-        winner_discord_id = winner_data.get("discord_id")
-        winner_roll_value = winner_data.get("roll_value", 0)
-        winner_username = winner_data.get("username", "Unknown")
-
-        try:
-            winner = await guild.fetch_member(int(winner_discord_id))
-        except Exception:
-            winner = None
-
-        if result.get("pending_acceptance"):
-            # The winner of a solo roll is invited, not assigned: the ticket opens
-            # when the backend announces the acceptance (on_assignment_update).
-            self.cog._pending_winners[self.order["order_number"]] = winner_discord_id
-            try:
-                await self.message.edit(
-                    embed=build_roll_won_embed(self.order, winner_data, all_rolls), view=self
-                )
-            except Exception:
-                pass
-            if winner:
-                await self.cog.send_pending_acceptance_dm(winner, self.order)
-            # The roll message stays: it says that the answer is missing.
-            self.cog._delete_later(self.roll_messages)
-            return
-
-        # Create ticket channel if we have the winner member
-        ticket_channel = None
-        if winner:
-            ticket_channel = await self.cog.create_order_ticket(
-                guild,
-                self.order,
-                winner,
-                int(self.order["customer_discord_id"])
-            )
-
-            # Update order with ticket channel ID
-            if ticket_channel:
-                await self.api.update_order(self.order["order_number"], {
-                    "discord_channel_id": str(ticket_channel.id)
-                })
-
-        # For multi-booster orders, post the initial group assembly embed
-        required_boosters = self.order.get("required_boosters", 1)
-        if required_boosters > 1 and ticket_channel and winner:
-            recruitment_cog = self.bot.get_cog("RecruitmentCog")
-            if recruitment_cog:
-                await recruitment_cog.update_group_embed(
-                    self.order["order_number"], ticket_channel
-                )
-                await ticket_channel.send(
-                    f"{winner.mention} You are the lead booster for this group order. "
-                    f"This order requires **{required_boosters}** boosters. "
-                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots."
-                )
-
-        # Update embed with winner - show all rolls sorted by value
-        embed = discord.Embed(
-            title=f"🎉 Order Assigned: {self.order['order_number']}",
-            description=f"**{winner_username}** won with a roll of **{winner_roll_value}**!",
-            color=discord.Color.green()
-        )
-        embed.add_field(name="Service", value=self.order["service_name"], inline=True)
-        embed.add_field(name="Region", value=self.order["region"].upper(), inline=True)
-        embed.add_field(name="Winner", value=f"{winner.mention if winner else winner_username} (🎲 {winner_roll_value})", inline=True)
-
-        # Show all rollers with their values
-        sorted_rolls = sorted(all_rolls, key=lambda x: x.get("roll_value", 0), reverse=True)
-        rollers_text = "\n".join([
-            f"{'🏆' if r.get('discord_id') == winner_discord_id else '🎲'} {r.get('username', 'Unknown')}: **{r.get('roll_value', 0)}**"
-            for r in sorted_rolls
-        ])
-        embed.add_field(name="All Rolls", value=rollers_text or "No rolls", inline=False)
-
-        if ticket_channel:
-            embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
-
-        try:
-            await self.message.edit(embed=embed, view=self)
-        except Exception:
-            pass
-
-        # Notify winner via DM
-        if not winner:
-            return
-        try:
-            booster_earnings = self.order["booster_earnings"]
-
-            winner_embed = discord.Embed(
-                title="🎉 You won the roll!",
-                description=f"You have been assigned to order **{self.order['order_number']}**",
-                color=discord.Color.green()
-            )
-            winner_embed.add_field(name="Service", value=self.order["service_name"], inline=True)
-            winner_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
-            winner_embed.add_field(name="Character", value=f"{self.order['character_name']}-{self.order['character_realm']}", inline=False)
-            if required_boosters > 1:
-                winner_embed.add_field(
-                    name="Group Order",
-                    value=(
-                        f"This order requires **{required_boosters}** boosters. "
-                        f"You are the lead. Use `/invite` in the ticket channel to recruit your team."
-                    ),
-                    inline=False,
-                )
-            if ticket_channel:
-                winner_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
-            await winner.send(embed=winner_embed)
-        except discord.Forbidden:
-            logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", winner.id)
-        except discord.HTTPException as e:
-            logger.error("[OrderRoll] Failed to DM winner: %s", e)
-
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(self.order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Booster Assigned!",
-                    description=f"**{winner.display_name}** has been assigned to your order **{self.order['order_number']}**",
-                    color=discord.Color.green()
-                )
-                customer_embed.add_field(
-                    name="Track Your Order",
-                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={self.order['order_number']})",
-                    inline=False,
-                )
-                if ticket_channel:
-                    customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
-                await customer.send(embed=customer_embed)
-        except discord.Forbidden:
-            logger.warning("[OrderRoll] Cannot DM customer %s - DMs disabled", self.order.get("customer_discord_id"))
-        except discord.HTTPException as e:
-            logger.warning("[OrderRoll] Failed to DM customer: %s", e)
-
-        # Clean up: Delete all roll-related messages after 20 seconds to keep channel clean
-        await asyncio.sleep(20)
-        deleted_count = 0
-
-        # Delete the main roll form message
-        try:
-            if self.message:
-                await self.message.delete()
-                deleted_count += 1
-        except (discord.NotFound, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("[OrderRoll] Error deleting main message: %s", e)
-
-        # Delete all "X rolled!" announcement messages
-        for msg in self.roll_messages:
-            try:
-                await msg.delete()
-                deleted_count += 1
-            except (discord.NotFound, discord.Forbidden):
-                pass
-            except discord.HTTPException as e:
-                logger.warning("[OrderRoll] Error deleting roll message: %s", e)
-
-        logger.info("[OrderRoll] Cleaned up %s messages for order %s", deleted_count, self.order["order_number"])
+            await self.message.edit(embed=build_roll_embed(self.order, self.state), view=self)
+        except Exception as e:
+            logger.warning("[OrderRoll] Could not update the roll message of %s: %s", self.order["order_number"], e)
 
 
 # Booster commands (without claim)
@@ -953,16 +658,19 @@ class BoosterCog(BaseCog):
         # Order number -> Discord id of the solo winner who has not answered yet
         self._pending_winners: dict[str, str] = {}
         self.accepted_orders: set[str] = set()  # Orders whose acceptance was already announced
-        self._accepting: set[str] = set()  # Orders whose acceptance is being announced now
+        self._accepting: set[str] = set()  # Orders whose ticket is being opened now
         self._cleanup_tasks: set[asyncio.Task] = set()  # Delayed deletions of roll messages
+        # (order, winner, invitation) of the rounds whose winner was already told
+        self._closed_rounds: set[tuple] = set()
+        # Orders the channel still offered when the bot started, and that nobody has shown again
+        # or closed since. None until the channel is read.
+        self._left_open: set[str] | None = None
         self.check_orders_task.start()
         self.check_cancellations_task.start()
         self.check_stale_payout_tickets_task.start()
 
     def cog_unload(self):
         for view in self._active_roll_views.values():
-            if view.roll_task:
-                view.roll_task.cancel()
             view.stop()
         for task in self._cleanup_tasks:
             task.cancel()
@@ -974,12 +682,8 @@ class BoosterCog(BaseCog):
     async def check_orders_task(self):
         """Background task to check for confirmed orders and post them for roll or start pre-assigned orders."""
         try:
-            # Reattach any round, solo or team, if the gateway restarted or the web opened it.
-            for current in await self.api.list_orders(status="rolling"):
-                number = current["order_number"]
-                view = self._active_roll_views.get(number)
-                if not view or not view.roll_started:
-                    await self.sync_roll(number, current)
+            # An unclaimed order goes on rolling for hours. Each one the list leaves out is read on its own.
+            await self.catch_up_rounds(await self.api.list_orders(status="rolling", limit=200))
             # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
@@ -999,8 +703,8 @@ class BoosterCog(BaseCog):
                     # A solo winner has to accept first: follow_pending_winners waits for it.
                     if order.get("pending_acceptance"):
                         continue
-                    # Skip if already processed
-                    if order["order_number"] in self.posted_orders:
+                    # Skip if already processed, or if /admin assign is opening its ticket
+                    if order["order_number"] in self.posted_orders or order["order_number"] in self._accepting:
                         continue
 
                     logger.info("[OrderCheck] Order %s has pre-assigned booster - starting order...", order["order_number"])
@@ -1110,6 +814,8 @@ class BoosterCog(BaseCog):
                 if order["order_number"] in self.posted_orders:
                     logger.debug("[OrderCheck] Skipping %s - already posted", order["order_number"])
                     continue
+                if order["order_number"] in (self._left_open or ()):
+                    continue  # Its last round has to end first, or the channel would offer the order twice
 
                 logger.info("[OrderCheck] Posting order %s for roll...", order["order_number"])
                 logger.debug("[OrderCheck] Guild found: %s, Channel ID: %s", guild.name, Config.ORDER_CHANNEL_ID)
@@ -1539,14 +1245,17 @@ class BoosterCog(BaseCog):
             self._pending_winners.pop(number, None)
         self._pending_winners.update(waiting)
 
-    async def open_accepted_order(
+    def _find_ticket(self, guild: discord.Guild, order_number: str) -> discord.TextChannel | None:
+        return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
+
+    async def _open_ticket(
         self, guild: discord.Guild, order: dict, booster: discord.Member
-    ) -> discord.TextChannel | None:
-        """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
+    ) -> tuple[discord.TextChannel | None, bool]:
+        """The ticket of an order, and whether it was opened and announced before the bot restarted."""
         order_number = order["order_number"]
-        ticket_channel = discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
+        ticket_channel = self._find_ticket(guild, order_number)
         if ticket_channel and order.get("discord_channel_id") == str(ticket_channel.id):
-            return ticket_channel  # Opened and announced before the bot restarted
+            return ticket_channel, True
         customer_id = int(order["customer_discord_id"])
         if ticket_channel:
             # A ticket the order does not know about is what a failed attempt left,
@@ -1556,6 +1265,25 @@ class BoosterCog(BaseCog):
             ticket_channel = await self.create_order_ticket(guild, order, booster, customer_id)
         if ticket_channel:
             await self.api.update_order(order_number, {"discord_channel_id": str(ticket_channel.id)})
+        return ticket_channel, False
+
+    @contextmanager
+    def opening_ticket(self, order_number: str):
+        """While a command opens the ticket of an order, the order check must not open another."""
+        self._accepting.add(order_number)
+        try:
+            yield
+        finally:
+            self._accepting.discard(order_number)
+
+    async def open_accepted_order(
+        self, guild: discord.Guild, order: dict, booster: discord.Member
+    ) -> discord.TextChannel | None:
+        """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
+        order_number = order["order_number"]
+        ticket_channel, already_open = await self._open_ticket(guild, order, booster)
+        if already_open:
+            return ticket_channel
 
         try:
             booster_embed = discord.Embed(
@@ -1630,35 +1358,282 @@ class BoosterCog(BaseCog):
             return await self.announce_assignment_accepted(order_number, booster_discord_id)
         return True
 
-    async def sync_roll(self, number, order=None):
+    async def catch_up_rounds(self, rolling: list[dict]) -> None:
+        """Bring the channel up to date with the API when a notice did not reach the bot."""
+        listed = {order["order_number"]: order for order in rolling}
+        if self._left_open is None:
+            self._left_open = await self._read_left_open()
+
+        behind = []
+        for number, order in listed.items():
+            view = self._active_roll_views.get(number)
+            # Without a view, the web opened the round or the bot restarted. With another
+            # deadline, somebody made the first roll on the web.
+            if not view or view.state["roll_ends_at"] != order["roll_ends_at"]:
+                behind.append(number)
+        # Offered in the channel and over in the API.
+        behind += [number for number in self._active_roll_views if number not in listed]
+        behind += self._left_open or ()
+
+        for number in dict.fromkeys(behind):
+            try:
+                shown = await self.sync_roll(number, listed.get(number))
+            except Exception as e:
+                logger.error("[OrderRoll] Could not bring the roll of %s up to date: %s", number, e, exc_info=True)
+                continue
+            if shown and self._left_open:
+                # Not before: without an answer of the API, this is the only trace of the round.
+                self._left_open.discard(number)
+
+    async def _read_left_open(self) -> set[str] | None:
+        """Orders the channel offers. After a restart, a round that closed meanwhile has no other trace here."""
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
+        if not channel:
+            return None
+        prefix = offer_title("")
+        try:
+            return {
+                message.embeds[0].title.removeprefix(prefix)
+                async for message in channel.history(limit=50)
+                if message.author == self.bot.user and message.embeds
+                and (message.embeds[0].title or "").startswith(prefix)
+            }
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Could not read the orders channel: %s", e)
+            return None
+
+    async def sync_roll(self, number: str, order: dict | None = None) -> bool:
+        """Read a round from the API and show it, open or closed. False if it has to be read again."""
         guild = self.bot.get_guild(Config.GUILD_ID)
         if not guild:
-            return
+            return False
         async with self._publish_lock:
-            view = self._active_roll_views.get(number)
-            if not view:
-                order = order or await self.api.get_order(number)
-                if not order or order["status"] != "rolling":
-                    return
-                if not await self.post_order_for_roll(guild, order):
-                    return
-                view = self._active_roll_views[number]
-            latest = await self.api.get_order_rolls(number)
-            if not latest or latest.get("status") != "rolling":
-                return
-            view.rolls = latest["rolls"]
-            view.order["roll_ends_at"] = latest["roll_ends_at"]
-            if view.rolls:
-                view.arm_timer(guild)
-                await view.update_embed()
-            elif latest["roll_ends_at"]:
-                end = datetime.fromisoformat(latest["roll_ends_at"]).replace(tzinfo=timezone.utc)
-                if end <= datetime.now(timezone.utc):
-                    view.arm_timer(guild)
-                    self.posted_orders.discard(number)
+            # Read inside the lock, or an older answer could be painted over a newer one.
+            state = await self.api.get_order_rolls(number)
+            if not state:
+                return False
+            if not state["closed"]:
+                return await self._show_open_round(guild, state, order)
+            # Inside too, or it could take the round that the order check opens next.
+            view, message = await self._retire_round(state)
+        return await self._close_round(guild, state, view, message)
 
-    async def post_order_for_roll(self, guild: discord.Guild, order: dict):
-        """Post an order in the orders channel for boosters to roll."""
+    async def apply_roll_state(self, state: dict) -> bool:
+        """Show the state of a round the backend sent. False if it could not show how it ended."""
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not guild:
+            return False
+        if state["closed"] and not state.get("winner") and not state.get("booster"):
+            # Nobody has the order, so its next round may be open already if this notice comes late.
+            return await self.sync_roll(state["order_number"])
+        async with self._publish_lock:
+            if not state["closed"]:
+                await self._show_open_round(guild, state)
+                return True  # The order check publishes a rolling order that is still missing
+            view, message = await self._retire_round(state)
+        return await self._close_round(guild, state, view, message)
+
+    async def _show_open_round(self, guild: discord.Guild, state: dict, order: dict | None = None) -> bool:
+        """Paint an open round, or publish it. The caller holds _publish_lock."""
+        number = state["order_number"]
+        view = self._active_roll_views.get(number)
+        if view and not view.state["closed"]:
+            same_deadline = state["roll_ends_at"] == view.state["roll_ends_at"]
+            if same_deadline and (len(state["rolls"]) < len(view.rolls) or state["rolls"] == view.rolls):
+                return True  # An older state that arrived late, or nothing new
+            view.state = state
+            await view.update_embed()
+            return True
+
+        # The web opened the round, the bot restarted, or this state is late and the round is over.
+        order = order or await self.api.get_order(number)
+        if not order or order["status"] != "rolling":
+            return False
+        return await self.post_order_for_roll(guild, order, state) is not None
+
+    async def _retire_round(self, state: dict) -> tuple[OrderRollView | None, discord.Message | None]:
+        """Take a round that closed out of the open ones, with the message that offers it.
+
+        The caller holds _publish_lock. From here on nothing paints this round as open.
+        """
+        number = state["order_number"]
+        view = self._active_roll_views.pop(number, None)
+        if view:
+            view.state = state
+            view.stop()
+            for child in view.children:
+                child.disabled = True
+            return view, view.message
+        message = await self.find_roll_message(number)
+        if message and message.embeds[0].title != offer_title(number):
+            message = None  # It shows the end of another round, or of this one
+        return None, message
+
+    async def _close_round(
+        self, guild: discord.Guild, state: dict, view: OrderRollView | None, message: discord.Message | None
+    ) -> bool:
+        """Show how a round ended, whoever closed it, and tell the winner once. False if the order was not read."""
+        number, winner, pending = state["order_number"], state.get("winner"), state.get("pending_acceptance")
+        order = view.order if view else await self.api.get_order(number)
+        if not order:
+            return False
+        try:
+            ticket_channel = None
+            if winner and state["status"] in ("confirmed", "in_progress"):
+                if order.get("required_boosters", 1) == 1 and (pending or view):
+                    # follow_pending_winners goes on from here, also if the answer is already in.
+                    self._pending_winners[number] = winner["discord_id"]
+                ticket_channel = await self._tell_winner(guild, order, state)
+            if message:
+                embed = build_roll_embed(order, state)
+                if ticket_channel:
+                    embed.add_field(name="Ticket", value=ticket_channel.mention, inline=False)
+                try:
+                    await message.edit(embed=embed, view=view)
+                except discord.NotFound:
+                    message = None  # Somebody deleted it
+        except Exception:
+            # The message still offers the order: with its view back, the order check tries again.
+            if view:
+                self._active_roll_views.setdefault(number, view)
+            raise
+
+        if not winner and not state.get("booster"):
+            # Nobody has the order: the order check offers it again.
+            self.posted_orders.discard(number)
+        # The same list, not a copy: a roll may still be on its way to being announced.
+        leftovers = view.roll_messages if view else []
+        if message and not pending:
+            leftovers.append(message)  # While a winner has to answer, the message says so
+        if view or leftovers:
+            self._delete_later(leftovers)
+        return True
+
+    async def _tell_winner(self, guild: discord.Guild, order: dict, state: dict) -> discord.TextChannel | None:
+        """Open the ticket of a team leader, or ask a solo winner to accept. Once per round.
+
+        Returns the leader's ticket. The one of a solo order waits until they accept.
+        """
+        number, winner_id = order["order_number"], state["winner"]["discord_id"]
+        is_team = order.get("required_boosters", 1) > 1
+        if not (state["status"] == "confirmed" if is_team else state.get("pending_acceptance")):
+            # The order went on while the bot was away: nobody has just won it.
+            return self._find_ticket(guild, number) if is_team else None
+        told = (number, winner_id, state.get("invitation_expires_at"))
+        if told in self._closed_rounds:
+            return self._find_ticket(guild, number) if is_team else None
+        # Before the first wait: the notice and the order check can bring the same closure at once.
+        self._closed_rounds.add(told)
+        try:
+            try:
+                winner = guild.get_member(int(winner_id)) or await guild.fetch_member(int(winner_id))
+            except (ValueError, discord.NotFound):
+                # They rolled on the web, or left: there is nobody to write to.
+                logger.warning("[OrderRoll] Winner %s of %s is not in the server", winner_id, number)
+                return None
+            if is_team:
+                return await self._open_lead_ticket(guild, order, winner)
+            invited = {**order, "invitation_expires_at": state["invitation_expires_at"]}
+            if not await self.send_pending_acceptance_dm(winner, invited):
+                await self._call_winner_in_channel(guild, winner, state)
+            return None
+        except Exception:
+            self._closed_rounds.discard(told)
+            raise
+
+    async def _call_winner_in_channel(self, guild: discord.Guild, winner: discord.Member, state: dict) -> None:
+        """Mention a winner who could not get the DM: an embed edited in place notifies nobody."""
+        channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if Config.ORDER_CHANNEL_ID else None
+        if not channel:
+            return
+        try:
+            await channel.send(
+                f"{winner.mention} You won the roll for order **{state['order_number']}**. "
+                f"{accept_in_time(state['invitation_expires_at'])}: {Config.FRONTEND_URL}/booster/assigned",
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[winner]),
+                delete_after=seconds_left(state["invitation_expires_at"]),
+            )
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Could not call the winner of %s: %s", state["order_number"], e)
+
+    async def _open_lead_ticket(
+        self, guild: discord.Guild, order: dict, leader: discord.Member
+    ) -> discord.TextChannel | None:
+        """A team leader has nothing to accept: the ticket is where they recruit the group."""
+        ticket_channel, already_open = await self._open_ticket(guild, order, leader)
+        if already_open:
+            return ticket_channel
+        recruitment_cog = self.bot.get_cog("RecruitmentCog")
+        if ticket_channel and recruitment_cog:
+            try:
+                await recruitment_cog.update_group_embed(order["order_number"], ticket_channel)
+                await ticket_channel.send(
+                    f"{leader.mention} You are the lead booster for this group order. "
+                    f"This order requires **{order['required_boosters']}** boosters. "
+                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots."
+                )
+            except discord.HTTPException as e:
+                logger.warning("[OrderRoll] Could not present the group of %s: %s", order["order_number"], e)
+        await self._announce_leader(order, leader, ticket_channel)
+        return ticket_channel
+
+    async def _announce_leader(
+        self, order: dict, leader: discord.Member, ticket_channel: discord.TextChannel | None
+    ) -> None:
+        """DM the leader and the customer of a team order that its roll has a winner."""
+        order_number = order["order_number"]
+        try:
+            leader_embed = discord.Embed(
+                title="🎉 You won the roll!",
+                description=f"You have been assigned to order **{order_number}**",
+                color=discord.Color.green()
+            )
+            leader_embed.add_field(name="Service", value=order["service_name"], inline=True)
+            leader_embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+            leader_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+            leader_embed.add_field(
+                name="Group Order",
+                value=(
+                    f"This order requires **{order['required_boosters']}** boosters. "
+                    f"You are the lead. Use `/invite` in the ticket channel to recruit your team."
+                ),
+                inline=False,
+            )
+            if ticket_channel:
+                leader_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
+            await leader.send(embed=leader_embed)
+        except discord.Forbidden:
+            logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", leader.id)
+        except discord.HTTPException as e:
+            logger.error("[OrderRoll] Failed to DM winner: %s", e)
+
+        try:
+            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
+            if customer:
+                customer_embed = discord.Embed(
+                    title="Booster Assigned!",
+                    description=f"**{leader.display_name}** has been assigned to your order **{order_number}**",
+                    color=discord.Color.green()
+                )
+                customer_embed.add_field(
+                    name="Track Your Order",
+                    value=f"[View on website]({Config.FRONTEND_URL}/lookup?order={order_number})",
+                    inline=False,
+                )
+                if ticket_channel:
+                    customer_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
+                await customer.send(embed=customer_embed)
+        except discord.Forbidden:
+            logger.warning("[OrderRoll] Cannot DM customer %s - DMs disabled", order.get("customer_discord_id"))
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Failed to DM customer: %s", e)
+
+    async def post_order_for_roll(self, guild: discord.Guild, order: dict, state: dict | None = None):
+        """Post an order in the orders channel for boosters to roll.
+
+        `state` is the round when it is already open and the caller has read it.
+        """
         if not Config.ORDER_CHANNEL_ID:
             return None
 
@@ -1674,33 +1649,17 @@ class BoosterCog(BaseCog):
             logger.warning("[OrderRoll] Failed to start roll for %s", order["order_number"])
             return None
 
-        booster_earnings = roll_result["booster_earnings"]
-        order["booster_earnings"] = booster_earnings
+        order["booster_earnings"] = roll_result["booster_earnings"]
         order["roll_ends_at"] = roll_result.get("roll_ends_at")
 
-        embed = discord.Embed(
-            title=f"Order Available: {order['order_number']}",
-            description="A new order is ready for boosters! Click the button to roll.",
-            color=discord.Color.gold()
-        )
-        embed.add_field(name="Service", value=order["service_name"], inline=True)
-        embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-        embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
-        embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
-        embed.set_footer(text="Click the button below to roll for this order!")
-
-        if order.get("required_boosters", 1) > 1:
-            embed.description = (
-                f"Highest roll leads a team of **{order['required_boosters']}**. "
-                "The leader chooses the rest of the group in My Orders or with /invite."
-            )
+        view = OrderRollView(self.bot, order, self, state)
+        embed = build_roll_embed(order, view.state)
 
         # Ping booster role
         booster_ping = ""
         if Config.BOOSTER_ROLE_ID:
             booster_ping = f"<@&{Config.BOOSTER_ROLE_ID}>"
 
-        view = OrderRollView(self.bot, order, self)
         message = None
         if order.get("status") == "rolling":
             async for previous in channel.history(limit=50):

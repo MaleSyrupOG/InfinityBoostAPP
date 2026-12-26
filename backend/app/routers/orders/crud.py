@@ -32,11 +32,12 @@ from app.schemas.order import (
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
-from app.services.roll_service import refuse_if_assigned, reset_round
+from app.services.roll_service import assign_over_roll, refuse_if_assigned, reset_round
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
 from app.routers.orders._helpers import (
+    announce_assigned_over_roll,
     notify_bot_order_created,
 )
 
@@ -631,6 +632,7 @@ async def cancel_order(
 async def update_order(
     order_id: UUID,
     data: OrderUpdate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -653,13 +655,23 @@ async def update_order(
     if order.required_boosters > 1 and (data.booster_id or data.status == OrderStatus.IN_PROGRESS):
         raise HTTPException(409, "Group orders must use the roll and team start flow.")
 
+    names_booster = data.booster_id is not None and has_role(user, "admin")
+    ended_round = None
+    # "confirmed" also ends the round: with a booster in the same request, the order starts like the rest.
+    if names_booster and order.status == OrderStatus.ROLLING and data.status in (
+        None, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS,
+    ):
+        if not await db.get(User, data.booster_id):
+            raise HTTPException(status_code=404, detail="Booster not found")
+        ended_round = await assign_over_roll(db, order, data.booster_id, ActorType.ADMIN, user.id)
+
     # Update fields
-    if data.status is not None:
+    if data.status is not None and not ended_round:
         # Guard: prevent completing an already-completed order (would double-count gold)
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Order is already completed")
         if data.status == OrderStatus.ROLLING:
-            refuse_if_assigned(order)
+            refuse_if_assigned(order, data.booster_id)
 
         actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
         await execute_status_transition(
@@ -687,7 +699,7 @@ async def update_order(
         elif data.status == OrderStatus.CANCELLED:
             await settle_cancellation(db, order, user)
 
-    if data.booster_id is not None and has_role(user, "admin"):
+    if names_booster and not ended_round:
         order.booster_id = data.booster_id
 
         # Dual-write: create OrderBooster record for lead
@@ -715,6 +727,9 @@ async def update_order(
 
     await db.commit()
     await db.refresh(order)
+
+    if ended_round:
+        await announce_assigned_over_roll(ended_round, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:

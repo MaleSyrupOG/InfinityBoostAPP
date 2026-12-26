@@ -42,7 +42,12 @@ test('Reassign an active order across open sessions and queue one payout', { tag
     type: 'payment', order_id: order.id, gold_amount: 50000,
     character_received: 'Localtest', realm_received: 'Silvermoon',
   });
+  // The local bot opens the roll of a paid order. Naming the booster ends it and starts the order.
+  await expect.poll(async () => (await api(admin.page, path)).status, { timeout: 18_000 }).toBe('rolling');
   await api(admin.page, '/admin' + path + '/assign?booster_id=' + first.id, 'POST');
+  expect(await api(admin.page, path)).toMatchObject({
+    status: 'in_progress', booster_id: first.id, roll_ends_at: null, roll_winner_id: null,
+  });
   await first.page.reload();
   await first.page.getByText(order.order_number, { exact: true }).first().click();
   await first.page.getByRole('button', { name: /Advance to: Preparing/ }).click();

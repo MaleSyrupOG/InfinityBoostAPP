@@ -44,13 +44,19 @@ En un equipo Linux de desarrollo con Python 3, Docker Engine local en `/var/run/
 
 ### Discord y las pruebas locales
 
-La demo simula las entregas y usa la API del bot sin iniciar sesión en Discord. Las cuatro identidades de prueba son ficticias. En una instalación conectada, el bot publica el pedido en el canal configurado con `ORDER_CHANNEL_ID`. El botón del embed y la web comparten la misma ronda y admiten una tirada por booster. El plazo predeterminado es de diez segundos desde la primera tirada. El ganador puede invitar desde la web o con `/invite` en el ticket. Cada invitado responde en la web o en el mensaje privado del bot. El líder puede iniciar el servicio con `/start` o **Start Group**. Si la entrega a Discord falla, la invitación sigue disponible en la web.
+La demo simula las entregas y usa la API del bot sin iniciar sesión en Discord. Las cuatro identidades de prueba son ficticias. En una instalación conectada, el bot publica el pedido en el canal configurado con `ORDER_CHANNEL_ID`. El botón del embed y la web comparten la misma ronda y admiten una tirada por booster. El plazo predeterminado es de diez segundos desde la primera tirada y lo hace cumplir el backend, aunque el bot esté parado. El ganador puede invitar desde la web o con `/invite` en el ticket. Cada invitado responde en la web o en el mensaje privado del bot. El líder puede iniciar el servicio con `/start` o **Start Group**. Si la entrega a Discord falla, la invitación sigue disponible en la web.
 
 El escenario de navegador `@team` crea un pedido en una base desechable del pipeline. No actives `IB_DISPOSABLE_DEMO` en la demo que quieras conservar.
 
+## Sortear un pedido individual
+
+1. Crea un pedido de *Mythic+ 10 · Local* como **Cliente** y, como **Administrador**, registra una sola vez el pago ficticio de 50.000g. El bot local abre la ronda en unos segundos, igual que en los pedidos de equipo.
+2. Entra con uno o varios boosters en [Rolling](http://127.0.0.1:13000/booster/rolling) y pulsa **Roll for this Order**. La primera tirada inicia la cuenta atrás: 60 segundos en la demo, para que dé tiempo a cambiar de perfil. El valor predeterminado del producto es de 10. La variable de entorno `IB_SOLO_ROLL_SECONDS` lo cambia (de 10 a 3600), si está definida donde se ejecuta `local/engine.sh up`.
+3. El backend cierra la ronda al vencer el plazo, sin que nadie pulse nada. El ganador tiene 30 minutos para aceptar en [Assigned](http://127.0.0.1:13000/booster/assigned). Si nadie tira en una hora, la ronda se cierra sin ganador y el bot abre otra.
+
 ## Reasignar un pedido individual
 
-1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige para esta prueba **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Desde **My Orders**, avanza hasta **Preparing**.
+1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige para esta prueba **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Al asignarlo termina la ronda que haya abierto el bot: se borran las tiradas, no gana nadie y el pedido empieza con el booster elegido. Desde **My Orders**, avanza hasta **Preparing**.
 2. Como administrador, abre el pedido en [All Orders](http://127.0.0.1:13000/admin/orders), pulsa **Reassign Booster**, selecciona **Local Booster 2**, indica el motivo y pulsa **Confirm Reassignment**. El pedido vuelve a **Confirmed**. Conserva los 50.000g recibidos y el historial de cambios. No vuelvas a registrar el pago.
 3. En **Booster**, verifica que el pedido desaparece de **My Orders**. En **Booster 2**, abre el pedido en [My Orders](http://127.0.0.1:13000/booster/orders) y pulsa **Start Order**. El seguimiento empieza en **Waiting to Start**. Los pedidos de grupo siguen su flujo de formación de equipo.
 4. Completa las etapas y confirma **Waiting for Completion** antes de pulsar **Mark Order Complete**. Comprueba en **Booster Pays** que para ese número de pedido solo hay 32.500g pendientes para quien lo terminó, con la tarifa local del 65 %. El pago al booster se tramita por separado.

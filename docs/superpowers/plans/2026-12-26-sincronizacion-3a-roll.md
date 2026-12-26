@@ -50,6 +50,16 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
   - `announce_assignment_accepted` devuelve `False` mientras el ticket no está abierto y el webhook responde entonces 503. `accepted_orders` solo guarda pedidos ya atendidos;
   - `follow_pending_winners` hace la parte `in_progress` de C1(c) y cierra el mensaje de un pedido cancelado o dado a otro booster. Devolver a la cola un `confirmed` sin booster queda para la tarea 8;
   - `handle_roll_winner` no abre nunca el ticket de un pedido individual. Sin servidor de Discord o sin cog sigue respondiendo 500: nadie repite ese aviso y la tarea 7 quita el manejador.
+- **Tarea 6 hecha** (en el commit que añade esta entrada): 1022 pruebas de backend y 132 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
+  - `roll_state` devuelve 11 claves, no 10: `booster` (`{discord_id, username}` o nulo) es quien tiene el pedido. Sin `winner`, lo asignó un administrador. `winner` solo se rellena mientras el pedido sigue siendo del ganador;
+  - `sync_roll(number, order=None)` se conserva: lee la ronda y la muestra, abierta o cerrada. Es la base de `catch_up_rounds` (C1), así que la tarea 7 no la sustituye por `publish_open_round`. Devuelve `False` si hay que volver a leer, y `apply_roll_state` devuelve `False` si no pudo mostrar un cierre: el webhook responde entonces 503;
+  - tras un reinicio, `_left_open` guarda los pedidos que el canal ofrecía hasta que su ronda se lee y se muestra. Mientras tanto no se vuelven a anunciar;
+  - `apply_roll_state` vuelve a leer la ronda cuando le llega un cierre sin ganador ni booster: un aviso tardío cerraría la ronda siguiente;
+  - `handle_roll_winner` ya llama a `sync_roll`: hay una sola forma de cerrar en Discord. El líder de un equipo recibe ticket y mensajes solo si el pedido sigue `confirmed`;
+  - `reset_round`, el cambio de estado y la plaza de una asignación a mano con el roll abierto están en `roll_service.assign_over_roll`, que usan las tres rutas. `PATCH` con `rolling` y un booster a la vez responde 409;
+  - un pedido en `rolling` sin plazo recibe el de `start-roll` (5 minutos) en la siguiente pasada del cierre;
+  - los textos que piden aceptar llevan el tiempo que queda (`countdown`), no «30 minutos»: el bot puede escribirlos bastante después del cierre. `build_pending_dm_embed(order)` lo toma de `order["invitation_expires_at"]`;
+  - `local/bot_check.py` ya envía las rondas por `handle_roll_state`.
 
 ### Todas las tareas
 
