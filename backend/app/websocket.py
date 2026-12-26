@@ -1,11 +1,15 @@
 import logging
 from fastapi import WebSocket, WebSocketDisconnect
-from typing import Dict, Set
+from typing import Dict, Iterable, Set
 import json
 
 from app.metrics import ACTIVE_WEBSOCKETS
 
 logger = logging.getLogger(__name__)
+
+# Who a broadcast reaches unless the caller narrows it. Customers only get the
+# messages addressed to them.
+STAFF_ROLES = frozenset({"admin", "booster", "advertiser"})
 
 
 class ConnectionManager:
@@ -16,10 +20,15 @@ class ConnectionManager:
     MAX_TOTAL_CONNECTIONS: int = 500
 
     def __init__(self):
-        # Map of user_id -> set of websocket connections
+        # Map of Discord id -> set of websocket connections
         self.active_connections: Dict[str, Set[WebSocket]] = {}
-        # Broadcast connections (for admins)
+        # Connections opened without a user. They count towards the limits and
+        # receive nothing.
         self.broadcast_connections: Set[WebSocket] = set()
+        # Roles of each authenticated connection: this is what a broadcast is addressed by.
+        self._roles: Dict[WebSocket, frozenset[str]] = {}
+        # Internal user id -> Discord id, for the users connected right now.
+        self._discord_ids: Dict[str, str] = {}
         # Track connections per IP for DoS prevention
         self._ip_connections: Dict[str, int] = {}
 
@@ -29,7 +38,19 @@ class ConnectionManager:
             count += len(conns)
         return count
 
-    async def connect(self, websocket: WebSocket, user_id: str | None = None):
+    async def connect(
+        self,
+        websocket: WebSocket,
+        user_id: str | None = None,
+        roles: Iterable[str] = (),
+        account_id=None,
+    ):
+        """Register a connection.
+
+        `user_id` is the Discord id the token carries. `roles` decides which
+        broadcasts the connection receives, and `account_id` (the internal user
+        id) lets callers address the user by either identifier.
+        """
         # Enforce global connection cap
         if self._total_count() >= self.MAX_TOTAL_CONNECTIONS:
             await websocket.close(code=1013)  # Try Again Later
@@ -57,6 +78,9 @@ class ConnectionManager:
             if user_id not in self.active_connections:
                 self.active_connections[user_id] = set()
             self.active_connections[user_id].add(websocket)
+            self._roles[websocket] = frozenset(roles)
+            if account_id:
+                self._discord_ids[str(account_id)] = user_id
         else:
             self.broadcast_connections.add(websocket)
 
@@ -70,102 +94,81 @@ class ConnectionManager:
             if self._ip_connections[client_ip] == 0:
                 del self._ip_connections[client_ip]
 
+        self._roles.pop(websocket, None)
         if user_id and user_id in self.active_connections:
             self.active_connections[user_id].discard(websocket)
             if not self.active_connections[user_id]:
                 del self.active_connections[user_id]
+                for account_id in [a for a, d in self._discord_ids.items() if d == user_id]:
+                    del self._discord_ids[account_id]
         else:
             self.broadcast_connections.discard(websocket)
 
         ACTIVE_WEBSOCKETS.set(self._total_count())
 
-    async def send_personal(self, message: dict, user_id: str):
-        """Send message to specific user's connections."""
-        if user_id in self.active_connections:
-            dead_connections = set()
-            for connection in self.active_connections[user_id]:
-                try:
-                    await connection.send_json(message)
-                except Exception:  # Intentionally broad: any send failure means dead connection
-                    dead_connections.add(connection)
-            # Clean up dead connections
-            self.active_connections[user_id] -= dead_connections
+    async def send_personal(self, message: dict, user_id) -> Set[WebSocket]:
+        """Send a message to one user's connections.
 
-    async def broadcast(self, message: dict):
-        """Broadcast message to all connections."""
-        dead_connections = set()
-        for connection in self.broadcast_connections:
+        `user_id` may be the Discord id or the internal user id. Returns the
+        connections reached; a user who is not connected is skipped.
+        """
+        key = str(user_id)
+        if key not in self.active_connections:
+            key = self._discord_ids.get(key)
+        connections = self.active_connections.get(key) if key else None
+        if not connections:
+            return set()
+        reached: Set[WebSocket] = set()
+        # Sending yields, and a connect or disconnect may change the set meanwhile.
+        for connection in list(connections):
+            try:
+                await connection.send_json(message)
+                reached.add(connection)
+            except Exception:  # Intentionally broad: any send failure means dead connection
+                connections.discard(connection)
+                self._roles.pop(connection, None)
+        return reached
+
+    async def broadcast(
+        self,
+        message: dict,
+        audience: Iterable[str] = STAFF_ROLES,
+        skip: Iterable[WebSocket] = (),
+    ):
+        """Send a message to every connected user that holds one of the `audience` roles.
+
+        Messages carry identifiers, not order details: each client then asks the
+        API for what it is allowed to see. `skip` leaves out connections that
+        already got the message personally.
+        """
+        wanted = frozenset(audience)
+        skipped = set(skip)
+        for connection, roles in list(self._roles.items()):
+            if connection in skipped or not roles & wanted:
+                continue
             try:
                 await connection.send_json(message)
             except Exception:  # Intentionally broad: any send failure means dead connection
-                dead_connections.add(connection)
-        self.broadcast_connections -= dead_connections
+                self._roles.pop(connection, None)
 
-    async def _resolve_discord_id(self, user_id: str | None) -> str | None:
-        """Resolve a user identifier to discord_id for WebSocket delivery.
-
-        Accepts either a discord_id (numeric string) or an internal UUID.
-        If the ID looks like a UUID, queries the DB for the discord_id.
-        Returns None if the user cannot be resolved.
-        """
-        if not user_id:
-            return None
-        # discord_ids are numeric strings (snowflakes), UUIDs contain hyphens
-        if "-" not in user_id and user_id.isdigit():
-            return user_id  # Already a discord_id
-        # Looks like a UUID — resolve from DB
-        try:
-            from app.database import async_session
-            from app.models.user import User
-            from sqlalchemy import select
-            async with async_session() as session:
-                result = await session.execute(
-                    select(User.discord_id).where(User.id == user_id)
-                )
-                discord_id = result.scalar_one_or_none()
-                return discord_id
-        except Exception:
-            return None
+    async def _notify_parties(self, message: dict, *user_ids: str | None):
+        """Send to the given users, then to the rest of the staff, once each."""
+        reached: Set[WebSocket] = set()
+        for user_id in user_ids:
+            if user_id:
+                reached |= await self.send_personal(message, user_id)
+        await self.broadcast(message, skip=reached)
 
     async def notify_order_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
-        """Notify relevant users about order update.
+        """Tell the customer, the booster and the staff that an order changed.
 
-        Accepts both discord_id and internal UUID for customer_id/booster_id.
-        UUIDs are automatically resolved to discord_ids for personal delivery.
-        Also broadcasts to all connections (admins, companion app).
+        `customer_id` and `booster_id` may be Discord ids or internal user ids.
         """
-        message = {
-            "type": "order_update",
-            "data": order_data
-        }
-
-        # Resolve IDs and notify customer
-        resolved_customer = await self._resolve_discord_id(customer_id)
-        if resolved_customer:
-            await self.send_personal(message, resolved_customer)
-
-        # Notify booster if assigned
-        resolved_booster = await self._resolve_discord_id(booster_id)
-        if resolved_booster:
-            await self.send_personal(message, resolved_booster)
-
-        # Broadcast to all connections (admins, companion app)
-        await self.broadcast(message)
+        await self._notify_parties({"type": "order_update", "data": order_data}, customer_id, booster_id)
 
     async def notify_step_update(self, order_data: dict, customer_id: str | None = None, booster_id: str | None = None):
-        """Notify relevant users about boost step progress update."""
-        message = {
-            "type": "step_update",
-            "data": order_data
-        }
-        resolved_customer = await self._resolve_discord_id(customer_id)
-        if resolved_customer:
-            await self.send_personal(message, resolved_customer)
-        resolved_booster = await self._resolve_discord_id(booster_id)
-        if resolved_booster:
-            await self.send_personal(message, resolved_booster)
-        # Broadcast to admins
-        await self.broadcast(message)
+        """Tell the customer, the booster and the staff about boost step progress."""
+        await self._notify_parties({"type": "step_update", "data": order_data}, customer_id, booster_id)
 
     async def close_all(self) -> int:
         """Close all WebSocket connections gracefully during shutdown.
@@ -191,6 +194,8 @@ class ConnectionManager:
                 pass
         self.broadcast_connections.clear()
         self._ip_connections.clear()
+        self._roles.clear()
+        self._discord_ids.clear()
 
         return count
 
