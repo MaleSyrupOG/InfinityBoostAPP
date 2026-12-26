@@ -38,14 +38,6 @@ function getCategoryGlow(category: string): string {
   }
 }
 
-function getScarcityBadge(id: number | string) {
-  const hash = String(id).charCodeAt(0) % 10;
-  if (hash === 1 || hash === 2) return { text: "Trending 🔥", color: "bg-orange-500/90 text-white shadow-orange-500/50" };
-  if (hash === 3) return { text: "Only 2 spots left! ⏳", color: "bg-red-500/90 text-white shadow-red-500/50" };
-  if (hash === 4) return { text: "Best Seller 💎", color: "bg-blue-500/90 text-white shadow-blue-500/50" };
-  return null;
-}
-
 export default function ServiceCard({
   service,
   categoryName,
@@ -64,7 +56,6 @@ export default function ServiceCard({
 }: ServiceCardProps) {
   const rarity = getRarityTier(service.price_eu)
   const glowClass = getCategoryGlow(service.category)
-  const scarcityBadge = getScarcityBadge(service.id)
 
   return (
     <article
@@ -97,11 +88,6 @@ export default function ServiceCard({
               <span className="text-xs bg-wow-accent/90 px-2 py-1 rounded shadow-lg backdrop-blur-sm">
                 {categoryName}
               </span>
-              {scarcityBadge && (
-                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                  {scarcityBadge.text}
-                </span>
-              )}
             </div>
           </div>
         ) : (
@@ -113,11 +99,6 @@ export default function ServiceCard({
               <span className="text-xs bg-wow-accent px-2 py-1 rounded">
                 {categoryName}
               </span>
-              {scarcityBadge && (
-                <span className={`text-xs px-2 py-1 rounded shadow-lg font-bold ${scarcityBadge.color} animate-pulse`}>
-                  {scarcityBadge.text}
-                </span>
-              )}
             </div>
           </div>
         )}
