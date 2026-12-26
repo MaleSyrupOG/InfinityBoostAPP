@@ -54,6 +54,19 @@ El escenario de navegador `@team` crea un pedido en una base desechable del pipe
 2. Entra con uno o varios boosters en [Rolling](http://127.0.0.1:13000/booster/rolling) y pulsa **Roll for this Order**. La primera tirada inicia la cuenta atrás: 60 segundos en la demo, para que dé tiempo a cambiar de perfil. El valor predeterminado del producto es de 10. La variable de entorno `IB_SOLO_ROLL_SECONDS` lo cambia (de 10 a 3600), si está definida donde se ejecuta `local/engine.sh up`.
 3. El backend cierra la ronda al vencer el plazo, sin que nadie pulse nada. El ganador tiene 30 minutos para aceptar en [Assigned](http://127.0.0.1:13000/booster/assigned). Si nadie tira en una hora, la ronda se cierra sin ganador y el bot abre otra.
 
+### Qué comprueban las pruebas del sorteo
+
+Dos pruebas recorren un sorteo individual con la API real y su plazo real. Ninguna entra en Discord.
+
+- **Entre Discord y la web**: forma parte de `check`. Un booster pulsa el botón del bot y otro tira en la web, en la misma ronda. Comprueba que la tirada de Discord llega por WebSocket a una sesión web abierta, y que la API de la web y el mensaje del canal muestran las dos. La primera tirada fija el plazo, la segunda no lo mueve y el backend no cierra la ronda antes. El ganador recibe el mensaje privado con **Accept** y **Decline**, y el ticket se abre una sola vez, cuando acepta. El código del bot y la API son los reales. El botón, el canal y los mensajes son simulados. También lo es la entrega de los avisos del backend al bot: el bot local solo los cuenta. La prueba lee cada ronda de la API, escribe el aviso de la aceptación y entrega ambos al código del bot, así que no comprueba el contenido de los avisos reales.
+- **Entre dos navegadores**: escenario `@roll`, en `frontend/local-tests/roll-sync.spec.ts`. Dos boosters siguen el mismo pedido sin recargar la página. Cada tirada llega a la otra sesión con un mensaje en directo. Con la primera se comprueba además que se ve antes de que la página vuelva a preguntar. La ronda se cierra sola, el ganador rechaza, el bot vuelve a abrirla, gana otra vez y acepta. En esta prueba todas las tiradas se hacen en la web.
+
+El escenario `@roll` deja un pedido en curso y con rondas de 10 segundos hace unas 160 peticiones en menos de un minuto. La API admite 300 por minuto y dirección, así que el pipeline le da su propio entorno desechable. Para ejecutarlo a mano, usa una base que puedas borrar. Desde `frontend`, en Git Bash o Linux:
+
+```sh
+IB_DISPOSABLE_DEMO=1 npx playwright test --config playwright.local.config.ts --grep '@roll'
+```
+
 ## Reasignar un pedido individual
 
 1. En [Perfiles de prueba](http://127.0.0.1:13000/api/local/profiles) elige para esta prueba **Booster** (Local Booster) y **Booster 2** (Local Booster 2). Para empezar desde cero, crea un pedido de *Mythic+ 10 · Local*, registra una sola vez el pago ficticio de 50.000g y asigna **Local Booster**. Al asignarlo termina la ronda que haya abierto el bot: se borran las tiradas, no gana nadie y el pedido empieza con el booster elegido. Desde **My Orders**, avanza hasta **Preparing**.
@@ -95,7 +108,9 @@ Hasta la confirmación, **Pending Refunds** reserva el saldo pendiente en **Net 
 
 `check` verifica la rotación de sesión, el catálogo, la recepción del bot, el código de pago, el aviso de pago y la cancelación por WebSocket. También comprueba la conexión de Grafana a Prometheus y sus dos objetivos.
 
-La prueba del bot ejecuta once comandos con interacciones simuladas y la API local. Incluye la selección de servicio, un pedido inmediato y una solicitud con fecha futura en UTC. `/schedule` registra una hora solicitada, sin garantizar la disponibilidad de un booster. Los tres pedidos de prueba de `check` quedan cancelados. Discord permanece desconectado durante las pruebas automáticas.
+La prueba del bot ejecuta once comandos con interacciones simuladas y la API local. Incluye la selección de servicio, un pedido inmediato y una solicitud con fecha futura en UTC. `/schedule` registra una hora solicitada, sin garantizar la disponibilidad de un booster. También recorre un sorteo individual completo, descrito en [Sortear un pedido individual](#sortear-un-pedido-individual), que dura lo que el plazo de la ronda. Los cuatro pedidos de prueba de `check` quedan cancelados, y el del sorteo sin oro pendiente de devolver. Discord permanece desconectado durante las pruebas automáticas.
+
+El sorteo de `check` deja registros que no se borran: en cada ejecución, un cobro ficticio de 50.000g y su devolución en **Transactions**, y una asignación aceptada por el booster que ganó, que cuenta en su tasa de aceptación. Para no mezclarlos con tus datos, ejecútalo en una base que puedas borrar. Después de actualizar el código, ejecuta `up` antes de `check`. Si el contenedor del bot es anterior, la prueba se detiene con `ModuleNotFoundError: No module named 'fakes'`.
 
 `test` ejecuta pytest en el proyecto separado `infinityboost-checks`, con PostgreSQL y Redis temporales. Las pruebas reinicializan la base de pruebas. No establezcas TEST_DATABASE_URL con datos que quieras conservar.
 

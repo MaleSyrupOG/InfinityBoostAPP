@@ -1,11 +1,16 @@
 """Exercise the actual slash command callbacks against the isolated API."""
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import aiohttp
+
 from config import Config
+from fakes import FakeChannel, FakeGuild, FakeMember
 from main import bot
+from roll_embed import countdown, seconds_left, won_title
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
 
@@ -252,12 +257,177 @@ async def check_team_discord():
     print("OK Active Orders, shared roll, invitation, identity, ticket access, revocation and individual earnings")
 
 
+async def deliveries():
+    """How many notices of each kind the backend sent to Discord. offline_bot.py receives and counts them."""
+    async with bot.api_client.session.get("http://127.0.0.1:8080/local/events") as response:
+        response.raise_for_status()
+        return Counter((await response.json())["events"])
+
+
+async def live_message(page, order_id, kind, status=None, timeout=10):
+    """Wait for a live message about an order, as an open page of the web does."""
+    async with asyncio.timeout(timeout):
+        while True:
+            message = await page.receive_json()
+            data = message.get("data") or {}
+            if (message["type"] == kind and order_id in (data.get("id"), data.get("order_id"))
+                    and status in (None, data.get("status"))):
+                return
+
+
+async def check_solo_discord():
+    """One solo roll shared by Discord and the web, against the real API and its real deadline.
+
+    Local Booster rolls in Discord and Local Booster 2 on the web, with a web session of their own.
+    The notices of the backend end in offline_bot.py: here each round is read from the API and given
+    to the same webhook handler that would receive it.
+    """
+    from webhook_handlers import handle_assignment_update, handle_roll_state
+
+    api = bot.shared_api
+    customer = FakeMember(900000000000000001, "Local Customer")
+    booster = FakeMember(900000000000000002, "Local Booster", [Config.BOOSTER_ROLE_ID])
+    rival = FakeMember(900000000000000005, "Local Booster 2", [Config.BOOSTER_ROLE_ID])
+    channel = FakeChannel(42, "orders")
+    guild = FakeGuild([channel, FakeChannel(43, "tickets")], [customer, booster, rival])
+    before = await deliveries()
+
+    async def notify(handler, payload):
+        request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=payload))
+        assert (await handler(request)).status == 200
+
+    async def show_round():
+        """Give Discord the round as the API has it now, without the two keys that no notice brings."""
+        state = await api.get_order_rolls(number)
+        notice = {key: value for key, value in state.items() if key != "roll_count"}
+        notice["rolls"] = [{key: value for key, value in roll.items() if key != "rolled_at"} for roll in state["rolls"]]
+        await notify(handle_roll_state, notice)
+        return state, str(channel.sent[0].embed.to_dict())
+
+    async def web_rolls():
+        """Who rolled what, as the page of the web lists it."""
+        async with web.get(f"/orders/{order_id}/rolls", headers=session) as response:
+            response.raise_for_status()
+            return {roll["booster_username"]: roll["roll_value"] for roll in await response.json()}
+
+    async with aiohttp.ClientSession(Config.API_URL) as web:
+        async with web.post("/local/session/booster2", headers={
+            "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
+        }) as response:
+            response.raise_for_status()
+            token = (await response.json())["access_token"]
+        session = {"Authorization": "Bearer " + token}
+        page = await web.ws_connect("/ws/orders")
+        await page.send_json({"type": "auth", "token": token})
+
+        order = await api.create_order({
+            "discord_id": str(customer.id), "discord_username": customer.name,
+            "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": 50000,
+            "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number, order_id = order["order_number"], order["id"]
+        gold = {
+            "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
+            "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
+        }
+        try:
+            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            # offline_bot.py opens the round of a paid order, as the real bot does.
+            await live_message(page, order_id, "rolling_update")
+
+            with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(Config, "TICKET_CATEGORY_ID", 43), \
+                    patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me):
+                opened, painted = await show_round()
+                offer = channel.sent[0]
+                assert "Order Available: " + number in painted and "Current Rolls" not in painted
+
+                # Discord rolls: the open page of the web hears it, and its API has the same roll.
+                click = interaction()
+                click.user, click.channel = booster, channel
+                await offer.view.children[0].callback(click)
+                modal = click.response.send_modal.call_args.args[0]
+                modal.role._value = "Tank"
+                await modal.on_submit(click)
+                await live_message(page, order_id, "rolling_update")
+                rolls = await web_rolls()
+                assert rolls.keys() == {booster.name}
+                reply = click.followup.send.call_args
+                assert reply.kwargs["ephemeral"] and reply.args[0] == f"You rolled {rolls[booster.name]} as Tank!"
+                state, painted = await show_round()
+                assert "Current Rolls" in painted and f"{booster.name}: **{rolls[booster.name]}**" in painted
+                # The first roll starts the countdown. Without it the round would wait for an hour.
+                deadline = state["roll_ends_at"]
+                assert deadline != opened["roll_ends_at"], "The first roll did not set the deadline"
+                assert f"Roll closes {countdown(deadline)}" in painted, painted
+
+                # The web rolls: both sides show the two rolls, and the deadline stays.
+                async with web.post(f"/orders/{order_id}/roll", headers=session) as response:
+                    response.raise_for_status()
+                    rolls[rival.name] = (await response.json())["roll_value"]
+                assert await web_rolls() == rolls
+                state, painted = await show_round()
+                for name, value in rolls.items():
+                    assert f"{name}: **{value}**" in painted, painted
+                assert not state["closed"] and state["roll_ends_at"] == deadline
+
+                # Nobody ends the round. The backend does, and not before its deadline.
+                await live_message(page, order_id, "order_update", "confirmed", seconds_left(deadline) + 8)
+                assert seconds_left(deadline) == 0, "The round closed before its deadline"
+                state, painted = await show_round()
+                best = max(rolls.values())
+                assert state["closed"] and state["winner"]["roll_value"] == best
+                winner, loser = (booster, rival) if state["winner"]["discord_id"] == str(booster.id) else (rival, booster)
+                assert offer.embed.title == won_title(number) and offer.view.children[0].disabled
+                assert f"**{winner.name}** won the roll with **{best}**. Pending acceptance." in painted
+                (question,) = winner.dm_channel
+                assert [button.label for button in question.view.children] == ["Accept", "Decline"]
+                assert f"{Config.FRONTEND_URL}/booster/assigned" in str(question.embed.to_dict())
+                assert not loser.dm_channel
+                saved = await api.get_order(number)
+                assert saved["status"] == "confirmed" and saved["pending_acceptance"]
+                assert not guild.created, "The ticket opened before the winner answered"
+
+                # The winner accepts in Discord: the order starts, the web hears it and one ticket opens.
+                click = interaction()
+                click.user, click.message = winner, question
+                await question.view.children[0].callback(click)
+                assert not question.view and "You accepted order" in question.content
+                await live_message(page, order_id, "order_update", "in_progress")
+                saved = await api.get_order(number)
+                assert saved["status"] == "in_progress" and saved["booster_discord_id"] == str(winner.id)
+                for _ in range(2):  # The backend repeats this notice when an attempt fails
+                    await notify(handle_assignment_update, {
+                        "order_number": number, "action": "accepted", "booster_discord_id": str(winner.id),
+                    })
+                (ticket,) = guild.created
+                assert ticket["name"] == f"order-{number.lower()}"
+                assert {customer, winner} <= ticket["overwrites"].keys() and loser not in ticket["overwrites"]
+                saved = await api.get_order(number)
+                assert saved["discord_channel_id"] == str(ticket["channel"].id)
+                assert "Order Assigned: " + number in offer.embed.title
+
+            # The backend sent all of it by itself: the round after each roll and when it closed, and the answer.
+            async with asyncio.timeout(10):
+                while True:
+                    sent = await deliveries() - before
+                    if sent["/webhook/roll-state"] >= 3 and sent["/webhook/assignment-update"] >= 1:
+                        break
+                    await asyncio.sleep(0.25)
+        finally:
+            # Cancelled like the orders of the commands, and without gold that somebody has to give back.
+            if (await api.get_order(number))["gold_paid"]:
+                assert await api.create_transaction({**gold, "type": "refund"})
+            assert await api.update_order(number, {"status": "cancelled"})
+    print("OK Solo roll from Discord and the web, closed by the backend, accepted in Discord, one ticket")
+
+
 async def main():
     if Config.BOT_TOKEN or Config.GUILD_ID or Config.API_URL != "http://backend:8000" or not Config.BOT_API_KEY:
         raise RuntimeError("The offline local bot is required")
     async with bot:
         await bot.load_components()
         await check_team_discord()
+        await check_solo_discord()
         await check_status_embed()
         ping = await invoke("ping")
         assert ping.response.send_message.call_args.kwargs.get("ephemeral")
