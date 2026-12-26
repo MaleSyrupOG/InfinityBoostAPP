@@ -85,6 +85,18 @@ test.describe('Session timeout', () => {
     expect(await token(inUse)).toBeNull();
   });
 
+  test('the first key after a long sleep does not bring the session back', async ({ page, context }) => {
+    await mockApi(context);
+    await openSignedIn(page);
+
+    // The computer wakes up 45 minutes later, and the key arrives before the next check of the timer.
+    await context.clock.setSystemTime(await page.evaluate(() => Date.now() + 45 * 60_000));
+    await page.keyboard.press('Shift');
+
+    await expect(signedIn(page)).toHaveCount(0);
+    expect(await token(page)).toBeNull();
+  });
+
   test('a session that starts with Discord also ends when nobody uses it', async ({ page, context }) => {
     const logouts = await mockApi(context);
     await page.goto('/');

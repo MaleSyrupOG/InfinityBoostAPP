@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isAuthenticated) return
 
+    const isIdle = () => Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY)) > IDLE_LIMIT_MS
     let saved = 0
     const markActive = () => {
       const now = Date.now()
@@ -85,18 +86,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saved = now
       localStorage.setItem(LAST_ACTIVITY_KEY, String(now))
     }
+    // After a sleep, the first click can come before the timer: it must not revive the session.
+    const onActivity = () => isIdle() ? logout() : markActive()
+
     markActive()
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const
-    events.forEach(e => window.addEventListener(e, markActive))
+    events.forEach(e => window.addEventListener(e, onActivity))
 
     const interval = setInterval(() => {
-      if (Date.now() - Number(localStorage.getItem(LAST_ACTIVITY_KEY)) > IDLE_LIMIT_MS) {
-        logout()
-      }
+      if (isIdle()) logout()
     }, 60_000)
 
     return () => {
-      events.forEach(e => window.removeEventListener(e, markActive))
+      events.forEach(e => window.removeEventListener(e, onActivity))
       clearInterval(interval)
     }
   }, [isAuthenticated, logout])
