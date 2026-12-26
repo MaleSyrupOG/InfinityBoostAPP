@@ -2,7 +2,8 @@
 
 The end of the wait is stored in the order (payment_due_at), like the end of a roll. It
 counts from the moment the customer can pay. An order for a later date (scheduled_for) can be
-paid until that time. Null: no deadline. The task that cancels is in main.py.
+paid until that time, up to latest_schedule(), and never less than the normal hours. Null: no
+deadline. The task that cancels is in main.py.
 """
 from datetime import datetime, timedelta
 
@@ -15,17 +16,23 @@ from app.models.order import Order, OrderStatus, OrderTransitionHistory, _utc_no
 UNPAID_REASON = "Payment not received before the deadline"
 
 
+def latest_schedule() -> datetime:
+    """The last time an order can be asked for now. Later than this it would stay open, unpaid, with today's price."""
+    return _utc_now_naive() + timedelta(days=get_settings().schedule_max_days)
+
+
 def full_period(
     status: OrderStatus, total_gold: int, gold_paid: int | None, scheduled_for: datetime | None
 ) -> datetime | None:
     """The end of a period that starts now. None if the customer has nothing to pay yet, or paid already.
 
     A reserved time that is near or gone changes nothing: nobody gets less than the normal hours.
+    An order made before the limit can have a time beyond it: it is paid within the limit too.
     """
     if status != OrderStatus.PENDING or not total_gold or gold_paid:
         return None
     end = _utc_now_naive() + timedelta(hours=get_settings().payment_deadline_hours)
-    return max(end, scheduled_for) if scheduled_for else end
+    return max(end, min(scheduled_for, latest_schedule())) if scheduled_for else end
 
 
 def restart_period(order: Order) -> None:

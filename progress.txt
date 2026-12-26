@@ -83,6 +83,7 @@ Optional Environment Variables:
 - TRANSCRIPT_CHANNEL_ID (for ticket transcripts)
 - TICKET_INACTIVE_HOURS (default: 48)
 - PAYMENT_DEADLINE_HOURS (default: 24, read by the backend)
+- SCHEDULE_MAX_DAYS (default: 60, read by the backend)
 
   To enable features, add these to your .env:
   AUDIT_LOG_CHANNEL_ID=your_channel_id

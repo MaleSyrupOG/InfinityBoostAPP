@@ -14,7 +14,7 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 | `/profile` | View your customer profile and loyalty status | Shows tier, lifetime spend, milestones |
 | `/referral` | Get your referral code to share | Generates a shareable referral link |
 | `/apply-referral` | Apply a referral code from a friend | One-time use, links you to referrer |
-| `/schedule` | Schedule a boost for a specific time | Set a preferred date/time for your order |
+| `/schedule` | Schedule a boost for a specific time | Set a preferred date/time (UTC) for your order, up to 60 days ahead (`SCHEDULE_MAX_DAYS` in the backend) |
 | `/services` | Browse available boosting services | View all services with pricing |
 | `/link-character` | Quick-link your WoW character (unverified) | Basic character association |
 | `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |

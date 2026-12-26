@@ -81,14 +81,12 @@ class SharedAPIClient:
             return resp.status, await resp.json()
 
     async def create_order(self, order_data: dict) -> dict | None:
-        """POST /bot/orders"""
+        """POST /bot/orders. The customer wants to read why it was refused: trying again may not help."""
         try:
             async with self._session.post("/bot/orders", json=order_data) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                else:
+                if resp.status != 200:
                     logger.error("API Error: %s - %s", resp.status, await resp.text())
-                    return None
+                return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (create_order): %s", e)
             return None
@@ -115,8 +113,11 @@ class SharedAPIClient:
         """What the API answers, {"error": reason} if it refuses, or None if it fails."""
         if resp.status == 200:
             return await resp.json()
-        if resp.status in (400, 403, 404, 409):
-            return {"error": (await resp.json()).get("detail", "Request failed")}
+        if resp.status in (400, 403, 404, 409, 422):
+            reason = (await resp.json()).get("detail", "Request failed")
+            # The API also answers 422 to a malformed request, with a list of fields: nobody in Discord can use it.
+            if isinstance(reason, str):
+                return {"error": reason}
         return None
 
     async def assign_booster(self, order_number: str, discord_id: str, status: str) -> dict | None:
@@ -179,6 +180,20 @@ class SharedAPIClient:
         except Exception as e:
             logger.error("API connection error (fetch_services): %s", e)
             return []
+
+    async def get_schedule_max_days(self) -> int | None:
+        """GET /config: how many days ahead an order can be asked for. None if the API does not say."""
+        try:
+            async with self._session.get("/config") as resp:
+                if resp.status == 200:
+                    return (await resp.json()).get("schedule_max_days")
+                return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (get_schedule_max_days): %s", e)
+            return None
+        except Exception as e:
+            logger.error("API connection error (get_schedule_max_days): %s", e)
+            return None
 
     # ======================== Boosters ========================
 

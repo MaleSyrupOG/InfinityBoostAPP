@@ -121,6 +121,7 @@ class OrdersCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.api = bot.shared_api
+        self.schedule_max_days = None  # the limit of the API, for the form of /schedule
         # Register persistent view
         self.bot.add_view(CreateOrderView(self))
 
@@ -376,6 +377,10 @@ class OrdersCog(BaseCog):
 
     async def show_catalog(self, interaction: discord.Interaction, *, scheduled: bool):
         await interaction.response.defer(ephemeral=True)
+        if scheduled:
+            # Asked here because the form cannot wait for it: Discord wants it within three seconds.
+            # The last number stays if the API fails: somebody else may have the menu open.
+            self.schedule_max_days = await self.api.get_schedule_max_days() or self.schedule_max_days
         games = await self.api.fetch_games()
 
         if not games or len(games) <= 1:
@@ -931,9 +936,9 @@ class CustomOrderModal(discord.ui.Modal, title="Custom Order Request"):
         # Create order via API
         result = await self.cog.api.create_order(order_data)
 
-        if not result:
+        if not result or "error" in result:
             await interaction.followup.send(
-                "Failed to create order. Please try again later.",
+                result["error"] if result else "Failed to create order. Please try again later.",
                 ephemeral=True
             )
             return
@@ -1094,8 +1099,11 @@ class OrderModalWithService(discord.ui.Modal):
         self.service = service
         self.schedule_time = None
         if scheduled:
+            placeholder, days = "YYYY-MM-DD HH:MM", cog.schedule_max_days
+            if days:
+                placeholder += f", within the next {days} day{'' if days == 1 else 's'}"
             self.schedule_time = discord.ui.TextInput(
-                label="Preferred date and time (UTC)", placeholder="YYYY-MM-DD HH:MM", max_length=16,
+                label="Preferred date and time (UTC)", placeholder=placeholder, max_length=16,
             )
             self.add_item(self.schedule_time)
 
@@ -1178,9 +1186,9 @@ class OrderModalWithService(discord.ui.Modal):
         # Create order via API
         result = await self.cog.api.create_order(order_data)
 
-        if not result:
+        if not result or "error" in result:
             await interaction.followup.send(
-                "Failed to create order. Please try again later.",
+                result["error"] if result else "Failed to create order. Please try again later.",
                 ephemeral=True
             )
             return
@@ -1322,9 +1330,9 @@ class OrderModal(discord.ui.Modal, title="Create New Order"):
         # Create order via API
         result = await self.cog.api.create_order(order_data)
 
-        if not result:
+        if not result or "error" in result:
             await interaction.followup.send(
-                "Failed to create order. Please try again later.",
+                result["error"] if result else "Failed to create order. Please try again later.",
                 ephemeral=True
             )
             return

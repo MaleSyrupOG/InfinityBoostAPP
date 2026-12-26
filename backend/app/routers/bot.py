@@ -40,7 +40,7 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
-from app.services.payment_deadline import payment_expired, restart_period, set_price
+from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
 from app.websocket import manager
 from app.services.team_sync import refresh_team
 from app.services.assignment_service import expire_assignment, refuse_unfit_booster
@@ -157,6 +157,9 @@ async def create_bot_order(
             raise HTTPException(422, "Invalid schedule date")
         if requested.tzinfo is None or requested <= datetime.now(timezone.utc):
             raise HTTPException(422, "Provide a future time with a UTC offset")
+        if requested > latest_schedule().replace(tzinfo=timezone.utc):
+            days = get_settings().schedule_max_days
+            raise HTTPException(422, f"Provide a time within the next {days} day{'' if days == 1 else 's'}")
         scheduled_for = requested.astimezone(timezone.utc).replace(tzinfo=None)
 
     # Get or create user

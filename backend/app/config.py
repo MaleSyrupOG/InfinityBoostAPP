@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     group_roll_seconds: int = Field(default=10, ge=10, le=3600)
     solo_roll_seconds: int = Field(default=10, ge=10, le=3600)
     payment_deadline_hours: int = Field(default=24, ge=1)  # Hours to pay before an unpaid order is cancelled
+    schedule_max_days: int = Field(default=60, ge=1)  # How far ahead /schedule can ask for a time
     booster_earnings_rate_bp: int = Field(default=6500, ge=1, le=10000)  # Basis points: 6500 = 65.00%
     payment_stale_alert_hours: int = 12  # Hours before AWAITING_CONFIRMATION triggers stale alert
     review_reminder_delay_hours: int = 1  # Hours after completion before sending review reminder DM

@@ -14,10 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException
-from sqlalchemy import delete, select, text, update
+from pydantic import ValidationError
+from sqlalchemy import delete, func, select, text, update
 
 from app import main
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.models.audit import AuditAction, AuditLog
 from app.models.customer_experience import OrderFavorite
 from app.models.marketing import Bundle, BundleItem
@@ -318,15 +319,23 @@ async def test_a_part_payment_given_back_starts_a_full_period(refund, clients, d
 # ------------------------------------------------------------ an order for a later date
 
 FAR, NEAR, PAST = timedelta(days=5), timedelta(hours=5), timedelta(days=-5)
+TOO_FAR = timedelta(days=30000)  # no new order can ask for it, but one of before could
 UTC, MADRID = timezone.utc, timezone(timedelta(hours=2))
 
 
+def _is_the_limit(due: datetime) -> bool:
+    limit = timedelta(days=get_settings().schedule_max_days)
+    return limit - timedelta(minutes=1) < due - _now() <= limit
+
+
 def _ends_as_agreed(order: Order, ahead: timedelta) -> bool:
-    """At its time if it is far away. A date that is near or gone leaves the normal hours."""
+    """At its time if it is far away, up to the limit. A date that is near or gone leaves the normal hours."""
+    if ahead == TOO_FAR:
+        return _is_the_limit(order.payment_due_at)
     return order.payment_due_at == order.scheduled_for if ahead == FAR else _is_a_full_period(order.payment_due_at)
 
 
-@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST], ids=["far", "near", "past"])
+@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST, TOO_FAR], ids=["far", "near", "past", "too far"])
 async def test_an_order_for_a_later_date_can_be_paid_until_then(ahead, make_order):
     order = await make_order(payment_due_at=None, scheduled_for=_now() + ahead)
 
@@ -369,7 +378,7 @@ async def _back_to_pending(clients, order):
     )
 
 
-@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST], ids=["far", "near", "past"])
+@pytest.mark.parametrize("ahead", [FAR, NEAR, PAST, TOO_FAR], ids=["far", "near", "past", "too far"])
 @pytest.mark.parametrize("values, start", [
     ({"total_gold": 0}, _first_price),
     ({"payment_submitted_at": datetime(2026, 1, 1)}, _reject),
@@ -396,6 +405,86 @@ async def test_an_order_for_a_later_date_is_cancelled_at_that_time(db_session, m
     assert await cancelled_at(_now() + timedelta(days=2)) == []  # any other order is cancelled by now
     assert await cancelled_at(when - timedelta(minutes=1)) == []
     assert await cancelled_at(when + timedelta(minutes=1)) == [number]
+
+
+async def test_the_limit_never_shortens_the_normal_hours(make_order, monkeypatch):
+    monkeypatch.setattr(get_settings(), "payment_deadline_hours", 72)
+    monkeypatch.setattr(get_settings(), "schedule_max_days", 1)
+
+    order = await make_order(payment_due_at=None, scheduled_for=_now() + TOO_FAR)
+
+    assert _is_a_full_period(order.payment_due_at)
+
+
+# --------------------------------------------------- how far ahead an order can be asked for
+
+
+@pytest.fixture
+def ask_for(clients, db_session, customer_user, test_service, monkeypatch):
+    """/schedule from somebody the site has never seen, with the clock stopped."""
+    now = _now()
+    monkeypatch.setattr(payment_deadline, "_utc_now_naive", lambda: now)
+    newcomer = SimpleNamespace(discord_id="900000000000000777", discord_username="Newcomer")
+
+    async def run(when: timedelta | str):
+        if isinstance(when, timedelta):
+            when = (now + when).replace(tzinfo=UTC).isoformat()
+        return await _from_discord(clients, db_session, newcomer, test_service, scheduled_for=when)
+
+    async def saved() -> tuple[int, int]:
+        return (
+            await db_session.scalar(select(func.count(User.id)).where(User.discord_id == newcomer.discord_id)),
+            await db_session.scalar(select(func.count(Order.id))),
+        )
+
+    run.now, run.saved = now, saved
+    return run
+
+
+@pytest.mark.parametrize("when", [
+    timedelta(days=60, microseconds=1),
+    "2090-01-01T20:00:00+00:00",
+    "9999-12-31T23:59:59-05:00",  # it does not exist in UTC
+], ids=["just over", "2090", "the last year"])
+async def test_a_time_over_the_limit_is_refused_and_creates_nothing(when, ask_for):
+    before = await ask_for.saved()
+
+    response = await ask_for(when)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "Provide a time within the next 60 days"
+    assert await ask_for.saved() == before and before[0] == 0
+
+
+@pytest.mark.parametrize("ahead", [timedelta(days=60), timedelta(days=20)], ids=["exactly the limit", "a normal date"])
+async def test_a_time_up_to_the_limit_is_accepted(ahead, ask_for):
+    response = await ask_for(ahead)
+
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert datetime.fromisoformat(created["scheduled_for"]) == ask_for.now + ahead
+    assert created["payment_due_at"] == created["scheduled_for"]
+
+
+@pytest.mark.parametrize("days, said", [(3, "3 days"), (1, "1 day")])
+async def test_the_limit_is_a_setting(days, said, ask_for, clients, monkeypatch):
+    monkeypatch.setattr(get_settings(), "schedule_max_days", days)
+
+    refused = await ask_for(timedelta(days=days, minutes=1))
+
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == f"Provide a time within the next {said}"
+    assert (await ask_for(timedelta(days=days))).status_code == 200
+    # The bot reads it here to write it in the form.
+    assert (await clients.bot.get("/config")).json()["schedule_max_days"] == days
+
+
+async def test_the_limit_is_sixty_days_and_at_least_one():
+    required = {"database_url": "postgresql://test", "bot_api_key": "k", "secret_key": "s"}
+
+    assert Settings(**required).schedule_max_days == 60
+    with pytest.raises(ValidationError):
+        Settings(**required, schedule_max_days=0)
 
 
 # --------------------------------------------------------------- who is cancelled
@@ -775,7 +864,8 @@ async def test_the_orders_of_before_get_a_full_day(values, gets_one, db_session,
         assert order.payment_due_at is None
 
 
-DUE, LATER = datetime(2126, 5, 1, 18, 30), datetime(2126, 5, 8, 20, 0)
+DUE = _now() + timedelta(hours=20)
+LATER = DUE + timedelta(days=7)
 
 
 @pytest.mark.parametrize("values, expected", [
@@ -793,3 +883,12 @@ async def test_the_orders_already_scheduled_get_their_time(values, expected, db_
 
     await db_session.refresh(order)
     assert order.payment_due_at == expected
+
+
+async def test_an_order_scheduled_too_far_ahead_does_not_wait_for_years(db_session, make_order):
+    order = await make_order(payment_due_at=DUE, scheduled_for=datetime(2090, 1, 1))
+
+    await db_session.execute(text(_migration_sql("053_scheduled_payment_due_at", "USE_SCHEDULED_TIME")))
+
+    await db_session.refresh(order)
+    assert _is_the_limit(order.payment_due_at)
