@@ -33,6 +33,16 @@ async def load_rolls(db: AsyncSession, order_id: uuid.UUID) -> list[OrderRoll]:
     return sort_rolls(result.scalars().all())
 
 
+def refuse_if_assigned(order: Order) -> None:
+    """A status change must not reopen the roll of an order that has a booster.
+
+    The start-roll routes refuse it already. The winner would get a second slot
+    next to the first one, and completing the order would pay both.
+    """
+    if order.booster_id or order.roll_winner_id:
+        raise HTTPException(409, "A booster is already assigned. Use reassign instead.")
+
+
 async def reset_round(db: AsyncSession, order: Order) -> None:
     """A new round starts clean: rolls of an earlier round must not block or win it.
 

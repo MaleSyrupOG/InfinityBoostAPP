@@ -43,7 +43,7 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
 from app.services.team_sync import refresh_team
-from app.services.roll_service import add_roll, lead_slot, load_rolls, reset_round
+from app.services.roll_service import add_roll, lead_slot, load_rolls, refuse_if_assigned, reset_round
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
 import httpx
@@ -545,6 +545,8 @@ async def update_bot_order(
         if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS and new_status != order.status:
             raise HTTPException(409, "Start a group through the team endpoint")
         if new_status != order.status:
+            if new_status == OrderStatus.ROLLING:
+                refuse_if_assigned(order)
             await execute_status_transition(
                 db=db,
                 order=order,
