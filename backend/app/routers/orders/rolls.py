@@ -10,7 +10,6 @@ from datetime import timedelta
 
 from app.database import get_db
 from app.websocket import manager
-from app.services.team_sync import notify_team
 
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
 from app.models.order import _utc_now_naive
@@ -22,12 +21,12 @@ from app.schemas.order import (
 )
 from app.services.auth import get_booster_or_admin
 from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.roll_service import add_roll, close_roll, load_rolls, reset_round
+from app.services.roll_service import add_roll, close_roll, load_rolls, reset_round, roll_state
 
 from app.routers.orders._helpers import (
+    announce_roll_closed_by_request,
     notify_bot_roll_started,
-    notify_bot_roll_winner,
-    notify_web_pending_acceptance,
+    notify_bot_roll_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -121,42 +120,38 @@ async def roll_on_order(
     new_roll = await add_roll(db, order, user)
     rolls = await load_rolls(db, order.id)
 
-    # Save fields before commit to avoid MissingGreenlet on expired attributes
-    saved_order_id = order.id
-    saved_order_number = order.order_number
-    saved_roll_ends_at = order.roll_ends_at
-    roll_value = new_roll.roll_value
-    roll_responses = [
-        OrderRollResponse(
-            id=r.id,
-            booster_id=r.booster_id,
-            booster_username=r.booster.discord_username if r.booster else None,
-            roll_value=r.roll_value,
-            rolled_at=r.rolled_at
-        )
-        for r in rolls
-    ]
+    # Read everything before commit to avoid MissingGreenlet on expired attributes
+    response = OrderRollResult(
+        order_id=order.id,
+        order_number=order.order_number,
+        roll_value=new_roll.roll_value,
+        current_rolls=[
+            OrderRollResponse(
+                id=r.id,
+                booster_id=r.booster_id,
+                booster_username=r.booster.discord_username if r.booster else None,
+                roll_value=r.roll_value,
+                rolled_at=r.rolled_at
+            )
+            for r in rolls
+        ],
+        roll_ends_at=order.roll_ends_at
+    )
+    state = await roll_state(db, order)
 
     await db.commit()
 
     await manager.broadcast({
         "type": "rolling_update",
         "data": {
-            "order_id": str(saved_order_id),
-            "order_number": saved_order_number,
+            "order_id": state["order_id"],
+            "order_number": state["order_number"],
         }
     })
-
     # Solo orders too: Discord shows the same round as the web.
-    background_tasks.add_task(notify_team, saved_order_number, "roll")
+    background_tasks.add_task(notify_bot_roll_state, state)
 
-    return OrderRollResult(
-        order_id=saved_order_id,
-        order_number=saved_order_number,
-        roll_value=roll_value,
-        current_rolls=roll_responses,
-        roll_ends_at=saved_roll_ends_at
-    )
+    return response
 
 
 @router.get("/{order_id}/rolls", response_model=list[OrderRollResponse])
@@ -200,9 +195,7 @@ async def end_roll(
 ):
     """End roll period and determine winner (admin only). Highest roll wins."""
     result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service))
-        .where(Order.id == order_id).with_for_update()
+        select(Order).where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
 
@@ -212,62 +205,30 @@ async def end_roll(
     closure = await close_roll(db, order, ActorType.ADMIN, user.id)
 
     # Read everything before commit to avoid MissingGreenlet on expired attributes
-    roll_responses = [
-        OrderRollResponse(
-            id=r.id,
-            booster_id=r.booster_id,
-            booster_username=r.booster.discord_username if r.booster else None,
-            roll_value=r.roll_value,
-            rolled_at=r.rolled_at
-        )
-        for r in closure.rolls
-    ]
-    winner_id = closure.winner.id if closure.winner else None
-    winner_username = closure.winner.discord_username if closure.winner else None
-    winner_discord_id = closure.winner.discord_id if closure.winner else None
-    service_name = order.service.name if order.service else None
-    order_total_gold = order.total_gold
-    order_required_boosters = order.required_boosters
+    response = RollWinnerResponse(
+        order_id=closure.order_id,
+        order_number=closure.order_number,
+        winner_id=closure.winner.id if closure.winner else None,
+        winner_username=closure.winner.discord_username if closure.winner else None,
+        winning_roll=closure.winning_roll,
+        all_rolls=[
+            OrderRollResponse(
+                id=r.id,
+                booster_id=r.booster_id,
+                booster_username=r.booster.discord_username if r.booster else None,
+                roll_value=r.roll_value,
+                rolled_at=r.rolled_at
+            )
+            for r in closure.rolls
+        ]
+    )
+    state = await roll_state(db, order)
 
     await db.commit()
 
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {
-            "order_id": str(closure.order_id),
-            "order_number": closure.order_number,
-        }
-    })
+    await announce_roll_closed_by_request(db, state, background_tasks)
 
-    # Notify the assigned booster for single-booster orders (acceptance step)
-    if closure.pending_acceptance:
-        await notify_web_pending_acceptance(
-            str(closure.order_id),
-            closure.order_number,
-            str(winner_id),
-            service_name,
-            order_total_gold,
-            order_required_boosters,
-            closure.invitation_expires_at,
-        )
-
-    # Notify bot about winner
-    if winner_discord_id:
-        background_tasks.add_task(
-            notify_bot_roll_winner,
-            closure.order_number,
-            winner_discord_id,
-            closure.winning_roll
-        )
-
-    return RollWinnerResponse(
-        order_id=closure.order_id,
-        order_number=closure.order_number,
-        winner_id=winner_id,
-        winner_username=winner_username,
-        winning_roll=closure.winning_roll,
-        all_rolls=roll_responses
-    )
+    return response
 
 
 @router.get("/rolling/active", response_model=list[OrderResponse])

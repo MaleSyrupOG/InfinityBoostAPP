@@ -388,25 +388,6 @@ async def notify_bot_roll_started(order_number: str, roll_ends_at: datetime, tot
         logger.warning("Failed to notify bot of roll start %s: %s", order_number, e)
 
 
-async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll_value: int):
-    """Notify the bot about the roll winner."""
-    try:
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{BOT_WEBHOOK_URL}/webhook/roll-winner",
-                json={
-                    "order_number": order_number,
-                    "winner_discord_id": winner_discord_id,
-                    "roll_value": roll_value
-                },
-                headers={"X-Bot-Key": get_settings().bot_api_key},
-                timeout=10.0
-            )
-            logger.info("Notified bot of roll winner: %s", order_number)
-    except httpx.HTTPError as e:
-        logger.warning("Failed to notify bot of roll winner %s: %s", order_number, e)
-
-
 async def notify_web_pending_acceptance(
     order_id: str,
     order_number: str,
@@ -437,7 +418,8 @@ async def notify_web_pending_acceptance(
 async def notify_bot_roll_state(state: dict) -> None:
     """Send the bot the whole round, after the commit: Discord shows what the database says.
 
-    A state that does not arrive is not repeated. The bot reads it in its order check.
+    A state that does not arrive is not repeated. The bot reads in its order check a
+    closure, a round it does not show and a first roll. A later roll shows with the next state.
     """
     if not BOT_WEBHOOK_URL:
         return
@@ -479,6 +461,22 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
     await manager.notify_order_update(
         {"id": order_id, "order_number": number, "status": state["status"]}, str(order.customer_id), booster_id,
     )
+
+
+async def announce_roll_closed_by_request(db: AsyncSession, state: dict, background_tasks: BackgroundTasks) -> None:
+    """After the commit of a route that closed a round: the same notices as at its deadline.
+
+    The round is saved, so a notice that fails is only logged: an error would say it is still open.
+    """
+    background_tasks.add_task(notify_bot_roll_state, state)
+    try:
+        await announce_closed_roll(db, state)
+        # It read the order, and get_db ends after the background tasks: a transaction
+        # left open would keep its connection for as long as the bot takes to answer.
+        await db.commit()
+    except Exception as e:
+        await db.rollback()
+        logger.error("Could not announce the closed roll of %s: %s", state["order_number"], e, exc_info=True)
 
 
 # Seconds before the second and the third attempt: enough for a bot that is reconnecting.

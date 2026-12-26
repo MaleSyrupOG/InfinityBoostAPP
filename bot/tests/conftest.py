@@ -142,7 +142,7 @@ def make_roll_view(fake_bot, booster_cog):
     """A real OrderRollView. discord.ui.View needs a running loop, so call this
     inside an async test, never at import or in a sync test."""
     def build(order: dict):
-        view = tickets.OrderRollView(fake_bot, order, booster_cog)
+        view = tickets.OrderRollView(fake_bot, order)
         view.message = FakeMessage(author=fake_bot.user)
         booster_cog._active_roll_views[order["order_number"]] = view
         return view

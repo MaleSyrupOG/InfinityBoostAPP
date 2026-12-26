@@ -17,7 +17,7 @@ from webhook_handlers import (
     handle_dispute_resolved,
     handle_user_ban,
     handle_user_kick,
-    handle_roll_winner, handle_roll_state, handle_team_update, handle_assignment_update,
+    handle_roll_started, handle_roll_state, handle_team_update, handle_assignment_update,
     handle_payment_initiated,
     handle_payment_confirmed,
     handle_payout_confirmed_admin,
@@ -30,13 +30,14 @@ from webhook_handlers import (
     handle_recovery_scan,
     handle_review_reminder,
     handle_role_change,
+    _verify_api_key,
 )
 
 logger = logging.getLogger(__name__)
 
 
 class WebhookRateLimiter:
-    """Simple in-memory sliding-window rate limiter for webhook requests."""
+    """Simple in-memory sliding-window rate limiter for webhook requests without the bot key."""
 
     def __init__(self, max_requests: int = 100, window_seconds: int = 60):
         self.max_requests = max_requests
@@ -70,9 +71,13 @@ _webhook_rate_limiter = WebhookRateLimiter()
 
 @web.middleware
 async def rate_limit_middleware(request: web.Request, handler):
-    """Enforce per-IP rate limiting on all webhook requests."""
+    """Enforce per-IP rate limiting on every request that does not carry the bot key.
+
+    The backend sends all of them from one address, and every roll is one: a
+    limit on it would lose the state of a round.
+    """
     client_ip = request.remote or "unknown"
-    if not _webhook_rate_limiter.is_allowed(client_ip):
+    if not _verify_api_key(request.headers.get("X-Bot-Key")) and not _webhook_rate_limiter.is_allowed(client_ip):
         return web.json_response({"error": "Rate limit exceeded"}, status=429)
     return await handler(request)
 
@@ -105,10 +110,9 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)
     app.router.add_post("/webhook/user-ban", handle_user_ban)
     app.router.add_post("/webhook/user-kick", handle_user_kick)
-    app.router.add_post("/webhook/roll-winner", handle_roll_winner)
     app.router.add_post("/webhook/assignment-update", handle_assignment_update)
     app.router.add_post("/webhook/team-update", handle_team_update)
-    app.router.add_post("/webhook/roll-started", handle_team_update)
+    app.router.add_post("/webhook/roll-started", handle_roll_started)
     app.router.add_post("/webhook/roll-state", handle_roll_state)
     app.router.add_post("/webhook/payment-initiated", handle_payment_initiated)
     app.router.add_post("/webhook/payment-confirmed", handle_payment_confirmed)

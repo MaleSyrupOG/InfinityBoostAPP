@@ -46,7 +46,9 @@ from app.services.roll_service import (
     add_roll, assign_over_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
     roll_state,
 )
-from app.routers.orders._helpers import announce_assigned_over_roll, notify_web_pending_acceptance
+from app.routers.orders._helpers import (
+    announce_assigned_over_roll, announce_roll_closed_by_request, notify_bot_roll_state,
+)
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
 import httpx
@@ -1457,6 +1459,7 @@ async def bot_start_roll(
 async def bot_roll_on_order(
     order_number: str,
     data: RollBotRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -1485,33 +1488,32 @@ async def bot_roll_on_order(
     new_roll = await add_roll(db, order, user)
     rolls = await load_rolls(db, order.id)
 
-    # Save fields before commit to avoid MissingGreenlet on expired attributes
-    saved_order_id = str(order.id)
-    saved_order_number = order.order_number
-    saved_roll_ends_at = order.roll_ends_at
-    roll_value = new_roll.roll_value
-    roll_list = [
-        {
-            "discord_id": r.booster.discord_id if r.booster else None,
-            "username": r.booster.discord_username if r.booster else "Unknown",
-            "roll_value": r.roll_value,
-            "rolled_at": r.rolled_at.isoformat()
-        }
-        for r in rolls
-    ]
+    # Read everything before commit to avoid MissingGreenlet on expired attributes
+    response = {
+        "order_number": order.order_number,
+        "your_roll": new_roll.roll_value,
+        "all_rolls": [
+            {
+                "discord_id": r.booster.discord_id if r.booster else None,
+                "username": r.booster.discord_username if r.booster else "Unknown",
+                "roll_value": r.roll_value,
+                "rolled_at": r.rolled_at.isoformat()
+            }
+            for r in rolls
+        ],
+        "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None
+    }
+    state = await roll_state(db, order)
 
     await db.commit()
     await manager.broadcast({
         "type": "rolling_update",
-        "data": {"order_id": saved_order_id, "order_number": saved_order_number},
+        "data": {"order_id": state["order_id"], "order_number": state["order_number"]},
     })
+    # A roll made in Discord too: the message of the round is painted from this and nothing else.
+    background_tasks.add_task(notify_bot_roll_state, state)
 
-    return {
-        "order_number": saved_order_number,
-        "your_roll": roll_value,
-        "all_rolls": roll_list,
-        "roll_ends_at": saved_roll_ends_at.isoformat() if saved_roll_ends_at else None
-    }
+    return response
 
 
 @router.get("/orders/{order_number}/rolls")
@@ -1520,7 +1522,7 @@ async def bot_get_rolls(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """Get the whole round of an order: what the bot shows when a notice did not reach it."""
+    """Get the whole round of an order. The bot reads it when a round opens or closes, or if it missed a notice."""
     result = await db.execute(
         select(Order).where(Order.order_number == order_number.upper())
     )
@@ -1549,92 +1551,49 @@ async def bot_get_rolls(
 @router.post("/orders/{order_number}/end-roll")
 async def bot_end_roll(
     order_number: str,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
     """End roll period and determine winner. The same rule as the web: close_roll."""
     result = await db.execute(
-        select(Order)
-        .options(selectinload(Order.service))
-        .where(Order.order_number == order_number.upper()).with_for_update()
+        select(Order).where(Order.order_number == order_number.upper()).with_for_update()
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    closure = await close_roll(db, order, ActorType.SYSTEM, None)
+    await close_roll(db, order, ActorType.SYSTEM, None)
 
     # Read everything before commit to avoid MissingGreenlet on expired attributes
-    roll_list = [
-        {
-            "discord_id": r.booster.discord_id if r.booster else None,
-            "username": r.booster.discord_username if r.booster else "Unknown",
-            "roll_value": r.roll_value
-        }
-        for r in closure.rolls
-    ]
-    winner = None
-    if closure.winner:
-        winner = {
-            "discord_id": closure.winner.discord_id,
-            "username": closure.winner.discord_username,
-            "roll_value": closure.winning_roll
-        }
-    order_id = str(closure.order_id)
-    customer_id = str(order.customer_id) if order.customer_id else None
-    booster_id = str(order.booster_id) if order.booster_id else None
-    status_value = order.status.value
-    service_name = order.service.name if order.service else None
-    total_gold = order.total_gold
-    required_boosters = order.required_boosters
+    state = await roll_state(db, order)
     assembly_status = order.assembly_status.value if order.assembly_status else None
-    expires_at = closure.invitation_expires_at
 
     await db.commit()
 
-    await manager.broadcast({
-        "type": "rolling_update",
-        "data": {"order_id": order_id, "order_number": closure.order_number},
-    })
+    await announce_roll_closed_by_request(db, state, background_tasks)
 
-    if not winner:
+    if not state["winner"]:
         return {
-            "order_number": closure.order_number,
+            "order_number": state["order_number"],
             "winner": None,
             "message": "No boosters rolled. Order returned to confirmed status.",
             "all_rolls": [],
-            "status": status_value,
+            "status": state["status"],
             "pending_acceptance": False,
             "invitation_expires_at": None,
         }
 
-    # The winner answers on the web, wherever the round was closed.
-    if closure.pending_acceptance:
-        await notify_web_pending_acceptance(
-            order_id, closure.order_number, booster_id, service_name,
-            total_gold, required_boosters, expires_at,
-        )
-
-    # Broadcast assignment to web clients (manager auto-resolves UUID → discord_id)
-    try:
-        await manager.notify_order_update(
-            {"id": order_id, "order_number": closure.order_number, "status": status_value},
-            customer_id,
-            booster_id,
-        )
-    except Exception:
-        pass
-
     return {
-        "order_number": closure.order_number,
-        "winner": winner,
-        "all_rolls": roll_list,
-        "status": status_value,
-        "required_boosters": required_boosters,
+        "order_number": state["order_number"],
+        "winner": state["winner"],
+        "all_rolls": state["rolls"],
+        "status": state["status"],
+        "required_boosters": state["required_boosters"],
         "assembly_status": assembly_status,
-        "pending_acceptance": closure.pending_acceptance,
-        "invitation_expires_at": expires_at.isoformat() if expires_at else None,
+        "pending_acceptance": state["pending_acceptance"],
+        "invitation_expires_at": state["invitation_expires_at"],
     }
 
 

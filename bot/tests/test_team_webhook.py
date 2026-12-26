@@ -1,8 +1,9 @@
-"""The webhook that tells the bot about a roll or a team change made on the web."""
+"""The webhook that tells the bot about a team change made on the web."""
 import json
 from types import SimpleNamespace
 
 import pytest
+from aiohttp import web
 
 import webhook_handlers
 from config import Config
@@ -27,40 +28,38 @@ def send(monkeypatch, fake_bot):
 
 
 @pytest.fixture
-def handled(booster_cog, fake_bot):
-    """Both cogs, recording what the webhook hands over to them."""
+def handled(fake_bot):
+    """The cog of the groups, recording what the webhook hands over to it."""
     calls = []
-
-    async def sync_roll(number):
-        calls.append(("roll", number))
 
     async def apply_web_change(number, action, data):
         calls.append((action, number))
 
-    booster_cog.sync_roll = sync_roll
     fake_bot.cogs["RecruitmentCog"] = SimpleNamespace(apply_web_change=apply_web_change)
     return calls
 
 
-@pytest.mark.parametrize("action", ["roll", "invite"])
-async def test_a_web_change_reaches_its_cog(send, handled, action):
-    assert await send(action=action) == (200, {"success": True})
-    assert handled == [(action, "WOW-0001")]
+async def test_a_web_change_reaches_the_group(send, handled):
+    assert await send(action="invite") == (200, {"success": True})
+    assert handled == [("invite", "WOW-0001")]
 
 
-@pytest.mark.parametrize("action", ["roll", "invite"])
-async def test_a_web_change_is_not_accepted_without_the_discord_server(
-    send, handled, monkeypatch, fake_bot, action,
+@pytest.mark.parametrize("missing", ["guild", "cog"])
+async def test_a_web_change_is_not_accepted_when_discord_is_not_there(
+    missing, send, handled, monkeypatch, fake_bot,
 ):
-    monkeypatch.setattr(fake_bot, "get_guild", lambda guild_id: None)
+    if missing == "guild":
+        monkeypatch.setattr(fake_bot, "get_guild", lambda guild_id: None)
+    else:
+        del fake_bot.cogs["RecruitmentCog"]
 
-    assert await send(action=action) == (503, {"error": "Discord is not available"})
+    assert await send(action="invite") == (503, {"error": "Discord is not available"})
     assert handled == []
 
 
-@pytest.mark.parametrize("action, cog", [("roll", "BoosterCog"), ("invite", "RecruitmentCog")])
-async def test_a_web_change_is_not_accepted_without_its_cog(send, handled, fake_bot, action, cog):
-    del fake_bot.cogs[cog]
-
-    assert await send(action=action) == (503, {"error": "Discord is not available"})
+@pytest.mark.parametrize("payload", [{}, {"action": "invite", "order_number": None}])
+async def test_a_change_without_its_action_or_its_order_is_refused(payload, send, handled):
+    # Without an action this used to mean a roll. Rolls have their own webhook, with the whole round.
+    with pytest.raises(web.HTTPBadRequest):
+        await send(**payload)
     assert handled == []

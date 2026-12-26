@@ -2,7 +2,7 @@
 import random
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Iterable
 
 from fastapi import HTTPException
@@ -127,8 +127,6 @@ class RollClosure:
     rolls: list[OrderRoll]
     winner: User | None
     winning_roll: int | None
-    pending_acceptance: bool
-    invitation_expires_at: datetime | None
 
 
 async def close_roll(
@@ -148,12 +146,11 @@ async def close_roll(
     # booster stays. A winner next to them would leave two payable slots.
     winning = rolls[0] if rolls and not order.booster_id else None
     solo = order.required_boosters == 1
-    slot = None
 
     if winning:
         order.booster_id = winning.booster_id
         order.roll_winner_id = winning.booster_id
-        slot = await lead_slot(db, order, winning.booster_id, invited=solo)
+        await lead_slot(db, order, winning.booster_id, invited=solo)
         if not solo:
             await assembly_service.begin_assembly(db, order)
     order.roll_ends_at = None
@@ -169,8 +166,6 @@ async def close_roll(
         rolls=rolls,
         winner=winning.booster if winning else None,
         winning_roll=winning.roll_value if winning else None,
-        pending_acceptance=winning is not None and solo,
-        invitation_expires_at=slot.invitation_expires_at if slot else None,
     )
 
 

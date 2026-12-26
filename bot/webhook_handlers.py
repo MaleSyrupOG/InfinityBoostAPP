@@ -72,7 +72,8 @@ def set_bot(bot_instance):
 def _verify_api_key(api_key: str | None) -> bool:
     """Constant-time comparison of the webhook API key."""
     import secrets
-    if not api_key or not Config.BOT_API_KEY:
+    # compare_digest raises on any other text, and the rate limit asks here before it counts the request.
+    if not api_key or not api_key.isascii() or not Config.BOT_API_KEY:
         return False
     return secrets.compare_digest(api_key, Config.BOT_API_KEY)
 
@@ -2003,22 +2004,37 @@ async def handle_advertiser_payment_confirmed(request):
 
 
 async def handle_team_update(request):
-    """Apply a committed web change to the matching Discord ticket or roll."""
+    """Apply a committed web change to the matching Discord ticket."""
     if not _verify_api_key(request.headers.get("X-Bot-Key")):
         raise web.HTTPUnauthorized()
     data = await request.json()
-    number = data.get("order_number")
-    if not number:
+    number, action = data.get("order_number"), data.get("action")
+    if not number or not action:
         raise web.HTTPBadRequest()
-    action = data.get("action", "roll")
-    cog = _bot.get_cog("BoosterCog" if action == "roll" else "RecruitmentCog")
+    cog = _bot.get_cog("RecruitmentCog")
     if cog is None or _bot.get_guild(Config.GUILD_ID) is None:
         # Nothing can be shown right now: a 200 would hide that the change was lost.
         return web.json_response({"error": "Discord is not available"}, status=503)
-    if action == "roll":
-        await cog.sync_roll(number)
-    else:
-        await cog.apply_web_change(number, action, data)
+    await cog.apply_web_change(number, action, data)
+    return web.json_response({"success": True})
+
+
+async def _show_round(number: str, show) -> web.Response:
+    """Answer 503 or 500 when the round could not be read, or its end could not be shown.
+
+    The backend does not repeat the notice. The order check reads again a closure, a round
+    without a message and a first roll. A later roll shows with the next state.
+    """
+    booster_cog = _bot.get_cog("BoosterCog")
+    if booster_cog is None or _bot.get_guild(Config.GUILD_ID) is None:
+        return web.json_response({"error": "Discord is not available"}, status=503)
+    try:
+        shown = await show(booster_cog)
+    except Exception as e:
+        logger.error("[Webhook] Roll state error for %s: %s", number, e, exc_info=True)
+        return web.json_response({"error": "Internal server error"}, status=500)
+    if shown is False:
+        return web.json_response({"error": "The order could not be read"}, status=503)
     return web.json_response({"success": True})
 
 
@@ -2032,68 +2048,21 @@ async def handle_roll_state(request):
         state = None
     if not isinstance(state, dict) or not {"order_number", "status", "closed", "roll_ends_at", "rolls"} <= state.keys():
         return web.json_response({"error": "Invalid request payload"}, status=400)
+    return await _show_round(state["order_number"], lambda cog: cog.apply_roll_state(state))
 
-    booster_cog = _bot.get_cog("BoosterCog")
-    if booster_cog is None or _bot.get_guild(Config.GUILD_ID) is None:
-        # The order check reads the round again once Discord is back.
-        return web.json_response({"error": "Discord is not available"}, status=503)
+
+async def handle_roll_started(request):
+    """The web opened a round: read it and publish it in the orders channel."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        return web.json_response({"error": "Unauthorized"}, status=401)
     try:
-        shown = await booster_cog.apply_roll_state(state)
-    except Exception as e:
-        logger.error("[Webhook] Roll state error for %s: %s", state["order_number"], e, exc_info=True)
-        return web.json_response({"error": "Internal server error"}, status=500)
-    if shown is False:
-        return web.json_response({"error": "The order could not be read"}, status=503)
-    return web.json_response({"success": True})
-
-
-async def handle_roll_winner(request):
-    """The web closed a roll by hand: read the round and show its end, as at the deadline.
-
-    A team leader gets the ticket now. A solo winner only gets the DM: the
-    ticket waits until they accept (/webhook/assignment-update).
-    """
-    try:
-        # Verify API key
-        api_key = request.headers.get("X-Bot-Key")
-        if not _verify_api_key(api_key):
-            return web.json_response({"error": "Unauthorized"}, status=401)
-
         data = await request.json()
-        order_number = data.get("order_number")
-        winner_discord_id = data.get("winner_discord_id")
-        roll_value = data.get("roll_value", 0)
-
-        logger.info("[Webhook] Roll winner: %s - Winner: %s with roll %s", order_number, winner_discord_id, roll_value)
-
-        if not order_number or not winner_discord_id:
-            return web.json_response({"error": "Missing order_number or winner_discord_id"}, status=400)
-
-        if not _validate_discord_id(winner_discord_id):
-            logger.warning("[Webhook] Invalid winner_discord_id: %s", winner_discord_id)
-            return web.json_response({"error": "Invalid winner_discord_id"}, status=400)
-
-        guild = _bot.get_guild(Config.GUILD_ID)
-        if not guild:
-            logger.error("[Webhook] Guild not found: %s", Config.GUILD_ID)
-            return web.json_response({"error": "Guild not found"}, status=500)
-
-        booster_cog = _bot.get_cog("BoosterCog")
-        if not booster_cog:
-            logger.error("[Webhook] BoosterCog not found")
-            return web.json_response({"error": "BoosterCog not found"}, status=500)
-
-        # One way to close a round: the order check may find the same one, and the winner is told once.
-        if not await booster_cog.sync_roll(order_number):
-            return web.json_response({"error": "The order could not be read"}, status=503)
-        return web.json_response({"success": True})
-
-    except (json.JSONDecodeError, KeyError, ValueError) as e:
-        logger.warning("[Webhook] Roll winner bad payload: %s", e)
+    except json.JSONDecodeError:
+        data = None
+    number = data.get("order_number") if isinstance(data, dict) else None
+    if not number:
         return web.json_response({"error": "Invalid request payload"}, status=400)
-    except Exception as e:
-        logger.error("[Webhook] Roll winner error: %s", e, exc_info=True)
-        return web.json_response({"error": "Internal server error"}, status=500)
+    return await _show_round(number, lambda cog: cog.sync_roll(number))
 
 
 async def handle_assignment_update(request):

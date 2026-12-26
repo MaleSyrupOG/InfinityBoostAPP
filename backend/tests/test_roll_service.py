@@ -240,26 +240,6 @@ async def test_a_roll_refreshes_the_open_web_sessions(
     }]
 
 
-@pytest.mark.parametrize("required_boosters", [1, 4])
-async def test_web_roll_reaches_discord(
-    required_boosters, monkeypatch, booster_client, db_session, customer_user, test_service
-):
-    sent = []
-
-    async def fake_notify_team(number, action, **fields):
-        sent.append((number, action))
-
-    monkeypatch.setattr("app.routers.orders.rolls.notify_team", fake_notify_team)
-    order = await _order(
-        db_session, customer_user.id, test_service.id, required_boosters=required_boosters
-    )
-
-    resp = await booster_client.post(f"/orders/{order.id}/roll")
-
-    assert resp.status_code == 200, resp.text
-    assert sent == [(order.order_number, "roll")]
-
-
 @pytest.mark.parametrize("route", ROUTES)
 async def test_a_new_round_after_a_decline_starts_clean(
     route, admin_client, booster_client, bot_client, db_session,

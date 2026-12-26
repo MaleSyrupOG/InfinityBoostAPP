@@ -60,6 +60,14 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
   - un pedido en `rolling` sin plazo recibe el de `start-roll` (5 minutos) en la siguiente pasada del cierre;
   - los textos que piden aceptar llevan el tiempo que queda (`countdown`), no «30 minutos»: el bot puede escribirlos bastante después del cierre. `build_pending_dm_embed(order)` lo toma de `order["invitation_expires_at"]`;
   - `local/bot_check.py` ya envía las rondas por `handle_roll_state`.
+- **Tarea 7 hecha** (en el commit que añade esta entrada): 1046 pruebas de backend y 146 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
+  - `apply_roll_state` vuelve a leer la ronda con cualquier cierre, también con ganador o booster: un aviso tardío cerraría la ronda siguiente. Una prueba que envía un cierre da la misma respuesta a `get_order_rolls`;
+  - no existe `publish_open_round`: `handle_roll_started` llama a `sync_roll` y responde 503 si la ronda no se pudo leer o mostrar;
+  - desaparecen la ruta `/webhook/roll-winner`, `handle_roll_winner`, `notify_bot_roll_winner` y la acción `roll` de `team-update`, que sin acción responde 400;
+  - las dos rutas `end-roll` avisan con `announce_roll_closed_by_request`: encola el aviso al bot, no convierte en error un aviso web que falla y cierra la transacción antes de esperar al bot. Usa `announce_closed_roll`, y esta `notify_web_pending_acceptance`, que por eso se conserva;
+  - `RollClosure` ya no tiene `pending_acceptance` ni `invitation_expires_at`: salen de `roll_state`. `OrderRollView` se construye con `(bot, order, state)` y no guarda quién tiró: lo dice la ronda;
+  - el límite de peticiones del bot no cuenta las que traen su clave;
+  - en el paso 4 de la tarea 9, `sync_roll` y `notify_web_pending_acceptance` aparecen a propósito.
 
 ### Todas las tareas
 

@@ -542,14 +542,12 @@ class StaleOrderRollView(discord.ui.View):
 class OrderRollView(discord.ui.View):
     """Roll button of an order. The round lives in the backend: this rolls and shows its state."""
 
-    def __init__(self, bot, order: dict, cog, state: dict | None = None):
+    def __init__(self, bot, order: dict, state: dict | None = None):
         super().__init__(timeout=None)  # Persistent view
         self.bot = bot
         self.order = order
-        self.cog = cog
         self.api = bot.shared_api
         self.state: dict = state or empty_roll_state(order)  # The round as the message shows it
-        self.rolled_discord_ids: set[str] = set()  # Track who has rolled locally for quick checks
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
 
@@ -572,8 +570,8 @@ class OrderRollView(discord.ui.View):
                 )
                 return
 
-        # Quick local check if already rolled
-        if str(interaction.user.id) in self.rolled_discord_ids:
+        # Quick check if already rolled. The round says who did: this message may go on to the next one.
+        if any(roll["discord_id"] == str(interaction.user.id) for roll in self.rolls):
             await interaction.response.send_message(
                 "You have already rolled for this order!",
                 ephemeral=True
@@ -585,7 +583,7 @@ class OrderRollView(discord.ui.View):
         await interaction.response.send_modal(modal)
 
     async def handle_roll(self, interaction: discord.Interaction, role: str):
-        """Handle the actual roll after role selection."""
+        """Send the roll to the backend and announce it. The message follows the state of the round."""
         # Call backend API to register roll (generates random 1-100 value)
         # Passing role as metadata
         result = await self.api.roll_on_order(
@@ -611,17 +609,13 @@ class OrderRollView(discord.ui.View):
         # Get the roll value from API response
         roll_value = result.get("your_roll", 0)
         all_rolls = result.get("all_rolls", [])
-        roll_ends_at = result.get("roll_ends_at")
-
-        # Update local tracking
-        self.rolled_discord_ids.add(str(interaction.user.id))
 
         # Send ephemeral confirmation
         await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
 
         # Send public announcement. The first roll starts the countdown to the deadline the API stored.
         if len(all_rolls) == 1:
-            note = f"Timer started - {seconds_left(roll_ends_at)} seconds remaining!"
+            note = f"Timer started - {seconds_left(result.get('roll_ends_at'))} seconds remaining!"
         else:
             note = f"({len(all_rolls)} boosters in the roll)"
         msg = await interaction.channel.send(
@@ -630,11 +624,7 @@ class OrderRollView(discord.ui.View):
             allowed_mentions=discord.AllowedMentions.none(),
         )
         self.roll_messages.append(msg)
-
-        # Show who rolled, unless the round closed meanwhile
-        await self.cog.apply_roll_state(
-            {**empty_roll_state(self.order), "rolls": all_rolls, "roll_ends_at": roll_ends_at}
-        )
+        # Nothing is painted here: the backend sends the state of the round for this roll too.
 
     async def update_embed(self):
         """Paint the state of the round on its message."""
@@ -1368,7 +1358,7 @@ class BoosterCog(BaseCog):
         for number, order in listed.items():
             view = self._active_roll_views.get(number)
             # Without a view, the web opened the round or the bot restarted. With another
-            # deadline, somebody made the first roll on the web.
+            # deadline, the notice of the first roll did not arrive, made on the web or here.
             if not view or view.state["roll_ends_at"] != order["roll_ends_at"]:
                 behind.append(number)
         # Offered in the channel and over in the API.
@@ -1424,15 +1414,13 @@ class BoosterCog(BaseCog):
         guild = self.bot.get_guild(Config.GUILD_ID)
         if not guild:
             return False
-        if state["closed"] and not state.get("winner") and not state.get("booster"):
-            # Nobody has the order, so its next round may be open already if this notice comes late.
+        if state["closed"]:
+            # If this notice comes late, the winner may have answered already, or the next round
+            # may be open: only what the API says now can end the round in the channel.
             return await self.sync_roll(state["order_number"])
         async with self._publish_lock:
-            if not state["closed"]:
-                await self._show_open_round(guild, state)
-                return True  # The order check publishes a rolling order that is still missing
-            view, message = await self._retire_round(state)
-        return await self._close_round(guild, state, view, message)
+            await self._show_open_round(guild, state)
+        return True  # The order check publishes a rolling order that is still missing
 
     async def _show_open_round(self, guild: discord.Guild, state: dict, order: dict | None = None) -> bool:
         """Paint an open round, or publish it. The caller holds _publish_lock."""
@@ -1652,7 +1640,7 @@ class BoosterCog(BaseCog):
         order["booster_earnings"] = roll_result["booster_earnings"]
         order["roll_ends_at"] = roll_result.get("roll_ends_at")
 
-        view = OrderRollView(self.bot, order, self, state)
+        view = OrderRollView(self.bot, order, state)
         embed = build_roll_embed(order, view.state)
 
         # Ping booster role

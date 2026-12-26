@@ -109,13 +109,13 @@ async def test_check_orders_leaves_a_pending_winner_alone(booster_cog, fake_api,
     assert NUMBER not in booster_cog.posted_orders
 
 
-async def test_roll_closed_on_the_web_opens_no_ticket_for_a_pending_winner(
+async def test_a_closed_roll_opens_no_ticket_for_a_pending_winner(
     send, booster_cog, fake_api, fake_guild, pending, booster_member,
 ):
     fake_api.responses["get_order"] = pending
     fake_api.responses["get_order_rolls"] = closed_state()
 
-    answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
+    answer = await send(webhook_handlers.handle_roll_state, **closed_state())
 
     assert answer == (200, {"success": True})
     assert fake_guild.created == []
@@ -132,22 +132,21 @@ async def test_a_closing_notice_that_arrives_after_the_acceptance_opens_no_ticke
         status="in_progress", pending_acceptance=False, invitation_expires_at=None,
     )
 
-    answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
+    answer = await send(webhook_handlers.handle_roll_state, **closed_state())
 
     assert answer == (200, {"success": True})
     assert fake_guild.created == []
     assert booster_member.dms == []
 
 
-async def test_roll_closed_on_the_web_opens_the_ticket_of_a_team_leader(
+async def test_a_closed_roll_opens_the_ticket_of_a_team_leader(
     send, booster_cog, fake_api, fake_guild, make_order, booster_member,
 ):
+    state = closed_state(required_boosters=4, pending_acceptance=False, invitation_expires_at=None)
     fake_api.responses["get_order"] = make_order(status="confirmed", required_boosters=4)
-    fake_api.responses["get_order_rolls"] = closed_state(
-        required_boosters=4, pending_acceptance=False, invitation_expires_at=None,
-    )
+    fake_api.responses["get_order_rolls"] = state
 
-    answer = await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
+    answer = await send(webhook_handlers.handle_roll_state, **state)
 
     assert answer == (200, {"success": True})
     ticket = fake_guild.created[0]["channel"]
@@ -405,18 +404,21 @@ async def _seen_in_the_order_check(cog, fake_api, pending, **_):
     await check_orders(cog)
 
 
-async def _closed_at_the_deadline(cog, fake_api, pending, make_roll_view, make_order, **_):
+async def _told_with_the_round_on_screen(cog, fake_api, pending, make_roll_view, make_order, send, **_):
     make_roll_view(make_order())
-    await cog.apply_roll_state(closed_state())
+    fake_api.responses["get_order_rolls"] = closed_state()
+    assert (await send(webhook_handlers.handle_roll_state, **closed_state()))[0] == 200
 
 
-async def _closed_on_the_web(cog, fake_api, pending, send, **_):
+async def _told_after_a_restart(cog, fake_api, pending, send, **_):
     fake_api.responses["get_order"] = pending
     fake_api.responses["get_order_rolls"] = closed_state()
-    await send(webhook_handlers.handle_roll_winner, winner_discord_id=WINNER, roll_value=87)
+    assert (await send(webhook_handlers.handle_roll_state, **closed_state()))[0] == 200
 
 
-@pytest.mark.parametrize("become_pending", [_seen_in_the_order_check, _closed_at_the_deadline, _closed_on_the_web])
+@pytest.mark.parametrize(
+    "become_pending", [_seen_in_the_order_check, _told_with_the_round_on_screen, _told_after_a_restart],
+)
 async def test_the_order_check_opens_the_ticket_of_a_lost_acceptance(
     become_pending, booster_cog, fake_api, fake_guild, pending, accepted, make_roll_view, make_order, send,
 ):

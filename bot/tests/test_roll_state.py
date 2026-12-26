@@ -50,6 +50,12 @@ async def check_orders(cog):
     await cog.check_orders_task.coro(cog)
 
 
+async def tell(cog, state):
+    """The backend sends a state, and answers the same when the bot asks for it."""
+    cog.api.responses["get_order_rolls"] = state
+    return await cog.apply_roll_state(state)
+
+
 async def cleaned(cog):
     """The channel once the 20-second deletions are done."""
     await asyncio.gather(*cog._cleanup_tasks)
@@ -132,6 +138,7 @@ async def test_nothing_paints_a_round_as_open_after_it_closed(booster_cog, fake_
     message = await offered()
     view = message.view
     fake_api.responses["get_order"] = make_order(status="confirmed")
+    fake_api.responses["get_order_rolls"] = pending()
     editing, go_on = asyncio.Event(), asyncio.Event()
     edit = message.edit
 
@@ -166,10 +173,10 @@ async def test_a_solo_winner_is_asked_to_accept_once(
     view.roll_messages.append(announcement)
     state = pending()
 
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
     # Repeated, with the order at hand: only the record of what was told stops it.
     fake_api.responses["get_order"] = make_order(status="confirmed", booster_id="b-1")
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
     await cleaned(booster_cog)
 
     assert message.embed.title == "🎲 Roll Won: WOW-0001"
@@ -192,7 +199,7 @@ async def test_a_winner_with_closed_dms_is_called_in_the_channel(
     booster_member.dm_error = forbidden()
     state = pending()
 
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
 
     ping = orders_channel.sent[-1]
     assert ping.content == (
@@ -211,9 +218,9 @@ async def test_a_team_leader_gets_the_ticket_once(
     message = await offered(required_boosters=4, booster_earnings=16250)
     state = won(required_boosters=4)
 
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
     fake_api.responses["get_order"] = make_order(status="confirmed", required_boosters=4)
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
     await cleaned(booster_cog)
 
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
@@ -245,7 +252,7 @@ async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot
     fake_bot.cogs["RecruitmentCog"] = SimpleNamespace(update_group_embed=update_group_embed)
     await offered(required_boosters=4)
 
-    await booster_cog.apply_roll_state(won(required_boosters=4))
+    await tell(booster_cog, won(required_boosters=4))
 
     assert (NUMBER, "order-wow-0001") in shown
     ticket = fake_guild.created[0]["channel"]
@@ -260,7 +267,7 @@ async def test_an_order_assigned_by_hand_ends_its_roll(
     await booster_cog.apply_roll_state(open_state(rolls=[BEN]))
     booster_cog.posted_orders.add(NUMBER)
 
-    await booster_cog.apply_roll_state(assigned_by_hand())
+    await tell(booster_cog, assigned_by_hand())
     await cleaned(booster_cog)
 
     assert message.embed.title == "🎉 Order Assigned: WOW-0001"
@@ -283,9 +290,8 @@ async def test_a_round_without_a_booster_is_offered_again(
 ):
     message = await offered()
     booster_cog.posted_orders.add(NUMBER)
-    fake_api.responses["get_order_rolls"] = state
 
-    await booster_cog.apply_roll_state(state)
+    await tell(booster_cog, state)
     await cleaned(booster_cog)
 
     assert message.embed.title == title
@@ -317,6 +323,32 @@ async def test_a_closure_told_late_does_not_end_the_next_round(
         "⏰ Roll Expired: WOW-0001", "Order Available: WOW-0001",
     ]
     assert booster_cog._active_roll_views[NUMBER] is orders_channel.sent[1].view
+
+
+@pytest.mark.parametrize("late", [
+    pending(), won(required_boosters=4), assigned_by_hand(),
+], ids=["solo winner", "team leader", "assigned by hand"])
+@pytest.mark.parametrize("told_before", [False, True])
+async def test_a_late_or_repeated_winner_does_not_end_the_next_round(
+    told_before, late, booster_cog, fake_api, fake_guild, orders_channel, offered, booster_member,
+):
+    """They declined, or an admin took the order back, and it was offered again before this notice came."""
+    if told_before:
+        await offered(required_boosters=late["required_boosters"])
+        await tell(booster_cog, late)
+        booster_cog._pending_winners.clear()  # the order check saw that they no longer have to answer
+    message = await offered(required_boosters=late["required_boosters"])
+    told, tickets = len(booster_member.dms), len(fake_guild.created)
+    fake_api.responses["get_order_rolls"] = open_state(roll_ends_at=None)
+
+    assert await booster_cog.apply_roll_state(late) is True
+    await cleaned(booster_cog)
+
+    assert message.embed.title == "Order Available: WOW-0001"
+    assert message.edits == [] and message.deleted is False
+    assert booster_cog._active_roll_views[NUMBER] is message.view and not message.view.is_finished()
+    assert len(booster_member.dms) == told and len(fake_guild.created) == tickets
+    assert booster_cog._pending_winners == {}
 
 
 async def test_a_round_opened_while_a_late_closure_is_read_stays_open(
@@ -351,7 +383,7 @@ async def test_a_closure_without_a_view_ends_the_message_in_the_channel(
     message = await offered(with_view=False)
     fake_api.responses["get_order"] = make_order(status="confirmed", booster_id="b-1")
 
-    await booster_cog.apply_roll_state(pending())
+    await tell(booster_cog, pending())
 
     assert message.embed.title == "🎲 Roll Won: WOW-0001"
     assert message.edits[-1]["view"] is None
@@ -366,7 +398,7 @@ async def test_a_message_that_no_longer_offers_the_order_is_left_alone(
     old = await orders_channel.send(embed=discord.Embed(title="⏰ Roll Expired: WOW-0001"))
     fake_api.responses["get_order"] = make_order(status="confirmed", booster_id="b-1")
 
-    await booster_cog.apply_roll_state(pending())
+    await tell(booster_cog, pending())
 
     assert old.edits == []
     assert len(booster_member.dms) == 1
@@ -384,12 +416,11 @@ async def test_a_ticket_discord_refused_is_tried_again_by_the_order_check(
 
     monkeypatch.setattr(fake_guild, "create_text_channel", fail)
     with pytest.raises(discord.HTTPException):
-        await booster_cog.apply_roll_state(state)
+        await tell(booster_cog, state)
     assert message.embed.title == "Order Available: WOW-0001"
 
     # Still down on the next pass, which does not stop the check. Then it works.
     list_orders(fake_api)
-    fake_api.responses["get_order_rolls"] = state
     await check_orders(booster_cog)
     monkeypatch.setattr(fake_guild, "create_text_channel", create)
     await check_orders(booster_cog)
@@ -412,11 +443,10 @@ async def test_a_closing_edit_that_failed_is_repeated_without_a_second_dm(
 
     message.edit = fail
     with pytest.raises(discord.HTTPException):
-        await booster_cog.apply_roll_state(state)
+        await tell(booster_cog, state)
     message.edit = edit
 
     list_orders(fake_api)
-    fake_api.responses["get_order_rolls"] = state
     await check_orders(booster_cog)
 
     assert message.embed.title == "🎲 Roll Won: WOW-0001"
@@ -650,24 +680,20 @@ async def test_an_order_the_backend_cannot_close_is_not_announced_again_and_agai
 
 
 async def test_a_roll_closed_by_an_admin_on_the_web_ends_well(
-    booster_cog, fake_api, fake_guild, fake_bot, offered, booster_member, make_order, monkeypatch,
+    send, booster_cog, fake_api, fake_guild, offered, booster_member,
 ):
     """The bot had its own countdown: when it ran out after this it wrote "Roll Failed" on the message."""
     message = await offered()
     await booster_cog.apply_roll_state(open_state(rolls=[ANA], roll_ends_at=iso_in(5)))
-    fake_api.responses["get_order_rolls"] = pending()
-    monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
-    monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
+    state = pending()
+    fake_api.responses["get_order_rolls"] = state
     list_orders(fake_api)
 
-    async def body():
-        return {"order_number": NUMBER, "winner_discord_id": "111", "roll_value": 87}
-
-    response = await webhook_handlers.handle_roll_winner(SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body))
+    answer = await send(state)
     await check_orders(booster_cog)
     await check_orders(booster_cog)
 
-    assert response.status == 200
+    assert answer == (200, {"success": True})
     assert fake_api.called("end_roll") == []
     assert [edit["embed"].title for edit in message.edits] == ["Order Available: WOW-0001", "🎲 Roll Won: WOW-0001"]
     assert len(booster_member.dms) == 1
@@ -678,17 +704,18 @@ async def test_a_roll_closed_by_an_admin_on_the_web_ends_well(
 
 @pytest.fixture
 def send(monkeypatch, fake_bot):
-    """Post a body to the roll-state webhook the way the backend does."""
+    """Post a body to a roll webhook the way the backend does. To roll-state unless the test says another."""
     monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
     monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
-    async def post(body, key="test-key"):
+    async def post(body, key="test-key", handler=None):
         async def read():
             if isinstance(body, Exception):
                 raise body
             return body
 
-        response = await webhook_handlers.handle_roll_state(SimpleNamespace(headers={"X-Bot-Key": key}, json=read))
+        handler = handler or webhook_handlers.handle_roll_state
+        response = await handler(SimpleNamespace(headers={"X-Bot-Key": key}, json=read))
         return response.status, json.loads(response.body)
 
     return post
@@ -711,40 +738,70 @@ async def test_the_webhook_hands_the_state_to_the_cog(send, booster_cog):
     assert received == [state]
 
 
+@pytest.mark.parametrize("webhook", ["roll_state", "roll_started"])
 @pytest.mark.parametrize("missing", ["guild", "cog"])
-async def test_the_webhook_says_when_discord_is_not_there(missing, send, booster_cog, fake_bot, monkeypatch):
+async def test_the_webhook_says_when_discord_is_not_there(
+    missing, webhook, send, booster_cog, fake_bot, monkeypatch,
+):
     if missing == "guild":
         monkeypatch.setattr(fake_bot, "get_guild", lambda guild_id: None)
     else:
         del fake_bot.cogs["BoosterCog"]
 
     # A 200 would hide that nobody saw the change.
-    assert await send(pending()) == (503, {"error": "Discord is not available"})
+    answer = await send(pending(), handler=getattr(webhook_handlers, f"handle_{webhook}"))
+    assert answer == (503, {"error": "Discord is not available"})
 
 
-async def test_a_closure_nobody_saw_is_not_answered_as_shown(send, fake_api, offered, monkeypatch):
-    """The bot has no view of the round, and the API does not say what the order is."""
+@pytest.mark.parametrize("unanswered", ["get_order_rolls", "get_order"])
+async def test_a_closure_nobody_saw_is_not_answered_as_shown(
+    unanswered, send, fake_api, offered, booster_member, make_order,
+):
+    """The bot has no view of the round, and the API does not say how it is or what the order is."""
     message = await offered(with_view=False)
+    fake_api.responses.update({"get_order_rolls": pending(), "get_order": make_order(status="confirmed")})
+    fake_api.responses[unanswered] = None
 
     assert (await send(pending()))[0] == 503
-    assert message.edits == []
-
-    fake_api.responses["get_order_rolls"] = pending()
-
-    async def body():
-        return {"order_number": NUMBER, "winner_discord_id": "111", "roll_value": 87}
-
-    request = SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body)
-    assert (await webhook_handlers.handle_roll_winner(request)).status == 503
+    assert message.edits == [] and booster_member.dms == []
 
 
 async def test_a_state_that_fails_is_not_answered_as_shown(send, booster_cog):
     async def fail(state):
         raise discord_down()
 
-    booster_cog.apply_roll_state = fail
+    booster_cog.apply_roll_state = booster_cog.sync_roll = fail
 
     assert (await send(pending()))[0] == 500
+    assert (await send({"order_number": NUMBER}, handler=webhook_handlers.handle_roll_started))[0] == 500
+
+
+async def test_a_round_the_web_opened_is_read_and_published(
+    send, booster_cog, fake_api, orders_channel, make_order,
+):
+    # What the notice says is not used: by the time it comes, somebody may have rolled.
+    notice = {
+        "order_number": NUMBER, "roll_ends_at": "2030-01-01T02:00:00", "total_gold": 100000,
+        "service_name": "Mythic+ 10",
+    }
+    started = webhook_handlers.handle_roll_started
+
+    assert await send(notice, handler=started) == (503, {"error": "The order could not be read"})
+    assert orders_channel.sent == []
+
+    fake_api.responses["get_order"] = make_order()
+    fake_api.responses["get_order_rolls"] = open_state(rolls=[ANA])
+    assert await send(notice, handler=started) == (200, {"success": True})
+
+    message, = orders_channel.sent
+    assert message.embed.title == "Order Available: WOW-0001"
+    assert embed_fields(message.embed)["🎲 Current Rolls"] == "🥇 Ana: **87**"
+    assert fake_api.called("start_roll") == []
+
+    assert (await send(notice, key="wrong", handler=started))[0] == 401
+    for bad in ({}, [notice], json.JSONDecodeError("no", "", 0)):
+        assert (await send(bad, handler=started))[0] == 400
+    assert len(orders_channel.sent) == 1
 
 
 def test_the_bot_serves_every_roll_webhook():
@@ -757,8 +814,8 @@ def test_the_bot_serves_every_roll_webhook():
         "/webhook/roll-started", "/webhook/roll-winner", "/webhook/roll-state",
         "/webhook/assignment-update", "/webhook/team-update",
     )} == {
-        "/webhook/roll-started": webhook_handlers.handle_team_update,
-        "/webhook/roll-winner": webhook_handlers.handle_roll_winner,
+        "/webhook/roll-started": webhook_handlers.handle_roll_started,
+        "/webhook/roll-winner": None,  # a closure is one more state of the round
         "/webhook/roll-state": webhook_handlers.handle_roll_state,
         "/webhook/assignment-update": webhook_handlers.handle_assignment_update,
         "/webhook/team-update": webhook_handlers.handle_team_update,
