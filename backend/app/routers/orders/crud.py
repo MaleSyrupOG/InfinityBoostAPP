@@ -33,7 +33,9 @@ from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
 from app.services.order_service import generate_order_number, calculate_order_total
 from app.services.assignment_service import end_invitations, log_assignment, refuse_unfit_booster
-from app.services.roll_service import assign_over_roll, lead_slot, refuse_if_assigned, reset_round
+from app.services.roll_service import (
+    assign_over_roll, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
+)
 from app.services.marketing_service import marketing_service
 from app.models.audit import AuditLog, AuditAction
 
@@ -676,6 +678,11 @@ async def update_order(
             raise HTTPException(status_code=400, detail="Order is already completed")
         if data.status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_id)
+        if data.status == OrderStatus.IN_PROGRESS and not has_role(user, "admin"):
+            # The winner of a roll starts the order by accepting it: that route checks
+            # the deadline, locks the payout and tells Discord. An admin may skip it.
+            if await db.scalar(select(pending_invitation()[0]).where(Order.id == order.id)):
+                raise HTTPException(409, "Accept the assignment to start this order")
 
         actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
         await execute_status_transition(

@@ -457,9 +457,9 @@ async def test_naming_the_winner_who_had_to_answer_counts_as_their_yes(
     assert await main.expire_assignments(db_session) == [] and told["bot"] == []
 
 
-@pytest.mark.parametrize("by", ["override", "admin", "winner"])
-async def test_starting_the_order_by_status_counts_as_the_yes_of_its_winner(
-    by, told, admin_client, booster_client, bot_client, db_session, customer_user, booster_user, test_service,
+@pytest.mark.parametrize("by", ["override", "patch"])
+async def test_an_admin_who_starts_the_order_by_status_answers_for_its_winner(
+    by, told, admin_client, bot_client, db_session, customer_user, booster_user, test_service,
 ):
     """The invitation left open would expire with the order in progress: a booster nobody could pay."""
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
@@ -469,8 +469,7 @@ async def test_starting_the_order_by_status_counts_as_the_yes_of_its_winner(
             return await admin_client.post(
                 f"/admin/orders/{order.id}/override-status", json={"status": status, "reason": "by hand"},
             )
-        client = admin_client if by == "admin" else booster_client
-        return await client.patch(f"/orders/{order.id}", json={"status": status})
+        return await admin_client.patch(f"/orders/{order.id}", json={"status": status})
 
     resp = await move_to("in_progress")
 
@@ -487,6 +486,26 @@ async def test_starting_the_order_by_status_counts_as_the_yes_of_its_winner(
     assert slot.payout_amount == calculate_payout_per_booster(
         order.total_gold, 1, get_settings().booster_earnings_rate_bp
     )
+
+
+@pytest.mark.parametrize("in_time", [True, False])
+async def test_a_winner_starts_the_order_only_by_accepting(
+    in_time, booster_client, bot_client, db_session, customer_user, booster_user, test_service, told,
+):
+    """Editing the status would skip the deadline, the locked payout and the notice that opens the ticket."""
+    order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
+    slot = await _slot(db_session, order, booster_user)
+    if not in_time:
+        # Expired, and the pass that releases the order has not run yet.
+        await _run_out(db_session, slot)
+
+    resp = await booster_client.patch(f"/orders/{order.id}", json={"status": "in_progress"})
+
+    assert (resp.status_code, resp.json()["detail"]) == (409, "Accept the assignment to start this order")
+    await db_session.refresh(order)
+    await db_session.refresh(slot)
+    assert order.status == OrderStatus.CONFIRMED
+    assert slot.status == OrderBoosterStatus.INVITED
 
 
 async def test_the_expiry_task_runs_the_pass(monkeypatch):
