@@ -32,6 +32,17 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 - Decisión 3: un roll que vence sin tiradas se cierra y el pedido se vuelve a anunciar.
 - Decisión 8: en la demo el roll individual dura 60 segundos; el valor por defecto sigue siendo 10.
 - El recorrido final puede hacerse en su demo con un pedido de prueba (`WOW-0021`, ya creado).
+- El bot de la demo (`local/offline_bot.py`) abre también los rolls individuales, como el bot real. Entra en la tarea 6, cuando el backend ya cierra los vencidos.
+- **Asignar a mano con un roll abierto cierra el roll sin ganador** (hallazgo S2): se borran las tiradas, el pedido pasa a `in_progress` con el booster elegido y el mensaje de Discord dice que está asignado. Vale para la web y para `/admin assign`. Entra en la tarea 6. El hallazgo S3 (`/admin assign` no crea la fila de participación) sigue pendiente y aparte.
+
+### Estado de ejecución
+
+- **Tarea 3 hecha** (`8d9c26d`): 19 pruebas del bot, acción `test-bot` y trabajo `bot-tests` en el CI.
+- **Tarea 4 hecha** (`14d0cd1`): 926 pruebas de backend y 33 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
+  - la plaza del ganador sale de `roll_service.lead_slot(db, order, booster_id, invited=...)`, que reutiliza la fila anterior; `close_roll` la usa en vez del bloque del plan;
+  - `reset_round` borra también `roll_ends_at` y se llama en las dos rutas que abren un roll, en la anulación de administrador y en los dos `PATCH` que llevan a `rolling`;
+  - `test_web_solo_roll_reaches_discord` se llama `test_web_roll_reaches_discord` y cubre también equipos;
+  - las pruebas de `sync_roll` en `bot/tests/test_check_orders.py` usan atributos que quita la tarea 6 y se reescriben allí.
 
 ### Todas las tareas
 
