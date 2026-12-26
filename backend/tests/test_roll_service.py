@@ -328,14 +328,9 @@ async def test_whoever_declined_can_win_the_next_round(
         .execution_options(populate_existing=True)
     )).all()
     assert [(s.booster_id, s.role) for s in slots] == [(booster_user.id, BoosterRole.LEAD)]
-    if route == "web":
-        assert slots[0].status == OrderBoosterStatus.INVITED
-        assert slots[0].accepted_at is None
-        assert slots[0].invitation_expires_at > _now()
-    else:
-        assert slots[0].status == OrderBoosterStatus.ACTIVE
-        assert slots[0].accepted_at is not None
-        assert slots[0].invitation_expires_at is None
+    assert slots[0].status == OrderBoosterStatus.INVITED
+    assert slots[0].accepted_at is None
+    assert slots[0].invitation_expires_at > _now()
 
 
 async def _set_rolling(path: str, order: Order, web_client, bot_client):

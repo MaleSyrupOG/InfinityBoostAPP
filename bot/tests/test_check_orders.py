@@ -20,7 +20,7 @@ async def test_confirmed_solo_order_with_booster_is_moved_to_in_progress(
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    # Nobody accepted on the web: the bot starts the order by itself.
+    # Assigned by hand, so there is no answer to wait for: the bot starts the order by itself.
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [
         (("WOW-0001", {"status": "in_progress", "discord_channel_id": str(ticket.id)}), {}),

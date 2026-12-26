@@ -183,6 +183,10 @@ class FakeGuild:
         channel = self.channels.get(channel_id)
         return None if channel is None or channel.deleted else channel
 
+    @property
+    def text_channels(self) -> list[FakeChannel]:
+        return [channel for channel in self.channels.values() if not channel.deleted]
+
     def get_member(self, member_id: int):
         return self.members.get(member_id)
 

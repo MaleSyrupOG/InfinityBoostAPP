@@ -43,6 +43,13 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
   - `reset_round` borra también `roll_ends_at` y se llama en las dos rutas que abren un roll, en la anulación de administrador y en los dos `PATCH` que llevan a `rolling`;
   - `test_web_solo_roll_reaches_discord` se llama `test_web_roll_reaches_discord` y cubre también equipos;
   - las pruebas de `sync_roll` en `bot/tests/test_check_orders.py` usan atributos que quita la tarea 6 y se reescriben allí.
+- **Tarea 5 hecha** (en el commit que añade esta entrada): 962 pruebas de backend y 67 del bot. Diferencias con el texto de las tareas que las siguientes deben tener en cuenta:
+  - `roll_service.pending_invitation()` sustituye a `pending_invitations(db, orders)`: devuelve dos columnas para un `select` sobre `Order`, así salen de la misma consulta;
+  - `accept_assignment` confirma la transacción antes de avisar al bot. El bot escribe el ticket en ese pedido antes de contestar, y con la transacción abierta los dos se esperan. Las rutas de la tarea 8 conservan ese orden;
+  - en `BoosterCog` ya existen `_pending_winners`, `accepted_orders`, `_accepting`, `_cleanup_tasks`, `_delete_later(messages)` y `_finish_roll_message(order_number, embed)`, que edita el mensaje del roll y lo borra a los 20 s. No existen `_delete_roll_message_later` ni `cleanup_messages(keep_main)`;
+  - `announce_assignment_accepted` devuelve `False` mientras el ticket no está abierto y el webhook responde entonces 503. `accepted_orders` solo guarda pedidos ya atendidos;
+  - `follow_pending_winners` hace la parte `in_progress` de C1(c) y cierra el mensaje de un pedido cancelado o dado a otro booster. Devolver a la cola un `confirmed` sin booster queda para la tarea 8;
+  - `handle_roll_winner` no abre nunca el ticket de un pedido individual. Sin servidor de Discord o sin cog sigue respondiendo 500: nadie repite ese aviso y la tarea 7 quita el manejador.
 
 ### Todas las tareas
 
@@ -84,7 +91,7 @@ El plan se contrastó con el código antes de ejecutarlo: 14 lectores (uno por t
 
 ### Tarea 7
 
-- Los imports se amplían, no se sustituyen: `routers/bot.py` conserva `pending_invitations` y `webhook_server.py` conserva `handle_assignment_update`.
+- Los imports se amplían, no se sustituyen: `routers/bot.py` conserva `pending_invitation` y `webhook_server.py` conserva `handle_assignment_update`.
 - `test_web_solo_roll_reaches_discord` se elimina: su regla queda cubierta por la prueba nueva. La prueba del aviso al ganador se parametriza por las dos rutas.
 - El commit incluye las pruebas borradas y las editadas de tareas anteriores.
 
@@ -6886,6 +6893,7 @@ En todas se eligió la opción que cambia menos. Cada una puede revertirse sin t
 - `solo_roll_seconds` no admite menos de 10, igual que `group_roll_seconds`. Las pruebas del cierre automático adelantan `roll_ends_at` en vez de esperar.
 - Tras la tarea 7 el bot no pinta su propia tirada: espera el webhook. Si ese aviso se pierde, el embed se actualiza con el siguiente estado que llegue. En las pruebas de backend `BOT_WEBHOOK_URL` está vacío (`local/checks.yaml:41`), por eso los avisos se interceptan con `monkeypatch`.
 - Si el ganador tiene cerrados los mensajes directos no recibe los botones. Puede aceptar en `/booster/assigned` y el canal anuncia igualmente que hay un ganador pendiente.
+- Si el bot está caído cuando el ganador acepta y arranca después de los tres intentos del backend, nadie abre el ticket: el proceso nuevo no vio ese pedido pendiente. Se arregla a mano: un administrador repite `/admin assign` con el mismo booster, que crea el ticket.
 - Supuestos del recorrido manual: el contenedor de la base se llama `infinityboost-local-db-1` (nombre que Compose da al servicio `db` del proyecto `infinityboost-local`, `local/manage.py:22`, `local/compose.yaml:17-26`) y `psql` entra sin contraseña desde dentro del contenedor.
 - La prueba de navegador con API real `frontend/local-tests/team.spec.ts:56-70` cierra un roll de equipo a mano con «End Roll» dentro de los 600 s de la demo. Por lectura sigue siendo válida; la ejecuta el CI.
 

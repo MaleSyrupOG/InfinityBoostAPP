@@ -1,7 +1,8 @@
 """One set of roll rules, shared by the web routes and the bot routes."""
 import random
 import uuid
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Iterable
 
 from fastapi import HTTPException
@@ -11,11 +12,12 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.models.order import (
-    BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus, _utc_now_naive,
+    ActorType, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus, _utc_now_naive,
 )
 from app.models.user import User
-from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES
+from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service
 from app.services.auth import has_role
+from app.services.state_machine import execute_status_transition
 
 
 def sort_rolls(rolls: Iterable[OrderRoll]) -> list[OrderRoll]:
@@ -111,3 +113,80 @@ async def add_roll(db: AsyncSession, order: Order, user: User) -> OrderRoll:
     db.add(roll)
     await db.flush()
     return roll
+
+
+@dataclass(frozen=True)
+class RollClosure:
+    """What closing a round produced. It holds ORM objects: read it before the commit."""
+    order_id: uuid.UUID
+    order_number: str
+    rolls: list[OrderRoll]
+    winner: User | None
+    winning_roll: int | None
+    pending_acceptance: bool
+    invitation_expires_at: datetime | None
+
+
+async def close_roll(
+    db: AsyncSession, order: Order, actor_type: ActorType, actor_id: uuid.UUID | None
+) -> RollClosure:
+    """Close the round and pick the winner: the highest roll. The only way to end a roll.
+
+    A solo winner is invited and has INVITATION_TIMEOUT_MINUTES to accept. A team
+    winner leads at once and the order enters assembly. Without rolls the order
+    is confirmed again. The caller holds the order row lock and commits.
+    """
+    if order.status != OrderStatus.ROLLING:
+        raise HTTPException(status_code=400, detail="Order is not in rolling state")
+
+    rolls = await load_rolls(db, order.id)
+    winning = rolls[0] if rolls else None
+    solo = order.required_boosters == 1
+    slot = None
+
+    if winning:
+        order.booster_id = winning.booster_id
+        order.roll_winner_id = winning.booster_id
+        slot = await lead_slot(db, order, winning.booster_id, invited=solo)
+        if not solo:
+            await assembly_service.begin_assembly(db, order)
+    order.roll_ends_at = None
+
+    # Confirmed in every case: nobody has accepted, or the team is not complete.
+    await execute_status_transition(
+        db=db, order=order, new_status=OrderStatus.CONFIRMED, actor_type=actor_type, actor_id=actor_id,
+    )
+
+    return RollClosure(
+        order_id=order.id,
+        order_number=order.order_number,
+        rolls=rolls,
+        winner=winning.booster if winning else None,
+        winning_roll=winning.roll_value if winning else None,
+        pending_acceptance=winning is not None and solo,
+        invitation_expires_at=slot.invitation_expires_at if slot else None,
+    )
+
+
+def pending_invitation():
+    """Two columns for a query on Order: does its solo winner still have to answer, and until when.
+
+    They travel in the statement that reads the order. With a second query an
+    answer could arrive in between, and the bot would take the winner for an
+    assigned booster and start the order.
+    """
+    invitation = (
+        select(OrderBooster.invitation_expires_at)
+        .where(
+            OrderBooster.order_id == Order.id,
+            OrderBooster.booster_id == Order.booster_id,
+            OrderBooster.status == OrderBoosterStatus.INVITED,
+            Order.status == OrderStatus.CONFIRMED,
+            Order.required_boosters == 1,
+        )
+        .correlate(Order)
+    )
+    return (
+        invitation.exists().label("pending_acceptance"),
+        invitation.scalar_subquery().label("invitation_expires_at"),
+    )

@@ -1,7 +1,7 @@
 """Booster-facing order endpoints: queue, recommendations, earnings, performance, assignment."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import Float, and_, case, func, select
 from sqlalchemy.sql.expression import literal
@@ -37,6 +37,7 @@ from app.routers.orders._helpers import (
     _fetch_queue_orders,
     _build_queue_fields,
     _compute_delta,
+    notify_bot_assignment,
 )
 
 logger = logging.getLogger(__name__)
@@ -591,6 +592,7 @@ async def get_performance_percentiles(
 @router.post("/{order_id}/accept-assignment", response_model=OrderResponse)
 async def accept_assignment(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -628,6 +630,9 @@ async def accept_assignment(
             and order_booster.invitation_expires_at < _utc_now_naive()):
         raise HTTPException(status_code=400, detail="Assignment has expired")
 
+    # A reassigned booster is already active: only a roll winner answers an invitation.
+    was_invited = order_booster.status == OrderBoosterStatus.INVITED
+
     # Transition OrderBooster to ACTIVE and lock payout
     order_booster.status = OrderBoosterStatus.ACTIVE
     order_booster.accepted_at = _utc_now_naive()
@@ -656,6 +661,7 @@ async def accept_assignment(
     # Save IDs before commit to avoid MissingGreenlet
     customer_id = str(order.customer_id)
     booster_username = user.discord_username
+    booster_discord_id = user.discord_id
     order_id_str = str(order.id)
 
     await db.commit()
@@ -670,6 +676,9 @@ async def accept_assignment(
 
     # Notify customer that booster accepted
     await notify_booster_assigned(db, order, booster_username)
+    # Background tasks run before get_db commits, and the bot writes the ticket on
+    # this order before it answers: with the notification still open, both would wait.
+    await db.commit()
 
     # Broadcast order update via WebSocket
     await manager.broadcast({
@@ -680,6 +689,10 @@ async def accept_assignment(
             "status": order.status.value,
         }
     })
+
+    # Discord opens the order's ticket now, not when the roll closed.
+    if was_invited:
+        background_tasks.add_task(notify_bot_assignment, order.order_number, "accepted", booster_discord_id)
 
     return OrderResponse.model_validate(order)
 

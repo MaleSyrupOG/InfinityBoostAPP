@@ -134,10 +134,10 @@ async def test_roll_announcements_never_ping_whoever_the_booster_typed(
     ]
 
 
-async def test_finish_roll_closes_through_the_api_and_opens_the_ticket_at_once(
+async def test_finish_roll_of_a_team_closes_through_the_api_and_opens_the_ticket_at_once(
     make_order, make_roll_view, fake_api, fake_guild, booster_cog, booster_member, customer_member, no_sleep,
 ):
-    view = make_roll_view(make_order())
+    view = make_roll_view(make_order(required_boosters=4, booster_earnings=16250))
     fake_api.responses["end_roll"] = {
         "order_number": "WOW-0001",
         "winner": {"discord_id": "111", "username": "Ana", "roll_value": 87},
@@ -145,9 +145,11 @@ async def test_finish_roll_closes_through_the_api_and_opens_the_ticket_at_once(
             {"discord_id": "111", "username": "Ana", "roll_value": 87},
             {"discord_id": "333", "username": "Ben", "roll_value": 12},
         ],
-        "status": "in_progress",
-        "required_boosters": 1,
-        "assembly_status": None,
+        "status": "confirmed",
+        "required_boosters": 4,
+        "assembly_status": "assembling",
+        "pending_acceptance": False,
+        "invitation_expires_at": None,
     }
 
     await view.finish_roll(fake_guild, 0)
@@ -156,7 +158,7 @@ async def test_finish_roll_closes_through_the_api_and_opens_the_ticket_at_once(
     assert "WOW-0001" not in booster_cog._active_roll_views
     assert all(child.disabled for child in view.children)
 
-    # The ticket exists although nobody accepted anything.
+    # A team leader has nothing to accept: the ticket is where the group is recruited.
     assert [created["name"] for created in fake_guild.created] == ["order-wow-0001"]
     ticket = fake_guild.created[0]["channel"]
     assert fake_api.called("update_order") == [
@@ -173,7 +175,7 @@ async def test_finish_roll_closes_through_the_api_and_opens_the_ticket_at_once(
     winner_dm = booster_member.dms[0]["embed"]
     assert winner_dm.title == "🎉 You won the roll!"
     assert winner_dm.description == "You have been assigned to order **WOW-0001**"
-    assert embed_fields(winner_dm)["Your Earnings"] == "65,000g"
+    assert embed_fields(winner_dm)["Your Earnings"] == "16,250g"
 
     customer_dm = customer_member.dms[0]["embed"]
     assert customer_dm.title == "Booster Assigned!"

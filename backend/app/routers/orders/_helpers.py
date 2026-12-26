@@ -3,6 +3,7 @@
 Contains bot webhook notifiers, tier/milestone processors, queue fetchers,
 and utility functions used by multiple endpoint modules.
 """
+import asyncio
 import logging
 
 import httpx
@@ -401,6 +402,71 @@ async def notify_bot_roll_winner(order_number: str, winner_discord_id: str, roll
             logger.info("Notified bot of roll winner: %s", order_number)
     except httpx.HTTPError as e:
         logger.warning("Failed to notify bot of roll winner %s: %s", order_number, e)
+
+
+async def notify_web_pending_acceptance(
+    order_id: str,
+    order_number: str,
+    booster_id: str,
+    service_name: str | None,
+    total_gold: int,
+    required_boosters: int,
+    invitation_expires_at: datetime | None,
+) -> None:
+    """Tell the winner's web session that the order waits for their answer."""
+    await manager.send_personal({
+        "type": "booster_assigned",
+        "data": {
+            "order_id": order_id,
+            "order_number": order_number,
+            "booster_id": booster_id,
+            "service_name": service_name,
+            "total_gold": total_gold,
+            # The round is already closed: an order without a price must not turn this into an error.
+            "payout_amount": estimate_payout_per_booster(
+                total_gold, required_boosters, get_settings().booster_earnings_rate_bp
+            ),
+            "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
+        }
+    }, booster_id)
+
+
+# Seconds before the second and the third attempt: enough for a bot that is reconnecting.
+_ACCEPTED_RETRY_DELAYS = (1, 3)
+
+
+async def notify_bot_assignment(order_number: str, action: str, booster_discord_id: str | None) -> None:
+    """Tell the bot what the winner of a solo roll answered.
+
+    Only "accepted" is repeated when it does not arrive: it opens the order's
+    ticket. The bot ignores a repeated notice.
+    """
+    if not BOT_WEBHOOK_URL:
+        return
+
+    delays = list(_ACCEPTED_RETRY_DELAYS) if action == "accepted" else []
+    while True:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    f"{BOT_WEBHOOK_URL}/webhook/assignment-update",
+                    json={
+                        "order_number": order_number,
+                        "action": action,
+                        "booster_discord_id": booster_discord_id,
+                    },
+                    headers={"X-Bot-Key": get_settings().bot_api_key},
+                    timeout=10.0
+                )
+                response.raise_for_status()
+                logger.info("Notified bot of assignment %s: %s", action, order_number)
+                return
+        except httpx.HTTPError as e:
+            logger.warning("Failed to notify bot of assignment %s for %s: %s", action, order_number, e)
+            refused = isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500
+            if refused or not delays:
+                return
+        await asyncio.sleep(delays.pop(0))
 
 
 async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:

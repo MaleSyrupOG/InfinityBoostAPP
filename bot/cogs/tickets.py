@@ -14,6 +14,75 @@ from validation import validate_order_number
 logger = logging.getLogger(__name__)
 
 
+def build_pending_dm_embed(order: dict) -> discord.Embed:
+    """DM for the winner of a solo roll, who still has to accept the order."""
+    number = order["order_number"]
+    embed = discord.Embed(
+        title="🎉 You won the roll!",
+        description=(
+            f"You won the roll for order **{number}**. "
+            "Accept it within 30 minutes or it goes back to the queue."
+        ),
+        color=discord.Color.green()
+    )
+    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+    embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+    embed.add_field(
+        name="Accept or decline",
+        value=f"[Open your assigned orders]({Config.FRONTEND_URL}/booster/assigned)",
+        inline=False,
+    )
+    embed.set_footer(text=f"Order {number}")
+    return embed
+
+
+def build_roll_won_embed(order: dict, winner: dict, rolls: list[dict]) -> discord.Embed:
+    """Channel embed of a closed solo round while the winner has not accepted."""
+    winner_id, username, roll_value = winner.get("discord_id"), winner["username"], winner["roll_value"]
+    embed = discord.Embed(
+        title=f"🎲 Roll Won: {order['order_number']}",
+        description=f"**{username}** won the roll with **{roll_value}**. Pending acceptance.",
+        color=discord.Color.blue()
+    )
+    embed.add_field(name="Service", value=order["service_name"], inline=True)
+    embed.add_field(name="Region", value=order["region"].upper(), inline=True)
+    embed.add_field(name="Winner", value=f"{f'<@{winner_id}>' if winner_id else username} (🎲 {roll_value})", inline=True)
+    # The API sends the rolls with the winner first.
+    embed.add_field(
+        name="All Rolls",
+        value="\n".join(
+            f"{'🏆' if i == 0 else '🎲'} {r['username']}: **{r['roll_value']}**" for i, r in enumerate(rolls)
+        ),
+        inline=False,
+    )
+    embed.set_footer(text="The winner has 30 minutes to accept.")
+    return embed
+
+
+def build_order_assigned_embed(
+    order_number: str, username: str, ticket_mention: str | None = None
+) -> discord.Embed:
+    """Channel embed once the winner of a solo roll accepted the order."""
+    embed = discord.Embed(
+        title=f"🎉 Order Assigned: {order_number}",
+        description=f"**{username}** accepted the order.",
+        color=discord.Color.green()
+    )
+    if ticket_mention:
+        embed.add_field(name="Ticket", value=ticket_mention, inline=False)
+    return embed
+
+
+def build_roll_closed_embed(order_number: str) -> discord.Embed:
+    """Channel embed of a solo roll whose order went on without its winner's answer."""
+    return discord.Embed(
+        title=f"🎲 Roll Closed: {order_number}",
+        description="The winner no longer has to accept this order.",
+        color=discord.Color.light_grey()
+    )
+
+
 def is_booster_or_admin():
     """Check if user is a booster or admin."""
     async def predicate(interaction: discord.Interaction) -> bool:
@@ -720,6 +789,22 @@ class OrderRollView(discord.ui.View):
         except Exception:
             winner = None
 
+        if result.get("pending_acceptance"):
+            # The winner of a solo roll is invited, not assigned: the ticket opens
+            # when the backend announces the acceptance (on_assignment_update).
+            self.cog._pending_winners[self.order["order_number"]] = winner_discord_id
+            try:
+                await self.message.edit(
+                    embed=build_roll_won_embed(self.order, winner_data, all_rolls), view=self
+                )
+            except Exception:
+                pass
+            if winner:
+                await self.cog.send_pending_acceptance_dm(winner, self.order)
+            # The roll message stays: it says that the answer is missing.
+            self.cog._delete_later(self.roll_messages)
+            return
+
         # Create ticket channel if we have the winner member
         ticket_channel = None
         if winner:
@@ -865,6 +950,11 @@ class BoosterCog(BaseCog):
         self._publish_lock = asyncio.Lock()
         self.posted_orders: set[str] = set()  # Track orders already posted for roll
         self.processed_cancellations: set[str] = set()  # Track processed cancellation cleanups
+        # Order number -> Discord id of the solo winner who has not answered yet
+        self._pending_winners: dict[str, str] = {}
+        self.accepted_orders: set[str] = set()  # Orders whose acceptance was already announced
+        self._accepting: set[str] = set()  # Orders whose acceptance is being announced now
+        self._cleanup_tasks: set[asyncio.Task] = set()  # Delayed deletions of roll messages
         self.check_orders_task.start()
         self.check_cancellations_task.start()
         self.check_stale_payout_tickets_task.start()
@@ -874,6 +964,8 @@ class BoosterCog(BaseCog):
             if view.roll_task:
                 view.roll_task.cancel()
             view.stop()
+        for task in self._cleanup_tasks:
+            task.cancel()
         self.check_stale_payout_tickets_task.cancel()
         self.check_orders_task.cancel()
         self.check_cancellations_task.cancel()
@@ -891,6 +983,7 @@ class BoosterCog(BaseCog):
             # Get all confirmed orders
             orders = await self.api.list_orders(status="confirmed")
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
+            await self.follow_pending_winners(orders)
 
             for order in orders:
                 guild = self.bot.get_guild(Config.GUILD_ID)
@@ -902,6 +995,9 @@ class BoosterCog(BaseCog):
                 if order.get("booster_id"):
                     # A roll winner on a group is recruiting, even after a bot restart.
                     if order.get("required_boosters", 1) > 1:
+                        continue
+                    # A solo winner has to accept first: follow_pending_winners waits for it.
+                    if order.get("pending_acceptance"):
                         continue
                     # Skip if already processed
                     if order["order_number"] in self.posted_orders:
@@ -1301,55 +1397,238 @@ class BoosterCog(BaseCog):
                 overwrites=overwrites,
                 reason=f"Order ticket for {order['order_number']} - Booster: {booster.display_name}"
             )
-
-            customer_mention = customer.mention if customer else f"Customer (ID: {customer_id})"
-            required = order.get("required_boosters", 1)
-            is_multi = required > 1
-
-            embed = discord.Embed(
-                title=f"Order {order['order_number']}",
-                description=(
-                    f"Booster {booster.mention} has been assigned as **Lead** for this order."
-                    if is_multi
-                    else f"Booster {booster.mention} has been assigned to this order."
-                ),
-                color=discord.Color.green()
-            )
-            embed.add_field(name="Customer", value=customer_mention, inline=True)
-            embed.add_field(name="Booster", value=booster.mention, inline=True)
-            embed.add_field(name="Service", value=order["service_name"], inline=True)
-            embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
-            embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-            embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
-
-            if is_multi:
-                embed.add_field(
-                    name="Group Size",
-                    value=f"**1/{required}** boosters in party",
-                    inline=False,
-                )
-                embed.add_field(
-                    name="Next Steps",
-                    value=(
-                        f"Use `/invite @booster1 @booster2` to invite {required - 1} more booster(s).\n"
-                        "Use `/invite` (no mentions) to see available boosters.\n"
-                        "Use `/start` when the group is ready."
-                    ),
-                    inline=False,
-                )
-
-            await channel.send(embed=embed)
-            await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready!")
-
-            # Post group composition embed for multi-booster orders
-            if is_multi:
-                recruitment_cog = self.bot.get_cog("RecruitmentCog")
-                if recruitment_cog:
-                    await recruitment_cog.update_group_embed(order["order_number"], channel)
-
+            await self.introduce_order_ticket(guild, channel, order, booster, customer_id)
             return channel
         except discord.Forbidden:
             return None
+
+    async def introduce_order_ticket(
+        self,
+        guild: discord.Guild,
+        channel: discord.TextChannel,
+        order: dict,
+        booster: discord.Member,
+        customer_id: int
+    ) -> None:
+        """Write what the order is in its ticket, and call the booster and the customer into it."""
+        customer = guild.get_member(customer_id)
+        customer_mention = customer.mention if customer else f"Customer (ID: {customer_id})"
+        required = order.get("required_boosters", 1)
+        is_multi = required > 1
+
+        embed = discord.Embed(
+            title=f"Order {order['order_number']}",
+            description=(
+                f"Booster {booster.mention} has been assigned as **Lead** for this order."
+                if is_multi
+                else f"Booster {booster.mention} has been assigned to this order."
+            ),
+            color=discord.Color.green()
+        )
+        embed.add_field(name="Customer", value=customer_mention, inline=True)
+        embed.add_field(name="Booster", value=booster.mention, inline=True)
+        embed.add_field(name="Service", value=order["service_name"], inline=True)
+        embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
+        embed.add_field(name="Region", value=order["region"].upper(), inline=True)
+        embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+
+        if is_multi:
+            embed.add_field(
+                name="Group Size",
+                value=f"**1/{required}** boosters in party",
+                inline=False,
+            )
+            embed.add_field(
+                name="Next Steps",
+                value=(
+                    f"Use `/invite @booster1 @booster2` to invite {required - 1} more booster(s).\n"
+                    "Use `/invite` (no mentions) to see available boosters.\n"
+                    "Use `/start` when the group is ready."
+                ),
+                inline=False,
+            )
+
+        await channel.send(embed=embed)
+        await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready!")
+
+        # Post group composition embed for multi-booster orders
+        if is_multi:
+            recruitment_cog = self.bot.get_cog("RecruitmentCog")
+            if recruitment_cog:
+                await recruitment_cog.update_group_embed(order["order_number"], channel)
+
+    async def find_roll_message(self, order_number: str) -> discord.Message | None:
+        """The message of an order's roll: the live view's, else the last one in the channel."""
+        view = self._active_roll_views.get(order_number)
+        if view and view.message:
+            return view.message
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if guild and Config.ORDER_CHANNEL_ID else None
+        if not channel:
+            return None
+        async for previous in channel.history(limit=50):
+            if (
+                previous.author == self.bot.user
+                and previous.embeds
+                and (previous.embeds[0].title or "").endswith(f": {order_number}")
+            ):
+                return previous
+        return None
+
+    def _delete_later(self, messages: list) -> None:
+        """Delete roll messages after 20 seconds without keeping the caller waiting."""
+        async def cleanup():
+            await asyncio.sleep(20)
+            for message in messages:
+                try:
+                    await message.delete()
+                except (discord.NotFound, discord.Forbidden):
+                    pass
+                except discord.HTTPException as e:
+                    logger.warning("[OrderRoll] Error deleting roll message: %s", e)
+
+        task = asyncio.create_task(cleanup())
+        self._cleanup_tasks.add(task)
+        task.add_done_callback(self._cleanup_tasks.discard)
+
+    async def _finish_roll_message(self, order_number: str, embed: discord.Embed) -> None:
+        """Show on the roll message how the order went on, and delete it later."""
+        try:
+            message = await self.find_roll_message(order_number)
+            if message:
+                await message.edit(embed=embed, view=None)
+                self._delete_later([message])
+        except discord.HTTPException as e:
+            logger.warning("[OrderRoll] Could not update the roll message of %s: %s", order_number, e)
+
+    async def send_pending_acceptance_dm(self, member: discord.Member, order: dict) -> bool:
+        """DM the winner of a solo roll that the order waits for their acceptance."""
+        try:
+            await member.send(embed=build_pending_dm_embed(order))
+            return True
+        except discord.Forbidden:
+            logger.warning("[OrderRoll] Cannot DM winner %s - DMs disabled", member.id)
+        except discord.HTTPException as e:
+            logger.error("[OrderRoll] Failed to DM winner: %s", e)
+        return False
+
+    async def follow_pending_winners(self, confirmed: list[dict]) -> None:
+        """Open the ticket of a winner who accepted when the notice did not reach the bot.
+
+        Only for orders this process saw waiting. Any other order in progress
+        without a ticket is older, or was started by hand.
+        """
+        waiting = {o["order_number"]: o.get("booster_discord_id") for o in confirmed if o.get("pending_acceptance")}
+        for number, winner_id in list(self._pending_winners.items()):
+            if number in waiting:
+                continue
+            order = await self.api.get_order(number)
+            if not order or order.get("pending_acceptance"):
+                continue
+            try:
+                if order["status"] == "in_progress" and order.get("booster_discord_id") == winner_id:
+                    if await self.announce_assignment_accepted(number, winner_id) is False:
+                        continue
+                elif order["status"] not in ("confirmed", "rolling") or order.get("booster_id"):
+                    # Cancelled, or given to another booster. Without a booster it is back in
+                    # the queue, and a new round has its own message.
+                    await self._finish_roll_message(number, build_roll_closed_embed(number))
+            except Exception as e:
+                logger.error("[Assignment] Could not follow the winner of %s: %s", number, e)
+                continue
+            self._pending_winners.pop(number, None)
+        self._pending_winners.update(waiting)
+
+    async def open_accepted_order(
+        self, guild: discord.Guild, order: dict, booster: discord.Member
+    ) -> discord.TextChannel | None:
+        """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
+        order_number = order["order_number"]
+        ticket_channel = discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
+        if ticket_channel and order.get("discord_channel_id") == str(ticket_channel.id):
+            return ticket_channel  # Opened and announced before the bot restarted
+        customer_id = int(order["customer_discord_id"])
+        if ticket_channel:
+            # A ticket the order does not know about is what a failed attempt left,
+            # maybe before anybody was called into it: use it.
+            await self.introduce_order_ticket(guild, ticket_channel, order, booster, customer_id)
+        else:
+            ticket_channel = await self.create_order_ticket(guild, order, booster, customer_id)
+        if ticket_channel:
+            await self.api.update_order(order_number, {"discord_channel_id": str(ticket_channel.id)})
+
+        try:
+            booster_embed = discord.Embed(
+                title="🎯 Order Ready to Start!",
+                description=f"You accepted order **{order_number}**. It is now in progress.",
+                color=discord.Color.green()
+            )
+            booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
+            booster_embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
+            booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
+            booster_embed.add_field(
+                name="Dashboard",
+                value=f"[View on website]({Config.FRONTEND_URL}/booster/assigned)",
+                inline=False,
+            )
+            if ticket_channel:
+                booster_embed.add_field(name="Ticket", value=f"Go to {ticket_channel.mention}", inline=False)
+            await booster.send(embed=booster_embed)
+        except discord.Forbidden:
+            logger.warning("[Assignment] Cannot DM booster for %s - DMs disabled", order_number)
+        except discord.HTTPException as e:
+            logger.error("[Assignment] Failed to DM booster for %s: %s", order_number, e)
+
+        return ticket_channel
+
+    async def announce_assignment_accepted(self, order_number: str, booster_discord_id: str | None) -> bool:
+        """The winner accepted: open the ticket, once, and close the roll announcement.
+
+        False while the ticket is not open: the Discord server or the order is
+        missing, or another call is opening it and may still fail.
+        """
+        if order_number in self.accepted_orders:
+            return True
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not guild or order_number in self._accepting:
+            return False
+
+        self._accepting.add(order_number)
+        try:
+            order = await self.api.get_order(order_number)
+            if not order:
+                return False
+
+            discord_id = booster_discord_id or order.get("booster_discord_id")
+            if order["status"] != "in_progress" or order.get("booster_discord_id") != discord_id:
+                # A late notice: the order was cancelled, or it has another booster.
+                return True
+
+            ticket_channel = None
+            try:
+                booster = guild.get_member(int(discord_id)) or await guild.fetch_member(int(discord_id))
+            except discord.NotFound:
+                # They rolled on the web, or left. There is nobody to open a ticket for.
+                logger.warning("[Assignment] Booster %s of %s is not in the server", discord_id, order_number)
+                booster = None
+            if booster:
+                ticket_channel = await self.open_accepted_order(guild, order, booster)
+            self.accepted_orders.add(order_number)
+        finally:
+            self._accepting.discard(order_number)
+
+        await self._finish_roll_message(order_number, build_order_assigned_embed(
+            order_number,
+            booster.display_name if booster else "The winner",
+            ticket_channel.mention if ticket_channel else None,
+        ))
+        return True
+
+    async def on_assignment_update(self, order_number: str, action: str, booster_discord_id: str | None) -> bool:
+        """React to what a solo winner answered. False asks the backend to repeat the notice."""
+        if action == "accepted":
+            return await self.announce_assignment_accepted(order_number, booster_discord_id)
+        return True
 
     async def sync_roll(self, number, order=None):
         guild = self.bot.get_guild(Config.GUILD_ID)

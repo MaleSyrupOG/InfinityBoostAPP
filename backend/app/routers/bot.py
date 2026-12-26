@@ -23,7 +23,6 @@ from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, Asse
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition, execute_status_transition
 from app.services.assembly_service import (
-    AssemblyService,
     InvalidStateError,
     AssemblyRuleError,
     RoleCapacityError,
@@ -43,7 +42,10 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.websocket import manager
 from app.services.team_sync import refresh_team
-from app.services.roll_service import add_roll, lead_slot, load_rolls, refuse_if_assigned, reset_round
+from app.services.roll_service import (
+    add_roll, close_roll, load_rolls, pending_invitation, refuse_if_assigned, reset_round,
+)
+from app.routers.orders._helpers import notify_web_pending_acceptance
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
 import httpx
@@ -117,6 +119,8 @@ class BotOrderResponse(BaseModel):
     assembly_status: str | None = None
     created_at: datetime
     scheduled_for: datetime | None = None
+    pending_acceptance: bool = False
+    invitation_expires_at: datetime | None = None
 
 
 class BotOrderUpdate(BaseModel):
@@ -309,12 +313,13 @@ async def get_bot_order(
 ):
     """Get order by order number."""
     result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
+        select(Order, *pending_invitation()).where(Order.order_number == order_number.upper())
     )
-    order = result.scalar_one_or_none()
+    row = result.one_or_none()
 
-    if not order:
+    if not row:
         raise HTTPException(status_code=404, detail="Order not found")
+    order, pending_acceptance, invitation_expires_at = row
 
     # Get customer discord_id
     customer_result = await db.execute(
@@ -370,7 +375,9 @@ async def get_bot_order(
         required_boosters=order.required_boosters,
         booster_earnings=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
-        created_at=order.created_at
+        created_at=order.created_at,
+        pending_acceptance=pending_acceptance,
+        invitation_expires_at=invitation_expires_at,
     )
 
 
@@ -453,7 +460,7 @@ async def list_bot_orders(
     _: bool = Depends(verify_bot_key)
 ):
     """List orders for bot."""
-    query = select(Order).options(
+    query = select(Order, *pending_invitation()).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
 
@@ -472,10 +479,9 @@ async def list_bot_orders(
 
     query = query.order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit)
     result = await db.execute(query)
-    orders = result.scalars().all()
 
     response = []
-    for order in orders:
+    for order, pending_acceptance, invitation_expires_at in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -513,7 +519,9 @@ async def list_bot_orders(
             "roll_ends_at": order.roll_ends_at,
             "booster_earnings": estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
             "created_at": order.created_at.isoformat(),
-            "cancellation_dm_sent": order.cancellation_dm_sent
+            "cancellation_dm_sent": order.cancellation_dm_sent,
+            "pending_acceptance": pending_acceptance,
+            "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
         })
 
     return {"orders": response}
@@ -544,6 +552,12 @@ async def update_bot_order(
         new_status = validate_enum(data.status.lower(), OrderStatus, "status")
         if order.required_boosters > 1 and new_status == OrderStatus.IN_PROGRESS and new_status != order.status:
             raise HTTPException(409, "Start a group through the team endpoint")
+        if new_status == OrderStatus.IN_PROGRESS and new_status != order.status and not data.booster_discord_id:
+            # Without naming a booster, the bot only starts an order that has one
+            # who does not owe an answer. The order row is locked: no answer can cross.
+            unanswered = await db.scalar(select(pending_invitation()[0]).where(Order.id == order.id))
+            if unanswered or not order.booster_id:
+                raise HTTPException(409, "No booster has accepted this order yet")
         if new_status != order.status:
             if new_status == OrderStatus.ROLLING:
                 refuse_if_assigned(order)
@@ -1533,94 +1547,89 @@ async def bot_end_roll(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
-    """End roll period and determine winner."""
+    """End roll period and determine winner. The same rule as the web: close_roll."""
     result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper()).with_for_update()
+        select(Order)
+        .options(selectinload(Order.service))
+        .where(Order.order_number == order_number.upper()).with_for_update()
     )
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.status != OrderStatus.ROLLING:
-        raise HTTPException(status_code=400, detail="Order is not in rolling state")
+    closure = await close_roll(db, order, ActorType.SYSTEM, None)
 
-    # Get all rolls for this order
-    rolls_result = await db.execute(
-        select(OrderRoll)
-        .where(OrderRoll.order_id == order.id)
-        .order_by(OrderRoll.roll_value.desc(), OrderRoll.rolled_at, OrderRoll.id)
-    )
-    all_rolls = rolls_result.scalars().all()
-
-    if not all_rolls:
-        # No rolls - revert to confirmed
-        await execute_status_transition(db, order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM, actor_id=None)
-        order.roll_ends_at = None
-        await db.commit()
-        return {
-            "order_number": order.order_number,
-            "winner": None,
-            "message": "No boosters rolled. Order returned to confirmed status."
+    # Read everything before commit to avoid MissingGreenlet on expired attributes
+    roll_list = [
+        {
+            "discord_id": r.booster.discord_id if r.booster else None,
+            "username": r.booster.discord_username if r.booster else "Unknown",
+            "roll_value": r.roll_value
         }
-
-    # Winner is highest roll
-    winning_roll = all_rolls[0]
-    winner_result = await db.execute(select(User).where(User.id == winning_roll.booster_id))
-    winner = winner_result.scalar_one()
-
-    # Assign order to winner
-    order.booster_id = winner.id
-    order.roll_winner_id = winner.id
-    order.roll_ends_at = None
-
-    # Dual-write: create OrderBooster record for lead booster
-    await lead_slot(db, order, winner.id, invited=False)
-
-    # Multi-booster orders enter assembly instead of starting immediately
-    if order.required_boosters > 1:
-        await AssemblyService().begin_assembly(db, order)
-        await execute_status_transition(db, order, OrderStatus.CONFIRMED, actor_type=ActorType.SYSTEM, actor_id=None)  # Stay confirmed until group assembled
-        # Do NOT set started_at -- order hasn't started yet
-    else:
-        await execute_status_transition(db, order, OrderStatus.IN_PROGRESS, actor_type=ActorType.SYSTEM, actor_id=None)
-        order.started_at = _utc_now_naive()
+        for r in closure.rolls
+    ]
+    winner = None
+    if closure.winner:
+        winner = {
+            "discord_id": closure.winner.discord_id,
+            "username": closure.winner.discord_username,
+            "roll_value": closure.winning_roll
+        }
+    order_id = str(closure.order_id)
+    customer_id = str(order.customer_id) if order.customer_id else None
+    booster_id = str(order.booster_id) if order.booster_id else None
+    status_value = order.status.value
+    service_name = order.service.name if order.service else None
+    total_gold = order.total_gold
+    required_boosters = order.required_boosters
+    assembly_status = order.assembly_status.value if order.assembly_status else None
+    expires_at = closure.invitation_expires_at
 
     await db.commit()
 
-    await manager.broadcast({"type": "rolling_update", "data": {"order_id": str(order.id)}})
-    # Build roll list for response
-    roll_list = []
-    for roll in all_rolls:
-        booster_result = await db.execute(select(User).where(User.id == roll.booster_id))
-        booster = booster_result.scalar_one_or_none()
-        roll_list.append({
-            "discord_id": booster.discord_id if booster else None,
-            "username": booster.discord_username if booster else "Unknown",
-            "roll_value": roll.roll_value
-        })
+    await manager.broadcast({
+        "type": "rolling_update",
+        "data": {"order_id": order_id, "order_number": closure.order_number},
+    })
+
+    if not winner:
+        return {
+            "order_number": closure.order_number,
+            "winner": None,
+            "message": "No boosters rolled. Order returned to confirmed status.",
+            "all_rolls": [],
+            "status": status_value,
+            "pending_acceptance": False,
+            "invitation_expires_at": None,
+        }
+
+    # The winner answers on the web, wherever the round was closed.
+    if closure.pending_acceptance:
+        await notify_web_pending_acceptance(
+            order_id, closure.order_number, booster_id, service_name,
+            total_gold, required_boosters, expires_at,
+        )
 
     # Broadcast assignment to web clients (manager auto-resolves UUID → discord_id)
     try:
         await manager.notify_order_update(
-            {"id": str(order.id), "order_number": order.order_number, "status": order.status.value},
-            str(order.customer_id) if order.customer_id else None,
-            str(order.booster_id) if order.booster_id else None,
+            {"id": order_id, "order_number": closure.order_number, "status": status_value},
+            customer_id,
+            booster_id,
         )
     except Exception:
         pass
 
     return {
-        "order_number": order.order_number,
-        "winner": {
-            "discord_id": winner.discord_id,
-            "username": winner.discord_username,
-            "roll_value": winning_roll.roll_value
-        },
+        "order_number": closure.order_number,
+        "winner": winner,
         "all_rolls": roll_list,
-        "status": order.status.value,
-        "required_boosters": order.required_boosters,
-        "assembly_status": order.assembly_status.value if order.assembly_status else None,
+        "status": status_value,
+        "required_boosters": required_boosters,
+        "assembly_status": assembly_status,
+        "pending_acceptance": closure.pending_acceptance,
+        "invitation_expires_at": expires_at.isoformat() if expires_at else None,
     }
 
 
@@ -2370,9 +2379,13 @@ async def bot_get_expired_invitations(
     now = _utc_now_naive()
     result = await db.execute(
         select(OrderBooster)
+        .join(Order, OrderBooster.order_id == Order.id)
         .where(
             OrderBooster.status == OrderBoosterStatus.INVITED,
             OrderBooster.invitation_expires_at < now,
+            # The bot only marks the slot. A solo order must also be released,
+            # and expired_assignment_task in the backend does both.
+            Order.required_boosters > 1,
         )
         .options(
             joinedload(OrderBooster.order),

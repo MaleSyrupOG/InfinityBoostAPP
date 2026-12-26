@@ -118,6 +118,8 @@ def make_order():
             "required_boosters": 1,
             "booster_earnings": 65000,
             "roll_ends_at": None,
+            "pending_acceptance": False,
+            "invitation_expires_at": None,
         }
         order.update(overrides)
         return order

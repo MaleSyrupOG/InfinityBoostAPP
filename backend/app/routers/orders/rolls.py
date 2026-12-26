@@ -8,7 +8,6 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import timedelta
 
-from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
 from app.services.team_sync import notify_team
@@ -23,12 +22,12 @@ from app.schemas.order import (
 )
 from app.services.auth import get_booster_or_admin
 from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.assembly_service import calculate_payout_per_booster
-from app.services.roll_service import add_roll, lead_slot, load_rolls, reset_round
+from app.services.roll_service import add_roll, close_roll, load_rolls, reset_round
 
 from app.routers.orders._helpers import (
     notify_bot_roll_started,
     notify_bot_roll_winner,
+    notify_web_pending_acceptance,
 )
 
 logger = logging.getLogger(__name__)
@@ -202,10 +201,7 @@ async def end_roll(
     """End roll period and determine winner (admin only). Highest roll wins."""
     result = await db.execute(
         select(Order)
-        .options(
-            selectinload(Order.rolls).selectinload(OrderRoll.booster),
-            selectinload(Order.service),
-        )
+        .options(selectinload(Order.service))
         .where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
@@ -213,85 +209,9 @@ async def end_roll(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    if order.status != OrderStatus.ROLLING:
-        raise HTTPException(status_code=400, detail="Order is not in rolling state")
+    closure = await close_roll(db, order, ActorType.ADMIN, user.id)
 
-    # Find highest roll
-    if not order.rolls:
-        # No rolls - revert to confirmed via state machine
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.CONFIRMED,
-            actor_type=ActorType.ADMIN,
-            actor_id=user.id,
-        )
-        order.roll_ends_at = None
-        await db.commit()
-        await db.refresh(order)
-
-        await manager.broadcast({
-            "type": "rolling_update",
-            "data": {
-                "order_id": str(order.id),
-                "order_number": order.order_number,
-            }
-        })
-
-        return RollWinnerResponse(
-            order_id=order.id,
-            order_number=order.order_number,
-            winner_id=None,
-            winner_username=None,
-            winning_roll=None,
-            all_rolls=[]
-        )
-
-    # Find winner (highest roll)
-    sorted_rolls = sorted(order.rolls, key=lambda x: (-x.roll_value, x.rolled_at, x.id))
-    winning_roll = sorted_rolls[0]
-
-    # Assign order to winner
-    order.booster_id = winning_roll.booster_id
-    order.roll_winner_id = winning_roll.booster_id
-    order.roll_ends_at = None
-
-    # Dual-write: create OrderBooster record for lead booster
-    from app.services.assembly_service import AssemblyService
-
-    if order.required_boosters > 1:
-        # Multi-booster: immediate ACTIVE, enters assembly
-        order_booster = await lead_slot(db, order, winning_roll.booster_id, invited=False)
-        await AssemblyService().begin_assembly(db, order)
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.CONFIRMED,
-            actor_type=ActorType.ADMIN,
-            actor_id=user.id,
-        )
-    else:
-        # Single-booster: INVITED with acceptance timeout
-        order_booster = await lead_slot(db, order, winning_roll.booster_id, invited=True)
-        await execute_status_transition(
-            db=db,
-            order=order,
-            new_status=OrderStatus.CONFIRMED,
-            actor_type=ActorType.ADMIN,
-            actor_id=user.id,
-        )
-
-    # Save fields before commit/refresh to avoid MissingGreenlet
-    is_single_booster = order.required_boosters == 1
-    booster_assigned_id = str(winning_roll.booster_id)
-    ob_expires_at = order_booster.invitation_expires_at
-    service_name = order.service.name if order.service else None
-    order_total_gold = order.total_gold
-    order_required_boosters = order.required_boosters
-    saved_order_id = order.id
-    saved_order_number = order.order_number
-
-    # Build roll responses BEFORE commit (relationships are still loaded)
+    # Read everything before commit to avoid MissingGreenlet on expired attributes
     roll_responses = [
         OrderRollResponse(
             id=r.id,
@@ -300,52 +220,52 @@ async def end_roll(
             roll_value=r.roll_value,
             rolled_at=r.rolled_at
         )
-        for r in sorted_rolls
+        for r in closure.rolls
     ]
-    winner_username = winning_roll.booster.discord_username if winning_roll.booster else None
-    winner_discord_id = winning_roll.booster.discord_id if winning_roll.booster else None
-    winner_roll_value = winning_roll.roll_value
+    winner_id = closure.winner.id if closure.winner else None
+    winner_username = closure.winner.discord_username if closure.winner else None
+    winner_discord_id = closure.winner.discord_id if closure.winner else None
+    service_name = order.service.name if order.service else None
+    order_total_gold = order.total_gold
+    order_required_boosters = order.required_boosters
 
     await db.commit()
 
     await manager.broadcast({
         "type": "rolling_update",
         "data": {
-            "order_id": str(saved_order_id),
-            "order_number": saved_order_number,
+            "order_id": str(closure.order_id),
+            "order_number": closure.order_number,
         }
     })
 
     # Notify the assigned booster for single-booster orders (acceptance step)
-    if is_single_booster:
-        await manager.send_personal({
-            "type": "booster_assigned",
-            "data": {
-                "order_id": str(saved_order_id),
-                "order_number": saved_order_number,
-                "booster_id": booster_assigned_id,
-                "service_name": service_name,
-                "total_gold": order_total_gold,
-                "payout_amount": calculate_payout_per_booster(order_total_gold, order_required_boosters, get_settings().booster_earnings_rate_bp),
-                "invitation_expires_at": ob_expires_at.isoformat() if ob_expires_at else None,
-            }
-        }, booster_assigned_id)
+    if closure.pending_acceptance:
+        await notify_web_pending_acceptance(
+            str(closure.order_id),
+            closure.order_number,
+            str(winner_id),
+            service_name,
+            order_total_gold,
+            order_required_boosters,
+            closure.invitation_expires_at,
+        )
 
     # Notify bot about winner
     if winner_discord_id:
         background_tasks.add_task(
             notify_bot_roll_winner,
-            saved_order_number,
+            closure.order_number,
             winner_discord_id,
-            winner_roll_value
+            closure.winning_roll
         )
 
     return RollWinnerResponse(
-        order_id=saved_order_id,
-        order_number=saved_order_number,
-        winner_id=winning_roll.booster_id,
+        order_id=closure.order_id,
+        order_number=closure.order_number,
+        winner_id=winner_id,
         winner_username=winner_username,
-        winning_roll=winner_roll_value,
+        winning_roll=closure.winning_roll,
         all_rolls=roll_responses
     )
 

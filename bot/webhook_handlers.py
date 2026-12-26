@@ -2023,7 +2023,11 @@ async def handle_team_update(request):
 
 
 async def handle_roll_winner(request):
-    """Handle roll winner webhook from backend - creates ticket and notifies winner."""
+    """Handle roll winner webhook from backend.
+
+    A team leader gets the ticket now. A solo winner only gets the DM: the
+    ticket waits until they accept (/webhook/assignment-update).
+    """
     try:
         # Verify API key
         api_key = request.headers.get("X-Bot-Key")
@@ -2069,6 +2073,19 @@ async def handle_roll_winner(request):
         except discord.HTTPException as e:
             logger.warning("[Webhook] Could not find winner member %s: %s", winner_discord_id, e)
             winner = None
+
+        if order.get("required_boosters", 1) == 1:
+            # The acceptance may even have arrived before this notice: it has its own.
+            pending = bool(order.get("pending_acceptance"))
+            if pending:
+                booster_cog._pending_winners[order_number] = winner_discord_id
+                if winner:
+                    await booster_cog.send_pending_acceptance_dm(winner, order)
+            return web.json_response({
+                "success": True,
+                "ticket_channel_id": None,
+                "pending_acceptance": pending
+            })
 
         ticket_channel = None
         if winner:
@@ -2126,6 +2143,44 @@ async def handle_roll_winner(request):
         return web.json_response({"error": "Invalid request payload"}, status=400)
     except Exception as e:
         logger.error("[Webhook] Roll winner error: %s", e, exc_info=True)
+        return web.json_response({"error": "Internal server error"}, status=500)
+
+
+async def handle_assignment_update(request):
+    """Handle what the winner of a solo roll answered on the web."""
+    try:
+        # Verify API key
+        api_key = request.headers.get("X-Bot-Key")
+        if not _verify_api_key(api_key):
+            return web.json_response({"error": "Unauthorized"}, status=401)
+
+        data = await request.json()
+        order_number = data.get("order_number")
+        action = data.get("action")
+        booster_discord_id = data.get("booster_discord_id")
+
+        logger.info("[Webhook] Assignment %s: %s", action, order_number)
+
+        if not order_number or action != "accepted":
+            return web.json_response({"error": "Missing order_number or unknown action"}, status=400)
+
+        if booster_discord_id and not _validate_discord_id(booster_discord_id):
+            logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
+            return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
+
+        booster_cog = _bot.get_cog("BoosterCog")
+        if not booster_cog or await booster_cog.on_assignment_update(order_number, action, booster_discord_id) is False:
+            # The backend repeats the notice on a 503. A 200 would leave the order without a ticket.
+            logger.warning("[Webhook] Cannot attend assignment %s of %s yet", action, order_number)
+            return web.json_response({"error": "Discord is not available"}, status=503)
+
+        return web.json_response({"success": True})
+
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
+        logger.warning("[Webhook] Assignment update bad payload: %s", e)
+        return web.json_response({"error": "Invalid request payload"}, status=400)
+    except Exception as e:
+        logger.error("[Webhook] Assignment update error: %s", e, exc_info=True)
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
