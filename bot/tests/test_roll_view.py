@@ -3,9 +3,10 @@
 Later tasks change these rules on purpose: each change must first turn the
 matching test red and then update it.
 """
+import re
 from types import SimpleNamespace
 
-from tests.fakes import embed_fields
+from tests.fakes import FakeMember, embed_fields, iso_in
 
 
 class Followup:
@@ -71,33 +72,16 @@ async def test_team_embed_shows_the_leader_roll_line(make_order, make_roll_view)
     assert embed_fields(view.message.edits[-1]["embed"])["Leader roll"] == "4 boosters · 16,250g each"
 
 
-async def test_solo_timer_is_ten_seconds_whatever_the_order_says(make_order, make_roll_view, fake_guild):
-    view = make_roll_view(make_order(roll_ends_at="2030-01-01T00:00:00"))
-    delays = []
-
-    async def record(guild, delay=10):
-        delays.append(delay)
-
-    view.finish_roll = record
-
-    view.arm_timer(fake_guild)
-    await view.roll_task
-
-    assert view.roll_started is True
-    assert delays == [10]
-
-
-async def test_first_roll_is_announced_and_arms_the_ten_second_close(
+async def test_first_roll_is_announced_and_arms_the_close_at_the_deadline(
     make_order, make_roll_view, fake_api, fake_guild, orders_channel, booster_member, no_sleep,
 ):
-    view = make_roll_view(make_order())
+    # Posted with the long deadline of a round nobody rolled on yet.
+    view = make_roll_view(make_order(roll_ends_at=iso_in(3600)))
     fake_api.responses["roll_on_order"] = {
         "order_number": "WOW-0001",
         "your_roll": 87,
         "all_rolls": [{"discord_id": "111", "username": "Ana", "roll_value": 87}],
-        # A solo round keeps the long deadline it was opened with: the bot
-        # announces and waits its own 10 seconds whatever the API answers.
-        "roll_ends_at": "2030-01-01T01:00:00",
+        "roll_ends_at": iso_in(45),
     }
     interaction = SimpleNamespace(
         user=booster_member, guild=fake_guild, channel=orders_channel, followup=Followup(),
@@ -107,16 +91,47 @@ async def test_first_roll_is_announced_and_arms_the_ten_second_close(
 
     assert fake_api.called("roll_on_order") == [(("WOW-0001", "111"), {"metadata": {"role": "Tank"}})]
     assert interaction.followup.sent == [("You rolled 87 as Tank!", {"ephemeral": True})]
-    assert [message.content for message in orders_channel.sent] == [
-        "🎲 **Ana** (Tank) rolled **87**! Timer started - 10 seconds remaining!",
-    ]
+    announced = re.fullmatch(
+        r"🎲 \*\*Ana\*\* \(Tank\) rolled \*\*87\*\*! Timer started - (\d+) seconds remaining!",
+        orders_channel.sent[0].content,
+    )
+    assert announced, orders_channel.sent[0].content
+    assert 40 < int(announced[1]) <= 45
+    assert len(orders_channel.sent) == 1
     assert embed_fields(view.message.edits[-1]["embed"])["🎲 Current Rolls"] == "🥇 Ana: **87**"
     assert fake_api.called("end_roll") == []
 
     await view.roll_task
 
-    assert no_sleep == [10]
+    assert len(no_sleep) == 1
+    assert 40 < no_sleep[0] <= 45
     assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
+
+
+async def test_roll_announcements_never_ping_whoever_the_booster_typed(
+    make_order, make_roll_view, fake_api, fake_guild, orders_channel, booster_member,
+):
+    view = make_roll_view(make_order())
+    rolls = []
+
+    def roll(number, discord_id, metadata=None):
+        rolls.append({"discord_id": discord_id, "username": discord_id, "roll_value": 50})
+        return {"your_roll": 50, "all_rolls": list(rolls), "roll_ends_at": iso_in(45)}
+
+    fake_api.responses["roll_on_order"] = roll
+    for member in (booster_member, FakeMember(333, "Ben")):
+        interaction = SimpleNamespace(
+            user=member, guild=fake_guild, channel=orders_channel, followup=Followup(),
+        )
+        await view.handle_roll(interaction, "@everyone")
+
+    first, later = orders_channel.sent
+    assert "Timer started" in first.content
+    assert later.content == "🎲 **Ben** (@everyone) rolled **50**! (2 boosters in the roll)"
+    # An empty "parse" list is what tells Discord to ping nobody.
+    assert [message.sent_with["allowed_mentions"].to_dict() for message in (first, later)] == [
+        {"parse": []}, {"parse": []},
+    ]
 
 
 async def test_finish_roll_closes_through_the_api_and_opens_the_ticket_at_once(

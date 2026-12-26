@@ -2,7 +2,7 @@
 round sync it shares with the web's webhook (:1348-1373) do today."""
 import pytest
 
-from tests.fakes import embed_fields
+from tests.fakes import embed_fields, iso_in
 
 
 def listing(**by_status):
@@ -85,7 +85,7 @@ async def test_an_order_is_posted_only_once_per_bot_session(booster_cog, fake_ap
     assert len(orders_channel.sent) == 1
 
 
-async def test_only_team_rounds_are_reattached(booster_cog, fake_api, make_order):
+async def test_solo_and_team_rounds_are_reattached(booster_cog, fake_api, make_order):
     solo = make_order(order_number="WOW-0001")
     team = make_order(order_number="WOW-0002", required_boosters=4)
     fake_api.responses["list_orders"] = listing(rolling=[solo, team])
@@ -98,7 +98,50 @@ async def test_only_team_rounds_are_reattached(booster_cog, fake_api, make_order
 
     await booster_cog.check_orders_task.coro(booster_cog)
 
-    assert synced == ["WOW-0002"]
+    assert synced == ["WOW-0001", "WOW-0002"]
+
+
+async def test_a_round_already_counting_down_is_not_synced_again(
+    booster_cog, fake_api, make_order, make_roll_view,
+):
+    order = make_order()
+    make_roll_view(order).roll_started = True
+    fake_api.responses["list_orders"] = listing(rolling=[order])
+
+    await booster_cog.check_orders_task.coro(booster_cog)
+
+    assert fake_api.called("get_order_rolls") == []
+
+
+async def test_an_expired_solo_round_nobody_rolled_on_is_posted_again(
+    booster_cog, fake_api, orders_channel, make_order,
+):
+    booster_cog.posted_orders.add("WOW-0001")
+    fake_api.responses["list_orders"] = listing(rolling=[make_order()])
+    fake_api.responses["get_order_rolls"] = {
+        "order_number": "WOW-0001",
+        "status": "rolling",
+        "roll_ends_at": "2020-01-01T01:00:00",
+        "rolls": [],
+        "roll_count": 0,
+    }
+    fake_api.responses["end_roll"] = {"order_number": "WOW-0001", "winner": None}
+
+    await booster_cog.check_orders_task.coro(booster_cog)
+    await orders_channel.sent[0].view.roll_task
+
+    assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
+    assert orders_channel.sent[0].embed.title == "⏰ Roll Expired: WOW-0001"
+    assert fake_api.called("start_roll") == []
+
+    # Closed without a winner, the order is confirmed again: the next check offers it.
+    fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed")])
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+
+    await booster_cog.check_orders_task.coro(booster_cog)
+
+    assert len(fake_api.called("start_roll")) == 1
+    assert orders_channel.sent[1].embed.title == "Order Available: WOW-0001"
 
 
 @pytest.mark.parametrize("required_boosters", [1, 4])
@@ -127,11 +170,8 @@ async def test_sync_roll_publishes_an_open_round_with_the_rolls_the_api_knows(
     assert view.roll_started is True
     await view.roll_task
     assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
-    # A team round waits for the API's deadline; a solo one, always 10 seconds.
-    if required_boosters > 1:
-        assert no_sleep[0] > 3600
-    else:
-        assert no_sleep[0] == 10
+    # Solo or team, the round waits for the deadline the API stored.
+    assert no_sleep[0] > 3600
 
 
 async def test_sync_roll_leaves_an_open_round_waiting_for_its_first_roll(
@@ -185,10 +225,11 @@ async def test_sync_roll_does_not_touch_a_round_the_api_already_closed(
     assert view.message.edits == []
 
 
+@pytest.mark.parametrize("required_boosters", [1, 4])
 async def test_sync_roll_closes_an_expired_round_nobody_rolled_on(
-    booster_cog, fake_api, orders_channel, make_order,
+    booster_cog, fake_api, orders_channel, make_order, no_sleep, required_boosters,
 ):
-    fake_api.responses["get_order"] = make_order(required_boosters=4)
+    fake_api.responses["get_order"] = make_order(required_boosters=required_boosters)
     fake_api.responses["get_order_rolls"] = {
         "order_number": "WOW-0001",
         "status": "rolling",
@@ -209,5 +250,6 @@ async def test_sync_roll_closes_an_expired_round_nobody_rolled_on(
     assert "WOW-0001" not in booster_cog.posted_orders
     message = orders_channel.sent[0]
     await message.view.roll_task
+    assert no_sleep == [0]
     assert fake_api.called("end_roll") == [(("WOW-0001",), {})]
     assert message.embed.title == "⏰ Roll Expired: WOW-0001"

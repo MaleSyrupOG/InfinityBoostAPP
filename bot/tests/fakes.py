@@ -6,6 +6,7 @@ API calls) so a test can assert on it. Nothing here opens a connection.
 from __future__ import annotations
 
 import itertools
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import discord
@@ -17,6 +18,12 @@ _channel_ids = itertools.count(9001)
 def embed_fields(embed: discord.Embed) -> dict[str, str]:
     """Field name -> value, in the order the embed shows them."""
     return {field.name: field.value for field in embed.fields}
+
+
+def iso_in(seconds: float) -> str:
+    """Naive UTC ISO string that many seconds from now, as the API sends roll_ends_at."""
+    moment = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+    return moment.replace(tzinfo=None).isoformat()
 
 
 def forbidden() -> discord.Forbidden:
