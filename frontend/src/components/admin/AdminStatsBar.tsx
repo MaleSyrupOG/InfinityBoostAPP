@@ -98,12 +98,13 @@ function AdminStatsBar() {
     staleTime: 60_000,
   })
 
-  const stats = statsData?.data || {
-    total_orders: 0,
-    orders_by_status: {} as Record<string, number>,
-    total_gold_earned: 0,
-    orders_today: 0,
-  }
+  // Undefined until the first answer and after a failed one: the cards then show a dash, not a zero.
+  const stats: {
+    total_orders: number
+    orders_by_status?: Record<string, number>
+    total_gold_earned: number
+    orders_today: number
+  } | undefined = statsData?.data
 
   const currentOrders = trendCurrent?.data?.total_orders ?? 0
   const currentRevenue = trendCurrent?.data?.total_revenue ?? 0
@@ -150,7 +151,7 @@ function AdminStatsBar() {
         <motion.div variants={itemVariants}>
           <StatCard
             label="Total Orders"
-            value={stats.total_orders}
+            value={stats ? stats.total_orders : '—'}
             icon={Package}
             color="text-wow-gold"
             helpText="All-time order count across every status."
@@ -165,22 +166,22 @@ function AdminStatsBar() {
         <motion.div variants={itemVariants}>
           <StatCard
             label="Today"
-            value={stats.orders_today}
+            value={stats ? stats.orders_today : '—'}
             icon={Calendar}
             color="text-blue-400"
             helpText="Orders created today. Compared to daily average."
-            trend={
+            trend={stats && (
               <TrendIndicator
                 currentValue={stats.orders_today}
                 previousValue={dailyAverage}
               />
-            }
+            )}
           />
         </motion.div>
         <motion.div variants={itemVariants}>
           <StatCard
             label="Pending"
-            value={stats.orders_by_status?.pending || 0}
+            value={stats ? stats.orders_by_status?.pending || 0 : '—'}
             icon={Clock}
             color="text-yellow-400"
             helpText="Orders awaiting payment confirmation. Lower is better."
@@ -196,7 +197,7 @@ function AdminStatsBar() {
         <motion.div variants={itemVariants}>
           <StatCard
             label="Platform Earnings"
-            value={Number.isFinite(stats.total_gold_earned) ? `${formatGold(stats.total_gold_earned)}` : '—'}
+            value={stats && Number.isFinite(stats.total_gold_earned) ? formatGold(stats.total_gold_earned) : '—'}
             icon={Coins}
             color="text-green-400"
             helpText="Platform's net earnings (all-time) after booster and advertiser payouts."

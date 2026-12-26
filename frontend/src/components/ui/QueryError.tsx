@@ -18,7 +18,7 @@ export default function QueryError({ error, onRetry, what, retrying = false }: Q
   const forbidden = httpStatus(error) === 403
 
   return (
-    <div role="alert" className="card p-6 text-center">
+    <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/5 p-6 text-center">
       <p className="text-red-400 mb-2">
         {forbidden ? `You don't have permission to view ${what}.` : `We couldn't load ${what}.`}
       </p>

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { adminApi } from '../../../services/api'
 import { DataTable, type Column, SlidePanel } from '../../../components/admin/shared'
+import QueryError from '../../../components/ui/QueryError'
 interface Transaction {
   id: string
   order_id: string
@@ -114,7 +115,7 @@ export default function TransactionsTab() {
   const { user, isAuthenticated } = useAuth()
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
 
-  const { data: transactionsData, isLoading: transactionsLoading } = useQuery({
+  const { data: transactionsData, isLoading: transactionsLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-transactions'],
     queryFn: () => adminApi.listTransactions({ page_size: 100 }),
     enabled: isAuthenticated && user?.role === 'admin',
@@ -172,17 +173,21 @@ export default function TransactionsTab() {
       {/* Transactions DataTable */}
       <div className="card p-4 sm:p-6">
         <h2 className="text-lg sm:text-xl font-bold mb-4">Transaction History</h2>
-        <DataTable
-          columns={columns}
-          data={transactionsData?.data?.transactions ?? []}
-          isLoading={transactionsLoading}
-          searchPlaceholder="Search by order number..."
-          searchKeys={['order_number', 'type', 'confirmed_by_discord_username']}
-          onRowClick={(row) => setSelectedTransaction(row)}
-          emptyMessage="No transactions recorded yet"
-          emptyDescription="Transactions will appear here once orders are processed"
-          exportFilename="transactions"
-        />
+        {isError ? (
+          <QueryError error={error} onRetry={() => refetch()} what="the transactions" retrying={isFetching} />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={transactionsData?.data?.transactions ?? []}
+            isLoading={transactionsLoading}
+            searchPlaceholder="Search by order number..."
+            searchKeys={['order_number', 'type', 'confirmed_by_discord_username']}
+            onRowClick={(row) => setSelectedTransaction(row)}
+            emptyMessage="No transactions recorded yet"
+            emptyDescription="Transactions will appear here once orders are processed"
+            exportFilename="transactions"
+          />
+        )}
       </div>
 
       {/* Transaction Detail Panel */}

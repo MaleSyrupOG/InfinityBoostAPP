@@ -2,9 +2,10 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatGold } from '../../../utils/format'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
+import QueryError from '../../../components/ui/QueryError'
 
 export default function StatsTab() {
-  const { data: statsData, isLoading } = useQuery({
+  const { data: statsData, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: () => adminApi.getStats(),
     staleTime: 60_000,
@@ -35,6 +36,11 @@ export default function StatsTab() {
         </div>
       </div>
     )
+  }
+
+  // Zeros would read as "no orders and no revenue", which is not what a failed request means.
+  if (isError) {
+    return <QueryError error={error} onRetry={() => refetch()} what="the statistics" retrying={isFetching} />
   }
 
   return (
