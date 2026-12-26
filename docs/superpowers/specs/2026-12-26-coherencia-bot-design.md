@@ -102,7 +102,32 @@ Comprobado y coherente en sincronización: no se puede tirar dos veces por el mi
 
 ## C. Comandos y reglas
 
-Pendiente del tercer informe (comandos del bot frente a las acciones equivalentes de la web y `docs/discord-bot-commands.md`). Se añadirá aquí.
+Los que repiten un hallazgo anterior se citan junto a él: `/admin assign` (S3), caducidad de invitaciones (S6), arranque automático tras reiniciar (S17), plazo de pago (S12), rangos de `/profile` (V1), instrucciones de pago (V2), rutas sin destino (S10, S11), cierre del roll (S1), cifras de administración (V23) y guía del anunciante (V21).
+
+| N.º | Problema | Dónde |
+|---|---|---|
+| R1 | `/admin assign` no aplica las reglas de la web: no rechaza si ya hay booster, no marca al anterior como reasignado (acaba cobrando él), da el rol de booster a cualquier miembro, permite asignar al cliente a su propio pedido y lo registra como `SYSTEM` | `bot/cogs/admin.py:213-216`, `bot.py:552,584-588`, `admin/orders.py:212-296,440-441` |
+| R2 | `/payout-export` calcula el pago con su propia tarifa y divisor en vez de `payout_amount`, e incluye plazas rechazadas o reasignadas y pedidos sin terminar o ya pagados | `bot/cogs/payout_export.py:119-134,206`, `bot.py:392-407`, `booster_payments.py:998-1010` |
+| R3 | El botón «Custom Order» de Discord nunca crea el pedido: envía `total_gold = 0` y el backend exige mayor que 0 (422). En la web funciona | `bot/cogs/orders.py:895-916`, `bot.py:94`, `crud.py:348` |
+| R4 | `/admin cancel` y la cancelación automática sobrescriben las notas del pedido (se pierden la petición del cliente y la marca del anunciante) y no registran quién ni por qué | `admin.py:479-480`, `bot.py:552-554,620-621` |
+| R5 | Los pedidos de Discord no pasan por el cálculo de precio de la web: sin descuento de fidelidad, sin opciones, sin comprobar que el servicio siga activo, con un precio en caché | `orders.py:1124-1142`, `bot.py:228-259`, `crud.py:335-426` |
+| R6 | `/book-order` muestra siempre un 25 % de comisión (la respuesta no trae `current_rate`) y `/my-ad-orders` muestra siempre «Your cut: 0g» (no trae `advertiser_cut`) | `advertiser.py:142-143,271-275`, `bot.py:1775-1780,1858-1863` |
+| R7 | `/applications` nunca lista nada: llama a un endpoint que exige sesión de administrador y el bot solo envía su clave | `bot/shared_api.py:632-635`, `booster_applications.py:180` |
+| R8 | `/referral` y `/apply-referral` fallan para quien solo usa Discord («Invalid referral code» antes del primer pedido, «only for new customers» después) | `orders.py:568,611-612`, `bot.py:811-821` |
+| R9 | `/admin complete` no fija el paso `COMPLETED` ni la versión, y queda registrado como `SYSTEM` | `admin.py:584-592`, `bot.py:548-555`, `completion.py:65-71` |
+| R10 | Un rol de Discord da todos los permisos de administración; la web los separa (`MANAGE_ORDERS`, `MANAGE_PAYMENTS`). Un administrador limitado en la web puede hacer lo mismo desde Discord | `admin.py:20-25`, `permissions.py:67-69` |
+| R11 | Las exportaciones enseñan el personaje y reino del cliente de cualquier pedido a cualquier miembro del equipo | `order_export.py:38-42,130-146` |
+| R12 | Seguimiento de pasos: en la web también pueden los miembros activos del equipo, en Discord solo el líder; lo que hace un administrador desde Discord se atribuye al booster | `tickets.py:1567-1573`, `bot.py:725,1087-1088`, `customer_experience.py:432-466` |
+| R13 | Los pedidos creados por el bot no guardan `game_id`, ni transición inicial, ni auditoría, ni validan el nombre; la facción es siempre Horde | `bot.py:250-267`, `orders.py:906,1140`, `crud.py:453-492` |
+| R14 | `/book-order` valida distinto que el formulario web (nombres con acentos, KR/TW, facción) | `advertiser.py:111-127`, `routers/advertiser.py:116-121` |
+| R15 | `docs/discord-bot-commands.md` sitúa `/invite` y `/start` como comandos de administración (son del líder) y omite los grupos `/admin` y `/booster`, `/recruit`, `/help` y `/ping` | `docs/discord-bot-commands.md:72-73` |
+| R16 | Código sin uso o inalcanzable: `GET /bot/orders/rolling` queda tapado por otra ruta, `POST /bot/users/get-or-create` sin llamadas, `OrderModal` sin instanciar | `bot.py:304,656,1691`, `orders.py:1216` |
+| R17 (sospecha) | La recompensa de 50.000g por referido se promete en bot y web, pero no se ha encontrado código que la pague | `orders.py:569,604`, `customer.py:1279`, `bot.py:837` |
+| R18 (sospecha) | `/booster available` describe efectos que la web no aplica; la invitación de equipo por el bot podría no comprobar baneos ni pedidos propios | `tickets.py:1478-1479`, `bot.py:1883-2030`, `team.py:102-105` |
+
+Comprobado y coherente: confirmación de reembolso, confirmación de pago al booster (comando, botón y web comparten función), registro de pagos de `/admin confirm`, reglas de elegibilidad del roll y cierre de rolls de equipo, invitar, aceptar, rechazar, salir e iniciar equipo, solicitudes, listados de ganancias y pedidos del booster, y todos los enlaces del bot a páginas de la web.
+
+Se suman al orden propuesto: R1, R9, R10 y R12 al plan 3C; R2, R6 y R17 al plan de dinero; R3, R5, R8, R13 y R14 a un plan 3F de creación de pedidos; R4, R7, R11, R15 y R16 al plan 3D.
 
 ## Hallazgos de la web vistos en el plan 2A
 
@@ -129,3 +154,6 @@ Cada plan incluye pruebas de backend, pruebas del bot y, donde aplique, una prue
 3. **Plazo de pago (S12).** Recomendación: moverlo al backend y no cancelar pedidos con pago ya marcado por el cliente.
 4. **Rangos de fidelidad (V1).** Recomendación: que `/profile` muestre el rango que calcula el backend.
 5. **`/admin complete` (S20).** Recomendación: no borrar el ticket; se archiva cuando termina el pago, como en el flujo web.
+6. **Precio de los pedidos de Discord (R5).** Recomendación: que lo calcule el backend con la misma función que la web, descuentos incluidos.
+7. **Permisos de administración en Discord (R10).** Recomendación: que el backend compruebe los permisos del administrador que ejecuta el comando, no solo el rol de Discord.
+8. **Recompensa por referido (R17).** Si no se paga de verdad, retirar la promesa o implementarla.
