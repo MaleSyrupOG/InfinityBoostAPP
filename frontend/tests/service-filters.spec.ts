@@ -426,4 +426,14 @@ test.describe('Service filters (Story 1.3)', () => {
     await page.getByRole('button', { name: 'Login to Continue' }).click();
     await discord;
   });
+
+  test('service cards carry no invented popularity or scarcity', async ({ page }) => {
+    // These first characters used to produce "Trending", "Only 2 spots left!" and "Best Seller".
+    const services = MOCK_SERVICES.map((service, index) => ({ ...service, id: `${index + 4}${service.id.slice(1)}` }));
+    await mockServicesApis(page, services);
+    await goToServices(page);
+
+    await expect(page.getByText(services[0].name).first()).toBeVisible();
+    await expect(page.getByText(/Trending|spots left|Best Seller/)).toHaveCount(0);
+  });
 });
