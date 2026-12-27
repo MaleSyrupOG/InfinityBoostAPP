@@ -9,8 +9,6 @@ from pydantic import BaseModel, ConfigDict, HttpUrl, field_validator
 from typing import Optional
 from datetime import datetime, timezone
 from uuid import UUID
-import csv
-import io
 
 from app.database import get_db
 from app.errors import validate_enum
@@ -18,9 +16,10 @@ from app.middleware import rate_limit_admin_mutations
 from app.models.user import User
 from app.models.audit import AuditAction, AuditLog, WebhookEventType, Webhook, WebhookDeliveryStatus
 from app.services.auth import get_admin_user
-from app.permissions import require_permission, VIEW_AUDIT_LOGS
+from app.permissions import require_permission, MANAGE_ORDERS, VIEW_AUDIT_LOGS
+from app.routers.orders._helpers import announce_imported_orders
 from app.services.audit_service import get_audit_logs, log_audit_event
-from app.services import webhook_service
+from app.services import order_import, webhook_service
 
 logger = logging.getLogger(__name__)
 
@@ -167,11 +166,16 @@ class WebhookDeliveryResponse(BaseModel):
     delivered_at: Optional[datetime]
 
 
+class BulkImportError(BaseModel):
+    row: int
+    error: str
+
+
 class BulkImportResult(BaseModel):
     total_rows: int
     successful: int
     failed: int
-    errors: list[dict]
+    errors: list[BulkImportError]
 
 
 # ==================== Audit Log Endpoints ====================
@@ -553,22 +557,16 @@ async def test_webhook(
 @router.post("/bulk-import/orders", response_model=BulkImportResult)
 async def bulk_import_orders(
     file: UploadFile = File(...),
-    admin: User = require_permission(VIEW_AUDIT_LOGS),
+    admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Bulk import orders from a CSV file.
+    Create orders from a CSV file, one per row. They wait for their payment like any other order.
 
-    Expected CSV columns:
-    - service_name (required): Name of the service
-    - character_name (required): Character name
-    - character_realm (required): Character realm
-    - region (required): eu, us, kr, or tw
-    - customer_discord_id (optional): Discord ID of customer
-    - notes (optional): Order notes
-    - total_gold (optional): Override price in gold
+    The columns are the ones of GET /bulk-import/template. A row that is wrong is
+    reported and the others are created.
     """
-    if not file.filename.endswith('.csv'):
+    if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="File must be a CSV")
 
     # Read file content in chunks with a 10 MB hard limit
@@ -587,118 +585,15 @@ async def bulk_import_orders(
                 detail=f"File exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
             )
         chunks.append(chunk)
-    content = b"".join(chunks)
 
     try:
-        decoded = content.decode('utf-8')
-    except UnicodeDecodeError:
-        decoded = content.decode('latin-1')
+        rows = order_import.read_rows(b"".join(chunks))
+    except order_import.ImportFileError as problem:
+        raise HTTPException(status_code=400, detail=str(problem))
 
-    reader = csv.DictReader(io.StringIO(decoded))
+    created, errors = await order_import.import_orders(db, rows, admin)
 
-    from app.models.order import Order, OrderStatus, Region
-    from app.models.service import Service
-    from app.models.user import User
-    from sqlalchemy import select
-    import uuid as uuid_module
-
-    results = {
-        "total_rows": 0,
-        "successful": 0,
-        "failed": 0,
-        "errors": []
-    }
-
-    # Get services lookup
-    services_result = await db.execute(select(Service).where(Service.is_active == True))
-    services = {s.name.lower(): s for s in services_result.scalars().all()}
-
-    for row_num, row in enumerate(reader, start=2):  # Start at 2 (header is row 1)
-        results["total_rows"] += 1
-
-        try:
-            # Validate required fields
-            service_name = row.get('service_name', '').strip()
-            character_name = row.get('character_name', '').strip()
-            character_realm = row.get('character_realm', '').strip()
-            region_str = row.get('region', '').strip().lower()
-
-            if not all([service_name, character_name, character_realm, region_str]):
-                raise ValueError("Missing required fields: service_name, character_name, character_realm, region")
-
-            # Validate region
-            try:
-                region = Region(region_str)
-            except ValueError:
-                raise ValueError(f"Invalid region: {region_str}. Must be: eu, us, kr, or tw")
-
-            # Find service
-            service = services.get(service_name.lower())
-            if not service:
-                raise ValueError(f"Service not found: {service_name}")
-
-            # Get price based on region
-            price_map = {
-                Region.EU: service.price_eu,
-                Region.US: service.price_us,
-                Region.KR: service.price_kr,
-                Region.TW: service.price_tw
-            }
-            total_gold = int(row.get('total_gold', 0)) or price_map.get(region, service.price_eu)
-
-            # Look up customer if discord_id provided
-            customer_id = None
-            customer_discord_id = row.get('customer_discord_id', '').strip()
-            if customer_discord_id:
-                user_result = await db.execute(
-                    select(User).where(User.discord_id == customer_discord_id)
-                )
-                customer = user_result.scalar_one_or_none()
-                if customer:
-                    customer_id = customer.id
-
-            # Generate order number
-            from sqlalchemy import func
-            count_result = await db.execute(select(func.count(Order.id)))
-            order_count = count_result.scalar() or 0
-            order_number = f"WOW-{order_count + 1:04d}"
-
-            # Create order
-            order = Order(
-                order_number=order_number,
-                service_id=service.id,
-                service_name=service.name,
-                customer_id=customer_id,
-                customer_discord_id=customer_discord_id or None,
-                customer_name=row.get('customer_name', 'Imported'),
-                character_name=character_name,
-                character_realm=character_realm,
-                region=region,
-                total_gold=total_gold,
-                gold_paid=0,
-                status=OrderStatus.PENDING,
-                notes=row.get('notes', 'Bulk imported')
-            )
-
-            db.add(order)
-            await db.flush()  # Get the order ID without committing
-
-            results["successful"] += 1
-
-        except (ValueError, KeyError, TypeError) as e:
-            results["failed"] += 1
-            results["errors"].append({
-                "row": row_num,
-                "error": str(e),
-                "data": dict(row)
-            })
-            logger.warning("Bulk import row %d failed: %s", row_num, e)
-
-    # Commit all successful orders
-    if results["successful"] > 0:
-        await db.commit()
-
-        # Log the bulk import
+    if created:
         await log_audit_event(
             db=db,
             action=AuditAction.BULK_IMPORT,
@@ -706,30 +601,24 @@ async def bulk_import_orders(
             resource_type="orders",
             details={
                 "filename": file.filename,
-                "total_rows": results["total_rows"],
-                "successful": results["successful"],
-                "failed": results["failed"]
+                "total_rows": len(rows),
+                "successful": created,
+                "failed": len(errors)
             }
         )
+        await db.commit()
+        await announce_imported_orders(created)
 
-    return BulkImportResult(**results)
+    return BulkImportResult(total_rows=len(rows), successful=created, failed=len(errors), errors=errors)
 
 
 @router.get("/bulk-import/template")
 async def get_import_template(
-    admin: User = require_permission(VIEW_AUDIT_LOGS)
+    admin: User = require_permission(MANAGE_ORDERS)
 ):
     """Get CSV template for bulk order import."""
     return {
-        "columns": [
-            {"name": "service_name", "required": True, "description": "Name of the service (must match exactly)"},
-            {"name": "character_name", "required": True, "description": "Character name"},
-            {"name": "character_realm", "required": True, "description": "Character realm/server"},
-            {"name": "region", "required": True, "description": "Region: eu, us, kr, or tw"},
-            {"name": "customer_discord_id", "required": False, "description": "Customer's Discord ID"},
-            {"name": "customer_name", "required": False, "description": "Customer display name"},
-            {"name": "notes", "required": False, "description": "Additional order notes"},
-            {"name": "total_gold", "required": False, "description": "Override price (uses service price if empty)"}
-        ],
-        "example": "service_name,character_name,character_realm,region,customer_discord_id,customer_name,notes,total_gold\nMythic+ 10 Key,Thrall,Illidan,us,123456789,JohnDoe,Rush order,200000"
+        "columns": order_import.COLUMNS,
+        "example": order_import.EXAMPLE,
+        "max_rows": order_import.MAX_ROWS,
     }

@@ -2,6 +2,7 @@ import logging
 import re
 from dataclasses import dataclass
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
@@ -11,8 +12,9 @@ from datetime import datetime, timezone
 from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
 from app.models.service import OptionType, Service, ServiceOption
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.services.marketing_service import marketing_service
+from app.utils.code_generation import generate_payment_code
 
 _logger = logging.getLogger(__name__)
 
@@ -32,6 +34,30 @@ async def generate_order_number(db: AsyncSession) -> str:
     result = await db.execute(text("SELECT nextval('order_number_seq')"))
     next_num = result.scalar()
     return f"WOW-{next_num:04d}"
+
+
+async def unique_verification_code(db: AsyncSession) -> str:
+    """A payment code that no order has."""
+    for _attempt in range(100):
+        code = generate_payment_code()
+        if not await db.scalar(select(Order.id).where(Order.verification_code == code)):
+            return code
+    raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
+
+
+async def find_or_create_customer(db: AsyncSession, discord_id: str, username: str | None = None) -> User:
+    """Whoever has this Discord ID. The name is only for an account that is created now."""
+    customer = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not customer:
+        customer = User(
+            discord_id=discord_id,
+            discord_username=username or f"Customer_{discord_id[-4:]}",
+            role=UserRole.CUSTOMER,
+            is_guild_member=False,
+        )
+        db.add(customer)
+        await db.flush()
+    return customer
 
 
 @dataclass(frozen=True)

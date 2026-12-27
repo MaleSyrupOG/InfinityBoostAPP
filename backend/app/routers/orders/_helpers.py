@@ -351,6 +351,14 @@ async def announce_new_order(order: Order) -> None:
         logger.warning("Could not announce the new order %s", order.order_number, exc_info=True)
 
 
+async def announce_imported_orders(count: int) -> None:
+    """The same for all the orders of a file, in one message: one each would fill the screen of the staff."""
+    try:
+        await manager.notify_new_order({"imported": count})
+    except Exception:
+        logger.warning("Could not announce %d imported orders", count, exc_info=True)
+
+
 async def tell_paid_with_balance(db: AsyncSession, order: Order) -> None:
     """Tell the customer that their balance paid the order, after the commit that created it.
 

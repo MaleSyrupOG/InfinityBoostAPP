@@ -149,6 +149,6 @@ async def test_a_new_route_cannot_forget_it():
                 # With its file: two routes can have the same name.
                 creators[path.relative_to(root).as_posix(), node.name] = "announce_new_order" in _calls(node)
 
-    # The import from a file builds orders with fields that Order does not have: every row fails.
-    assert creators.pop(("routers/audit.py", "bulk_import_orders")) is False
+    # The import from a file sends one message for all its orders, not one each: see test_bulk_import.py.
+    assert creators.pop(("services/order_import.py", "_create_order")) is False
     assert creators and all(creators.values()), creators

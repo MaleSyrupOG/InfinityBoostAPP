@@ -284,6 +284,23 @@ test.describe('Everybody else', () => {
     await expect(popups(page)).toHaveCount(1);
   });
 
+  test('an admin sees one pop-up for all the orders of a file, and their list loads again', async ({ page }) => {
+    const { send } = await open(page, 'admin', '/admin/orders');
+    await expect(page.getByRole('button', { name: 'Create Order' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    const list = page.waitForRequest((request) => new URL(request.url()).pathname === '/orders/', { timeout: 5000 });
+    send({ type: 'new_order', data: { imported: 12 } });
+
+    await expect(popup(page, '12 orders have been imported')).toBeVisible();
+    await expect(popups(page)).toHaveCount(1);
+    await expect(popup(page, 'undefined')).toHaveCount(0);
+    await list;
+
+    send({ type: 'new_order', data: { imported: 1 } });
+    await expect(popup(page, '1 order has been imported')).toBeVisible();
+  });
+
   test('an admin can press the buttons of a panel on a phone under a new order', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { send } = await open(page, 'admin', '/admin/orders');

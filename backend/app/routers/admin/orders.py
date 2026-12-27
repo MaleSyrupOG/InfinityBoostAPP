@@ -32,13 +32,12 @@ from app.schemas.order import (
 )
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
-from app.services.order_service import generate_order_number
+from app.services.order_service import find_or_create_customer, generate_order_number, unique_verification_code
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
-from app.utils.code_generation import generate_payment_code
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
@@ -70,35 +69,9 @@ async def create_admin_order(
     if not service.is_active:
         raise HTTPException(status_code=400, detail="Service is not available")
 
-    # Generate order number and payment code
     order_number = await generate_order_number(db)
-
-    verification_code = generate_payment_code()
-    for _attempt in range(100):
-        existing = await db.execute(
-            select(Order).where(Order.verification_code == verification_code)
-        )
-        if not existing.scalar_one_or_none():
-            break
-        verification_code = generate_payment_code()
-    else:
-        raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
-
-    # Resolve customer by Discord ID (find existing or create new)
-    from app.models.user import UserRole
-    customer_result = await db.execute(
-        select(User).where(User.discord_id == data.customer_discord_id)
-    )
-    customer = customer_result.scalar_one_or_none()
-    if not customer:
-        customer = User(
-            discord_id=data.customer_discord_id,
-            discord_username=f"Customer_{data.customer_discord_id[-4:]}",
-            role=UserRole.CUSTOMER,
-            is_guild_member=False,
-        )
-        db.add(customer)
-        await db.flush()
+    verification_code = await unique_verification_code(db)
+    customer = await find_or_create_customer(db, data.customer_discord_id)
 
     # Build order — admin-created orders start CONFIRMED (payment pre-confirmed)
     order = Order(

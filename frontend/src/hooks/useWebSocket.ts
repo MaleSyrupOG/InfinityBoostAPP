@@ -28,6 +28,8 @@ interface WebSocketMessage {
     title?: string
     /** The order in `new_order` and `order_update`, the notification itself in `notification`. */
     id?: string
+    /** How many orders a file created. That `new_order` comes once and says no more. */
+    imported?: number
     created_at?: string
     service_name?: string
     payout_amount?: number
@@ -170,8 +172,14 @@ export function useOrderWebSocket() {
             live.refresh(['admin-orders'])
             live.refresh(['admin-stats'])
             if (hasRole(latest.current.user, 'admin')) {
-              showNotice('info', 'New Order', `Order ${message.data.order_number} has been created`,
-                message.data.order_id ?? message.data.id)
+              const { imported } = message.data
+              if (imported) {
+                showNotice('info', 'New Orders', imported === 1
+                  ? '1 order has been imported' : `${imported} orders have been imported`)
+              } else {
+                showNotice('info', 'New Order', `Order ${message.data.order_number} has been created`,
+                  message.data.order_id ?? message.data.id)
+              }
             }
             break
 
