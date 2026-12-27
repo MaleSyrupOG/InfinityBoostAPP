@@ -26,17 +26,20 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Nombres del juego**: cualquier vía acepta los nombres reales, con acentos y en otros alfabetos, y rechaza los que no pueden existir.
 - **Un pack se llama siempre por su nombre**, en la web, en Discord y en los avisos.
 - **Instalación desde cero**: cada migración va en su propia transacción.
+- **Formularios**: ninguno pierde ni esconde lo que ya estaba guardado, y lo que no cabe o falta se rechaza diciendo el campo. Las solicitudes de anunciante hechas en Discord llegan a su canal.
+- **Grupos, parte 4 de 4, pagar**: `/payout-export` exporta lo que Booster Pays debe, el pago de cada uno es privado en el ticket del equipo, la reseña cuenta para todos los que terminaron, y la disputa la lee el equipo entero. Con esto los pedidos de grupo quedan completos.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Formularios y mensajes que pierden o esconden algo (`small-forms`).
-2. Grupos, parte 4: exportación de pagos, reseñas, disputas y cifras (`team-4-money`). El estado de cada hallazgo está en `docs/superpowers/specs/2026-12-27-pedidos-de-grupo-design.md`.
-3. Pagar con saldo desde Discord, con el mismo saldo de la web (`discord-balance`).
+1. Tickets y capturas (`tickets-screenshots`): el silencio no cierra nunca el ticket de un pedido, lo cierra su estado; solo caducan los de soporte. Las capturas de los boosters llegan al ticket del pedido, y `/booster progress` admite una imagen que también sale en la web.
+2. Pagar con saldo desde Discord, con el mismo saldo de la web (`discord-balance`).
+3. Cabos sueltos que han salido en las revisiones (`loose-ends`).
 4. Diseño de las runs de raid. Se enseña antes de construir nada.
 5. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
-6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
+6. Otra prueba en el servidor real de Discord con todo lo nuevo.
+7. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 
@@ -53,6 +56,7 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 
 1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
 2. Sin respuesta desde antes: rangos de `/profile`, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
+3. **Borrar un servicio con pedidos terminados:** hoy se puede, y esos pedidos pierden su nombre. Un pack ya no se puede borrar si se vendió: se desactiva.
 
 ## Preguntas para diseñar las raids
 
