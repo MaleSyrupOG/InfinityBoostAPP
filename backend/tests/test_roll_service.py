@@ -351,10 +351,9 @@ async def test_a_round_opened_by_a_status_change_starts_clean(
     assert 0 < _seconds_left(order) <= get_settings().solo_roll_seconds
 
 
-@pytest.mark.parametrize("path", ["override", "web_patch", "own_order", "bot_patch"])
+@pytest.mark.parametrize("path", ["override", "web_patch", "bot_patch"])
 async def test_a_status_change_cannot_reopen_the_roll_of_an_assigned_order(
-    path, admin_client, booster_client, bot_client, db_session,
-    customer_user, booster_user, test_service,
+    path, admin_client, bot_client, db_session, customer_user, booster_user, test_service,
 ):
     """A second winner would leave two payable slots on an order with one place."""
     order = await _order(db_session, customer_user.id, test_service.id, status=OrderStatus.CONFIRMED)
@@ -365,9 +364,7 @@ async def test_a_status_change_cannot_reopen_the_roll_of_an_assigned_order(
     ))
     await db_session.commit()
 
-    # "own_order": the assigned booster may edit the order, so the rule holds for them too.
-    client = booster_client if path == "own_order" else admin_client
-    resp = await _set_rolling("web_patch" if path == "own_order" else path, order, client, bot_client)
+    resp = await _set_rolling(path, order, admin_client, bot_client)
 
     assert (resp.status_code, resp.json()["detail"]) == (
         409, "A booster is already assigned. Use reassign instead."

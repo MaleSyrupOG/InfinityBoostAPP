@@ -415,8 +415,7 @@ class TestBoosterAssignment:
     async def test_booster_cannot_set_booster_id(
         self, booster_client, db_session, customer_user, booster_user, test_service
     ):
-        """Booster role cannot change booster_id (admin-only field)."""
-        # Order must be assigned to the booster so the access check passes
+        """The booster of an order cannot give it to somebody else."""
         order = await _create_order_in_db(
             db_session,
             customer_user.id,
@@ -424,14 +423,12 @@ class TestBoosterAssignment:
             status=OrderStatus.CONFIRMED,
             booster_id=booster_user.id,
         )
-        fake_booster_id = str(uuid.uuid4())
         resp = await booster_client.patch(
-            f"/orders/{order.id}", json={"booster_id": fake_booster_id}
+            f"/orders/{order.id}", json={"booster_id": str(uuid.uuid4())}
         )
-        # The request succeeds (booster can PATCH their assigned order),
-        # but the booster_id field is NOT changed (admin-only)
-        assert resp.status_code == 200
-        assert resp.json()["booster_id"] == str(booster_user.id)
+        assert resp.status_code == 403
+        await db_session.refresh(order)
+        assert order.booster_id == booster_user.id
 
 
 # ---------------------------------------------------------------------------

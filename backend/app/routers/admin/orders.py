@@ -46,7 +46,7 @@ from app.services.assembly_service import AssemblyService, assembly_service as _
 from app.services.team_sync import announce_status, announce_team, notify_team
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
-from app.routers.orders._helpers import announce_assigned_over_roll, announce_new_order
+from app.routers.orders._helpers import ORDER_DETAIL, announce_assigned_over_roll, announce_new_order
 
 logger = logging.getLogger(__name__)
 
@@ -517,13 +517,7 @@ async def reassign_booster(
     result = await db.execute(
         select(Order)
         .execution_options(populate_existing=True)
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.booster),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.service).selectinload(Service.game),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
+        .options(*ORDER_DETAIL)
         .where(Order.id == order_id)
     )
     refreshed_order = result.scalar_one()
@@ -833,12 +827,7 @@ async def review_partial_completion(
     result = await db.execute(
         select(Order)
         .with_for_update()
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.booster),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
+        .options(*ORDER_DETAIL)
         .where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
@@ -915,12 +904,7 @@ async def review_partial_completion(
     result = await db.execute(
         select(Order)
         .execution_options(populate_existing=True)
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.booster),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
+        .options(*ORDER_DETAIL)
         .where(Order.id == order_id)
     )
     refreshed_order = result.scalar_one()
@@ -1177,11 +1161,7 @@ async def partial_approve_assembly(
     # Re-query with full eager loading for response
     result = await db.execute(
         select(Order)
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
+        .options(*ORDER_DETAIL)
         .where(Order.id == order_id)
     )
     refreshed_order = result.scalar_one()

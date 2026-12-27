@@ -390,3 +390,15 @@ async def test_nor_the_name_that_somebody_writes(name, clients, book, db_session
     order = await db_session.scalar(select(Order).where(Order.order_number == booked.json()["order_number"]))
     assert order.notes.startswith(f"{CUSTOM_REQUEST}A bundle of keys\n")
 
+
+@pytest.mark.parametrize("kind, gold", [("[CUSTOM]", 0), ("[ADVERTISER]", 500)])
+async def test_only_the_start_of_a_request_from_discord_is_taken_off(kind, gold, clients, db_session):
+    """Taken off in the middle too, what is left could be the mark of a bundle, after the check."""
+    asked = "[BUN[CUSTOM] DLE ORDER: Weekly pack]"
+    booked = await clients.bot.post("/bot/orders", json={
+        **CHARACTER, "discord_id": NOBODY, "discord_username": "Customer", "service_name": f"{kind} {asked}",
+        "total_gold": gold, "advertiser_discord_id": "900000000000000999" if gold else None,
+    })
+    assert booked.status_code in (200, 201), booked.text
+    order = await db_session.scalar(select(Order).where(Order.order_number == booked.json()["order_number"]))
+    assert asked in order.notes and "[BUNDLE" not in order.notes

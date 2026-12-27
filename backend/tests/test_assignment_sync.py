@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, update
 
 from app import main
 from app.config import get_settings
@@ -466,23 +466,40 @@ async def test_an_admin_who_starts_the_order_by_status_answers_for_its_winner(
 
 
 @pytest.mark.parametrize("in_time", [True, False])
-async def test_a_winner_starts_the_order_only_by_accepting(
-    in_time, booster_client, bot_client, db_session, customer_user, booster_user, test_service, told,
+@pytest.mark.parametrize("change", [
+    {"status": "in_progress"}, {"status": "completed"}, {"status": "confirmed"}, {"status": "cancelled"},
+    {"notes": "Another text"}, {"discord_channel_id": "900000000000000123"},
+])
+async def test_a_booster_changes_an_order_only_with_the_step_of_each_thing(
+    change, in_time, booster_client, bot_client, db_session, customer_user, booster_user, test_service, told,
 ):
-    """Editing the status would skip the deadline, the locked payout and the notice that opens the ticket."""
+    """Editing it would skip the acceptance, the payment, the stages and what each of them checks and tells."""
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
     slot = await _slot(db_session, order, booster_user)
     if not in_time:
         # Expired, and the pass that releases the order has not run yet.
         await _run_out(db_session, slot)
+    order.booster_id = booster_user.id
+    await db_session.commit()
+    before = (order.status, order.notes, order.discord_channel_id, order.version)
 
-    resp = await booster_client.patch(f"/orders/{order.id}", json={"status": "in_progress"})
+    resp = await booster_client.patch(f"/orders/{order.id}", json=change)
 
-    assert (resp.status_code, resp.json()["detail"]) == (409, "Accept the assignment to start this order")
+    assert resp.status_code == 403, resp.text
     await db_session.refresh(order)
     await db_session.refresh(slot)
-    assert order.status == OrderStatus.CONFIRMED
+    assert (order.status, order.notes, order.discord_channel_id, order.version) == before
     assert slot.status == OrderBoosterStatus.INVITED
+
+
+async def test_an_admin_edits_an_order_only_with_the_permission(
+    admin_client, bot_client, db_session, admin_user, customer_user, booster_user, test_service, told,
+):
+    order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
+    for permissions, expected in ((["MANAGE_SERVICES"], 403), (["MANAGE_ORDERS"], 200)):
+        await db_session.execute(update(User).where(User.id == admin_user.id).values(admin_permissions=permissions))
+        resp = await admin_client.patch(f"/orders/{order.id}", json={"notes": "After 20:00"})
+        assert resp.status_code == expected, resp.text
 
 
 async def test_the_expiry_task_runs_the_pass(monkeypatch):

@@ -386,7 +386,7 @@ async def create_bot_order(
     # For custom orders, include the service description in notes
     notes = data.notes
     if is_custom_order:
-        custom_desc = data.service_name.replace("[CUSTOM] ", "")
+        custom_desc = data.service_name.removeprefix("[CUSTOM] ")
         notes = CUSTOM_REQUEST + custom_desc + (f"\n\n{notes}" if notes else "")
 
     # Snapshot advertiser commission rate at creation time (basis points)

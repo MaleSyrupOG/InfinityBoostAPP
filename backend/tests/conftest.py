@@ -53,6 +53,7 @@ _test_settings.bot_api_key = "test-bot-api-key-12345"
 from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
 from app.models import User, UserRole, Service, ServiceCategory
+from app.models.game import Game
 from app.services.auth import create_access_token
 
 
@@ -242,8 +243,11 @@ async def _seed_data(session_factory):
         created_at=now,
         updated_at=now,
     )
+    # With a game, as in the real catalogue: an answer that shows it without reading it before fails here too.
+    game = Game(id=uuid.uuid4(), name="World of Warcraft", slug="seeded-wow", created_at=now)
     service = Service(
         id=uuid.uuid4(),
+        game_id=game.id,
         name="Mythic+ 10 Carry",
         category=ServiceCategory.MYTHIC_PLUS,
         description="Full Mythic+10 dungeon carry with loot trading.",
@@ -256,7 +260,9 @@ async def _seed_data(session_factory):
     )
 
     async with session_factory() as session:
-        session.add_all([customer, booster, booster2, admin, advertiser, service])
+        session.add_all([customer, booster, booster2, admin, advertiser, game])
+        await session.flush()
+        session.add(service)
         await session.commit()
 
     return {

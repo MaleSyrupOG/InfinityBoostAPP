@@ -207,7 +207,7 @@ class OrdersCog(BaseCog):
                     description=f"Hello {customer.mention}!\n\nYour custom order request has been submitted!",
                     color=discord.Color.purple()
                 )
-                embed.add_field(name="Request", value=service_name.replace("[CUSTOM] ", ""), inline=False)
+                embed.add_field(name="Request", value=service_name.removeprefix("[CUSTOM] "), inline=False)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Price", value="**To Be Discussed**", inline=True)

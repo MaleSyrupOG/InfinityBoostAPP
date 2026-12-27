@@ -26,7 +26,8 @@ from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
-from app.services.auth import get_current_user, get_booster_or_admin, has_role
+from app.permissions import MANAGE_ORDERS, require_permission
+from app.services.auth import get_current_user, has_role
 from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
@@ -38,13 +39,14 @@ from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
 from app.services.roll_service import (
-    assign_over_roll, hand_over, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
+    assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round,
 )
 from app.services.marketing_service import marketing_service
 from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
 
 from app.routers.orders._helpers import (
+    ORDER_DETAIL,
     announce_assigned_over_roll,
     announce_new_order,
     my_share,
@@ -202,13 +204,7 @@ async def get_order(
     """Get order details."""
     result = await db.execute(
         select(Order)
-        .options(
-            selectinload(Order.customer),
-            selectinload(Order.booster),
-            selectinload(Order.service).selectinload(Service.options),
-            selectinload(Order.service).selectinload(Service.game),
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-        )
+        .options(*ORDER_DETAIL)
         .where(Order.id == order_id)
     )
     order = result.scalar_one_or_none()
@@ -657,10 +653,13 @@ async def update_order(
     order_id: UUID,
     data: OrderUpdate,
     background_tasks: BackgroundTasks,
-    user: User = Depends(get_booster_or_admin),
+    user: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db)
 ):
-    """Update order status or assignment (staff only)."""
+    """Edit an order: the admins of the orders.
+
+    Boosters have a route for each thing they do: it checks when it can be done, and tells whoever has to know.
+    """
     result = await db.execute(
         select(Order).where(Order.id == order_id).with_for_update()
     )
@@ -669,17 +668,13 @@ async def update_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Booster can only update orders assigned to them
-    if has_role(user, "booster") and not has_role(user, "admin") and order.booster_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    if data.booster_id is not None and has_role(user, "admin") and order.booster_id is not None:
+    if data.booster_id is not None and order.booster_id is not None:
         raise HTTPException(status_code=409, detail="A booster is already assigned. Use reassign instead.")
 
     if order.required_boosters > 1 and (data.booster_id or data.status == OrderStatus.IN_PROGRESS):
         raise HTTPException(409, "Group orders must use the roll and team start flow.")
 
-    names_booster = data.booster_id is not None and has_role(user, "admin")
+    names_booster = data.booster_id is not None
     if names_booster:
         booster = await db.get(User, data.booster_id)
         if not booster:
@@ -701,18 +696,11 @@ async def update_order(
             raise HTTPException(status_code=400, detail="Order is already completed")
         if data.status == OrderStatus.ROLLING:
             refuse_if_assigned(order, data.booster_id)
-        if data.status == OrderStatus.IN_PROGRESS and not has_role(user, "admin"):
-            # The winner of a roll starts the order by accepting it: that route checks
-            # the deadline, locks the payout and tells Discord. An admin may skip it.
-            if await db.scalar(select(pending_invitation()[0]).where(Order.id == order.id)):
-                raise HTTPException(409, "Accept the assignment to start this order")
-
-        actor_type = ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER
         await execute_status_transition(
             db=db,
             order=order,
             new_status=data.status,
-            actor_type=actor_type,
+            actor_type=ActorType.ADMIN,
             actor_id=user.id,
             expected_version=order.version,
         )
@@ -730,7 +718,7 @@ async def update_order(
                 actor_id=None,
             )
         if data.status == OrderStatus.COMPLETED:
-            await finish_order(db, order, actor_type, user.id)
+            await finish_order(db, order, ActorType.ADMIN, user.id)
         elif data.status == OrderStatus.CANCELLED:
             await settle_cancellation(db, order, user)
 

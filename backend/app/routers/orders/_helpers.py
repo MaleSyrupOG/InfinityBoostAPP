@@ -38,6 +38,15 @@ from app.services.team_sync import tell_leader
 
 logger = logging.getLogger(__name__)
 
+# What OrderDetailResponse shows. Read before: an answer cannot go to the database while it is written.
+ORDER_DETAIL = (
+    selectinload(Order.customer),
+    selectinload(Order.booster),
+    selectinload(Order.service).selectinload(Service.options),
+    selectinload(Order.service).selectinload(Service.game),
+    selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
+)
+
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 FRONTEND_URL = _settings.frontend_url
