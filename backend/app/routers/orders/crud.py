@@ -355,7 +355,7 @@ async def create_order(
         # Calculate total, with the sale and the options
         try:
             price = await charge_order_total(
-                db, service, data.region.value, data.selected_options
+                db, service, data.region.value, data.selected_options, customer_id=user.id
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
@@ -477,6 +477,7 @@ async def create_order(
         required_boosters=required_boosters,
         role_template_override=service.role_template if service and required_boosters > 1 else None,
         reorder_from_id=data.reorder_from_id,
+        flash_sale_id=sale.id if sale else None,
     )
 
     db.add(order)

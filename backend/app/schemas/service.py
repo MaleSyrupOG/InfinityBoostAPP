@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
@@ -15,14 +15,25 @@ class CategoryResponse(BaseModel):
     service_count: int
 
 
-class ServiceOptionCreate(BaseModel):
-    model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
-
-    name: str = Field(..., max_length=200)
+class ServiceOptionFields(BaseModel):
+    """No limits here: an option saved before a rule existed must still be readable."""
+    name: str
     option_type: OptionType
     choices: dict | None = None
     min_value: int | None = None
     max_value: int | None = None
+    price_per_unit: int | None = None
+    boolean_price: int | None = None
+    is_required: bool = False
+    sort_order: int = 0
+
+
+class ServiceOptionCreate(ServiceOptionFields):
+    model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
+
+    name: str = Field(..., max_length=200)
+    min_value: int | None = Field(None, ge=0)
+    max_value: int | None = Field(None, ge=0)
     price_per_unit: int | None = Field(None, ge=0)
     boolean_price: int | None = Field(None, ge=0)
     is_required: bool = False
@@ -35,8 +46,14 @@ class ServiceOptionCreate(BaseModel):
             return validate_dict_size(v, max_bytes=10240)
         return v
 
+    @model_validator(mode='after')
+    def validate_limits(self):
+        if self.min_value is not None and self.max_value is not None and self.max_value < self.min_value:
+            raise ValueError("The maximum cannot be below the minimum")
+        return self
 
-class ServiceOptionResponse(ServiceOptionCreate):
+
+class ServiceOptionResponse(ServiceOptionFields):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

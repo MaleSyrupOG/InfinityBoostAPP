@@ -99,6 +99,9 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
 async def settle_cancellation(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
 ) -> None:
+    # Before the balances: an order that is being created locks the sale first and the balances after.
+    if order.flash_sale_id:
+        await marketing_service.give_back_flash_sale(db, order.flash_sale_id)
     for source, amount, model, key, attr in (
         ("affiliate", order.affiliate_balance_used, Affiliate, Affiliate.user_id, "available_balance"),
         ("loyalty", order.loyalty_balance_used, User, User.id, "loyalty_balance"),

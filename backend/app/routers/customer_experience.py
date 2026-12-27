@@ -16,7 +16,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 from app.config import get_settings
-from app.middleware import rate_limit_uploads
+from app.middleware import rate_limit_orders, rate_limit_uploads
 from app.database import get_db
 from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
@@ -203,11 +203,19 @@ async def create_favorite(
     if count >= 20:
         raise HTTPException(status_code=400, detail="Maximum 20 favorites allowed")
 
+    from app.services.order_service import check_options
+
     # Verify service exists
-    service_result = await db.execute(select(Service).where(Service.id == data.service_id))
+    service_result = await db.execute(
+        select(Service).options(selectinload(Service.options)).where(Service.id == data.service_id)
+    )
     service = service_result.scalar_one_or_none()
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
+    try:
+        check_options(service, data.selected_options)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     favorite = OrderFavorite(
         user_id=user.id,
@@ -270,7 +278,8 @@ async def reorder_from_favorite(
     favorite_id: UUID,
     notes: str | None = None,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_orders)  # the one of the order window: both create orders
 ):
     """Create a new order from a saved favorite."""
     from app.models.order import Order, Faction, Region
@@ -299,9 +308,12 @@ async def reorder_from_favorite(
 
     # The same price as in the order window
     try:
-        total_gold = (await charge_order_total(db, service, favorite.region, favorite.selected_options)).total
+        price = await charge_order_total(
+            db, service, favorite.region, favorite.selected_options, customer_id=user.id
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    total_gold = price.total
     loyalty = await loyalty_tier_discount(db, user, total_gold)
     if loyalty:
         total_gold -= loyalty.gold
@@ -335,7 +347,8 @@ async def reorder_from_favorite(
         faction=Faction(favorite.faction),
         region=Region(favorite.region),
         selected_options=favorite.selected_options,
-        notes=notes
+        notes=notes,
+        flash_sale_id=price.sale.id if price.sale else None,
     )
     db.add(order)
     await db.flush()  # Assign order.id before recording transition

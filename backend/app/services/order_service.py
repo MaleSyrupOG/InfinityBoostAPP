@@ -1,4 +1,5 @@
 import logging
+import re
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,13 +10,16 @@ from datetime import datetime, timezone
 
 from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
-from app.models.service import Service
+from app.models.service import OptionType, Service, ServiceOption
 from app.models.user import User
 from app.services.marketing_service import marketing_service
 
 _logger = logging.getLogger(__name__)
 
 _MAX_ORDER_NUMBER_RETRIES = 5
+
+# No service sells more of anything, and a larger total would not fit in the order.
+MAX_QUANTITY = 1_000_000
 
 
 async def generate_order_number(db: AsyncSession) -> str:
@@ -60,14 +64,35 @@ async def calculate_order_total(
 
 
 async def charge_order_total(
-    db: AsyncSession, service: Service, region: str, selected_options: dict | None
+    db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID
 ) -> OrderPrice:
-    """The price of an order that is being created. Counts the use of the sale in its transaction."""
+    """The price of an order that is being created. Counts the use of the sale in its transaction.
+
+    A customer holds one unpaid order of a limited sale, or a few orders nobody pays would empty it for
+    everybody. The next one is refused, not charged at the normal price: the window shows the price of
+    the sale to all, so the customer would be asked for more than they saw without knowing why.
+    """
     while True:
         price = await calculate_order_total(db, service, region, selected_options)
-        # Not counted: somebody took the last use just now, so the sale no longer applies.
-        if price.sale is None or await marketing_service.use_flash_sale(db, price.sale.id):
+        if price.sale is None:
             return price
+        if not await marketing_service.use_flash_sale(db, price.sale.id):
+            continue  # somebody took the last use just now, so the sale no longer applies
+        if price.sale.max_uses is not None:
+            # After counting, which locks the sale: of two orders at once, the second sees the first.
+            unpaid = await db.scalar(
+                select(Order.order_number).where(
+                    Order.customer_id == customer_id,
+                    Order.flash_sale_id == price.sale.id,
+                    Order.status == OrderStatus.PENDING,
+                ).limit(1)
+            )
+            if unpaid:
+                raise ValueError(
+                    f"Your order {unpaid} already has the price of this sale and its payment is not confirmed yet. "
+                    "You can order again when it is, or if you cancel that order."
+                )
+        return price
 
 
 @dataclass(frozen=True)
@@ -92,44 +117,60 @@ async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: in
     return TierDiscount(percentage, tier.value, gold) if gold > 0 else None
 
 
+def check_options(service: Service, selected_options: dict | None) -> None:
+    """Raise ValueError if the service cannot be ordered with this choice."""
+    _add_options(0, service, selected_options)
+
+
+def _quantity(option: ServiceOption, value: object) -> int:
+    """How many units: a whole number that is never negative, whatever limits the service has."""
+    # int() would also take True, 2.9, " 5" and "1_0"
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value):
+        value = int(value)
+    if type(value) is not int or not 0 <= value <= MAX_QUANTITY:
+        raise ValueError(f"Value for option '{option.name}' must be a whole number from 0 to {MAX_QUANTITY:,}")
+    if option.min_value is not None and value < option.min_value:
+        raise ValueError(f"Value {value} for option '{option.name}' is below minimum {option.min_value}")
+    if option.max_value is not None and value > option.max_value:
+        raise ValueError(f"Value {value} for option '{option.name}' exceeds maximum {option.max_value}")
+    return value
+
+
 def _add_options(total: int, service: Service, selected_options: dict | None) -> int:
-    if selected_options and service.options:
-        for option in service.options:
-            opt_value = selected_options.get(option.name)
-            if opt_value is None:
+    chosen = {name: value for name, value in (selected_options or {}).items() if value is not None}
+    # The order keeps what the customer sent and the booster reads it, so nothing is ignored.
+    unknown = next((name for name in chosen if name not in {option.name for option in service.options}), None)
+    if unknown is not None:
+        raise ValueError(f"This service has no option '{unknown}'")
+
+    for option in service.options if chosen else ():
+        if option.name not in chosen:
+            continue
+        value = chosen[option.name]
+
+        if option.option_type == OptionType.SELECT:
+            if value == "":  # the form sends it when the customer clears the choice
                 continue
+            choices = (option.choices or {}).get("items", [])
+            choice = next((choice for choice in choices if choice.get("value") == value), None)
+            if choice is None:
+                raise ValueError(f"The choice for option '{option.name}' is not available")
+            modifier = choice.get("price_modifier", 1.0)
+            if modifier <= 0:
+                raise ValueError(f"Invalid price modifier {modifier} for option '{option.name}': must be positive")
+            total = int(total * modifier)
 
-            if option.option_type.value == "select" and option.choices:
-                # Find selected choice and apply modifier
-                choices = option.choices.get("items", [])
-                for choice in choices:
-                    if choice.get("value") == opt_value:
-                        modifier = choice.get("price_modifier", 1.0)
-                        if modifier <= 0:
-                            raise ValueError(
-                                f"Invalid price modifier {modifier} for option '{option.name}': must be positive"
-                            )
-                        total = int(total * modifier)
-                        break
+        elif option.option_type == OptionType.NUMBER:
+            quantity = _quantity(option, value)
+            if option.price_per_unit:
+                if option.price_per_unit < 0:
+                    raise ValueError(f"Invalid price per unit for option '{option.name}': must be positive")
+                total += quantity * option.price_per_unit
 
-            elif option.option_type.value == "number" and option.price_per_unit:
-                # Validate number is within allowed bounds
-                try:
-                    num_value = int(opt_value)
-                except (TypeError, ValueError, OverflowError):
-                    raise ValueError(f"Value for option '{option.name}' must be a number") from None
-                if option.min_value is not None and num_value < option.min_value:
-                    raise ValueError(
-                        f"Value {num_value} for option '{option.name}' is below minimum {option.min_value}"
-                    )
-                if option.max_value is not None and num_value > option.max_value:
-                    raise ValueError(
-                        f"Value {num_value} for option '{option.name}' exceeds maximum {option.max_value}"
-                    )
-                total += num_value * option.price_per_unit
-
-            elif option.option_type.value == "boolean" and opt_value and option.boolean_price:
-                # Add boolean addon price
+        elif option.option_type == OptionType.BOOLEAN:
+            if not isinstance(value, bool):
+                raise ValueError(f"Value for option '{option.name}' must be yes or no")
+            if value and option.boolean_price:
                 total += option.boolean_price
 
     # Ensure total never goes negative (e.g. from misconfigured modifiers)

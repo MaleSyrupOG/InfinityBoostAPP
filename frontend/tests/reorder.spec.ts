@@ -360,6 +360,43 @@ test.describe('One-Click Reorder', () => {
     expect(errors).toEqual([]);
   });
 
+  test('An option that the service no longer has is not ordered again', async ({ page }) => {
+    await setupAuth(page);
+    const order = makeMockOrder({ selected_options: { key_level: '15', retired_option: 'yes' } });
+    const service = makeMockService({
+      options: [{
+        id: 'option-1', service_id: SERVICE_ID, name: 'key_level', option_type: 'select',
+        choices: { items: [{ value: '15', label: '+15', price_modifier: 1 }] },
+        min_value: null, max_value: null, price_per_unit: null, boolean_price: null, is_required: true, sort_order: 0,
+      }],
+    });
+    const answers: [string, unknown][] = [
+      ['**/auth/me', MOCK_CUSTOMER],
+      [`**/orders/${order.id}`, order],
+      [`**/services/${SERVICE_ID}`, service],
+      ['**/marketing/flash-sale*', { has_sale: false, sale: null }],
+      ['**/marketing/affiliate/balance', { balance: 0, has_balance: false }],
+      ['**/customer/characters', []],
+    ];
+    for (const [url, json] of answers) {
+      await page.route(url, async (route) => {
+        if (!isApiRequest(route)) { await route.fallback(); return; }
+        await route.fulfill({ json });
+      });
+    }
+    let priced: unknown = null;
+    await page.route(`**/services/${SERVICE_ID}/price`, async (route) => {
+      priced = route.request().postDataJSON().selected_options;
+      await route.fulfill({ json: { total_gold: 50000, full_price: 50000, sale_name: null } });
+    });
+
+    await page.goto(`/service/${SERVICE_ID}?reorder=${order.id}`);
+
+    // The API refuses an option it does not know, and the form has no field to take this one out.
+    await expect(page.getByLabel('key_level')).toHaveValue('15', { timeout: 10000 });
+    await expect.poll(() => priced).toEqual({ key_level: '15' });
+  });
+
   test('Inactive service shows unavailable message with category link', async ({ page }) => {
     const errors = collectErrors(page);
     await setupAuth(page);

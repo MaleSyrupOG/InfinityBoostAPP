@@ -147,6 +147,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   // Pre-fill form from reorder data when modal opens
   useEffect(() => {
     if (!isOpen || !reorderData) return
+    // An option the service no longer has is refused by the API, and the form has no field to take it out.
+    const offered = new Set(service.options.map((option) => option.name))
     setFormData({
       character_name: reorderData.character_name,
       character_realm: reorderData.character_realm,
@@ -154,9 +156,12 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       faction: reorderData.faction,
       notes: reorderData.notes || '',
       referral_code: getStoredReferralCode() || '',
-      selected_options: reorderData.selected_options || {},
+      selected_options: Object.fromEntries(
+        Object.entries(reorderData.selected_options || {}).filter(([name]) => offered.has(name)),
+      ),
     })
-  }, [isOpen, reorderData])
+    // Not on the service: a catalogue refresh would write over what the customer is typing.
+  }, [isOpen, reorderData]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Lock body scroll while modal is open
   useEffect(() => {

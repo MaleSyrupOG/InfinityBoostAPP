@@ -227,7 +227,9 @@ async def test_the_price_of_what_cannot_be_ordered(client, db_session, service):
     assert too_many.status_code == 400 and "exceeds maximum" in too_many.json()["detail"]
     for not_a_number in ([1], {"a": 1}, "many"):
         answer = await _quote(client, service, {"Extra Runs": not_a_number})
-        assert (answer.status_code, answer.json()["detail"]) == (400, "Value for option 'Extra Runs' must be a number")
+        assert (answer.status_code, answer.json()["detail"]) == (
+            400, "Value for option 'Extra Runs' must be a whole number from 0 to 1,000,000"
+        )
     assert (await client.post(f"/services/{uuid.uuid4()}/price", json={"region": "eu"})).status_code == 404
     assert (await _quote(client, service, region="xx")).status_code == 422
 
@@ -281,8 +283,8 @@ async def test_the_last_use_goes_to_one_of_two_purchases(session_factory, test_s
             catalog = select(Service).options(selectinload(Service.options)).where(Service.id == test_service.id)
             mine, theirs = (await one.execute(catalog)).scalar_one(), (await other.execute(catalog)).scalar_one()
 
-            assert (await charge_order_total(one, mine, "eu", None)).total == 40000
-            waiting = asyncio.create_task(charge_order_total(other, theirs, "eu", None))
+            assert (await charge_order_total(one, mine, "eu", None, customer_id=uuid.uuid4())).total == 40000
+            waiting = asyncio.create_task(charge_order_total(other, theirs, "eu", None, customer_id=uuid.uuid4()))
             done, _ = await asyncio.wait({waiting}, timeout=0.5)
             assert not done
             await getattr(one, first)()

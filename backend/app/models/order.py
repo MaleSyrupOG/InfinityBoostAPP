@@ -242,6 +242,11 @@ class Order(Base):
         index=True,
     )
 
+    # The sale this order was bought with. It holds one of its uses until it is cancelled, which is final.
+    flash_sale_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("flash_sales.id", ondelete="SET NULL"), nullable=True
+    )
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
     loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance

@@ -685,6 +685,20 @@ async def export_services(
     )
 
 
+def _imported_options(rows: list[dict], unknown_type: OptionType | None = None) -> list[ServiceOptionCreate]:
+    """The options of an imported service, with the rules of the API. Raises ValueError if one breaks them."""
+    options = []
+    for row in rows:
+        values = {"option_type": OptionType.SELECT.value, **row}
+        if unknown_type and values["option_type"] not in [known.value for known in OptionType]:
+            values["option_type"] = unknown_type
+        if isinstance(values.get("choices"), list):
+            # As the template writes them. The catalogue and the price read them under "items".
+            values["choices"] = {"items": values["choices"]}
+        options.append(ServiceOptionCreate.model_validate(values))
+    return options
+
+
 @router.post("/import/json", response_model=ServiceImportResult)
 async def import_services(
     file: UploadFile = File(...),
@@ -777,6 +791,8 @@ async def import_services(
                 if update_existing:
                     # Update existing service
                     existing = existing_services[service_name_lower]
+                    # Read before anything changes: what a refused row changed would be saved with the others.
+                    options = _imported_options(service_data["options"]) if "options" in service_data else None
                     existing.category = category
                     existing.description = service_data.get("description", existing.description)
                     existing.plain_description = service_data.get("plain_description", existing.plain_description)
@@ -790,26 +806,14 @@ async def import_services(
                     existing.default_boosters_required = service_data.get("default_boosters_required", existing.default_boosters_required)
 
                     # Update options if provided
-                    if "options" in service_data:
+                    if options is not None:
                         # Delete existing options
                         for opt in list(existing.options):
                             await db.delete(opt)
 
                         # Add new options
-                        for opt_data in service_data["options"]:
-                            option = ServiceOption(
-                                service_id=existing.id,
-                                name=opt_data["name"],
-                                option_type=OptionType(opt_data.get("option_type", "select")),
-                                choices=opt_data.get("choices"),
-                                min_value=opt_data.get("min_value"),
-                                max_value=opt_data.get("max_value"),
-                                price_per_unit=opt_data.get("price_per_unit"),
-                                boolean_price=opt_data.get("boolean_price"),
-                                is_required=opt_data.get("is_required", False),
-                                sort_order=opt_data.get("sort_order", 0)
-                            )
-                            db.add(option)
+                        for option in options:
+                            db.add(ServiceOption(service_id=existing.id, **option.model_dump()))
 
                     results["updated"] += 1
                 else:
@@ -821,6 +825,7 @@ async def import_services(
                     })
             else:
                 # Create new service
+                options = _imported_options(service_data.get("options", []), unknown_type=OptionType.SELECT)
                 service = Service(
                     name=service_data["name"],
                     category=category,
@@ -839,26 +844,8 @@ async def import_services(
                 await db.flush()
 
                 # Add options
-                if "options" in service_data:
-                    for opt_data in service_data["options"]:
-                        try:
-                            option_type = OptionType(opt_data.get("option_type", "select"))
-                        except ValueError:
-                            option_type = OptionType.SELECT
-
-                        option = ServiceOption(
-                            service_id=service.id,
-                            name=opt_data["name"],
-                            option_type=option_type,
-                            choices=opt_data.get("choices"),
-                            min_value=opt_data.get("min_value"),
-                            max_value=opt_data.get("max_value"),
-                            price_per_unit=opt_data.get("price_per_unit"),
-                            boolean_price=opt_data.get("boolean_price"),
-                            is_required=opt_data.get("is_required", False),
-                            sort_order=opt_data.get("sort_order", 0)
-                        )
-                        db.add(option)
+                for option in options:
+                    db.add(ServiceOption(service_id=service.id, **option.model_dump()))
 
                 # Track the new service for duplicate detection
                 existing_services[service_name_lower] = service

@@ -436,6 +436,15 @@ class MarketingService:
         )
         return result.rowcount == 1
 
+    async def give_back_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> None:
+        """Uncount the use of an order that is cancelled. The caller commits."""
+        await db.execute(
+            update(FlashSale)
+            .where(FlashSale.id == sale_id, FlashSale.times_used > 0)
+            .values(times_used=FlashSale.times_used - 1)
+            .execution_options(synchronize_session=False)
+        )
+
     # ==================== AFFILIATE PROGRAM ====================
 
     async def get_affiliate(self, db: AsyncSession, user_id: uuid.UUID) -> Affiliate | None:
