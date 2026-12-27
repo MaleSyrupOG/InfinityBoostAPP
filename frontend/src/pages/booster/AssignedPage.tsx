@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, AssignedOrder, CATEGORY_DISPLAY } from '../../services/api'
-import { dismissAssigned } from '../../utils/liveNotices'
+import { dismissAssigned, dismissInvitation } from '../../utils/liveNotices'
+import { GAME_ROLE_LABELS } from '../../utils/wow-constants'
 import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
@@ -39,7 +40,10 @@ export default function AssignedPage() {
   const [showDeclineConfirm, setShowDeclineConfirm] = useState<string | null>(null)
 
   // Whoever is here, or opens an order, has seen it: the pop-up would only be in the way.
-  useEffect(() => dismissAssigned(), [selectedOrderId])
+  useEffect(() => {
+    dismissAssigned()
+    dismissInvitation()
+  }, [selectedOrderId])
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
 
@@ -259,7 +263,9 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
           <h2 className="text-xl font-bold text-wow-gold">{order.order_number}</h2>
           <p className="text-gray-400">{order.service_name || 'Custom Order'}</p>
           {order.required_boosters > 1 && (
-            <p className="text-sm text-wow-gold mt-1">Team invitation · {order.invitation_role?.toUpperCase()} · {order.required_boosters} boosters</p>
+            <p className="text-sm text-wow-gold mt-1">
+              {order.invited_by ? `${order.invited_by} invites you` : 'Team invitation'} as {GAME_ROLE_LABELS[order.invitation_role ?? '']} · {order.required_boosters} boosters
+            </p>
           )}
           {order.service_category && (
             <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 mt-1 inline-block">

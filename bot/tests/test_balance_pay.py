@@ -122,13 +122,9 @@ async def test_the_status_board_says_the_price(
 
 @PRICES
 def test_the_invitation_to_a_team_says_the_price(order, text):
-    embed = _build_invite_embed("WOW-0001", {"role": "healer", "payout_per_booster": 16250}, order)
+    team = {"order_number": "WOW-0001", "order": {**order, "payout_per_booster": 16250}}
+    embed = _build_invite_embed(team, {"plays": "healer", "invitation_expires_at": None})
     assert _field(embed, "Total") == text and _field(embed, "Estimated Payout") == "16,250 gold"
-
-
-def test_an_invitation_without_the_order_is_still_sent():
-    """The web sends it even if the API does not answer with the order."""
-    assert _field(_build_invite_embed("WOW-0001", {"role": "healer"}, {}), "Total") == "N/A"
 
 
 def test_the_roll_message_of_an_order_paid_with_balance(make_order):

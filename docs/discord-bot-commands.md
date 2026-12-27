@@ -34,7 +34,10 @@ All customer commands above are also available to boosters.
 |---------|-------------|---------|
 | `/my-earnings` | View pending and confirmed payments | Shows gold owed and payment history |
 | `/confirm-payout` | Confirm you received a payout | Marks a pending payout as received |
-| `/leave` | Leave the current order group | Removes you from an active boost group |
+| `/invite` | Invite boosters to the team of an order | For the team leader and the admins, only in the order ticket. `/invite @user1 tank @user2 healer`; without a role, the first one that is free. The invitation is a private message with Accept and Decline, and the answer to the command says how each one ended: private messages closed, not in the server, or busy in another order. Without names, it lists the boosters who are not in the team |
+| `/remove` | Take a booster out of the team, or withdraw their invitation | For the team leader and the admins, only in the order ticket and before the start. They lose the ticket, or the buttons of the invitation |
+| `/start` | Start the boost once every place of the team is accepted | Only for the team leader, in the order ticket |
+| `/leave` | Leave the team of an order before it starts | For a member of the team, in the order ticket. The leader cannot leave |
 | `/report-session` | Submit addon session stats | Paste `[IBStats:1]` data from addon |
 | `/log-trades` | Submit addon trade log | Paste `[IBTrades:1]` data from addon |
 | `/verify-gold` | Verify your gold balance | Paste `[IBGold:1]` data from addon |
@@ -69,8 +72,6 @@ All commands from every role above are available to admins, plus:
 |---------|-------------|---------|
 | `/admin-link` | Override a user's linked character | Force-set character for any user |
 | `/applications` | View pending booster applications | Review and approve/deny applications |
-| `/invite` | Invite boosters to an order group | Assign roles and build boost groups |
-| `/start` | Confirm group ready and start the boost | Locks group and begins the order |
 | `/announce-prices` | Post macro export in a channel | Publishes current price list publicly. Tells only you when its sales end |
 | `/payout-export` | Export gold payout list for addon Mail Sender | Multi-order payout export for mass mail |
 | `/report` | Generate a performance report | Server-wide analytics and stats |

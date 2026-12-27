@@ -24,6 +24,28 @@ def accept_in_time(expires_at: str | None) -> str:
     return "Accept it before it goes back to the queue" + (f" {countdown(expires_at)}" if expires_at else "")
 
 
+async def call_in_orders_channel(
+    guild: discord.Guild, member: discord.Member, text: str, expires_at: str | None
+) -> bool | None:
+    """Mention somebody whose private messages are closed, for as long as they can answer.
+
+    False if the bot cannot write there, and None if Discord failed: another try can work.
+    """
+    channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if Config.ORDER_CHANNEL_ID else None
+    if not channel:
+        return False
+    try:
+        await channel.send(
+            f"{member.mention} {text}: {Config.FRONTEND_URL}/booster/assigned",
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[member]),
+            delete_after=seconds_left(expires_at),
+        )
+        return True
+    except discord.HTTPException as e:
+        logger.warning("Could not call %s in the orders channel: %s", member.id, e)
+        return False if isinstance(e, discord.Forbidden) else None
+
+
 def build_pending_dm_embed(order: dict) -> discord.Embed:
     """DM for the winner of a solo roll, who still has to accept the order."""
     number = order["order_number"]
@@ -574,8 +596,11 @@ class OrderRollView(discord.ui.View):
         self.state: dict = state or empty_roll_state(order)  # The round as the message shows it
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
+        # Whoever leads a team takes one of its places: the API refuses a role that it does not need.
+        needed = order.get("role_template_override") or ROLE_LABELS
         for role in ROLE_LABELS:
-            self.add_item(RollButton(role))
+            if role in needed:
+                self.add_item(RollButton(role))
 
     @property
     def rolls(self) -> list[dict]:
@@ -1668,26 +1693,15 @@ class BoosterCog(BaseCog):
                 return await self._open_lead_ticket(guild, order, winner, state["winner"].get("role"))
             invited = {**order, "invitation_expires_at": state["invitation_expires_at"]}
             if not await self.send_pending_acceptance_dm(winner, invited):
-                await self._call_winner_in_channel(guild, winner, state)
+                # An embed edited in place notifies nobody.
+                await call_in_orders_channel(
+                    guild, winner, f"You won the roll for order **{number}**. "
+                    f"{accept_in_time(state['invitation_expires_at'])}", state["invitation_expires_at"],
+                )
             return None
         except Exception:
             self._closed_rounds.discard(told)
             raise
-
-    async def _call_winner_in_channel(self, guild: discord.Guild, winner: discord.Member, state: dict) -> None:
-        """Mention a winner who could not get the DM: an embed edited in place notifies nobody."""
-        channel = guild.get_channel(Config.ORDER_CHANNEL_ID) if Config.ORDER_CHANNEL_ID else None
-        if not channel:
-            return
-        try:
-            await channel.send(
-                f"{winner.mention} You won the roll for order **{state['order_number']}**. "
-                f"{accept_in_time(state['invitation_expires_at'])}: {Config.FRONTEND_URL}/booster/assigned",
-                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[winner]),
-                delete_after=seconds_left(state["invitation_expires_at"]),
-            )
-        except discord.HTTPException as e:
-            logger.warning("[OrderRoll] Could not call the winner of %s: %s", state["order_number"], e)
 
     async def _open_lead_ticket(
         self, guild: discord.Guild, order: dict, leader: discord.Member, role: str | None
@@ -1703,7 +1717,8 @@ class BoosterCog(BaseCog):
                 await ticket_channel.send(
                     f"{leader.mention} You are the lead booster for this group order. "
                     f"This order requires **{order['required_boosters']}** boosters. "
-                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots."
+                    f"Use `/invite @user1 @user2` to invite boosters to fill the remaining slots, "
+                    f"and `/remove @user` to take somebody out."
                 )
             except discord.HTTPException as e:
                 logger.warning("[OrderRoll] Could not present the group of %s: %s", order["order_number"], e)
@@ -1784,6 +1799,7 @@ class BoosterCog(BaseCog):
         order["booster_earnings"] = roll_result["booster_earnings"]
         # The order was read before its payment ticket closed: an admin can have corrected its boosters since.
         order["required_boosters"] = roll_result["required_boosters"]
+        order["role_template_override"] = roll_result.get("role_template_override")
         order["roll_ends_at"] = roll_result.get("roll_ends_at")
 
         view = OrderRollView(self.bot, order, state)

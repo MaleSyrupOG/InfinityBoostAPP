@@ -34,6 +34,7 @@ from app.services.notification_service import notify_order_status_change
 from app.services.push_service import send_push_notification
 from app.services.recommendation_service import _compute_filled_roles
 from app.services.assembly_service import booster_share
+from app.services.team_sync import tell_leader
 
 logger = logging.getLogger(__name__)
 
@@ -480,7 +481,8 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
     """Tell the web that a round is over, after the commit, whoever closed it.
 
     The staff reload their lists, the customer and the winner see the order change,
-    and a solo winner gets the message that starts the 30 minutes to accept.
+    a solo winner gets the message that starts the 30 minutes to accept, and whoever
+    leads a team the one that asks to build it.
     """
     order_id, number = state["order_id"], state["order_number"]
     await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
@@ -497,6 +499,8 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
             order_id, number, booster_id, service_name, order.total_gold, booster_share(order),
             datetime.fromisoformat(state["invitation_expires_at"]),
         )
+    elif state["winner"] and booster_id and order.required_boosters > 1:
+        await tell_leader(db, order, await db.get(User, order.booster_id))
     await manager.notify_order_update(
         {"id": order_id, "order_number": number, "status": state["status"]}, str(order.customer_id), booster_id,
     )

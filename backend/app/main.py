@@ -554,29 +554,30 @@ async def retry_failed_sla_alerts():
 
 
 async def expire_assignments(db) -> list[tuple[str, str]]:
-    """One pass: free the solo orders whose roll winner did not answer in time.
+    """One pass: end the invitations that nobody answered in time, to a team or to the winner of a solo roll.
 
     Tells the web and the bot, and returns (order_number, booster_discord_id) of each
-    order that is free again. The bot expires the invitations to a team.
+    solo order that is free again.
     """
     from app.models.order import Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
     from app.routers.orders import _helpers
-    from app.services import assignment_service
+    from app.services import assignment_service, team_sync
     from app.services.assembly_service import assembly_service
 
     # Plain ids: a rollback expires every object of the session.
     due = [(slot.id, slot.order_id) for slot in await assembly_service.get_expired_invitations(db)]
 
     released: list[tuple] = []
+    teams: list[tuple] = []
     for slot_id, order_id in due:
         # One transaction each: an order that fails must not undo or stop the others.
         try:
             # The order before the slot, as in accept and decline, or they could wait for each other.
             order = await db.scalar(
-                select(Order).where(Order.id == order_id, Order.required_boosters == 1)
+                select(Order).where(Order.id == order_id)
                 .with_for_update().execution_options(populate_existing=True)
             )
-            slot = order and await db.scalar(
+            slot = await db.scalar(
                 select(OrderBooster)
                 .where(
                     OrderBooster.id == slot_id,
@@ -586,17 +587,20 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
                 .with_for_update().execution_options(populate_existing=True)
             )
             if not slot:
-                # A team's, or somebody answered meanwhile.
+                # Somebody answered meanwhile.
                 await db.rollback()
                 continue
 
             number, status, booster_id = order.order_number, order.status.value, slot.booster_id
+            is_team = order.required_boosters > 1
             booster_discord_id = await db.scalar(select(User.discord_id).where(User.id == booster_id))
             is_free = await assignment_service.expire_assignment(db, order, slot)
             await db.commit()
-            if is_free:
+            if is_team:
+                teams.append((order_id, number, slot_id, booster_discord_id))
+            elif is_free:
                 released.append((order_id, number, status, booster_discord_id))
-                audit_logger.info("[ASSIGNMENT] Expired assignment for order %s, booster %s", number, booster_id)
+            audit_logger.info("[ASSIGNMENT] The invitation of booster %s to order %s expired", booster_id, number)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[ASSIGNMENT] Could not expire the assignment of order %s: %s", order_id, e, exc_info=True)
@@ -620,17 +624,26 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
         except Exception as e:
             audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
 
+    for order_id, number, slot_id, _ in teams:
+        try:
+            await team_sync.refresh_team(db, await db.get(Order, order_id, populate_existing=True), ended=slot_id)
+        except Exception as e:
+            await db.rollback()
+            audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
+
     # At the end and together: a slow bot must not hold up the other orders.
     expired = [(number, booster_discord_id) for _, number, _, booster_discord_id in released]
     await asyncio.gather(
         *(_helpers.notify_bot_assignment(number, "expired", discord_id) for number, discord_id in expired),
+        *(team_sync.notify_team(number, "expire", discord_id=discord_id, member_id=str(slot_id))
+          for _, number, slot_id, discord_id in teams),
         return_exceptions=True,
     )
     return expired
 
 
 async def expired_assignment_task():
-    """Expire single-booster assignments that have timed out (30 min)."""
+    """End the invitations whose time ran out: the backend owns it, with or without the bot."""
     from app.database import async_session
 
     while True:
@@ -1077,17 +1090,71 @@ async def tier_demotion_evaluation_task():
         await asyncio.sleep(21600)  # 6 hours
 
 
+async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
+    """Give every account the roles its owner has in the Discord server, and an account to the boosters without one.
+
+    Without it, somebody with the Booster role who never signed in on the web could not be
+    invited to a team, neither there nor in Discord.
+    """
+    from sqlalchemy.dialects.postgresql import insert
+    from app.models.user import User, compute_primary_role
+    from app.services.auth import determine_user_roles
+
+    # Query all DB users with a discord_id
+    users = (await db.scalars(select(User).where(User.discord_id.isnot(None)))).all()
+
+    updated = 0
+    for user in users:
+        member_data = guild_members.get(user.discord_id)
+        discord_roles = determine_user_roles(member_data)
+
+        if set(discord_roles) != set(user.roles or []):
+            old_roles = list(user.roles or [])
+            user.roles = discord_roles
+            user.role = compute_primary_role(discord_roles)
+            updated += 1
+            logger.info(
+                "[ROLE_SYNC] Updated %s: %s → %s",
+                user.discord_username, old_roles, discord_roles,
+            )
+
+        # Update guild membership
+        is_member = member_data is not None
+        if user.is_guild_member != is_member:
+            user.is_guild_member = is_member
+            updated += 1
+
+    created = 0
+    for discord_id in guild_members.keys() - {user.discord_id for user in users}:
+        member_data = guild_members[discord_id]
+        roles, profile = determine_user_roles(member_data), member_data["user"]
+        if "booster" not in roles or profile.get("bot"):
+            continue
+        avatar = profile.get("avatar")
+        # They may be signing in at this moment.
+        await db.execute(insert(User).values(
+            discord_id=discord_id, discord_username=profile["username"],
+            discord_avatar=f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar}.png" if avatar else None,
+            role=compute_primary_role(roles), roles=roles, is_guild_member=True,
+        ).on_conflict_do_nothing(index_elements=["discord_id"]))
+        created += 1
+
+    if updated or created:
+        await db.commit()
+        logger.info(
+            "[ROLE_SYNC] Synced %d user(s) and created %d from %d guild members", updated, created, len(guild_members)
+        )
+
+
 async def discord_role_sync_task():
     """Background task that syncs Discord guild roles to DB every 5 minutes.
 
     Fetches all guild members in bulk (paginated, 1000/call), builds a
-    discord_id -> roles map, and updates any DB users whose roles diverge.
+    discord_id -> roles map, and gives it to sync_guild_roles.
     This ensures role revocations in Discord are reflected in the webapp
     even if the affected user never logs in.
     """
     from app.database import async_session
-    from app.models.user import User, compute_primary_role
-    from app.services.auth import determine_user_roles
 
     _settings = get_settings()
 
@@ -1129,37 +1196,8 @@ async def discord_role_sync_task():
                 await asyncio.sleep(300)
                 continue
 
-            # Query all DB users with a discord_id
             async with async_session() as db:
-                result = await db.execute(
-                    select(User).where(User.discord_id.isnot(None))
-                )
-                users = result.scalars().all()
-
-                updated = 0
-                for user in users:
-                    member_data = guild_members.get(user.discord_id)
-                    discord_roles = determine_user_roles(member_data)
-
-                    if set(discord_roles) != set(user.roles or []):
-                        old_roles = list(user.roles or [])
-                        user.roles = discord_roles
-                        user.role = compute_primary_role(discord_roles)
-                        updated += 1
-                        logger.info(
-                            "[ROLE_SYNC] Updated %s: %s → %s",
-                            user.discord_username, old_roles, discord_roles,
-                        )
-
-                    # Update guild membership
-                    is_member = member_data is not None
-                    if user.is_guild_member != is_member:
-                        user.is_guild_member = is_member
-                        updated += 1
-
-                if updated:
-                    await db.commit()
-                    logger.info("[ROLE_SYNC] Synced %d user(s) from %d guild members", updated, len(guild_members))
+                await sync_guild_roles(db, guild_members)
 
         except asyncio.CancelledError:
             raise

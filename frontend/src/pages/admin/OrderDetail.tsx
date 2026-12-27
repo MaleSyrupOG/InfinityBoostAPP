@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
 import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
+import TeamPanel from '../booster/shared/TeamPanel'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
@@ -93,7 +94,6 @@ export default function OrderDetail() {
   const [showPartialReview, setShowPartialReview] = useState(false)
   const [partialDecision, setPartialDecision] = useState<'complete' | 'reassign' | 'continue'>('continue')
   const [partialReason, setPartialReason] = useState('')
-  const [removeBoosterTarget, setRemoveBoosterTarget] = useState<{ id: string; name: string } | null>(null)
   const [showPartialApproveConfirm, setShowPartialApproveConfirm] = useState(false)
   const [extendMinutes, setExtendMinutes] = useState('')
 
@@ -164,7 +164,6 @@ export default function OrderDetail() {
     setShowReassignForm,
     setReassignBoosterId,
     setReassignReason,
-    setRemoveBoosterTarget,
     setShowPartialApproveConfirm,
     setShowPartialReview,
     setPartialDecision,
@@ -413,20 +412,19 @@ export default function OrderDetail() {
               </div>
             )}
 
-            {/* GroupComposition for multi-booster */}
+            {/* While a team is being built its admins invite and remove too, with the panel of its leader */}
             {isMultiBoosterOrder(order) && (
               <div className="card p-5">
-                <GroupComposition
-                  orderBoosters={order.order_boosters || []}
-                  requiredBoosters={order.required_boosters || 1}
-                  assemblyStatus={order.assembly_status}
-                  showPayouts={true}
-                  onRemoveBooster={
-                    order.assembly_status === 'assembling' || order.assembly_status === 'ready'
-                      ? (boosterId, boosterName) => setRemoveBoosterTarget({ id: boosterId, name: boosterName })
-                      : undefined
-                  }
-                />
+                {order.status === 'confirmed' && (order.assembly_status === 'assembling' || order.assembly_status === 'ready') ? (
+                  <TeamPanel order={order} />
+                ) : (
+                  <GroupComposition
+                    orderBoosters={order.order_boosters || []}
+                    requiredBoosters={order.required_boosters || 1}
+                    assemblyStatus={order.assembly_status}
+                    showPayouts={true}
+                  />
+                )}
               </div>
             )}
 
@@ -793,20 +791,6 @@ export default function OrderDetail() {
         isPending={mutations.overrideStatusMutation.isPending}
       />
 
-      <ConfirmAction
-        isOpen={removeBoosterTarget !== null}
-        onConfirm={() => {
-          if (order && removeBoosterTarget) {
-            mutations.removeBoosterMutation.mutate({ orderId: order.id, boosterId: removeBoosterTarget.id })
-          }
-        }}
-        onCancel={() => setRemoveBoosterTarget(null)}
-        title="Remove Booster"
-        message={`Remove ${removeBoosterTarget?.name ?? 'this booster'} from the group? The slot will become vacant.`}
-        confirmLabel="Remove"
-        variant="danger"
-        isPending={mutations.removeBoosterMutation.isPending}
-      />
       <ConfirmAction
         isOpen={showPartialApproveConfirm}
         onConfirm={() => {

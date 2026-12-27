@@ -75,7 +75,7 @@ async def get_order_boosters(
     is_full_access = is_admin
     booster_responses = [
         OrderBoosterResponse.model_validate(b) if is_full_access or b.booster_id == user.id
-        else OrderPlace(booster_id=b.booster_id, role=b.role, status=b.status)
+        else OrderPlace(booster_id=b.booster_id, role=b.role, plays=b.plays, status=b.status)
         for b in boosters
     ]
 

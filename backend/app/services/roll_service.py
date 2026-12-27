@@ -16,8 +16,8 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
-from app.schemas.user import GameRole
-from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service
+from app.schemas.user import GameRole, ROLE_LABELS
+from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service, role_names
 from app.services.auth import has_role
 from app.services.booster_payouts import payout_recorded
 from app.services.state_machine import execute_status_transition, execute_step_transition
@@ -63,9 +63,9 @@ async def reset_round(db: AsyncSession, order: Order) -> None:
 
 
 async def lead_slot(
-    db: AsyncSession, order: Order, booster_id: uuid.UUID, *, invited: bool
+    db: AsyncSession, order: Order, booster_id: uuid.UUID, *, invited: bool, plays: str | None = None
 ) -> OrderBooster:
-    """The winner's place on the order: invited to accept, or active at once.
+    """The winner's place on the order: invited to accept, or active at once. `plays` is what they rolled with.
 
     uq_order_booster allows one row per order and booster, and whoever declined
     keeps theirs: it is used again, or closing the round would fail every time.
@@ -80,6 +80,8 @@ async def lead_slot(
         db.add(slot)
     now = _utc_now_naive()
     slot.role = BoosterRole.LEAD
+    slot.game_role = plays
+    slot.invited_by_id = slot.delivery = None  # of an invitation they had before, if any
     slot.status = OrderBoosterStatus.INVITED if invited else OrderBoosterStatus.ACTIVE
     slot.invited_at = now
     slot.accepted_at = None if invited else now
@@ -135,6 +137,13 @@ async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -
         raise HTTPException(403, "A booster role is required to lead a team")
     if user.is_banned or user.id in (order.customer_id, order.advertiser_id):
         raise HTTPException(403, "Not eligible for this roll")
+    # The leader takes one of the places of the team: with another role, a full team would miss one.
+    needed = order.role_template_override
+    if needed and not needed.get(role):
+        raise HTTPException(
+            status_code=400,
+            detail=f"This team does not need a {ROLE_LABELS[role]}. It needs: {role_names(needed)}",
+        )
 
     now = _utc_now_naive()
     if order.roll_ends_at and now > order.roll_ends_at:
@@ -189,7 +198,7 @@ async def close_roll(
     if winning:
         order.booster_id = winning.booster_id
         order.roll_winner_id = winning.booster_id
-        await lead_slot(db, order, winning.booster_id, invited=solo)
+        await lead_slot(db, order, winning.booster_id, invited=solo, plays=winning.role)
         if not solo:
             await assembly_service.begin_assembly(db, order)
     order.roll_ends_at = None

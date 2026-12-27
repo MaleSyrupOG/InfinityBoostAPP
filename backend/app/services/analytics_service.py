@@ -9,6 +9,7 @@ from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatu
 from app.models.marketing import AdvertiserTier, ADVERTISER_TIERS
 from app.models.service import Service
 from app.models.user import User
+from app.services.booster_stats import counts_for_acceptance
 
 
 class AnalyticsService:
@@ -149,7 +150,7 @@ class AnalyticsService:
                     ])
                 ).label("accepted_count"),
                 func.count().filter(
-                    OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                    counts_for_acceptance()
                 ).label("total_invitations"),
                 func.avg(
                     func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from fastapi import Depends, HTTPException
 
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, has_role
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,12 @@ SUPERADMIN = "*"
 # FastAPI dependency
 # ---------------------------------------------------------------------------
 
+def has_permission(user: User, permission: str) -> bool:
+    """Is this account an admin with *permission*?"""
+    granted = user.admin_permissions or []
+    return has_role(user, "admin") and (SUPERADMIN in granted or permission in granted)
+
+
 def require_permission(permission: str):
     """Return a FastAPI dependency that checks the admin has *permission*.
 
@@ -64,8 +70,7 @@ def require_permission(permission: str):
     """
 
     async def _check(admin: User = Depends(get_admin_user)) -> User:
-        perms = admin.admin_permissions or []
-        if SUPERADMIN in perms or permission in perms:
+        if has_permission(admin, permission):
             return admin
         logger.warning(
             "Permission denied: user %s (%s) missing %s",

@@ -20,19 +20,19 @@ from app.schemas.user import GameRole
 from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
-from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
+from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition, execute_status_transition
 from app.services.assembly_service import (
     InvalidStateError,
     AssemblyRuleError,
+    NotEligibleError,
     RoleCapacityError,
     assembly_service,
     booster_order_filter,
-    filled_team_slots,
     booster_share,
     locked_share,
-    INVITATION_TIMEOUT_MINUTES,
+    open_orders,
 )
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
@@ -49,15 +49,14 @@ from app.services.order_service import (
 )
 from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
 from app.websocket import manager
-from app.services.team_sync import refresh_team
-from app.services.assignment_service import expire_assignment, refuse_unfit_booster
+from app.services.team_sync import TEAM, refresh_team, refuse_unless_builder, team_state, tell_invited
+from app.services.assignment_service import refuse_unfit_booster
 from app.services.roll_service import (
     add_roll, assign_over_roll, close_roll, hand_over, load_rolls, pending_invitation, refuse_if_assigned,
     reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
-    announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_assignment,
-    notify_bot_roll_state,
+    announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_roll_state,
 )
 from app.services.audit_service import log_order_event
 from app.models.audit import AuditAction
@@ -215,6 +214,7 @@ class BotOrderResponse(BaseModel):
     region: str
     notes: str | None = None
     required_boosters: int = 1
+    role_template_override: dict[str, int] | None = None
     booster_earnings: int = 0
     assembly_status: str | None = None
     created_at: datetime
@@ -496,6 +496,7 @@ async def get_bot_order(
         region=order.region.value,
         notes=order.notes,
         required_boosters=order.required_boosters,
+        role_template_override=order.role_template_override,
         booster_earnings=booster_share(order, locked),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
@@ -535,7 +536,7 @@ async def get_order_boosters(
         booster_data = {
             "discord_id": ob.booster.discord_id if ob.booster else None,
             "discord_username": ob.booster.discord_username if ob.booster else None,
-            "role": ob.role.value if ob.role else "dps",
+            "role": ob.plays or ob.role.value,
             "status": ob.status.value if ob.status else "pending",
         }
         boosters.append(booster_data)
@@ -641,6 +642,7 @@ async def list_bot_orders(
             "booster_id": str(order.booster_id) if order.booster_id else None,
             "notes": order.notes,
             "required_boosters": order.required_boosters,
+            "role_template_override": order.role_template_override,
             "assembly_status": order.assembly_status.value if order.assembly_status else None,
             "roll_ends_at": order.roll_ends_at,
             "booster_earnings": booster_share(order, locked),
@@ -1602,6 +1604,7 @@ async def bot_start_roll(
         "total_gold": order.total_gold,
         "booster_earnings": booster_share(order),
         "required_boosters": order.required_boosters,  # an admin can change it until this moment
+        "role_template_override": order.role_template_override,
     }
 
 
@@ -2007,12 +2010,42 @@ class InviteBoostersBody(BaseModel):
 
     booster_discord_ids: list[str]
     roles: dict[str, str] | None = None
+    invited_by_discord_id: str
+
+
+class RemoveBoosterBody(BaseModel):
+    booster_discord_id: str
+    removed_by_discord_id: str
+
+
+class DeliveryBody(BaseModel):
+    result: Delivery
 
 
 class StartOrderBody(BaseModel):
     model_config = ConfigDict(strict=True)
 
     lead_discord_id: str
+
+
+async def _team_for_builder(db: AsyncSession, order_number: str, discord_id: str) -> tuple[Order, User]:
+    """The team, locked, and the account of whoever invites or removes in Discord: the same people as on the web."""
+    order = await db.scalar(
+        select(Order).where(Order.order_number == order_number.upper()).options(*TEAM).with_for_update()
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    builder = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not builder:
+        raise HTTPException(
+            403, "Your Discord account has no profile on the website. Sign in there once and try again"
+        )
+    if builder.is_banned:
+        raise HTTPException(403, "Your account has been suspended")
+    refuse_unless_builder(order, builder)
+    if order.status != OrderStatus.CONFIRMED:
+        raise HTTPException(409, "Group assembly is closed")
+    return order, builder
 
 
 @router.post("/orders/{order_number}/invite")
@@ -2025,18 +2058,11 @@ async def bot_invite_boosters(
     """Invite one or more boosters to a multi-booster order by Discord ID.
 
     Creates OrderBooster records with INVITED status for each valid booster.
-    Returns per-booster results with role, payout, and order context so the
-    bot can build enriched DM embeds.
+    Returns per-booster results. The bot reads what their messages say from the
+    group, as for an invitation of the web.
     """
     # Lock the order row to prevent concurrent invite races
-    result = await db.execute(
-        select(Order)
-        .where(Order.order_number == order_number.upper())
-        .with_for_update()
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
+    order, sender = await _team_for_builder(db, order_number, data.invited_by_discord_id)
 
     if order.assembly_status is not AssemblyStatus.ASSEMBLING:
         raise HTTPException(
@@ -2062,45 +2088,15 @@ async def bot_invite_boosters(
                     detail=f"Cannot assign LEAD role to invited booster {did}",
                 )
 
-    # Determine invitation timeout from service config or default
-    timeout_minutes = INVITATION_TIMEOUT_MINUTES
-    svc: Service | None = None
-    if order.service_id:
-        svc_result = await db.execute(
-            select(Service).where(Service.id == order.service_id)
-        )
-        svc = svc_result.scalar_one_or_none()
-        if svc and svc.invitation_timeout_minutes is not None:
-            timeout_minutes = svc.invitation_timeout_minutes
-
-    # Load existing OrderBoosters for role breakdown and auto-assignment
-    # (separate query — FOR UPDATE incompatible with joinedload)
-    ob_result = await db.execute(
-        select(OrderBooster)
-        .where(OrderBooster.order_id == order.id)
-        .options(selectinload(OrderBooster.booster))
-    )
-    existing_obs = list(ob_result.scalars().all())
-
-    # Compute role breakdown for response (counts ACCEPTED/ACTIVE as filled)
-    role_breakdown_raw = await assembly_service.get_role_breakdown(order, existing_obs)
-
-    # Build auto-assignment fill counts (INVITED + ACCEPTED + ACTIVE occupy slots)
-    role_fill_counts: dict[str, int] = {}
-    if order.role_template_override:
-        for role_name in order.role_template_override:
-            role_fill_counts[role_name] = 0
-        for ob in existing_obs:
-            if ob.status not in (OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED):
-                role_key = ob.role.value
-                if role_key in role_fill_counts:
-                    role_fill_counts[role_key] += 1
+    # Without a time of its own, the service leaves the default one
+    timeout_minutes = order.service.invitation_timeout_minutes if order.service else None
 
     # Calculate payout estimate
     payout_per_booster = booster_share(order)
 
     invited: list[dict] = []
     errors: list[dict] = []
+    guests: list[tuple[OrderBooster, User]] = []
 
     for discord_id in data.booster_discord_ids:
         # Look up user by discord_id
@@ -2110,76 +2106,75 @@ async def bot_invite_boosters(
         booster_user = user_result.scalar_one_or_none()
 
         if not booster_user:
-            errors.append({"discord_id": discord_id, "error": "User not found"})
+            errors.append({"discord_id": discord_id, "error": (
+                "Profile not found on the website. It is created a few minutes after they get the Booster role, "
+                "or when they sign in there once"
+            )})
             continue
 
         if not has_role(booster_user, "booster"):
             errors.append({"discord_id": discord_id, "error": "User is not a booster"})
             continue
 
-        # Resolve role for this booster
-        resolved_role = BoosterRole.MDPS  # default for flat groups
-        if data.roles is not None and discord_id in data.roles:
-            resolved_role = BoosterRole(data.roles[discord_id].lower())
-        elif order.role_template_override:
-            # Auto-assign from first unfilled template slot
-            assigned = False
-            for role_name, required in order.role_template_override.items():
-                current = role_fill_counts.get(role_name, 0)
-                if current < required:
-                    resolved_role = BoosterRole(role_name)
-                    assigned = True
-                    break
-            if not assigned:
-                errors.append({"discord_id": discord_id, "error": "No unfilled roles available"})
-                continue
-
+        role = (data.roles or {}).get(discord_id)
         try:
             ob = await assembly_service.invite_booster(
-                db, order, booster_user, role=resolved_role, timeout_minutes=timeout_minutes,
+                db, order, booster_user, role=BoosterRole(role.lower()) if role else None,
+                timeout_minutes=timeout_minutes, invited_by=sender,
             )
             await db.flush()  # Populate defaults (id, invited_at)
-            if order.role_template_override:
-                role_fill_counts[resolved_role.value] = role_fill_counts.get(resolved_role.value, 0) + 1
-            invited.append({
-                "order_booster_id": str(ob.id),
-                "booster_id": str(ob.booster_id),
-                "discord_id": discord_id,
-                "status": ob.status.value,
-                "role": ob.role.value,
-                "payout_per_booster": payout_per_booster,
-                "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
-            })
         except ValueError as exc:
             logger.warning("Invite booster %s failed: %s", discord_id, exc)
             errors.append({"discord_id": discord_id, "error": str(exc) if isinstance(exc, AssemblyRuleError) else "Invitation failed"})
+            continue
+        guests.append((ob, booster_user))
+        invited.append({
+            "order_booster_id": str(ob.id),
+            "booster_id": str(ob.booster_id),
+            "discord_id": discord_id,
+            "status": ob.status.value,
+            "role": ob.role.value,
+            "payout_per_booster": payout_per_booster,
+            "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
+        })
+
+    busy = await open_orders(db, [ob.booster_id for ob, _ in guests])
+    for item, (ob, _) in zip(invited, guests):
+        item["open_orders"] = busy[ob.booster_id]
 
     await db.commit()
     await refresh_team(db, order, invitation_only=True)
+    for ob, guest in guests:
+        await tell_invited(db, order, ob, guest, sender)
 
-    # Serialize role breakdown for response (required/filled only)
-    serialized_breakdown: dict[str, dict[str, int]] | None = None
-    if role_breakdown_raw:
-        serialized_breakdown = {
-            role_name: {"required": entry["required"], "filled": entry["filled"]}
-            for role_name, entry in role_breakdown_raw.items()
-        }
+    return {"invited": invited, "errors": errors}
 
-    order_context = {
-        "service_name": svc.name if svc else "Unknown",
-        "total_gold": order.total_gold,
-        "needs_price": order.needs_price,
-        "paid_with_balance": order.paid_with_balance,
-        "required_boosters": order.required_boosters,
-        "role_breakdown": serialized_breakdown,
-        "notes": order.notes,
-        "character_name": order.character_name,
-        "character_realm": order.character_realm,
-        "region": order.region.value if order.region else None,
-        "estimated_minutes": svc.estimated_minutes if svc else None,
-    }
 
-    return {"invited": invited, "errors": errors, "order_context": order_context}
+@router.post("/orders/{order_number}/remove")
+async def bot_remove_booster(
+    order_number: str,
+    data: RemoveBoosterBody,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Take somebody out of a team that has not started, or take their invitation back."""
+    order, _builder = await _team_for_builder(db, order_number, data.removed_by_discord_id)
+    if order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
+        raise HTTPException(409, "Group membership cannot be changed")
+    place = next((
+        ob for ob in order.order_boosters
+        if ob.booster.discord_id == data.booster_discord_id and ob.status not in FORMER_BOOSTER_STATUSES
+    ), None)
+    if not place:
+        raise HTTPException(404, "They are not in this team")
+    was_member = place.status != OrderBoosterStatus.INVITED
+    try:
+        await assembly_service.remove_booster(db, order, place.booster_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await db.commit()
+    await refresh_team(db, order, ended=place.id)
+    return {"order_booster_id": str(place.id), "was_member": was_member}
 
 
 async def _compute_available_slots(
@@ -2193,23 +2188,13 @@ async def _compute_available_slots(
     if not order.role_template_override:
         return []
 
+    in_team = (await db.scalars(select(OrderBooster).where(
+        OrderBooster.order_id == order.id,
+        OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE]),
+    ))).all()
     available: list[dict] = []
     for role_name, required_count in order.role_template_override.items():
-        try:
-            role_enum = BoosterRole(role_name)
-        except ValueError:
-            continue
-        filled_result = await db.execute(
-            select(func.count()).select_from(OrderBooster).where(
-                OrderBooster.order_id == order.id,
-                OrderBooster.role == role_enum,
-                OrderBooster.status.in_([
-                    OrderBoosterStatus.ACCEPTED,
-                    OrderBoosterStatus.ACTIVE,
-                ]),
-            )
-        )
-        filled_count = filled_result.scalar() or 0
+        filled_count = sum(ob.plays == role_name for ob in in_team)
         if filled_count < required_count:
             available.append({
                 "role": role_name,
@@ -2226,7 +2211,7 @@ async def _lock_invitation(db: AsyncSession, member_id: UUID):
                             .options(selectinload(Order.service)).with_for_update())
     ob = await db.scalar(select(OrderBooster).where(OrderBooster.id == member_id).with_for_update()) if order else None
     if not ob:
-        raise HTTPException(status_code=404, detail="OrderBooster not found")
+        raise HTTPException(404, "This invitation no longer exists. If there is a newer one, use that")
     return order, ob
 
 
@@ -2254,6 +2239,11 @@ async def bot_accept_invitation(
                 "order_number": order.order_number,
                 "available_slots": await _compute_available_slots(db, order),
             },
+        )
+    except NotEligibleError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"message": str(exc), "order_number": order.order_number},
         )
     except InvalidStateError as exc:
         error_msg = str(exc)
@@ -2303,7 +2293,7 @@ async def bot_accept_invitation(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order)
+    await refresh_team(db, order, ended=ob.id)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2367,7 +2357,7 @@ async def bot_decline_invitation(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order)
+    await refresh_team(db, order, ended=ob.id)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2408,7 +2398,7 @@ async def bot_leave_group(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order, ob.booster_id)
+    await refresh_team(db, order, ob.booster_id, ended=ob.id)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2492,133 +2482,59 @@ async def bot_get_group_status(
     _: bool = Depends(verify_bot_key),
 ):
     """Get full group composition for a multi-booster order including Discord info."""
-    # Load order with order_boosters and their booster User records
-    result = await db.execute(
-        select(Order)
-        .where(Order.order_number == order_number.upper())
-        .options(
-            selectinload(Order.order_boosters).selectinload(OrderBooster.booster)
-        )
-    )
-    order = result.scalar_one_or_none()
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()).options(*TEAM))
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-
-    filled = filled_team_slots(order.order_boosters)
-    remaining = max(0, order.required_boosters - filled)
-    is_ready = await assembly_service.check_group_ready(db, order)
-
-    return {
-        "order_number": order.order_number,
-        "required_boosters": order.required_boosters,
-        "assembly_status": order.assembly_status.value if order.assembly_status else None,
-        "filled_slots": filled,
-        "remaining_slots": remaining,
-        "is_ready": is_ready,
-        "role_template_override": order.role_template_override,
-        "boosters": [
-            {
-                "id": str(ob.id),
-                "booster_id": str(ob.booster_id),
-                "discord_id": ob.booster.discord_id if ob.booster else None,
-                "discord_username": ob.booster.discord_username if ob.booster else None,
-                "role": ob.role.value,
-                "status": ob.status.value,
-                "invitation_expires_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
-            }
-            for ob in order.order_boosters
-        ],
-    }
+    return team_state(order)
 
 
-@router.get("/assembly/expired")
-async def bot_get_expired_invitations(
+@router.get("/assembly/teams")
+async def bot_get_teams(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """List all expired (but still INVITED) invitations for background cleanup."""
-    now = _utc_now_naive()
-    result = await db.execute(
-        select(OrderBooster)
-        .join(Order, OrderBooster.order_id == Order.id)
+    """Every team that is being built or playing: Discord repairs with it what a lost notice left behind."""
+    orders = await db.scalars(
+        select(Order)
         .where(
-            OrderBooster.status == OrderBoosterStatus.INVITED,
-            OrderBooster.invitation_expires_at < now,
-            # The winner of a solo roll is expired by expired_assignment_task in the
-            # backend, which also tells the web.
             Order.required_boosters > 1,
+            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]),
+            Order.assembly_status.isnot(None),
         )
-        .options(
-            joinedload(OrderBooster.order),
-            joinedload(OrderBooster.booster),
-        )
+        .options(*TEAM)
+        .order_by(Order.created_at)
     )
-    expired_list = result.unique().scalars().all()
-
-    return {
-        "expired": [
-            {
-                "order_booster_id": str(ob.id),
-                "order_number": ob.order.order_number,
-                "booster_discord_id": ob.booster.discord_id if ob.booster else None,
-                "booster_discord_username": ob.booster.discord_username if ob.booster else None,
-                "expired_at": ob.invitation_expires_at.isoformat() if ob.invitation_expires_at else None,
-            }
-            for ob in expired_list
-        ]
-    }
+    return {"teams": [team_state(order) for order in orders]}
 
 
-@router.post("/assembly/expire/{order_booster_id}")
-async def bot_expire_invitation(
+@router.post("/assembly/delivery/{order_booster_id}")
+async def bot_report_delivery(
     order_booster_id: UUID,
-    background_tasks: BackgroundTasks,
+    data: DeliveryBody,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """Expire a stale invitation (set to DECLINED to free the slot)."""
+    """Save how the private message of an invitation ended, for whoever invited."""
     order, ob = await _lock_invitation(db, order_booster_id)
+    # Whoever answered meanwhile got it.
+    if ob.status == OrderBoosterStatus.INVITED:
+        ob.delivery = data.result
+        await db.commit()
+        await refresh_team(db, order, invitation_only=True)
+    return {"delivery": ob.delivery}
 
-    booster_result = await db.execute(
-        select(User).where(User.id == ob.booster_id)
-    )
-    booster = booster_result.scalar_one_or_none()
 
-    try:
-        # If it was the winner of a solo roll, the order goes back to the queue too.
-        released = await expire_assignment(db, order, ob)
-    except ValueError as exc:
-        logger.warning("Expire invitation %s failed: %s", order_booster_id, exc)
-        raise HTTPException(status_code=400, detail="Cannot expire invitation")
-
-    # Save IDs before commit to avoid MissingGreenlet on lazy-load
-    ws_order_id = str(order.id)
-    ws_order_number = order.order_number
-    ws_customer_id = str(order.customer_id)
-    ws_booster_id = str(ob.booster_id)
-
+@router.post("/assembly/expiry-told/{order_booster_id}")
+async def bot_mark_expiry_told(
+    order_booster_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """The leader knows that the time of an invitation ran out. Until then every read of the team asks for it."""
+    _order, ob = await _lock_invitation(db, order_booster_id)
+    ob.expiry_untold = False
     await db.commit()
-
-    # Fire-and-forget WebSocket notification
-    try:
-        await manager.notify_order_update(
-            {"order_id": ws_order_id, "order_number": ws_order_number},
-            ws_customer_id,
-            ws_booster_id,
-        )
-    except Exception:
-        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
-
-    booster_discord_id = booster.discord_id if booster else None
-    if released:
-        background_tasks.add_task(notify_bot_assignment, order.order_number, "expired", booster_discord_id)
-
-    return {
-        "order_booster_id": str(ob.id),
-        "status": "declined",
-        "order_number": order.order_number,
-        "booster_discord_id": booster_discord_id,
-    }
+    return {"success": True}
 
 
 @router.get("/assembly/timed-out")
@@ -2654,7 +2570,7 @@ async def bot_get_timed_out_assemblies(
             for role_name, required_count in order.role_template_override.items():
                 role_filled = sum(
                     1 for ob in order.order_boosters
-                    if ob.role.value == role_name
+                    if ob.plays == role_name
                     and ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
                 )
                 role_breakdown[role_name] = {"required": required_count, "filled": role_filled}

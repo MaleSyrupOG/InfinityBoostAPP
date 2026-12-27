@@ -209,6 +209,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/set-payment-alt` - Choose a payout character\n"
                 "`/my-character` - View your linked character\n"
                 "`/invite` - Invite boosters to a group order\n"
+                "`/remove` - Remove a booster or an invitation from a group order\n"
                 "`/start` - Start a group boost\n"
                 "`/leave` - Leave a group order"
             ),

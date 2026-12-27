@@ -635,7 +635,7 @@ async def test_an_order_that_ends_without_a_booster_gets_no_slot(
 # --------------------------------------------- a pending winner on an unpaid order
 
 
-@pytest.mark.parametrize("end", ["task", "route", "declined"])
+@pytest.mark.parametrize("end", ["task", "declined"])
 async def test_a_winner_who_does_not_answer_leaves_an_order_that_went_back_to_pending(
     end, monkeypatch, admin_client, bot_client, db_session, customer_user, booster_user, test_service,
 ):
@@ -660,19 +660,15 @@ async def test_a_winner_who_does_not_answer_leaves_an_order_that_went_back_to_pe
     else:
         slot.invitation_expires_at = _now() - timedelta(minutes=1)
         await db_session.commit()
-        if end == "task":
-            expired = await main.expire_assignments(db_session)
-            assert expired == [(order.order_number, booster_user.discord_id)]
-        else:
-            assert (await bot_client.post(f"/bot/assembly/expire/{slot.id}")).status_code == 200
+        expired = await main.expire_assignments(db_session)
+        assert expired == [(order.order_number, booster_user.discord_id)]
 
     await db_session.refresh(order)
     assert order.status == OrderStatus.PENDING
     assert order.booster_id is None and order.roll_winner_id is None
     assert await _who(db_session, order) == {booster_user.id: DECLINED}
-    if end != "route":
-        # The web is not told that the order is in the queue: nobody has paid it.
-        assert [m["data"]["status"] for m in told if m["type"] == "order_update"] == ["pending"]
+    # The web is not told that the order is in the queue: nobody has paid it.
+    assert [m["data"]["status"] for m in told if m["type"] == "order_update"] == ["pending"]
 
     resp = await admin_client.post(override, json={"status": "confirmed", "reason": "paid now"})
     assert resp.status_code == 200, resp.text

@@ -1,4 +1,4 @@
-"""Web actions for a roll winner and the people they invite."""
+"""Web actions for a roll winner, the admins and the people they invite."""
 from typing import Literal
 from uuid import UUID
 
@@ -6,18 +6,16 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.models.order import (
-    AssemblyStatus, BoosterRole, FORMER_BOOSTER_STATUSES, Order, OrderBooster,
-    OrderBoosterStatus, OrderStatus, _utc_now_naive,
-)
+from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
 from app.models.user import User, UserRole
 from app.schemas.user import GameRole
-from app.services.assembly_service import assembly_service, booster_share
+from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders
 from app.services.auth import get_booster_or_admin, has_role
-from app.services.team_sync import notify_team, refresh_team
+from app.services.team_sync import (
+    TEAM, is_leader, may_build, notify_team, refresh_team, refuse_unless_builder, tell_invited,
+)
 
 router = APIRouter()
 
@@ -28,9 +26,7 @@ class Invitation(BaseModel):
 
 
 async def _order(db, order_id, *, lock=False):
-    query = select(Order).where(Order.id == order_id).options(
-        selectinload(Order.service), selectinload(Order.order_boosters).selectinload(OrderBooster.booster),
-    )
+    query = select(Order).where(Order.id == order_id).options(*TEAM)
     order = await db.scalar(query.with_for_update() if lock else query)
     if not order or order.required_boosters < 2:
         raise HTTPException(404, "Group order not found")
@@ -39,16 +35,8 @@ async def _order(db, order_id, *, lock=False):
     return order
 
 
-def _leader(order, user):
-    return order.booster_id == user.id and any(
-        ob.booster_id == user.id and ob.role == BoosterRole.LEAD and
-        ob.status in (OrderBoosterStatus.ACTIVE, OrderBoosterStatus.ACCEPTED)
-        for ob in order.order_boosters
-    )
-
-
 def _require_leader(order, user):
-    if not _leader(order, user):
+    if not is_leader(order, user):
         raise HTTPException(403, "Only the group leader can do this")
 
 
@@ -58,13 +46,12 @@ async def get_team(
     user: User = Depends(get_booster_or_admin), db: AsyncSession = Depends(get_db),
 ):
     order = await _order(db, order_id)
-    active = [ob for ob in order.order_boosters if ob.status not in FORMER_BOOSTER_STATUSES]
-    me = next((ob for ob in active if ob.booster_id == user.id), None)
-    if not me:
+    active = [ob for ob in order.order_boosters if ob.holds_place]
+    builds = may_build(order, user)
+    if not builds and not has_role(user, "admin") and not any(ob.booster_id == user.id for ob in active):
         raise HTTPException(403, "Not a member of this team")
-    lead = _leader(order, user)
     candidates = []
-    if lead and order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters:
+    if builds and order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters:
         excluded = [ob.booster_id for ob in active] + [order.customer_id]
         if order.advertiser_id:
             excluded.append(order.advertiser_id)
@@ -75,18 +62,22 @@ async def get_team(
         if search.strip():
             query = query.where(User.discord_username.icontains(search.strip(), autoescape=True))
         query = query.order_by(User.is_available.desc(), User.discord_username, User.id).limit(40)
+        found = (await db.scalars(query)).all()
+        busy = await open_orders(db, [u.id for u in found])
         candidates = [
-            {"id": u.id, "name": u.discord_username, "available": u.is_available, "roles": u.wow_roles or []}
-            for u in await db.scalars(query)
+            {"id": u.id, "name": u.discord_username, "available": u.is_available, "roles": u.wow_roles or [],
+             "open_orders": busy[u.id]}
+            for u in found
         ]
     return {
-        "leader": lead, "status": order.assembly_status, "required": order.required_boosters,
-        "template": order.role_template_override, "candidates": candidates,
+        "leader": is_leader(order, user), "manager": builds,
+        "status": order.assembly_status, "required": order.required_boosters, "free": free_roles(order, active),
+        "candidates": candidates,
         "members": [{
-            "id": ob.id, "name": ob.booster.discord_username, "role": ob.role, "status": ob.status,
+            "id": ob.id, "name": ob.booster.discord_username, "role": ob.role, "plays": ob.plays, "status": ob.status,
             "mine": ob.booster_id == user.id,
-            "expired": bool(ob.status == OrderBoosterStatus.INVITED and ob.invitation_expires_at
-                            and ob.invitation_expires_at < _utc_now_naive()),
+            # Only for whoever can do something about it
+            "delivery": ob.delivery if builds else None,
         } for ob in sorted(active, key=lambda x: (x.role != BoosterRole.LEAD, x.invited_at))],
     }
 
@@ -97,25 +88,22 @@ async def invite(
     user: User = Depends(get_booster_or_admin), db: AsyncSession = Depends(get_db),
 ):
     order = await _order(db, order_id, lock=True)
-    _require_leader(order, user)
+    refuse_unless_builder(order, user)
     target = await db.get(User, data.booster_id)
     if not target or not has_role(target, "booster") or target.is_banned:
         raise HTTPException(400, "Choose an eligible booster")
-    if target.id in (order.customer_id, order.advertiser_id):
-        raise HTTPException(409, "This account cannot boost this order")
     try:
         member = await assembly_service.invite_booster(
             db, order, target, BoosterRole(data.role),
-            timeout_minutes=order.service.invitation_timeout_minutes if order.service else None,
+            timeout_minutes=order.service.invitation_timeout_minutes if order.service else None, invited_by=user,
         )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
     await refresh_team(db, order, target.id, invitation_only=True)
+    await tell_invited(db, order, member, target, user)
     tasks.add_task(
-        notify_team, order.order_number, "invite", discord_id=target.discord_id,
-        member_id=str(member.id), role=data.role, expires_at=member.invitation_expires_at.isoformat(),
-        payout=booster_share(order),
+        notify_team, order.order_number, "invite", discord_id=target.discord_id, member_id=str(member.id),
     )
     return {"id": member.id, "status": member.status}
 
@@ -130,7 +118,7 @@ async def respond(
     if not ob:
         raise HTTPException(404, "Invitation no longer exists")
     if action == "remove":
-        _require_leader(order, user)
+        refuse_unless_builder(order, user)
     elif ob.booster_id != user.id:
         raise HTTPException(403, "This invitation belongs to another booster")
     if ob.role == BoosterRole.LEAD or order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
@@ -143,10 +131,12 @@ async def respond(
             await assembly_service.decline_invitation(db, ob)
         else:
             await assembly_service.remove_booster(db, order, target_id)
+    except NotEligibleError as exc:
+        raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await refresh_team(db, order, target_id)
+    await refresh_team(db, order, target_id, ended=member_id)
     tasks.add_task(notify_team, order.order_number, action, discord_id=discord_id, member_id=str(member_id))
     return {"status": order.assembly_status}
 

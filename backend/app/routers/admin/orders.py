@@ -991,60 +991,6 @@ async def approve_assembly(
     }
 
 
-@router.delete("/orders/{order_id}/boosters/{booster_id}")
-async def admin_remove_booster(
-    order_id: UUID,
-    booster_id: UUID,
-    admin: User = require_permission(MANAGE_ORDERS),
-    db: AsyncSession = Depends(get_db),
-):
-    """Remove a booster from a multi-booster order during assembly."""
-    result = await db.execute(
-        select(Order).where(Order.id == order_id).with_for_update()
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
-        if order.assembly_status is None:
-            raise HTTPException(
-                status_code=400,
-                detail="Order is not a multi-booster assembly order",
-            )
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot remove boosters after order has started",
-        )
-
-    service = AssemblyService()
-    try:
-        await service.remove_booster(db, order, booster_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    ws_order_id = str(order.id)
-    ws_order_number = order.order_number
-    ws_customer_id = str(order.customer_id)
-
-    await db.commit()
-
-    # Fire-and-forget WebSocket notification
-    try:
-        await manager.notify_order_update(
-            {"order_id": ws_order_id, "order_number": ws_order_number},
-            ws_customer_id,
-        )
-    except Exception:
-        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
-
-    return {
-        "message": "Booster removed",
-        "order_number": order.order_number,
-        "assembly_status": order.assembly_status.value if order.assembly_status else None,
-    }
-
-
 @router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)
 async def get_order_boosters(
     order_id: UUID,

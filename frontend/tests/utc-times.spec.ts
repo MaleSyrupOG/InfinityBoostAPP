@@ -19,6 +19,7 @@ const ORDER = {
   role_template_override: null, current_step: null, version: 1, reorder_from_id: null, order_boosters: [],
   customer: { id: 'c1', discord_username: 'Buyer', email: null }, booster: null, service: null,
 };
+const TEAM = { leader: false, manager: true, required: 3, status: 'assembling', free: null, candidates: [], members: [] };
 const SALE = {
   id: 'sale-1', name: 'Last minutes', description: null, banner_image_url: null, discount_type: 'percentage', discount_value: 20,
   applies_to: 'all', category: null, service_ids: null, starts_at: at(-60), ends_at: at(30), is_active: true, max_uses: null,
@@ -55,7 +56,9 @@ async function mockApi(page: Page, role: string, answers: Record<string, unknown
 }
 
 test('an assembly with time left is not reported as timed out', async ({ page }) => {
-  await mockApi(page, 'admin', { [`/orders/${ORDER_ID}`]: { ...ORDER, assembly_timeout_at: at(30) } });
+  await mockApi(page, 'admin', {
+    [`/orders/${ORDER_ID}`]: { ...ORDER, assembly_timeout_at: at(30) }, [`/orders/${ORDER_ID}/team`]: TEAM,
+  });
   await page.goto(`/admin/orders/${ORDER_ID}`);
 
   await expect(page.getByText('WOW-0500').first()).toBeVisible();
@@ -63,7 +66,9 @@ test('an assembly with time left is not reported as timed out', async ({ page })
 });
 
 test('an assembly whose time is over is', async ({ page }) => {
-  await mockApi(page, 'admin', { [`/orders/${ORDER_ID}`]: { ...ORDER, assembly_timeout_at: at(-1) } });
+  await mockApi(page, 'admin', {
+    [`/orders/${ORDER_ID}`]: { ...ORDER, assembly_timeout_at: at(-1) }, [`/orders/${ORDER_ID}/team`]: TEAM,
+  });
   await page.goto(`/admin/orders/${ORDER_ID}`);
 
   await expect(page.getByText('Assembly Timeout Reached')).toBeVisible();

@@ -165,9 +165,8 @@ def _compute_filled_roles(order_boosters: list) -> dict[str, int]:
     filled: dict[str, int] = {}
     for ob in order_boosters:
         if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE):
-            role_val = ob.role.value if ob.role else None
-            if role_val:
-                filled[role_val] = filled.get(role_val, 0) + 1
+            if ob.plays:
+                filled[ob.plays] = filled.get(ob.plays, 0) + 1
     return filled
 
 

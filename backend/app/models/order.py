@@ -1,8 +1,10 @@
 import uuid
 import enum
 from datetime import datetime, timezone
+from typing import Literal
 from sqlalchemy import (
     String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -85,6 +87,13 @@ class OrderBoosterStatus(str, enum.Enum):
 
 
 FORMER_BOOSTER_STATUSES = (OrderBoosterStatus.DECLINED, OrderBoosterStatus.REASSIGNED)
+
+# How the private message of an invitation ended in Discord (OrderBooster.delivery). What to do about each
+# one is in TeamPanel.tsx. Whoever answers got it, wherever they saw it: that is SENT too. With their private
+# messages closed they are mentioned in the orders channel (dm_closed), if that can be done (not_mentioned).
+Delivery = Literal["sent", "dm_closed", "not_mentioned", "not_in_server", "failed"]
+SENT: Delivery = "sent"
+NOT_SENT: Delivery = "failed"
 
 
 class PaymentStatus(str, enum.Enum):
@@ -398,14 +407,37 @@ class OrderBooster(Base):
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     invitation_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # A GameRole (schemas/user.py): what the leader rolled with. The others play their `role`.
+    game_role: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    # Who sent the invitation to a team. None for the winner of a roll.
+    invited_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # A Delivery. None: Discord has not said yet.
+    delivery: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Their time ran out, and the leader has not been told in Discord yet.
+    expiry_untold: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="order_boosters")
-    booster: Mapped["User"] = relationship("User")
+    booster: Mapped["User"] = relationship("User", foreign_keys=[booster_id])
+    invited_by: Mapped["User | None"] = relationship("User", foreign_keys=[invited_by_id])
 
     __table_args__ = (
         UniqueConstraint("order_id", "booster_id", name="uq_order_booster"),
     )
+
+    @property
+    def plays(self) -> str | None:
+        """The role they fill in the team. None: a leader from before the roll asked for it."""
+        return self.game_role if self.role == BoosterRole.LEAD else self.role.value
+
+    @property
+    def holds_place(self) -> bool:
+        """In the team, or still in time to answer. The others leave their place and their role free."""
+        if self.status == OrderBoosterStatus.INVITED:
+            return self.invitation_expires_at is None or self.invitation_expires_at >= _utc_now_naive()
+        return self.status not in FORMER_BOOSTER_STATUSES
 
     @property
     def booster_discord_username(self) -> str | None:

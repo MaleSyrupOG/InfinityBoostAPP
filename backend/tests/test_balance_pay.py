@@ -22,7 +22,7 @@ from app.models.service import Service
 from app.models.transaction import Transaction
 from app.models.user import User, UserRole
 from app.routers.admin.payments import get_booster_earnings
-from app.routers.orders import crud, team
+from app.routers.orders import crud
 from app.services import notification_service
 from app.utils.code_generation import generate_payment_code
 from app.websocket import manager
@@ -50,17 +50,6 @@ def ticket_calls(monkeypatch):
         calls.append(args)
 
     monkeypatch.setattr(crud, "notify_bot_order_created", created)
-    return calls
-
-
-@pytest.fixture
-def team_calls(monkeypatch):
-    calls = []
-
-    async def told(*args, **kwargs):
-        calls.append(kwargs)
-
-    monkeypatch.setattr(team, "notify_team", told)
     return calls
 
 
@@ -189,7 +178,7 @@ async def test_a_solo_booster_earns_the_same_whatever_the_balance(
 @pytest.mark.parametrize("affiliate, milestones", BALANCES.values(), ids=BALANCES)
 async def test_a_team_earns_the_same_whatever_the_balance(
     affiliate, milestones, customer_client, admin_client, booster_client, booster2_client, bot_client,
-    booster_user, booster2_user, customer_user, db_session, test_service, ticket_calls, team_calls,
+    booster_user, booster2_user, customer_user, db_session, test_service, ticket_calls,
 ):
     await _wallet(db_session, customer_user, affiliate, milestones)
     service = await db_session.get(Service, test_service.id)
@@ -211,7 +200,8 @@ async def test_a_team_earns_the_same_whatever_the_balance(
     mate = clients[mate_user.discord_id]
     invited = await _ok(lead.post(path + "/team/invite", json={"booster_id": str(mate_user.id), "role": "healer"}))
     db_session.expunge_all()  # a real request has its own session, and reads the slots again
-    shown["invitation in Discord"] = next(call["payout"] for call in team_calls if "payout" in call)
+    shown["invitation in Discord"] = (await _ok(bot_client.get(bot + "/group")))["order"]["payout_per_booster"]
+    db_session.expunge_all()
     assigned = await _ok(mate.get("/orders/assigned"))
     shown["web invitation"] = next(o["payout_amount"] for o in assigned if o["id"] == order["id"])
     await _ok(mate.post(f"{path}/team/{invited['id']}/accept"))
@@ -241,11 +231,13 @@ async def test_an_invitation_from_discord_says_the_same_pay(
     await db_session.commit()
 
     sent = await _ok(bot_client.post(
-        f"/bot/orders/{order.order_number}/invite", json={"booster_discord_ids": [booster2_user.discord_id]},
+        f"/bot/orders/{order.order_number}/invite",
+        json={"booster_discord_ids": [booster2_user.discord_id], "invited_by_discord_id": booster_user.discord_id},
     ))
     invited, = sent["invited"]
     # The message of the invitation says the price with these.
-    context = sent["order_context"]
+    context = (await _ok(bot_client.get(f"/bot/orders/{order.order_number}/group")))["order"]
+    assert context["payout_per_booster"] == invited["payout_per_booster"]
     assert (context["total_gold"], context["needs_price"], context["paid_with_balance"]) == (left, False, not left)
     accepted = await _ok(bot_client.post(f"/bot/assembly/accept/{invited['order_booster_id']}"))
     assert invited["payout_per_booster"] == accepted["payout_per_booster"] == 16250

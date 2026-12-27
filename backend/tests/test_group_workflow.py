@@ -82,6 +82,7 @@ async def test_roll_invites_start_and_four_receipts(
     for player, role in zip(players[1:], ["healer", "rdps"]):
         result = await post(bot_client, botpath + "/invite", {
             "booster_discord_ids": [player.discord_id], "roles": {player.discord_id: role},
+            "invited_by_discord_id": lead.discord_id,
         })
         invitation = result["invited"][0]["order_booster_id"]
         await post(client, team + "/" + invitation + "/accept", headers=auth(player))

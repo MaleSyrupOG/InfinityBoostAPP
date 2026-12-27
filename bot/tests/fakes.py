@@ -147,7 +147,7 @@ class FakeChannel:
         self.deleted = False
         self.permissions: list[tuple[object, dict]] = []
         self.text_channels: list[FakeChannel] = []
-        self.overwrites: dict = {}
+        self.overwrites: dict = {}  # member or role -> discord.PermissionOverwrite
 
     async def send(self, content=None, **kwargs) -> FakeMessage:
         message = FakeMessage(
@@ -162,11 +162,24 @@ class FakeChannel:
         for message in visible[:limit]:
             yield message
 
+    async def fetch_message(self, message_id: int) -> FakeMessage:
+        message = next((m for m in self.sent if m.id == message_id and not m.deleted), None)
+        if message is None:
+            raise not_found()
+        return message
+
     async def delete(self, reason=None) -> None:
         self.deleted = True
 
     async def set_permissions(self, target, **kwargs) -> None:
         self.permissions.append((target, kwargs))
+        if kwargs.get("overwrite", True) is None:
+            self.overwrites.pop(target, None)
+        else:
+            self.overwrites[target] = discord.PermissionOverwrite(**kwargs)
+
+    def overwrites_for(self, target) -> discord.PermissionOverwrite:
+        return self.overwrites.get(target) or discord.PermissionOverwrite()
 
 
 class FakeRole:

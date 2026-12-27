@@ -1394,7 +1394,7 @@ class TestEnrichedInviteEndpoint:
     """Tests for the enriched POST /bot/orders/{order_number}/invite endpoint.
 
     Covers explicit role assignments, auto-role-assignment, payout calculation,
-    order_context, invalid roles, filled roles, and skip-filled logic.
+    invalid roles, filled roles, and skip-filled logic.
     """
 
     async def _create_assembling_order(
@@ -1461,7 +1461,7 @@ class TestEnrichedInviteEndpoint:
             transport=transport, base_url="http://localhost",
             headers={"X-Bot-Key": settings.bot_api_key},
         ) as bot_client:
-            payload = {"booster_discord_ids": discord_ids}
+            payload = {"booster_discord_ids": discord_ids, "invited_by_discord_id": "test_admin_100003"}
             if roles is not None:
                 payload["roles"] = roles
             resp = await bot_client.post(
@@ -1559,43 +1559,6 @@ class TestEnrichedInviteEndpoint:
         assert body["invited"][0]["payout_per_booster"] == expected_payout
         # Verify integer math: 100000 * 6500 // 10000 // 4 = 65000 // 4 = 16250
         assert expected_payout == 16250
-
-    async def test_invite_response_includes_order_context(
-        self, test_app, db_session, customer_user, test_service,
-    ):
-        """Response includes order_context with service, gold, boosters, and breakdown."""
-        role_template = {"tank": 1, "healer": 1, "mdps": 2}
-        order = await self._create_assembling_order(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=4, role_template=role_template,
-        )
-        b1 = await _create_test_booster(db_session, "ctx")
-        await db_session.commit()
-
-        status, body = await self._bot_invite(
-            test_app, order.order_number, [b1.discord_id],
-        )
-        assert status == 200, body
-        ctx = body["order_context"]
-        assert ctx["total_gold"] == order.total_gold
-        assert ctx["required_boosters"] == 4
-        assert ctx["service_name"] is not None
-        assert ctx["character_name"] == "TestChar"
-        assert ctx["character_realm"] == "Silvermoon"
-        assert ctx["region"] is not None
-
-        # role_breakdown should have the template roles
-        rb = ctx["role_breakdown"]
-        assert rb is not None
-        assert "tank" in rb
-        assert rb["tank"]["required"] == 1
-        assert "healer" in rb
-        assert "mdps" in rb
-        assert rb["mdps"]["required"] == 2
-
-        # notes and estimated_minutes are present in order_context
-        assert "notes" in ctx
-        assert "estimated_minutes" in ctx
 
     async def test_invite_lead_role_rejected(
         self, test_app, db_session, customer_user, test_service,
@@ -1892,7 +1855,7 @@ class TestAcceptDeclineEnhanced:
 
         status_code, body = await self._bot_accept(test_app, ob.id)
         assert status_code == 409
-        assert "Cannot accept" in body["detail"]["message"]
+        assert body["detail"]["message"] == "You already accepted this invitation"
 
     async def test_accept_all_roles_filled_empty_available(
         self, test_app, db_session, customer_user, test_service,
@@ -1981,7 +1944,7 @@ class TestAcceptDeclineEnhanced:
 
         status_code, body = await self._bot_decline(test_app, ob.id)
         assert status_code == 400
-        assert "Cannot decline" in body["detail"]["message"]
+        assert "it was declined or its time ran out" in body["detail"]["message"]
 
     async def test_accept_group_ready_includes_role_breakdown(
         self, test_app, db_session, customer_user, test_service,
@@ -2163,38 +2126,6 @@ class TestWebSocketBroadcasts:
         assert call_args[0][0]["order_id"] == str(order.id)
         assert call_args[0][1] == str(customer_user.id)
 
-    async def test_expire_broadcasts_order_update(
-        self, test_app, db_session, customer_user, test_service,
-    ):
-        """Expire endpoint triggers WebSocket notification."""
-        from unittest.mock import AsyncMock, patch
-
-        order = await self._create_order(
-            db_session, customer_user.id, test_service.id,
-            required_boosters=2, role_template={"tank": 1, "healer": 1},
-        )
-        booster = await _create_test_booster(db_session, "ws_expire")
-        ob = OrderBooster(
-            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.INVITED,
-            invited_at=_utc_now_naive(),
-            invitation_expires_at=_utc_now_naive() + timedelta(hours=1),
-        )
-        db_session.add(ob)
-        await db_session.commit()
-
-        mock_manager = AsyncMock()
-        with patch("app.routers.bot.manager", mock_manager):
-            status_code, body = await self._bot_post(
-                test_app, f"/bot/assembly/expire/{ob.id}",
-            )
-
-        assert status_code == 200, body
-        mock_manager.notify_order_update.assert_called_once()
-        call_args = mock_manager.notify_order_update.call_args
-        assert call_args[0][0]["order_id"] == str(order.id)
-        assert call_args[0][1] == str(customer_user.id)
-
     async def test_start_broadcasts_order_update(
         self, test_app, db_session, customer_user, test_service,
     ):
@@ -2255,14 +2186,12 @@ class TestWebSocketBroadcasts:
 
 
 class TestAdminRemoveBooster:
-    """Tests for DELETE /admin/orders/{order_id}/boosters/{booster_id}."""
+    """An admin removes a booster with the route of the team, like its leader."""
 
     async def test_remove_booster_success(
         self, admin_client, db_session, customer_user, test_service,
     ):
         """Successfully remove a non-lead booster, reverting READY to ASSEMBLING."""
-        from unittest.mock import AsyncMock, patch
-
         now = _utc_now_naive()
         order = Order(
             id=uuid.uuid4(),
@@ -2301,23 +2230,15 @@ class TestAdminRemoveBooster:
         db_session.add(ob_tank)
         await db_session.commit()
 
-        mock_manager = AsyncMock()
-        with patch("app.routers.admin.orders.manager", mock_manager):
-            resp = await admin_client.delete(
-                f"/admin/orders/{order.id}/boosters/{tank.id}"
-            )
+        resp = await admin_client.post(f"/orders/{order.id}/team/{ob_tank.id}/remove")
 
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["message"] == "Booster removed"
-        assert body["assembly_status"] == "assembling"
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "assembling"
 
-        mock_manager.notify_order_update.assert_called_once()
-
-    async def test_remove_lead_returns_400(
+    async def test_remove_lead_is_refused(
         self, admin_client, db_session, customer_user, test_service,
     ):
-        """Removing the lead booster returns 400."""
+        """The lead booster cannot be removed."""
         now = _utc_now_naive()
         order = Order(
             id=uuid.uuid4(),
@@ -2348,15 +2269,13 @@ class TestAdminRemoveBooster:
         db_session.add(ob_lead)
         await db_session.commit()
 
-        resp = await admin_client.delete(
-            f"/admin/orders/{order.id}/boosters/{lead.id}"
-        )
-        assert resp.status_code == 400
+        resp = await admin_client.post(f"/orders/{order.id}/team/{ob_lead.id}/remove")
+        assert resp.status_code == 409
 
-    async def test_remove_missing_booster_returns_400(
+    async def test_remove_missing_booster_returns_404(
         self, admin_client, db_session, customer_user, test_service,
     ):
-        """Removing a booster not in the order returns 400."""
+        """Removing a booster not in the order returns 404."""
         now = _utc_now_naive()
         order = Order(
             id=uuid.uuid4(),
@@ -2379,16 +2298,13 @@ class TestAdminRemoveBooster:
         db_session.add(order)
         await db_session.commit()
 
-        fake_booster_id = uuid.uuid4()
-        resp = await admin_client.delete(
-            f"/admin/orders/{order.id}/boosters/{fake_booster_id}"
-        )
-        assert resp.status_code == 400
+        resp = await admin_client.post(f"/orders/{order.id}/team/{uuid.uuid4()}/remove")
+        assert resp.status_code == 404
 
-    async def test_remove_during_in_progress_returns_400(
+    async def test_remove_during_in_progress_is_refused(
         self, admin_client, db_session, customer_user, test_service,
     ):
-        """Removing a booster from an IN_PROGRESS order returns 400."""
+        """Nobody is removed from an IN_PROGRESS order."""
         now = _utc_now_naive()
         order = Order(
             id=uuid.uuid4(),
@@ -2420,11 +2336,9 @@ class TestAdminRemoveBooster:
         db_session.add(ob)
         await db_session.commit()
 
-        resp = await admin_client.delete(
-            f"/admin/orders/{order.id}/boosters/{booster.id}"
-        )
-        assert resp.status_code == 400
-        assert "Cannot remove boosters after order has started" in resp.json()["detail"]
+        resp = await admin_client.post(f"/orders/{order.id}/team/{ob.id}/remove")
+        assert resp.status_code == 409
+        assert (await db_session.get(OrderBooster, ob.id)).status == OrderBoosterStatus.ACTIVE
 
 
 # ---------------------------------------------------------------------------
@@ -2836,17 +2750,15 @@ class TestBoosterDropReinvite:
             db_session, order.id, lead.id,
             role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
         )
-        await _create_test_order_booster(
+        healer = await _create_test_order_booster(
             db_session, order.id, b1.id,
             role=BoosterRole.HEALER, status=OrderBoosterStatus.ACCEPTED,
         )
         await db_session.commit()
 
         # Remove b1 (healer)
-        resp = await admin_client.delete(
-            f"/admin/orders/{order.id}/boosters/{b1.id}"
-        )
-        assert resp.status_code == 200
+        resp = await admin_client.post(f"/orders/{order.id}/team/{healer.id}/remove")
+        assert resp.status_code == 200, resp.text
 
         # Order should revert to ASSEMBLING since it's now below required_boosters
         order_id = order.id  # save before expire_all
@@ -2867,7 +2779,7 @@ class TestBoosterDropReinvite:
         ) as bot_client:
             resp = await bot_client.post(
                 f"/bot/orders/{refreshed.order_number}/invite",
-                json={"booster_discord_ids": [b2_discord_id]},
+                json={"booster_discord_ids": [b2_discord_id], "invited_by_discord_id": "test_admin_100003"},
             )
             assert resp.status_code == 200
             invite_body = resp.json()

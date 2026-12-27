@@ -220,6 +220,7 @@ class OrderBoosterResponse(BaseModel):
     order_id: UUID
     booster_id: UUID
     role: BoosterRole
+    plays: str | None = None  # the role in the game: `role` is "lead" for the leader
     status: OrderBoosterStatus
     payout_amount: int | None = None
     payment_status: PaymentStatus = PaymentStatus.UNPAID
@@ -328,6 +329,7 @@ class OrderPlace(BaseModel):
 
     booster_id: UUID
     role: BoosterRole
+    plays: str | None = None
     status: OrderBoosterStatus
     booster_discord_username: str | None = None
     booster_discord_avatar: str | None = None
@@ -511,6 +513,7 @@ class QueueOrderResponse(BaseModel):
 class AssignedOrderResponse(BaseModel):
     invitation_id: UUID | None = None
     invitation_role: str | None = None
+    invited_by: str | None = None
     """Response schema for orders assigned to a booster pending acceptance."""
     model_config = ConfigDict(from_attributes=True)
 

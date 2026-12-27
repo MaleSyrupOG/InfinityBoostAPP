@@ -115,6 +115,8 @@ class SharedAPIClient:
             return await resp.json()
         if resp.status in (400, 403, 404, 409, 422):
             reason = (await resp.json()).get("detail", "Request failed")
+            if isinstance(reason, dict):
+                reason = reason.get("message")
             # The API also answers 422 to a malformed request, with a list of fields: nobody in Discord can use it.
             if isinstance(reason, str):
                 return {"error": reason}
@@ -427,57 +429,56 @@ class SharedAPIClient:
 
     # ======================== Assembly (Multi-Booster) ========================
 
-    async def invite_boosters(
-        self, order_number: str, discord_ids: list[str], roles: dict[str, str] | None = None
-    ) -> dict | None:
-        """POST /bot/orders/{order_number}/invite"""
+    async def _ask(self, method: str, path: str, body: dict | None = None) -> dict | None:
+        """One request of a team: the answer, {"error": reason} if the API refuses, or None if it fails."""
         try:
-            payload: dict = {"booster_discord_ids": discord_ids}
-            if roles is not None:
-                payload["roles"] = roles
-            async with self._session.post(
-                f"/bot/orders/{order_number}/invite", json=payload
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                logger.error("invite_boosters %s failed (%s): %s", order_number, resp.status, await resp.text())
-                return None
+            async with getattr(self._session, method)(path, json=body) as resp:
+                if resp.status != 200:
+                    logger.warning("%s %s answered %s: %s", method.upper(), path, resp.status, await resp.text())
+                return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (invite_boosters): %s", e)
+            logger.warning("API connection error (%s): %s", path, e)
             return None
         except Exception as e:
-            logger.error("API connection error (invite_boosters): %s", e)
+            logger.error("API connection error (%s): %s", path, e)
             return None
+
+    async def invite_boosters(
+        self, order_number: str, booster_discord_ids: list[str], invited_by: str, roles: dict[str, str] | None = None,
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/invite. The API decides if `invited_by` builds this team."""
+        body = {"booster_discord_ids": booster_discord_ids, "invited_by_discord_id": invited_by}
+        if roles:
+            body["roles"] = roles
+        return await self._ask("post", f"/bot/orders/{order_number}/invite", body)
+
+    async def remove_booster(self, order_number: str, booster_discord_id: str, removed_by: str) -> dict | None:
+        """POST /bot/orders/{order_number}/remove: somebody of the team, or an invitation."""
+        return await self._ask("post", f"/bot/orders/{order_number}/remove", {
+            "booster_discord_id": booster_discord_id, "removed_by_discord_id": removed_by,
+        })
 
     async def accept_invitation(self, order_booster_id: str) -> dict | None:
         """POST /bot/assembly/accept/{order_booster_id}"""
-        try:
-            async with self._session.post(f"/bot/assembly/accept/{order_booster_id}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                logger.error("accept_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (accept_invitation): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (accept_invitation): %s", e)
-            return None
+        return await self._ask("post", f"/bot/assembly/accept/{order_booster_id}")
 
     async def decline_invitation(self, order_booster_id: str) -> dict | None:
         """POST /bot/assembly/decline/{order_booster_id}"""
-        try:
-            async with self._session.post(f"/bot/assembly/decline/{order_booster_id}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                logger.error("decline_invitation %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (decline_invitation): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (decline_invitation): %s", e)
-            return None
+        return await self._ask("post", f"/bot/assembly/decline/{order_booster_id}")
+
+    async def report_delivery(self, order_booster_id: str, result: str) -> bool:
+        """POST /bot/assembly/delivery/{order_booster_id}: how the private message of an invitation ended."""
+        answer = await self._ask("post", f"/bot/assembly/delivery/{order_booster_id}", {"result": result})
+        return bool(answer) and "error" not in answer
+
+    async def expiry_told(self, order_booster_id: str) -> None:
+        """POST /bot/assembly/expiry-told/{order_booster_id}: the leader knows that its time ran out."""
+        await self._ask("post", f"/bot/assembly/expiry-told/{order_booster_id}")
+
+    async def get_teams(self) -> list[dict] | None:
+        """GET /bot/assembly/teams: every team that is being built or playing. None if the API does not answer."""
+        answer = await self._ask("get", "/bot/assembly/teams")
+        return answer.get("teams") if answer else None
 
     async def leave_group(self, order_booster_id: str) -> dict | None:
         """POST /bot/assembly/leave/{order_booster_id}"""
@@ -553,34 +554,6 @@ class SharedAPIClient:
             return None
         except Exception as e:
             logger.error("API connection error (mark_timeout_notified): %s", e)
-            return None
-
-    async def get_expired(self) -> dict | None:
-        """GET /bot/assembly/expired"""
-        try:
-            async with self._session.get("/bot/assembly/expired") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_expired): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (get_expired): %s", e)
-            return None
-
-    async def expire_invitation(self, order_booster_id: str) -> dict | None:
-        """POST /bot/assembly/expire/{order_booster_id}"""
-        try:
-            async with self._session.post(f"/bot/assembly/expire/{order_booster_id}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (expire_invitation): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (expire_invitation): %s", e)
             return None
 
     # ======================== Advertiser ========================

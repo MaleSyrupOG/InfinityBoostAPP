@@ -31,6 +31,7 @@ from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.notification_service import notify_booster_assigned
 from app.services.assembly_service import booster_share
+from app.services.booster_stats import counts_for_acceptance
 
 from app.routers.orders._helpers import (
     _fetch_queue_orders,
@@ -91,7 +92,7 @@ async def get_assigned_orders(
         .join(OrderBooster, OrderBooster.order_id == Order.id)
         .options(
             selectinload(Order.service),
-            selectinload(Order.order_boosters),
+            selectinload(Order.order_boosters).selectinload(OrderBooster.invited_by),
         )
         .where(
             OrderBooster.booster_id == user.id,
@@ -117,6 +118,7 @@ async def get_assigned_orders(
             AssignedOrderResponse(
                 invitation_id=ob.id if ob else None,
                 invitation_role=ob.role.value if ob else None,
+                invited_by=ob.invited_by.discord_username if ob and ob.invited_by else None,
                 id=order.id,
                 order_number=order.order_number,
                 status=order.status,
@@ -252,7 +254,7 @@ async def get_my_performance(
                 ])
             ).label("accepted_count"),
             func.count().filter(
-                OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                counts_for_acceptance()
             ).label("total_invitations"),
             func.avg(
                 func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
@@ -508,12 +510,12 @@ async def get_performance_percentiles(
                     ])
                 ).cast(Float)
                 / func.count().filter(
-                    OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                    counts_for_acceptance()
                 ).cast(Float)
             ).label("acceptance_rate"),
         )
         .group_by(OrderBooster.booster_id)
-        .having(func.count().filter(OrderBooster.status != OrderBoosterStatus.REASSIGNED) > 0)
+        .having(func.count().filter(counts_for_acceptance()) > 0)
         .cte("booster_acceptance")
     )
 

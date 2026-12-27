@@ -4,11 +4,13 @@ Web Push Notification Service
 Handles sending push notifications to subscribed users via Web Push API.
 """
 
+import asyncio
 import logging
 import os
 import json
 from datetime import datetime, timezone
 from uuid import UUID
+import requests
 from pywebpush import webpush, WebPushException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -20,6 +22,9 @@ logger = logging.getLogger(__name__)
 VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
 VAPID_CLAIMS_EMAIL = os.getenv("VAPID_CLAIMS_EMAIL", "admin@infinityboost.me")
+
+# How long the push service of a browser can take to answer.
+TIMEOUT_SECONDS = 10
 
 
 async def send_push_notification(
@@ -94,18 +99,21 @@ async def send_push_notification(
         }
 
         try:
-            webpush(
+            # In a thread: it waits for the answer, and the whole API would wait with it.
+            await asyncio.to_thread(
+                webpush,
                 subscription_info=subscription_info,
                 data=json.dumps(payload),
                 vapid_private_key=VAPID_PRIVATE_KEY,
-                vapid_claims={"sub": f"mailto:{VAPID_CLAIMS_EMAIL}"}
+                vapid_claims={"sub": f"mailto:{VAPID_CLAIMS_EMAIL}"},
+                timeout=TIMEOUT_SECONDS,
             )
             sent_count += 1
 
             # Update last used timestamp
             subscription.last_used_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
-        except WebPushException as e:
+        except (WebPushException, requests.RequestException) as e:
             failed_count += 1
             error_msg = str(e)
             errors.append(error_msg)

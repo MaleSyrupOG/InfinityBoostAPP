@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import OrderBooster, OrderBoosterStatus, Order, OrderStatus
 from app.models.service import Service
+from app.services.booster_stats import counts_for_acceptance
 
 # Badge definitions: computed from existing data, never stored
 COMPLETION_BADGES = [
@@ -129,7 +130,7 @@ async def get_booster_ob_stats(db: AsyncSession, booster_id) -> dict:
                 ])
             ).label("accepted"),
             func.count().filter(
-                OrderBooster.status != OrderBoosterStatus.REASSIGNED
+                counts_for_acceptance()
             ).label("total"),
             func.avg(
                 func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0

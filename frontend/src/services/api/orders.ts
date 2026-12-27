@@ -6,6 +6,8 @@ export interface OrderBooster {
   order_id: string
   booster_id: string
   role: 'lead' | 'tank' | 'healer' | 'mdps' | 'rdps'
+  /** What they play. `role` is "lead" for the leader. Null: from before the roll asked for it. */
+  plays: GameRole | null
   status: 'invited' | 'accepted' | 'active' | 'completed' | 'declined' | 'reassigned'
   payout_amount: number | null
   payment_status: 'unpaid' | 'paid'
@@ -149,6 +151,7 @@ export interface RollResult {
 export interface AssignedOrder {
   invitation_id?: string
   invitation_role?: string
+  invited_by?: string | null
   id: string
   order_number: string
   status: string

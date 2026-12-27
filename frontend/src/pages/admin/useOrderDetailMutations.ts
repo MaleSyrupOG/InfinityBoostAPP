@@ -21,7 +21,6 @@ interface UseOrderDetailMutationsParams {
   setShowReassignForm: (v: boolean) => void
   setReassignBoosterId: (v: string) => void
   setReassignReason: (v: string) => void
-  setRemoveBoosterTarget: (v: { id: string; name: string } | null) => void
   setShowPartialApproveConfirm: (v: boolean) => void
   setShowPartialReview: (v: boolean) => void
   setPartialDecision: (v: 'complete' | 'reassign' | 'continue') => void
@@ -45,7 +44,6 @@ export function useOrderDetailMutations({
   setShowReassignForm,
   setReassignBoosterId,
   setReassignReason,
-  setRemoveBoosterTarget,
   setShowPartialApproveConfirm,
   setShowPartialReview,
   setPartialDecision,
@@ -202,19 +200,6 @@ export function useOrderDetailMutations({
     },
   })
 
-  const removeBoosterMutation = useMutation({
-    mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
-      adminApi.removeBooster(orderId, boosterId),
-    onSuccess: () => {
-      invalidateAll()
-      setRemoveBoosterTarget(null)
-      addToast({ type: 'success', title: 'Booster removed', message: 'The booster has been removed from the group' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Remove failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
   const extendTimeoutMutation = useMutation({
     mutationFn: ({ orderId, minutes }: { orderId: string; minutes: number }) =>
       adminApi.extendAssemblyTimeout(orderId, minutes),
@@ -278,7 +263,6 @@ export function useOrderDetailMutations({
     rejectPaymentMutation,
     overrideStatusMutation,
     reassignBoosterMutation,
-    removeBoosterMutation,
     extendTimeoutMutation,
     partialApproveMutation,
     partialCompletionMutation,

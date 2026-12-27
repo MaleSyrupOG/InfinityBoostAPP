@@ -8,11 +8,12 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 
 from config import Config
-from fakes import FakeChannel, FakeGuild, FakeMember
+from fakes import FakeChannel, FakeGuild, FakeMember, forbidden
 from main import bot
 from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
+TEAM_SERVICE = "11111111-2222-4333-8444-000000000004"
 
 
 class TestCustomer(SimpleNamespace):
@@ -211,22 +212,17 @@ async def check_custom_order():
 
 
 async def check_team_discord():
-    """Run the actual webhook, roll view and invitation callbacks without Discord."""
-    from cogs.recruitment import _find_lead_in_group
-    from webhook_handlers import handle_roll_state, handle_team_update
+    """Run the actual webhook and roll view of a team without Discord. check_team_invitations does the rest."""
+    from webhook_handlers import handle_roll_state
 
-    number, target = "WOW-9123", "900000000000000007"
-    member_id = "11111111-2222-4333-8444-000000000007"
+    number = "WOW-9123"
     order = {
         "order_number": number, "status": "rolling", "required_boosters": 4,
         "service_name": "Team", "region": "eu", "total_gold": 50000, "booster_earnings": 8125,
         "character_name": "Local", "character_realm": "Silvermoon",
     }
     lead = {"role": "lead", "status": "active", "discord_id": "900000000000000002"}
-    guest = {"id": member_id, "role": "tank", "status": "invited",
-             "discord_id": target, "invitation_expires_at": None}
-    group = {"boosters": [lead, guest], "required_boosters": 4, "filled_slots": 1, "assembly_status": "assembling"}
-    assert _find_lead_in_group(group) is lead
+    group = {"boosters": [lead], "required_boosters": 4, "filled_slots": 1, "assembly_status": "assembling"}
     with patch.object(bot.shared_api, "list_orders", AsyncMock(return_value=[dict(
         order, customer_discord_id=str(interaction().user.id), status="confirmed", assembly_status="assembling",
     )])), patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)):
@@ -235,17 +231,14 @@ async def check_team_discord():
         fields = {f.name: f.value for f in status["embed"].fields}
         assert status["ephemeral"] and "1/4" in fields["Group"]
         assert "8,125" not in str(fields)
-    ticket = SimpleNamespace(name="order-wow-9123", set_permissions=AsyncMock())
     message = SimpleNamespace(edit=AsyncMock())
     channel = SimpleNamespace(send=AsyncMock(return_value=message))
     async def history(limit):
         for item in []:
             yield item
     channel.history = history
-    member = SimpleNamespace(id=int(target), send=AsyncMock())
-    guild = SimpleNamespace(text_channels=[ticket], get_channel=lambda i: channel if i == 42 else None,
-                            get_member=lambda i: member if i == member.id else None)
-    cog, recruitment = bot.get_cog("BoosterCog"), bot.get_cog("RecruitmentCog")
+    guild = SimpleNamespace(get_channel=lambda i: channel if i == 42 else None)
+    cog = bot.get_cog("BoosterCog")
 
     async def show_round(**changes):
         """Send the whole round, as the backend does."""
@@ -257,16 +250,8 @@ async def check_team_discord():
         request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=state))
         assert (await handle_roll_state(request)).status == 200
 
-    async def dispatch(action):
-        payload = {"order_number": number, "action": action, "discord_id": target,
-                   "member_id": member_id, "payout": 8125}
-        request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=payload))
-        assert (await handle_team_update(request)).status == 200
-
     with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
-            patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)), \
-            patch.object(bot.shared_api, "get_group", AsyncMock(return_value=group)), \
-            patch.object(recruitment, "update_group_embed", AsyncMock()):
+            patch.object(bot.shared_api, "get_order", AsyncMock(return_value=order)):
         await show_round()
         view = channel.send.call_args.kwargs["view"]
         assert "Highest roll leads" in channel.send.call_args.kwargs["embed"].description
@@ -278,25 +263,6 @@ async def check_team_discord():
         assert view.rolls == rolls
         view.stop()
         cog._active_roll_views.pop(number)
-        await dispatch("invite")
-        await dispatch("invite")
-        member.send.assert_awaited_once()
-        reply = member.send.call_args.kwargs
-        assert "8,125 gold" in str(reply["embed"].to_dict())
-        accept, decline = reply["view"].children
-        assert accept.action == "accept" and decline.action == "decline"
-        wrong_user = interaction()
-        await accept.callback(wrong_user)
-        assert "not for you" in wrong_user.followup.send.call_args.args[0]
-        guest["status"] = "accepted"
-        await dispatch("accept")
-        ticket.set_permissions.assert_awaited_once()
-        member.send.return_value.edit.assert_awaited_once()
-        group["boosters"].remove(guest)
-        await dispatch("remove")
-        ticket.set_permissions.assert_awaited_with(member, overwrite=None)
-        await dispatch("invite")  # Old webhook after the slot was revoked
-        member.send.assert_awaited_once()
     stats = {
         "completed_orders": 1, "in_progress_orders": 0, "confirmed_earnings": 0, "pending_earnings": 8125,
         "recent_entries": [{"order_number": number, "service_name": "Team", "gold_amount": 8125, "status": "pending"}],
@@ -307,7 +273,7 @@ async def check_team_discord():
             event = await invoke(command, "booster")
             reply = event.followup.send.call_args.kwargs
             assert reply["ephemeral"] and "8,125g" in str(reply["embed"].to_dict())
-    print("OK Active Orders, shared roll, invitation, identity, ticket access, revocation and individual earnings")
+    print("OK Active Orders, shared roll and individual earnings")
 
 
 async def deliveries():
@@ -326,6 +292,136 @@ async def live_message(page, order_id, kind, status=None, timeout=10):
             if (message["type"] == kind and order_id in (data.get("id"), data.get("order_id"))
                     and status in (None, data.get("status"))):
                 return
+
+
+async def sign_in(web, profile):
+    """A web session of one of the demo profiles, with its page open."""
+    async with web.post(f"/local/session/{profile}", headers={
+        "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
+    }) as response:
+        response.raise_for_status()
+        token = (await response.json())["access_token"]
+    page = await web.ws_connect("/ws/orders")
+    await page.send_json({"type": "auth", "token": token})
+    return {"Authorization": "Bearer " + token}, page
+
+
+async def check_team_invitations():
+    """A team built from the web and answered in Discord, against the real API.
+
+    Local Booster leads it. The notices of the backend end in offline_bot.py: here each one is given
+    to the same webhook handler, or lost, as when the bot is off.
+    """
+    from webhook_handlers import handle_team_update
+
+    api, cog = bot.shared_api, bot.get_cog("RecruitmentCog")
+    leader, admin = FakeMember(900000000000000002, "Local Booster"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
+    healer, tank, shy = (
+        FakeMember(900000000000000005, "Local Booster 2"), FakeMember(900000000000000006, "Local Booster 3"),
+        FakeMember(900000000000000007, "Local Booster 4", dm_error=forbidden()),
+    )
+    channel = FakeChannel(42, "orders")
+    guild = FakeGuild([channel], [leader, admin, healer, tank, shy])
+    before = await deliveries()
+
+    async with aiohttp.ClientSession(Config.API_URL) as web:
+        (lead_session, lead_page), (guest_session, guest_page), (admin_session, _) = [
+            await sign_in(web, profile) for profile in ("booster", "booster2", "admin")
+        ]
+
+        async def call(session, method, path, status=200, **body):
+            async with web.request(method, f"/orders/{order_id}/team{path}", headers=session, json=body or None) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def told(action, member_id, member):
+            """Give Discord the notice that the backend sends."""
+            payload = {"order_number": number, "action": action, "discord_id": str(member.id), "member_id": member_id}
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=payload))
+            assert (await handle_team_update(request)).status == 200
+
+        async def seen(member):
+            """What the panel of the leader says of somebody."""
+            team = await call(lead_session, "GET", "")
+            return next(({"status": m["status"], "delivery": m["delivery"], "plays": m["plays"]}
+                         for m in team["members"] if m["name"] == member.name), None)
+
+        order = await api.create_order({
+            "discord_id": "900000000000000001", "discord_username": "Local Customer",
+            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": 50000,
+            "character_name": "Teamcheck", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number, order_id = order["order_number"], order["id"]
+        gold = {
+            "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
+            "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
+        }
+        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+        try:
+            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            await live_message(lead_page, order_id, "rolling_update")  # offline_bot.py opens the round
+            assert (await api.roll_on_order(number, str(leader.id), "mdps"))["your_roll"]
+            assert (await api.end_roll(number))["winner"]["discord_id"] == str(leader.id)
+            # The web tells whoever won that they lead, and their role takes one of the places.
+            await live_message(lead_page, order_id, "team_lead")
+            assert (await seen(leader))["plays"] == "mdps"
+
+            with patch.object(Config, "ORDER_CHANNEL_ID", 42), patch.object(bot, "get_guild", return_value=guild), \
+                    patch.object(type(bot), "user", guild.me):
+                # Invited on the web: they hear it there and in Discord, and the leader reads that it arrived.
+                people = {c["name"]: c["id"] for c in (await call(lead_session, "GET", ""))["candidates"]}
+                first = (await call(lead_session, "POST", "/invite", booster_id=people[healer.name], role="healer"))["id"]
+                await live_message(guest_page, order_id, "team_invitation")
+                assert await seen(healer) == {"status": "invited", "delivery": None, "plays": "healer"}
+                await told("invite", first, healer)
+                await told("invite", first, healer)
+                (question,) = healer.dm_channel
+                text = str(question.embed.to_dict())
+                assert "**Local Booster** invites you" in text and "8,125 gold" in text, text
+                assert (await seen(healer))["delivery"] == "sent"
+
+                # They accept with the button of Discord: the web knows it and the ticket opens for them.
+                async def press(message, member):
+                    click = interaction()
+                    click.client, click.user, click.message = bot, member, message
+                    await message.view.children[0].callback(click)
+                    return click.followup.send.call_args.args[0]
+
+                assert await press(question, tank) == "This invitation is not for you."
+                assert await press(question, healer) == "You have accepted the invitation!"
+                assert question.view is None and (await seen(healer))["status"] == "accepted"
+                assert ticket.overwrites_for(healer).read_messages
+
+                # An admin invites from the web with the bot off: it sends the message when it is back.
+                second = (await call(admin_session, "POST", "/invite", booster_id=people[tank.name], role="tank"))["id"]
+                await cog.follow_teams_task.coro(cog)
+                assert "**Local Admin** invites you" in tank.dm_channel[0].embed.description
+                assert (await seen(tank))["delivery"] == "sent"
+                await call(admin_session, "POST", f"/{second}/remove")
+                await told("remove", second, tank)
+                assert tank.dm_channel[0].view is None and "withdrawn" in tank.dm_channel[0].content
+                assert await seen(tank) is None
+
+                # With the private messages closed, they are called in the channel and the leader knows.
+                third = (await call(lead_session, "POST", "/invite", booster_id=people[shy.name], role="rdps"))["id"]
+                await told("invite", third, shy)
+                assert channel.sent[-1].content.startswith(shy.mention) and (await seen(shy))["delivery"] == "dm_closed"
+
+                # Removed on the web: they lose the ticket.
+                await call(guest_session, "POST", f"/{first}/remove", status=403)
+                await call(lead_session, "POST", f"/{first}/remove")
+                await told("remove", first, healer)
+                assert healer not in ticket.overwrites
+
+            async with asyncio.timeout(10):  # the backend sent every notice by itself
+                while (await deliveries() - before)["/webhook/team-update"] < 5:
+                    await asyncio.sleep(0.25)
+        finally:
+            # Cancelled like the orders of the commands, and without gold that somebody has to give back.
+            if (await api.get_order(number))["gold_paid"]:
+                assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
+            assert await api.update_order(number, {"status": "cancelled"})
+    print("OK Team invitations from the web to Discord and back, repair, closed messages, removal and ticket access")
 
 
 async def check_solo_discord():
@@ -364,14 +460,7 @@ async def check_solo_discord():
             return {roll["booster_username"]: (roll["role"], roll["roll_value"]) for roll in await response.json()}
 
     async with aiohttp.ClientSession(Config.API_URL) as web:
-        async with web.post("/local/session/booster2", headers={
-            "Origin": "http://127.0.0.1:13000", "X-Local-Demo": "1",
-        }) as response:
-            response.raise_for_status()
-            token = (await response.json())["access_token"]
-        session = {"Authorization": "Bearer " + token}
-        page = await web.ws_connect("/ws/orders")
-        await page.send_json({"type": "auth", "token": token})
+        session, page = await sign_in(web, "booster2")
 
         price = await price_now()
         order = await api.create_order({
@@ -484,6 +573,7 @@ async def main():
     async with bot:
         await bot.load_components()
         await check_team_discord()
+        await check_team_invitations()
         await check_solo_discord()
         await check_status_embed()
         ping = await invoke("ping")

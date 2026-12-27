@@ -386,21 +386,6 @@ async def test_the_bot_still_starts_an_order_assigned_by_hand(
     assert (resp.status_code, resp.json().get("status")) == (200, "in_progress")
 
 
-async def test_discord_expiry_loop_does_not_list_solo_winners(
-    bot_client, db_session, customer_user, booster_user, test_service,
-):
-    """The backend's task expires the winner of a solo roll, and also tells their web session."""
-    order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
-    slot = await _slot(db_session, order, booster_user)
-    slot.invitation_expires_at = slot.invited_at - timedelta(minutes=1)
-    await db_session.commit()
-
-    listed = await bot_client.get("/bot/assembly/expired")
-
-    assert listed.status_code == 200
-    assert order.order_number not in {item["order_number"] for item in listed.json()["expired"]}
-
-
 # ------------------------------------------------ the acceptance reaches Discord
 
 

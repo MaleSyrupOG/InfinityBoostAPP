@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction
 from app.models.order import (
-    ActorType, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
+    ActorType, BoostStep, NOT_SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
 )
 from app.models.user import User
 from app.services.assembly_service import assembly_service, share_to_lock
@@ -141,6 +141,13 @@ async def expire_assignment(db: AsyncSession, order: Order, slot: OrderBooster) 
     Raises ValueError if the slot is not INVITED any more.
     """
     await assembly_service.expire_invitation(db, slot)
+    if order.required_boosters > 1:
+        if slot.delivery is None:
+            slot.delivery = NOT_SENT  # Discord never said it had it: the bot was off
+        if order.status == OrderStatus.CANCELLED:
+            slot.status = OrderBoosterStatus.REASSIGNED  # nobody waited for them any more: they refused nothing
+        else:
+            slot.expiry_untold = True  # the leader looks for somebody else
     released = (
         order.required_boosters == 1
         and order.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED)

@@ -1,22 +1,26 @@
 """Group assembly state machine for multi-booster orders."""
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import TypedDict
+from typing import Iterable, TypedDict
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.order import (
     AssemblyStatus, ActorType, BoostStep,
-    BoosterRole,
+    BoosterRole, FORMER_BOOSTER_STATUSES,
     Order,
     OrderBooster,
     OrderBoosterStatus,
     OrderStatus,
+    SENT,
     _utc_now_naive,
 )
 from app.config import get_settings
 from app.models.user import User
+from app.schemas.user import ROLE_LABELS
+from app.services.auth import has_role
 from app.services.booster_stats import refresh_completed_counts
 
 
@@ -36,6 +40,34 @@ def booster_order_filter(user_id: uuid.UUID):
     return (Order.booster_id == user_id) | Order.id.in_(assignments)
 
 
+def free_roles(order: Order, places: Iterable[OrderBooster]) -> dict[str, int] | None:
+    """How many places of each role nobody has, the leader's included. None: the team takes any combination."""
+    if not order.role_template_override:
+        return None
+    taken = Counter(place.plays for place in places if place.holds_place)
+    left = {role: order.role_template_override.get(role, 0) - taken[role] for role in ROLE_LABELS}
+    return {role: number for role, number in left.items() if number > 0}
+
+
+def role_names(roles: Iterable[str]) -> str:
+    return ", ".join(ROLE_LABELS[role] for role in ROLE_LABELS if role in roles)
+
+
+async def open_orders(db: AsyncSession, booster_ids: Iterable[uuid.UUID]) -> Counter:
+    """In how many orders each of these boosters is now. To warn whoever invites them: nobody is refused for it."""
+    booster_ids = list(booster_ids)
+    is_open = Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
+    places = select(OrderBooster.booster_id, Order.id).join(Order, Order.id == OrderBooster.order_id).where(
+        OrderBooster.booster_id.in_(booster_ids), is_open,
+        OrderBooster.status.in_([OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE]),
+    )
+    # Discord used to name a booster without giving them a place.
+    named = select(Order.booster_id, Order.id).where(
+        Order.booster_id.in_(booster_ids), Order.status == OrderStatus.IN_PROGRESS,
+    )
+    return Counter(booster_id for booster_id, _ in await db.execute(places.union(named)))
+
+
 class AssemblyRuleError(ValueError):
     """Fixed, user-facing validation message safe for the Discord bot."""
 
@@ -46,6 +78,22 @@ class RoleCapacityError(ValueError):
 
 class InvalidStateError(ValueError):
     """Raised when an operation is attempted on an OrderBooster in an invalid state."""
+
+
+class NotEligibleError(ValueError):
+    """Raised when somebody who was invited cannot boost any more."""
+
+
+# What whoever answers an invitation that is over reads, by how it ended.
+ALREADY_OVER = {
+    OrderBoosterStatus.DECLINED: "This invitation is over: it was declined or its time ran out",
+    OrderBoosterStatus.REASSIGNED: "This invitation was withdrawn, or you are no longer in the team",
+}
+
+
+def refuse_if_over(place: OrderBooster) -> None:
+    if place.status is not OrderBoosterStatus.INVITED:
+        raise InvalidStateError(ALREADY_OVER.get(place.status, "You already accepted this invitation"))
 
 
 class RoleBreakdownBooster(TypedDict):
@@ -247,7 +295,10 @@ class AssemblyService:
     async def remove_booster(
         self, db: AsyncSession, order: Order, booster_id: uuid.UUID
     ) -> Order:
-        """Remove a booster from the order and revert assembly state if needed.
+        """Take a booster, or their invitation, out of the team and revert assembly state if needed.
+
+        Their place stays as REASSIGNED, free for somebody else: with it, Discord knows who
+        loses the ticket even if it hears of it later.
 
         Raises ``ValueError`` if the booster is not in the order or if the
         booster holds the LEAD role (lead removal is not permitted).
@@ -260,13 +311,13 @@ class AssemblyService:
         )
         order_booster = result.scalar_one_or_none()
 
-        if order_booster is None:
-            raise ValueError("Booster not in this order")
+        if order_booster is None or order_booster.status in FORMER_BOOSTER_STATUSES:
+            raise AssemblyRuleError("Booster not in this order")
 
         if order_booster.role is BoosterRole.LEAD:
             raise AssemblyRuleError("Cannot remove lead booster")
 
-        await db.delete(order_booster)
+        order_booster.status = OrderBoosterStatus.REASSIGNED
 
         # If the order was READY but now falls below the required count,
         # revert back to ASSEMBLING so additional boosters can be recruited.
@@ -314,10 +365,11 @@ class AssemblyService:
             )
 
         for ob in order_boosters:
-            role_key = ob.role.value
+            role_key = ob.plays or ob.role.value
             if role_key not in breakdown:
-                # Boosters with roles not in the template (e.g. lead)
-                # get their own entry with required=0
+                # Boosters with roles not in the template (e.g. a leader
+                # from before the roll asked for a role) get their own
+                # entry with required=0
                 breakdown[role_key] = RoleBreakdownEntry(
                     required=0,
                     filled=0,
@@ -343,33 +395,21 @@ class AssemblyService:
     # Recruitment flow methods (Phase 9)
     # ------------------------------------------------------------------
 
-    async def get_pending_and_filled_count(
-        self, db: AsyncSession, order: Order
-    ) -> int:
-        """Count OrderBoosters NOT in DECLINED or COMPLETED status.
-
-        Used by ``invite_booster`` to prevent over-inviting: INVITED,
-        ACCEPTED, and ACTIVE boosters all occupy a slot (or a pending slot).
-        """
-        result = await db.execute(
-            select(func.count(OrderBooster.id)).where(
-                OrderBooster.order_id == order.id,
-                OrderBooster.status.notin_([
-                    OrderBoosterStatus.DECLINED,
-                    OrderBoosterStatus.REASSIGNED,
-                    OrderBoosterStatus.COMPLETED,
-                ]),
-            )
-        )
-        return result.scalar() or 0
+    async def _places(self, db: AsyncSession, order: Order) -> list[OrderBooster]:
+        """Every place of the order as it is now. The caller holds the order row lock."""
+        return list(await db.scalars(
+            select(OrderBooster).where(OrderBooster.order_id == order.id)
+            .execution_options(populate_existing=True)
+        ))
 
     async def invite_booster(
         self,
         db: AsyncSession,
         order: Order,
         booster: User,
-        role: BoosterRole = BoosterRole.MDPS,
+        role: BoosterRole | None = None,
         timeout_minutes: int | None = None,
+        invited_by: User | None = None,
     ) -> OrderBooster:
         """Invite a booster to a multi-booster order.
 
@@ -377,16 +417,19 @@ class AssemblyService:
         deadline.  Validates that:
         - The order is in ASSEMBLING state
         - The booster is not already in the order
-        - There is capacity (pending + filled < required_boosters)
+        - There is capacity: a place for the role and for one more booster.
+          An invitation past its time does not hold any.
 
         Args:
             db: Database session.
             order: The order to invite the booster to.
             booster: The User being invited.
-            role: The WoW role the booster will fill (defaults to MDPS).
+            role: The WoW role the booster will fill. Without one, the first
+                role that is free, or MDPS if the team takes any combination.
                 Must NOT be LEAD (leads are assigned during begin_assembly).
             timeout_minutes: Override for invitation expiry.  Falls back to
                 ``INVITATION_TIMEOUT_MINUTES`` (30 min) if not provided.
+            invited_by: Who sends it, the leader or an admin.
 
         Returns:
             The created OrderBooster record.
@@ -406,39 +449,36 @@ class AssemblyService:
 
         # Self-referral prevention: advertiser cannot be a booster on their own order
         if order.advertiser_id and order.advertiser_id == booster.id:
-            raise ValueError("Advertiser cannot be a booster on their own order (self-referral)")
+            raise AssemblyRuleError("The advertiser of this order cannot boost it")
 
         # Prevent customer from boosting their own order
         if order.customer_id and order.customer_id == booster.id:
-            raise ValueError("Customer cannot be a booster on their own order")
+            raise AssemblyRuleError("The customer cannot boost their own order")
 
-        # Check if booster already in this order (any status)
-        existing = await db.execute(
-            select(OrderBooster).where(
-                OrderBooster.order_id == order.id,
-                OrderBooster.booster_id == booster.id,
-            )
-        )
-        prior = existing.scalar_one_or_none()
+        places = await self._places(db, order)
+        prior = next((place for place in places if place.booster_id == booster.id), None)
+        if prior is not None and prior.holds_place:
+            raise AssemblyRuleError("Booster already in this order")
+
+        free = free_roles(order, places)
+        if free is not None:
+            if role is None:
+                if not free:
+                    raise AssemblyRuleError("No unfilled roles available")
+                role = BoosterRole(next(iter(free)))
+            elif role.value not in free:
+                raise AssemblyRuleError(
+                    f"No place is left for a {ROLE_LABELS[role.value]}"
+                    + (f". Free roles: {role_names(free)}" if free else "")
+                )
+
+        if sum(place.holds_place for place in places) >= order.required_boosters:
+            raise AssemblyRuleError("All slots are filled or pending")
+
         if prior is not None:
-            if prior.status != OrderBoosterStatus.DECLINED:
-                raise AssemblyRuleError("Booster already in this order")
-            # A fresh invitation ID makes old Discord buttons harmless.
+            # A fresh invitation ID makes old Discord buttons harmless. Only now: whoever is refused stays as they were.
             await db.delete(prior)
             await db.flush()
-        if order.role_template_override:
-            taken = await db.scalar(select(func.count(OrderBooster.id)).where(
-                OrderBooster.order_id == order.id, OrderBooster.role == role,
-                OrderBooster.status.in_([OrderBoosterStatus.ACTIVE, OrderBoosterStatus.ACCEPTED,
-                                         OrderBoosterStatus.INVITED]),
-            ))
-            if taken >= order.role_template_override.get(role.value, 0):
-                raise AssemblyRuleError("No slot available for this role")
-
-        # Capacity check: count all non-declined, non-completed slots
-        pending_and_filled = await self.get_pending_and_filled_count(db, order)
-        if pending_and_filled >= order.required_boosters:
-            raise AssemblyRuleError("All slots are filled or pending")
 
         timeout = timeout_minutes or INVITATION_TIMEOUT_MINUTES
         expires_at = _utc_now_naive() + timedelta(minutes=timeout)
@@ -446,9 +486,10 @@ class AssemblyService:
         order_booster = OrderBooster(
             order_id=order.id,
             booster_id=booster.id,
-            role=role,
+            role=role or BoosterRole.MDPS,
             status=OrderBoosterStatus.INVITED,
             invitation_expires_at=expires_at,
+            invited_by_id=invited_by.id if invited_by else None,
         )
         db.add(order_booster)
         return order_booster
@@ -474,19 +515,24 @@ class AssemblyService:
 
         Raises:
             InvalidStateError: If the invitation is not in INVITED status.
+            NotEligibleError: If they were banned or lost the booster role since.
             ValueError: If the invitation has expired.
             RoleCapacityError: If the booster's role slot is already full.
         """
-        if order_booster.status is not OrderBoosterStatus.INVITED:
-            raise InvalidStateError(
-                f"Cannot accept: current status is {order_booster.status.value}"
-            )
+        refuse_if_over(order_booster)
 
         if (
             order_booster.invitation_expires_at is not None
             and order_booster.invitation_expires_at < _utc_now_naive()
         ):
-            raise ValueError("Invitation has expired")
+            raise ValueError("This invitation has expired. Ask for a new one")
+
+        # The button in Discord works without a session of the web, which stops them there.
+        booster = await db.get(User, order_booster.booster_id)
+        if booster.is_banned:
+            raise NotEligibleError("Your account has been suspended")
+        if not has_role(booster, "booster"):
+            raise NotEligibleError("You need the Booster role to join a team")
 
         # Use pre-loaded order or fetch it
         if order is None:
@@ -499,29 +545,24 @@ class AssemblyService:
             raise AssemblyRuleError("This group is not accepting invitations")
         # Role capacity check: prevent over-filling a specific role
         if order.role_template_override:
-            role_key = order_booster.role.value
-            required_for_role = order.role_template_override.get(role_key, 0)
-
-            filled_result = await db.execute(
-                select(func.count()).select_from(OrderBooster).where(
-                    OrderBooster.order_id == order.id,
-                    OrderBooster.role == order_booster.role,
-                    OrderBooster.id != order_booster.id,
-                    OrderBooster.status.in_([
-                        OrderBoosterStatus.ACCEPTED,
-                        OrderBoosterStatus.ACTIVE,
-                    ]),
-                )
+            role = order_booster.plays
+            required_for_role = order.role_template_override.get(role, 0)
+            others = [place for place in await self._places(db, order) if place.id != order_booster.id]
+            filled_for_role = sum(
+                place.plays == role and place.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
+                for place in others
             )
-            filled_for_role = filled_result.scalar() or 0
 
             if filled_for_role >= required_for_role:
+                free = free_roles(order, others)
                 raise RoleCapacityError(
-                    f"Role {role_key} is fully filled ({filled_for_role}/{required_for_role})"
+                    f"The role {ROLE_LABELS[role]} is fully filled ({filled_for_role}/{required_for_role})"
+                    + (f". Free roles: {role_names(free)}. Ask for another invitation" if free else "")
                 )
 
         order_booster.status = OrderBoosterStatus.ACCEPTED
         order_booster.accepted_at = _utc_now_naive()
+        order_booster.delivery = SENT
 
         await self.auto_transition_to_ready(db, order)
 
@@ -532,17 +573,17 @@ class AssemblyService:
     ) -> OrderBooster:
         """Decline an outstanding invitation.
 
-        Sets the OrderBooster status to DECLINED.
+        Sets the OrderBooster status to DECLINED. If the order was cancelled nobody
+        waited for them any more, so they refused nothing: REASSIGNED, as when its time runs out.
 
         Raises:
             InvalidStateError: If the invitation is not in INVITED status.
         """
-        if order_booster.status is not OrderBoosterStatus.INVITED:
-            raise InvalidStateError(
-                f"Cannot decline: current status is {order_booster.status.value}"
-            )
-
-        order_booster.status = OrderBoosterStatus.DECLINED
+        refuse_if_over(order_booster)
+        order = await db.get(Order, order_booster.order_id)
+        order_booster.status = OrderBoosterStatus.REASSIGNED if order.status == OrderStatus.CANCELLED \
+            else OrderBoosterStatus.DECLINED
+        order_booster.delivery = SENT
         return order_booster
 
     async def leave_group(

@@ -405,40 +405,25 @@ class TestComputeFilledRoles:
         assert _compute_filled_roles([]) == {}
 
     def test_counts_accepted_and_active(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
         obs = [
-            MockOB(OrderBoosterStatus.ACCEPTED, BoosterRole.TANK),
-            MockOB(OrderBoosterStatus.ACTIVE, BoosterRole.HEALER),
-            MockOB(OrderBoosterStatus.DECLINED, BoosterRole.MDPS),
-            MockOB(OrderBoosterStatus.INVITED, BoosterRole.RDPS),
+            OrderBooster(status=OrderBoosterStatus.ACCEPTED, role=BoosterRole.TANK),
+            OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.HEALER),
+            OrderBooster(status=OrderBoosterStatus.DECLINED, role=BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.INVITED, role=BoosterRole.RDPS),
         ]
         result = _compute_filled_roles(obs)
         assert result == {"tank": 1, "healer": 1}
 
     def test_multiple_same_role(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
         obs = [
-            MockOB(OrderBoosterStatus.ACCEPTED, BoosterRole.MDPS),
-            MockOB(OrderBoosterStatus.ACTIVE, BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.ACCEPTED, role=BoosterRole.MDPS),
+            OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.MDPS),
         ]
         result = _compute_filled_roles(obs)
         assert result == {"mdps": 2}
 
-    def test_no_role_skipped(self):
-        class MockOB:
-            def __init__(self, status, role):
-                self.status = status
-                self.role = role
-
-        obs = [MockOB(OrderBoosterStatus.ACCEPTED, None)]
+    def test_a_leader_without_a_role_is_skipped(self):
+        obs = [OrderBooster(status=OrderBoosterStatus.ACTIVE, role=BoosterRole.LEAD)]
         result = _compute_filled_roles(obs)
         assert result == {}
 

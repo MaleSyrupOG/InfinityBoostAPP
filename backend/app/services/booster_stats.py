@@ -1,8 +1,8 @@
 """Keeps ``User.total_completed`` equal to the orders a booster really completed."""
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.user import User
 
 # A seat that was only offered (INVITED), turned down (DECLINED) or handed over
@@ -13,6 +13,18 @@ CREDITED_SEATS = (
     OrderBoosterStatus.ACTIVE,
     OrderBoosterStatus.COMPLETED,
 )
+
+
+def counts_for_acceptance():
+    """Which places count for the acceptance rate, whether they were accepted or not.
+
+    Not the ones handed over, nor an invitation that Discord could not deliver and nobody
+    answered. The winner of a roll has no `delivery`: they rolled for the order.
+    """
+    return and_(
+        OrderBooster.status != OrderBoosterStatus.REASSIGNED,
+        or_(OrderBooster.delivery.is_(None), OrderBooster.delivery == SENT),
+    )
 
 
 def _completed_orders_of_user():

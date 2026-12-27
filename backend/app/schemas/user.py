@@ -23,6 +23,8 @@ class UserCreate(UserBase):
 # What somebody plays in a run: a roll, an invitation on the web and the profile take these.
 # BoosterRole (models/order.py) is what the database stores for a place in a team: the same ones and "lead".
 GameRole = Literal["tank", "healer", "mdps", "rdps"]
+# How people read them, on the web and in Discord too (GAME_ROLES in wow-constants.ts, ROLE_LABELS in roll_embed.py).
+ROLE_LABELS: dict[str, str] = {"tank": "Tank", "healer": "Healer", "mdps": "Melee DPS", "rdps": "Ranged DPS"}
 # A profile can also say that its owner leads groups.
 _VALID_WOW_ROLES = frozenset({*get_args(GameRole), "lead"})
 

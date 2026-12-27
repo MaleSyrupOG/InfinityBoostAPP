@@ -22,7 +22,6 @@ from tests.test_roll_expiry import _now, _rolling_order, _slots
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SIDES = ("web", "discord")
-EXPIRERS = ("task", "route")
 
 
 async def _answer(side: str, answer: str, order: Order, booster_client, bot_client, booster):
@@ -37,15 +36,6 @@ async def _answer(side: str, answer: str, order: Order, booster_client, bot_clie
 async def _run_out(db_session, slot: OrderBooster) -> None:
     slot.invitation_expires_at = _now() - timedelta(minutes=1)
     await db_session.commit()
-
-
-async def _expire(by: str, db_session, bot_client, slot: OrderBooster) -> None:
-    """One pass of the backend's task, or the bot's route for one invitation."""
-    if by == "task":
-        await main.expire_assignments(db_session)
-    else:
-        resp = await bot_client.post(f"/bot/assembly/expire/{slot.id}")
-        assert resp.status_code == 200, resp.text
 
 
 async def _team_invitation(db_session, customer, service, leader, guest) -> OrderBooster:
@@ -80,7 +70,7 @@ def told(monkeypatch, db_session):
             sent["personal"].append((message["data"]["title"], str(user_id)))
         return set()
 
-    for module in ("orders._helpers", "orders.booster", "bot"):
+    for module in ("orders._helpers", "orders.booster"):
         monkeypatch.setattr(f"app.routers.{module}.notify_bot_assignment", notify_bot_assignment)
 
     def listen():
@@ -228,14 +218,14 @@ async def test_whoever_declined_in_discord_can_win_and_accept_the_next_round(
     assert [action for _, action, _ in told["bot"]] == ["declined", "accepted"]
 
 
-@pytest.mark.parametrize("change", ["accept-web", "accept-discord", "decline-web", "decline-discord", "task", "route"])
+@pytest.mark.parametrize("change", ["accept-web", "accept-discord", "decline-web", "decline-discord", "task"])
 async def test_the_order_is_locked_before_the_slot(
     change, told, booster_client, bot_client, db_engine, db_session, customer_user, booster_user, test_service,
 ):
     """In the opposite order, an acceptance and the expiry could wait for each other for ever."""
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
     slot = await _slot(db_session, order, booster_user)
-    if change in EXPIRERS:
+    if change == "task":
         await _run_out(db_session, slot)
     locked = []
 
@@ -245,8 +235,8 @@ async def test_the_order_is_locked_before_the_slot(
 
     event.listen(db_engine.sync_engine, "before_cursor_execute", record)
     try:
-        if change in EXPIRERS:
-            await _expire(change, db_session, bot_client, slot)
+        if change == "task":
+            await main.expire_assignments(db_session)
         else:
             answer, side = change.split("-")
             resp = await _answer(side, answer, order, booster_client, bot_client, booster_user)
@@ -260,50 +250,35 @@ async def test_the_order_is_locked_before_the_slot(
 # ------------------------------------------------------------------ running out of time
 
 
-@pytest.mark.parametrize("by", EXPIRERS)
 async def test_an_expired_winner_releases_the_order(
-    by, told, bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
+    told, bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
 ):
-    # The task finds this one first. It is not its to expire, and must not stop it.
+    # The task finds this one first: a team keeps its leader.
     guest = await _team_invitation(db_session, customer_user, test_service, booster_user, booster2_user)
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
     slot = await _slot(db_session, order, booster_user)
     await _run_out(db_session, slot)
     told["listen"]()
 
-    await _expire(by, db_session, bot_client, slot)
+    await main.expire_assignments(db_session)
 
     await db_session.refresh(order)
     assert order.status == OrderStatus.CONFIRMED
     assert order.booster_id is None and order.roll_winner_id is None
     assert (await _slot(db_session, order, booster_user)).status == OrderBoosterStatus.DECLINED
     assert told["bot"] == [(order.order_number, "expired", booster_user.discord_id)]
-    if by == "task":
-        assert told["staff"] == [_order_update(order, "confirmed")]
-        assert told["personal"] == [("Assignment Expired", booster_user.discord_id)]
-        assert await main.expire_assignments(db_session) == []
-        assert len(told["bot"]) == 1
+    assert [m for m in told["staff"] if m["type"] == "order_update"] == [_order_update(order, "confirmed")]
+    assert told["personal"] == [("Assignment Expired", booster_user.discord_id)]
+    assert await main.expire_assignments(db_session) == []
+    assert len(told["bot"]) == 1
     await db_session.refresh(guest)
-    assert guest.status == OrderBoosterStatus.INVITED
+    assert guest.status == OrderBoosterStatus.DECLINED
+    assert (await db_session.get(Order, guest.order_id, populate_existing=True)).booster_id == booster_user.id
 
 
-async def test_the_bot_still_expires_the_invitation_to_a_team(
-    told, bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
-):
-    guest = await _team_invitation(db_session, customer_user, test_service, booster_user, booster2_user)
-
-    await _expire("route", db_session, bot_client, guest)
-
-    await db_session.refresh(guest)
-    order = await db_session.get(Order, guest.order_id)
-    assert guest.status == OrderBoosterStatus.DECLINED and order.booster_id == booster_user.id
-    assert told["bot"] == []
-
-
-@pytest.mark.parametrize("by", EXPIRERS)
 @pytest.mark.parametrize("change", ["started", "cancelled", "given to another"])
 async def test_an_expiry_does_not_touch_an_order_that_moved_on(
-    change, by, told, bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
+    change, told, bot_client, db_session, customer_user, booster_user, booster2_user, test_service,
 ):
     """An invitation left open used to take the booster off an order in progress."""
     order = await _pending_order(db_session, bot_client, customer_user, booster_user, test_service)
@@ -316,7 +291,7 @@ async def test_an_expiry_does_not_touch_an_order_that_moved_on(
     before = (order.status, order.booster_id, order.roll_winner_id)
     told["listen"]()
 
-    await _expire(by, db_session, bot_client, slot)
+    await main.expire_assignments(db_session)
 
     await db_session.refresh(order)
     assert (order.status, order.booster_id, order.roll_winner_id) == before

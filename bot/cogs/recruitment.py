@@ -1,24 +1,47 @@
 """Recruitment cog for multi-booster order group management.
 
-Provides /invite, /start, /leave slash commands and DynamicItem-based
-DM Accept/Decline buttons that survive bot restarts.
+Provides /invite, /remove, /start, /leave slash commands and DynamicItem-based
+DM Accept/Decline buttons that survive bot restarts. The teams live in the backend:
+sync_team makes Discord show one as it is, after a notice or a command, and
+follow_teams_task does it for what a notice did not bring.
 """
 import asyncio
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Iterator
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from cogs.base import BaseCog
+from cogs.tickets import call_in_orders_channel
 
 from config import Config
-from roll_embed import order_price
+from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
 
 logger = logging.getLogger(__name__)
 
 _MENTION_RE = re.compile(r"<@!?(\d+)>")
+_INVITATION_RE = re.compile(r"invite:(?:accept|decline):([a-f0-9\-]+):\d+")
+
+UNREACHABLE = "Could not reach the server. Try again or use the website."
+NOT_YOURS = "Only the team leader or an admin can do this."
+
+# What the message of an invitation says once nobody can answer it, by what ended it
+ENDED_BY = {
+    "accept": "✅ You accepted this invitation on the website. The order is in My Orders.",
+    "decline": "↩️ You declined this invitation on the website.",
+    "remove": "🚫 This invitation was withdrawn.",
+    "expire": "⌛ Your time to answer this invitation ran out.",
+}
+# The same when no notice said it, by the state of the place
+ENDED_AS = {
+    "declined": "This invitation is over: it was declined or its time ran out.",
+    "reassigned": ENDED_BY["remove"],
+}
+# How a message can end that nobody has to send again
+SETTLED = ("sent", "dm_closed", "not_mentioned")
 
 
 # ---------------------------------------------------------------------------
@@ -80,11 +103,21 @@ class InvitationButton(
             )
             return
 
-        cog.invitation_messages.pop(self.order_booster_id, None)
         if self.action == "accept":
             await self._handle_accept(interaction, cog)
         else:
             await self._handle_decline(interaction, cog)
+
+    async def _was_answered(self, interaction: discord.Interaction, result: dict | None) -> bool:
+        """False if the API did not take the answer. Only a refusal ends the message: a failure can pass."""
+        if not result:
+            await interaction.followup.send(UNREACHABLE, ephemeral=True)
+            return False
+        if "error" in result:
+            await interaction.followup.send(result["error"], ephemeral=True)
+            await interaction.message.edit(content=result["error"], view=None)
+            return False
+        return True
 
     # -- accept flow ----------------------------------------------------------
 
@@ -92,39 +125,17 @@ class InvitationButton(
         self, interaction: discord.Interaction, cog: "RecruitmentCog"
     ) -> None:
         result = await cog.api.accept_invitation(self.order_booster_id)
-        if not result:
-            # Stale/failed acceptance — try to provide helpful info
-            order_number = _parse_order_from_embed(interaction.message)
-            msg = "Failed to accept invitation. It may have expired or already been processed."
-
-            if order_number:
-                group = await cog.api.get_group(order_number)
-                if group:
-                    available = _get_available_roles(group)
-                    if available:
-                        roles_str = ", ".join(available)
-                        msg = (
-                            "This invitation is no longer valid. "
-                            f"Available roles: {roles_str}. "
-                            "Ask the lead to re-invite you for an available role."
-                        )
-                    else:
-                        msg = "This invitation is no longer valid. All roles are now filled."
-
-            await _disable_buttons(
-                interaction, discord.Color.dark_grey(), "Invitation expired or filled",
-            )
-            await interaction.followup.send(msg, ephemeral=True)
+        if not await self._was_answered(interaction, result):
             return
 
         # Build enhanced DM update with role and team status
         role = result.get("role", "unknown")
-        role_display = role.upper() if role in ("mdps", "rdps") else role.title()
+        role_display = _role_label(role)
         emoji = _ROLE_EMOJI.get(role, "\u2694\ufe0f")
         filled = result.get("filled_slots", "?")
         required = result.get("required_boosters", "?")
 
-        # Mutate existing embed — _disable_buttons reads the same object reference
+        # Mutate existing embed — _end_message reads the same object reference
         embed = (
             interaction.message.embeds[0]
             if interaction.message and interaction.message.embeds
@@ -151,20 +162,16 @@ class InvitationButton(
                     inline=False,
                 )
 
-        # Disable buttons, set green color + footer, edit message in-place
-        await _disable_buttons(
-            interaction, discord.Color.green(), "You accepted this invitation",
-        )
+        await _end_message(interaction, discord.Color.green(), "You accepted this invitation")
 
         await interaction.followup.send(
             "You have accepted the invitation!", ephemeral=True,
         )
 
-        # Grant ticket-channel access
-        order_number = result.get("order_number")
-        ticket_channel = await _grant_channel_access(
-            interaction.client, interaction.user, order_number,
-        )
+        # The ticket opens for them, and the message of the team counts them
+        order_number = result["order_number"]
+        await cog.sync_team(order_number)
+        ticket_channel = cog.find_ticket(order_number)
         if ticket_channel:
             await ticket_channel.send(
                 f"{interaction.user.mention} has accepted the invitation and joined the group!"
@@ -182,24 +189,13 @@ class InvitationButton(
             )
             await ticket_channel.send(embed=ready_embed)
 
-        # Refresh the group embed after acceptance
-        if order_number:
-            await cog.update_group_embed(order_number)
-
     # -- decline flow ---------------------------------------------------------
 
     async def _handle_decline(
         self, interaction: discord.Interaction, cog: "RecruitmentCog"
     ) -> None:
         result = await cog.api.decline_invitation(self.order_booster_id)
-        if not result:
-            await _disable_buttons(
-                interaction, discord.Color.dark_grey(), "Unable to process",
-            )
-            await interaction.followup.send(
-                "Failed to decline invitation. It may have already been processed.",
-                ephemeral=True,
-            )
+        if not await self._was_answered(interaction, result):
             return
 
         # Parse role from the embed title (format: "Group Invitation — {Role}")
@@ -217,7 +213,7 @@ class InvitationButton(
         if embed:
             embed.title = f"Declined \u2014 {role_display}"
 
-        await _disable_buttons(interaction, discord.Color.red(), "You declined this invitation")
+        await _end_message(interaction, discord.Color.red(), "You declined this invitation")
         await interaction.followup.send(
             "You have declined the invitation.", ephemeral=True,
         )
@@ -226,38 +222,18 @@ class InvitationButton(
         if not order_number:
             return
 
-        guild = interaction.client.get_guild(Config.GUILD_ID)
-        if not guild:
-            return
-
-        channel_name = f"order-{order_number.lower()}"
-        ticket_channel = discord.utils.get(guild.text_channels, name=channel_name)
-
+        await cog.sync_team(order_number)
+        ticket_channel = cog.find_ticket(order_number)
         if ticket_channel:
             await ticket_channel.send(
                 f"{interaction.user.display_name} has declined the invitation."
             )
-
         # DM the lead booster so they can invite a replacement
-        group = await cog.api.get_group(order_number)
-        if not group:
-            return
-        for b in group.get("boosters", []):
-            if (b.get("role") or "").upper() == "LEAD":
-                try:
-                    lead_member = guild.get_member(int(b["discord_id"]))
-                    if lead_member:
-                        await lead_member.send(
-                            f"{interaction.user.display_name} declined the invitation "
-                            f"for order **{order_number}**. "
-                            f"You can invite a replacement with `/invite`."
-                        )
-                except (discord.Forbidden, discord.HTTPException):
-                    pass
-                break
-
-        # Refresh the group embed after decline
-        await cog.update_group_embed(order_number)
+        await cog.tell_leader(
+            await cog.api.get_group(order_number),
+            f"{interaction.user.display_name} declined the invitation for order **{order_number}**. "
+            f"You can invite a replacement with `/invite`.",
+        )
 
 
 class InvitationView(discord.ui.View):
@@ -289,9 +265,39 @@ def resolve_order_number(channel: discord.TextChannel) -> str | None:
 def _find_caller_in_group(group: dict, discord_id: str) -> dict | None:
     """Return the booster dict for *discord_id* inside *group*, or None."""
     for b in group.get("boosters", []):
-        if b.get("discord_id") == discord_id:
+        if b.get("discord_id") == discord_id and _holds_place(b):
             return b
     return None
+
+
+def _holds_place(place: dict) -> bool:
+    """In the team, or still in time to answer: the same as holds_place in the backend."""
+    if place["status"] == "invited":
+        expires_at = place.get("invitation_expires_at")
+        return not expires_at or seconds_left(expires_at) > 0
+    return place["status"] not in ("declined", "reassigned")
+
+
+def _is_recent(place: dict) -> bool:
+    """Did the invitation end today, or is it still open? To look for its message opens a private channel, and
+    Discord limits how many: after a restart, the older ones stay as they are."""
+    return seconds_left(place["invitation_expires_at"], datetime.now(timezone.utc) - timedelta(days=1)) > 0
+
+
+def _pages(lines: Iterable[str]) -> Iterator[str]:
+    """Whole lines in as many messages as they need: Discord refuses one over 2,000 characters."""
+    page = ""
+    for line in lines:
+        if page and len(page) + 1 + len(line) > 2000:
+            yield page
+            page = ""
+        page += f"\n{line}" if page else line
+    if page:
+        yield page
+
+
+def _role_label(role: str | None) -> str:
+    return ROLE_LABELS.get(role) or (role or "unknown").title()
 
 
 def _find_lead_in_group(group: dict) -> dict | None:
@@ -355,52 +361,51 @@ def _parse_order_from_embed(message: discord.Message | None) -> str | None:
     return match.group(1) if match else None
 
 
-def _get_available_roles(group: dict) -> list[str]:
-    """Determine which roles still have open slots from group data."""
-    role_template = group.get("role_template_override")
-    if not role_template:
-        filled = group.get("filled_slots", 0)
-        required = group.get("required_boosters", 0)
-        if filled < required:
-            return ["Any role"]
-        return []
-
-    filled_per_role: dict[str, int] = {}
-    for b in group.get("boosters", []):
-        status = b.get("status", "")
-        if status.lower() in ("accepted", "active"):
-            role = b.get("role", "").lower()
-            filled_per_role[role] = filled_per_role.get(role, 0) + 1
-
-    available: list[str] = []
-    for role, required in role_template.items():
-        filled = filled_per_role.get(role, 0)
-        if filled < required:
-            display = role.upper() if role in ("mdps", "rdps") else role.title()
-            available.append(f"{display} ({filled}/{required})")
-
-    return available
+def _invitation_in(message: discord.Message) -> str | None:
+    """The id of the invitation whose buttons a message still has. After a restart, only the message knows it."""
+    for row in message.components:
+        for button in getattr(row, "children", ()):
+            match = _INVITATION_RE.fullmatch(getattr(button, "custom_id", None) or "")
+            if match and not getattr(button, "disabled", False):
+                return match.group(1)
+    return None
 
 
-def _build_invite_embed(
-    order_number: str,
-    inv: dict,
-    order_context: dict,
-) -> discord.Embed:
-    """Build an enriched DM embed for a booster invitation.
+def _build_member_line(number: int, place: dict) -> str:
+    """Who has a place of the team, with what they play."""
+    in_team = place["status"] in ("accepted", "active", "completed")
+    name = f"<@{place['discord_id']}>" if in_team and place.get("discord_id") \
+        else discord.utils.escape_markdown(place.get("discord_username") or "Unknown")
+    roles = ["Lead"] if place["role"] == "lead" else []
+    if place.get("plays"):
+        roles.append(_role_label(place["plays"]))
+    status = "Invited (pending)" if place["status"] == "invited" else place["status"].title()
+    return " · ".join([f"**{number}.** {name}", *roles, status])
 
-    Uses role, payout, and group composition data from the enriched
-    invite response.
-    """
-    role = inv.get("role", "mdps")
-    role_display = role.upper() if role in ("mdps", "rdps") else role.title()
+
+def _who_invites(place: dict) -> str | None:
+    return discord.utils.escape_markdown(place["invited_by"]) if place.get("invited_by") else None
+
+
+def _build_invite_embed(team: dict, place: dict) -> discord.Embed:
+    """The private message of an invitation, wherever it was sent from: all of it comes from the team."""
+    order_context = team["order"]
+    role = place["plays"]
+    role_display = _role_label(role)
     emoji = _ROLE_EMOJI.get(role, "\u2694\ufe0f")
+    order_number, sender = team["order_number"], _who_invites(place)
 
     embed = discord.Embed(
         title=f"Group Invitation \u2014 {role_display}",
-        description=f"You have been invited to join order **{order_number}**.",
+        description=(
+            f"**{sender}** invites you to join order **{order_number}**." if sender
+            else f"You have been invited to join order **{order_number}**."
+        ),
         color=discord.Color.from_str("#FFD700"),
     )
+    if place["invitation_expires_at"]:
+        # The mark of the time left works in the description, not in a footer
+        embed.description += f"\nExpires {countdown(place['invitation_expires_at'])}"
 
     # Service, Character, Region from order_context
     embed.add_field(
@@ -416,7 +421,7 @@ def _build_invite_embed(
 
     # Role and payout
     embed.add_field(name="Your Role", value=f"{emoji} {role_display}", inline=True)
-    payout = inv.get("payout_per_booster", 0)
+    payout = order_context["payout_per_booster"]
     embed.add_field(
         name="Estimated Payout",
         value=f"{payout:,} gold",
@@ -425,7 +430,7 @@ def _build_invite_embed(
     # What the customer sends: with a balance it is less than what the team shares
     embed.add_field(
         name="Total",
-        value=order_price(order_context) if order_context else "N/A",
+        value=order_price(order_context),
         inline=True,
     )
 
@@ -445,51 +450,27 @@ def _build_invite_embed(
     if role_breakdown:
         comp_parts: list[str] = []
         for rname, rdata in role_breakdown.items():
-            rdisp = rname.upper() if rname in ("mdps", "rdps") else rname.title()
-            comp_parts.append(f"{rdisp}: {rdata['filled']}/{rdata['required']}")
+            comp_parts.append(f"{_role_label(rname)}: {rdata['filled']}/{rdata['required']}")
         embed.add_field(
             name="Group Composition",
             value=" | ".join(comp_parts),
             inline=False,
         )
 
-    # Discord relative timestamp for expiry countdown
-    # Timestamps render in description/fields but NOT in footer text,
-    # so we append the countdown to the description.
-    expires_at = inv.get("invitation_expires_at", "")
-    if expires_at:
-        try:
-            dt = datetime.fromisoformat(expires_at)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            epoch = int(dt.timestamp())
-            embed.description += f"\nExpires <t:{epoch}:R>"
-        except (ValueError, OSError):
-            embed.set_footer(text=f"This invitation expires at {expires_at}")
-    else:
-        embed.set_footer(text="This invitation will expire in 30 minutes")
-
+    embed.add_field(
+        name="On the website",
+        value=f"[Accept or decline in Assigned]({Config.FRONTEND_URL}/booster/assigned)",
+        inline=False,
+    )
     return embed
 
 
-async def _disable_buttons(
+async def _end_message(
     interaction: discord.Interaction,
     color: discord.Color,
     footer_text: str,
 ) -> None:
-    """Disable all buttons on the DM message and recolour the embed."""
-    view = discord.ui.View()
-    if interaction.message and interaction.message.components:
-        for row in interaction.message.components:
-            for child in row.children:
-                btn = discord.ui.Button(
-                    label=child.label,
-                    style=child.style,
-                    custom_id=child.custom_id,
-                    disabled=True,
-                )
-                view.add_item(btn)
-
+    """Take the buttons off the DM message and recolour the embed."""
     embed = (
         interaction.message.embeds[0]
         if interaction.message and interaction.message.embeds
@@ -500,41 +481,26 @@ async def _disable_buttons(
         embed.set_footer(text=footer_text)
 
     if interaction.message:
-        await interaction.message.edit(embed=embed, view=view)
-
-
-async def _grant_channel_access(
-    client: discord.Client,
-    user: discord.User,
-    order_number: str | None,
-) -> discord.TextChannel | None:
-    """Grant *user* read/write access to the ticket channel for *order_number*.
-
-    Returns the channel object if found, else None.
-    """
-    if not order_number:
-        return None
-    guild = client.get_guild(Config.GUILD_ID)
-    if not guild:
-        return None
-    channel_name = f"order-{order_number.lower()}"
-    ticket_channel = discord.utils.get(guild.text_channels, name=channel_name)
-    if not ticket_channel:
-        return None
-
-    member = guild.get_member(user.id) or await guild.fetch_member(user.id)
-    await ticket_channel.set_permissions(
-        member,
-        read_messages=True,
-        send_messages=True,
-        attach_files=True,
-    )
-    return ticket_channel
+        # Without a text: the check of the teams can have written there that they answered on the website.
+        await interaction.message.edit(content=None, embed=embed, view=None)
 
 
 # ---------------------------------------------------------------------------
 # Cog
 # ---------------------------------------------------------------------------
+
+class TeamMemory:
+    """What this process did in Discord about a team. The API has the team: this only saves doing it twice."""
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()  # one change at a time
+        self.shown: tuple | None = None  # the team as Discord shows it
+        self.pending: set[str] = set()  # invitations whose message may still have its buttons
+        # How each message ended, in case the backend did not hear it: nobody is called twice
+        self.delivered: dict[str, str] = {}
+        self.put_out: set[str] = set()  # places whose owner already lost the ticket: an admin can let them in again
+        self.told: set[str] = set()  # invitations whose end the leader knows, in case the backend did not hear it
+
 
 class RecruitmentCog(BaseCog):
     """Slash commands for multi-booster recruitment."""
@@ -542,63 +508,263 @@ class RecruitmentCog(BaseCog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.api = bot.shared_api
-        self.invitation_messages = {}
         self.group_embed_messages: dict[str, int] = {}  # order_number -> message_id
-        self.check_expired_task.start()
+        self._teams: dict[str, TeamMemory] = {}  # order_number -> what was done about it
+        self.follow_teams_task.start()
         self.check_assembly_timeout_task.start()
 
     def cog_unload(self) -> None:
-        self.check_expired_task.cancel()
+        self.follow_teams_task.cancel()
         self.check_assembly_timeout_task.cancel()
 
-    async def apply_web_change(self, number, action, data):
-        """Use the live roster so delayed webhooks cannot grant stale access."""
-        group = await self.api.get_group(number)
-        if not group:
-            raise RuntimeError("Group not available")
-        target = data.get("discord_id")
-        member_id = data.get("member_id")
-        current = _find_caller_in_group(group, target) if target else None
+    # -- the team as the API has it --------------------------------------------
+
+    def find_ticket(self, order_number: str) -> discord.TextChannel | None:
         guild = self.bot.get_guild(Config.GUILD_ID)
-        channel = discord.utils.get(guild.text_channels, name=f"order-{number.lower()}") if guild else None
+        return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}") if guild else None
+
+    async def apply_web_change(self, number, action, data):
+        """The web changed a team. The notice only says why: what Discord does comes from the team as it is now."""
+        member_id = data.get("member_id")
+        if await self.sync_team(number, {member_id: action} if member_id else None) is None:
+            raise RuntimeError("Group not available")
+
+    async def sync_team(
+        self, number: str, why: dict[str, str] | None = None, *, repost: bool = True,
+    ) -> dict[str, str | None] | None:
+        """Make Discord show a team: its invitations, who reads the ticket and the message of the group.
+
+        `why` is what ended an invitation, when somebody told. `repost` writes the message of the group
+        again if it is not among the last ones of the ticket. Returns how the message of each open
+        invitation ended, or None if the team could not be read.
+        """
+        why = why or {}
+        memory = self._teams.setdefault(number, TeamMemory())
+        async with memory.lock:
+            # Read inside the lock, or an older answer could undo a newer one.
+            team = await self.api.get_group(number)
+            guild = self.bot.get_guild(Config.GUILD_ID)
+            if not team or not guild:
+                return None
+            channel = self.find_ticket(number)
+            first = memory.shown is None  # after a restart nobody remembers which messages were left with their buttons
+
+            deliveries = {}
+            for place in team["boosters"]:
+                member_id = place["id"]
+                if place["status"] == "invited":
+                    memory.pending.add(member_id)
+                    deliveries[member_id] = await self._deliver(guild, team, place, memory)
+                elif place["role"] != "lead" and (
+                    member_id in why or member_id in memory.pending or first and _is_recent(place)
+                ):
+                    text = ENDED_BY.get(why.get(member_id)) or ENDED_AS.get(place["status"], ENDED_BY["accept"])
+                    await self._close_invitation(guild, number, place, text)
+                    memory.pending.discard(member_id)
+            memory.shown = self._signature(team)
+            if channel:
+                try:
+                    await self._match_ticket(guild, channel, team, memory)
+                    await self._paint_team(channel, team, repost)
+                except discord.HTTPException as e:
+                    logger.warning("[Recruitment] Could not bring the ticket of %s up to date: %s", number, e)
+                    if not isinstance(e, discord.Forbidden):  # that one would fail on every pass
+                        memory.shown = ()
+            for place in team["boosters"]:
+                if place["expiry_untold"]:
+                    await self._tell_expiry(channel, team, place, memory)
+            return deliveries
+
+    def _signature(self, team: dict) -> tuple:
+        """What Discord shows of a team. The ticket counts: it can open after somebody accepted."""
+        channel = self.find_ticket(team["order_number"])
+        return (
+            team["assembly_status"], channel.id if channel else None,
+            tuple((place["id"], place["status"]) for place in team["boosters"]),
+        )
+
+    async def _deliver(self, guild: discord.Guild, team: dict, place: dict, memory: TeamMemory) -> str | None:
+        """Send an invitation that has not arrived yet, and tell the backend how it ended."""
+        member_id = place["id"]
+        if place["delivery"] in SETTLED or not _holds_place(place):
+            return place["delivery"]
+        result = memory.delivered.get(member_id)
+        if result is None:
+            result = await self._send_invitation(guild, team, place)
+            if result in SETTLED:
+                memory.delivered[member_id] = result
+        if result != place["delivery"]:
+            await self.api.report_delivery(member_id, result)
+        return result
+
+    async def _send_invitation(self, guild: discord.Guild, team: dict, place: dict) -> str:
+        """The private message, unless it is there already. Returns a Delivery (backend/app/models/order.py)."""
+        number, discord_id, member = team["order_number"], place["discord_id"], None
         try:
-            if action == "invite" and current and current["id"] == member_id and current["status"] == "invited":
-                if member_id not in self.invitation_messages and guild:
-                    member = guild.get_member(int(target)) or await guild.fetch_member(int(target))
-                    context = await self.api.get_order(number)
-                    embed = _build_invite_embed(number, {
-                        "role": current["role"], "payout_per_booster": data["payout"],
-                        "invitation_expires_at": current["invitation_expires_at"],
-                    }, context or {})
-                    self.invitation_messages[member_id] = await member.send(
-                        embed=embed, view=InvitationView(member_id, target),
-                    )
-            elif target and guild:
-                member = guild.get_member(int(target)) or await guild.fetch_member(int(target))
-                if current and current["status"] in ("accepted", "active"):
-                    if member:
-                        await _grant_channel_access(self.bot, member, number)
-                elif action in ("leave", "remove") and member and channel:
-                    await channel.set_permissions(member, overwrite=None)
-                message = self.invitation_messages.pop(member_id, None)
-                if message:
-                    await message.edit(content="Invitation updated on the website.", view=None)
+            member = await self._find_member(guild, discord_id)
+            if member is None:
+                return "not_in_server"
+            messages = await self._invitations_of(member, number)
+            for member_id, message in messages.items():
+                if member_id != place["id"]:
+                    await message.edit(content="There is a newer invitation to this order.", view=None)
+            if place["id"] not in messages:
+                await member.send(embed=_build_invite_embed(team, place), view=InvitationView(place["id"], discord_id))
+                await asyncio.sleep(0.5)  # a whole team at once stays under the limits of Discord
+            return "sent"
         except discord.Forbidden:
-            logger.warning("Cannot update invitation or channel for %s", number)
-        finally:
-            await self.update_group_embed(number, channel)
+            logger.warning("[Recruitment] Cannot DM %s for %s - DMs disabled", discord_id, number)
+        except Exception as e:
+            logger.error("[Recruitment] Could not send the invitation of %s for %s: %s", discord_id, number, e)
+            return "failed"
+        sender = _who_invites(place)
+        expires_at = place["invitation_expires_at"]
+        mentioned = await call_in_orders_channel(
+            guild, member,
+            (f"**{sender}** invites you" if sender else "You are invited")
+            + f" to order **{number}** as {_role_label(place['plays'])}. Accept or decline before it expires"
+            + (f" {countdown(expires_at)}" if expires_at else ""),
+            expires_at,
+        )
+        return {True: "dm_closed", False: "not_mentioned", None: "failed"}[mentioned]
+
+    @staticmethod
+    async def _find_member(guild: discord.Guild, discord_id: str | None) -> discord.Member | None:
+        """A member of the server. None if they are not in it."""
+        try:
+            return guild.get_member(int(discord_id)) or await guild.fetch_member(int(discord_id))
+        except (TypeError, ValueError, discord.NotFound):
+            return None
+
+    @staticmethod
+    async def _invitations_of(member: discord.Member, number: str) -> dict[str, discord.Message]:
+        """The messages of somebody that still ask about this order, by the id of the invitation."""
+        found = {}
+        async for message in member.history(limit=50):
+            member_id = _invitation_in(message)
+            if member_id and _parse_order_from_embed(message) == number:
+                found[member_id] = message
+        return found
+
+    async def _close_invitation(self, guild: discord.Guild, number: str, place: dict, text: str) -> None:
+        """Nobody has to answer any more: the message loses its buttons and says what happened."""
+        try:
+            member = await self._find_member(guild, place["discord_id"])
+            message = (await self._invitations_of(member, number)).get(place["id"]) if member else None
+            if message:
+                await message.edit(content=text, view=None)
+        except discord.HTTPException as e:
+            logger.warning("[Recruitment] Could not close the invitation of %s to %s: %s", place["discord_id"], number, e)
+
+    async def _match_ticket(
+        self, guild: discord.Guild, channel: discord.TextChannel, team: dict, memory: TeamMemory
+    ) -> None:
+        """Whoever is in the team reads its ticket, and whoever has a place but has not accepted it does not.
+
+        Not only whoever left: invited again, their new place does not say that they were removed. The leader,
+        the customer, the admins and anybody without a place that an admin added by hand stay as they are.
+        """
+        for place in team["boosters"]:
+            joined = place["status"] in ("accepted", "active")
+            if joined:
+                memory.put_out.discard(place["id"])
+            if (
+                place["role"] == "lead" or place["discord_id"] == team["customer_discord_id"]
+                or place["status"] == "completed" or place["id"] in memory.put_out
+            ):
+                continue
+            member = await self._find_member(guild, place["discord_id"])
+            can_read = channel.overwrites_for(member).read_messages if member else None
+            if joined and member and can_read is None:
+                await channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+            elif not joined:
+                if can_read:
+                    await channel.set_permissions(member, overwrite=None)
+                memory.put_out.add(place["id"])
+
+    async def tell_leader(self, team: dict | None, text: str) -> None:
+        """DM the leader of a team."""
+        lead = _find_lead_in_group(team or {})
+        guild = self.bot.get_guild(Config.GUILD_ID)
+        if not lead or not guild:
+            return
+        try:
+            member = guild.get_member(int(lead["discord_id"]))
+            if member:
+                await member.send(text)
+        except (ValueError, discord.HTTPException) as e:
+            logger.warning("[Recruitment] Could not DM the leader of %s: %s", team["order_number"], e)
+
+    async def _tell_expiry(
+        self, channel: discord.TextChannel | None, team: dict, place: dict, memory: TeamMemory
+    ) -> None:
+        """Whoever has to look for somebody else finds out: in the ticket, and the leader in private.
+
+        The backend keeps it until it hears that they know: it is said once, even if the bot was off.
+        """
+        number, name = team["order_number"], place["discord_username"]
+        if place["id"] not in memory.told:
+            try:
+                if channel:
+                    await channel.send(f"Invitation to **{name}** has expired.")
+            except discord.HTTPException as e:
+                logger.warning("[Recruitment] Could not tell %s about an expired invitation: %s", number, e)
+                if not isinstance(e, discord.Forbidden):
+                    return  # the next pass tries again
+            await self.tell_leader(
+                team, f"Invitation to **{name}** for order **{number}** has expired. Use `/invite` to invite a replacement.",
+            )
+            memory.told.add(place["id"])
+        await self.api.expiry_told(place["id"])
+
+    @tasks.loop(seconds=15)
+    async def follow_teams_task(self) -> None:
+        """Bring Discord up to date with the teams when a notice did not arrive, or the bot was off."""
+        try:
+            known = set(self._teams)
+            teams = await self.api.get_teams()
+            guild = self.bot.get_guild(Config.GUILD_ID)
+            if teams is None or not guild:
+                return
+            for team in teams:
+                number = team["order_number"]
+                known.discard(number)
+                try:
+                    if self._is_behind(guild, team):
+                        # In a long ticket, every restart would write again the message of a team that plays.
+                        await self.sync_team(number, repost=team["assembly_status"] != "in_progress")
+                except Exception as e:
+                    logger.error("[Recruitment] Could not follow the team of %s: %s", number, e, exc_info=True)
+            for number in known:  # it ended, or it was cancelled
+                self._teams.pop(number, None)
+        except Exception as e:
+            logger.error("[Recruitment] Error following the teams: %s", e, exc_info=True)
+
+    @follow_teams_task.before_loop
+    async def before_follow_teams(self) -> None:
+        await self.bot.wait_until_ready()
+
+    def _is_behind(self, guild: discord.Guild, team: dict) -> bool:
+        """Does Discord show something else, or is there something left to deliver or to tell?"""
+        memory = self._teams.get(team["order_number"])
+        if not memory or memory.shown != self._signature(team):
+            return True
+        for place in team["boosters"]:
+            if place["expiry_untold"]:
+                return True
+            if place["status"] == "invited" and _holds_place(place) and place["delivery"] not in SETTLED:
+                # Whoever joins the server appears by themselves: there is no need to ask for them every time.
+                if place["delivery"] != "not_in_server" or guild.get_member(int(place["discord_id"])):
+                    return True
+        return False
 
     # -- group embed ----------------------------------------------------------
 
-    async def build_group_embed(self, order_number: str) -> discord.Embed | None:
-        """Build the group composition embed for a multi-booster order."""
-        group = await self.api.get_group(order_number)
-        if not group:
-            return None
-
-        required = group["required_boosters"]
-        filled = group["filled_slots"]
-        assembly_status = (group.get("assembly_status") or "assembling").upper()
+    def build_group_embed(self, team: dict) -> discord.Embed:
+        """The composition of a team. In lines and not in fields: Discord takes 25 fields and a team can have 40 boosters."""
+        required = team["required_boosters"]
+        filled = team["filled_slots"]
+        assembly_status = (team.get("assembly_status") or "assembling").upper()
 
         # Status color
         if assembly_status == "READY":
@@ -608,50 +774,18 @@ class RecruitmentCog(BaseCog):
         else:
             color = discord.Color.gold()
 
-        status_display = assembly_status.replace("_", " ").title()
+        roster = sorted(filter(_holds_place, team["boosters"]), key=lambda place: place["role"] != "lead")
+        lines = [_build_member_line(i, place) for i, place in enumerate(roster, 1)]
+        missing = [role for role, places in (team.get("free_roles") or {}).items() for _ in range(places)]
+        for i in range(len(roster) + 1, required + 1):
+            role = missing.pop(0) if missing else None
+            lines.append(f"**{i}.** Free" + (f" · {_role_label(role)}" if role else ""))
+
         embed = discord.Embed(
-            title=f"Group Assembly - {order_number}",
-            description=f"Status: **{status_display}**",
+            title=f"Group Assembly - {team['order_number']}",
+            description="\n".join([f"Status: **{assembly_status.replace('_', ' ').title()}**", "", *lines]),
             color=color,
         )
-
-        # Add a field for each booster slot
-        roster = [b for b in group.get("boosters", []) if b["status"].lower() not in ("declined", "reassigned")]
-        roster.sort(key=lambda b: b["role"].lower() != "lead")
-        for i, booster in enumerate(roster, 1):
-            role_label = booster["role"].title()
-            status = booster["status"].upper()
-            discord_username = booster.get("discord_username", "Unknown")
-            discord_id = booster.get("discord_id")
-
-            status_indicators = {
-                "ACCEPTED": "Accepted",
-                "ACTIVE": "Active",
-                "INVITED": "Invited (pending)",
-                "DECLINED": "Declined",
-                "COMPLETED": "Completed",
-            }
-            status_text = status_indicators.get(status, status)
-
-            if status in ("ACCEPTED", "ACTIVE") and discord_id:
-                name_display = f"<@{discord_id}>"
-            else:
-                name_display = discord_username
-
-            embed.add_field(
-                name=f"Slot {i}: {role_label}",
-                value=f"{name_display}\n{status_text}",
-                inline=True,
-            )
-
-        # Add empty slots for remaining capacity
-        current_count = len(roster)
-        for i in range(current_count + 1, required + 1):
-            embed.add_field(
-                name=f"Slot {i}: Empty",
-                value="Waiting for invite...",
-                inline=True,
-            )
 
         if assembly_status == "READY":
             embed.set_footer(text=f"{filled}/{required} slots filled | Lead: use /start to begin")
@@ -660,24 +794,18 @@ class RecruitmentCog(BaseCog):
 
         return embed
 
-    async def update_group_embed(
-        self,
-        order_number: str,
-        channel: discord.TextChannel | None = None,
-    ) -> None:
+    async def update_group_embed(self, order_number: str, channel: discord.TextChannel | None = None) -> None:
         """Update or post the group composition embed in the ticket channel."""
-        embed = await self.build_group_embed(order_number)
-        if not embed:
-            return
+        # One at a time: two at once would post it twice.
+        async with self._teams.setdefault(order_number, TeamMemory()).lock:
+            team = await self.api.get_group(order_number)
+            channel = channel or self.find_ticket(order_number)
+            if team and channel:
+                await self._paint_team(channel, team)
 
-        if channel is None:
-            guild = self.bot.get_guild(Config.GUILD_ID)
-            if not guild:
-                return
-            channel_name = f"order-{order_number.lower()}"
-            channel = discord.utils.get(guild.text_channels, name=channel_name)
-            if not channel:
-                return
+    async def _paint_team(self, channel: discord.TextChannel, team: dict, repost: bool = True) -> None:
+        order_number = team["order_number"]
+        embed = self.build_group_embed(team)
 
         message_id = self.group_embed_messages.get(order_number)
         if message_id:
@@ -702,88 +830,10 @@ class RecruitmentCog(BaseCog):
             except discord.HTTPException:
                 pass
 
+        if not repost:
+            return
         message = await channel.send(embed=embed)
         self.group_embed_messages[order_number] = message.id
-
-    # -- expiry background task -----------------------------------------------
-
-    @tasks.loop(seconds=30)
-    async def check_expired_task(self) -> None:
-        """Poll for expired invitations and auto-decline them."""
-        try:
-            result = await self.api.get_expired()
-            if not result:
-                return
-
-            for item in result.get("expired", []):
-                ob_id = item["order_booster_id"]
-                order_number = item["order_number"]
-                booster_discord_id = item.get("booster_discord_id")
-                booster_username = item.get("booster_discord_username", "Unknown")
-
-                expire_result = await self.api.expire_invitation(ob_id)
-                if not expire_result:
-                    continue
-
-                logger.info(
-                    "[Recruitment] Auto-declined expired invitation for %s on order %s",
-                    booster_username, order_number,
-                )
-
-                guild = self.bot.get_guild(Config.GUILD_ID)
-                if not guild:
-                    continue
-
-                channel_name = f"order-{order_number.lower()}"
-                ticket_channel = discord.utils.get(
-                    guild.text_channels, name=channel_name,
-                )
-                if ticket_channel:
-                    await ticket_channel.send(
-                        f"Invitation to **{booster_username}** has expired."
-                    )
-                    await self.update_group_embed(order_number, ticket_channel)
-
-                # DM the lead booster so they can invite a replacement
-                group = await self.api.get_group(order_number)
-                if group:
-                    for b in group.get("boosters", []):
-                        if (b.get("role") or "").upper() == "LEAD":
-                            try:
-                                lead_member = guild.get_member(int(b["discord_id"]))
-                                if lead_member:
-                                    await lead_member.send(
-                                        f"Invitation to **{booster_username}** for order "
-                                        f"**{order_number}** has expired. "
-                                        f"Use `/invite` to invite a replacement."
-                                    )
-                            except discord.Forbidden:
-                                logger.warning("[Recruitment] Cannot DM lead booster for expiry on %s - DMs disabled", order_number)
-                            except discord.HTTPException as e:
-                                logger.warning("[Recruitment] Failed to DM lead booster for expiry on %s: %s", order_number, e)
-                            break
-
-                # Notify the expired booster
-                if booster_discord_id:
-                    try:
-                        booster_member = guild.get_member(int(booster_discord_id))
-                        if booster_member:
-                            await booster_member.send(
-                                f"Your invitation to order **{order_number}** has expired."
-                            )
-                    except discord.Forbidden:
-                        logger.warning("[Recruitment] Cannot DM booster %s for expiry - DMs disabled", booster_discord_id)
-                    except discord.HTTPException as e:
-                        logger.warning("[Recruitment] Failed to DM booster %s for expiry: %s", booster_discord_id, e)
-
-        except discord.HTTPException as e:
-            logger.error("[Recruitment] Discord error checking expired invitations: %s", e, exc_info=True)
-        except Exception as e:
-            logger.error("[Recruitment] Error checking expired invitations: %s", e, exc_info=True)
-
-    @check_expired_task.before_loop
-    async def before_check_expired(self) -> None:
-        await self.bot.wait_until_ready()
 
     # -- assembly timeout background task -------------------------------------
 
@@ -885,7 +935,7 @@ class RecruitmentCog(BaseCog):
         existing_ids: set[str] = set()
         if group:
             for b in group.get("boosters", []):
-                if b.get("discord_id"):
+                if b.get("discord_id") and _holds_place(b):
                     existing_ids.add(b["discord_id"])
 
         # Find booster role members who are online/idle/dnd (not offline)
@@ -908,7 +958,7 @@ class RecruitmentCog(BaseCog):
         if not available:
             await interaction.followup.send(
                 "No available boosters found outside the current group.\n"
-                "You can still invite anyone: `/invite @user1 @user2`",
+                "Only members with the Booster role can be invited.",
                 ephemeral=True,
             )
             return
@@ -985,10 +1035,7 @@ class RecruitmentCog(BaseCog):
             )
             return
 
-        group = await self.api.get_group(order_number)
-        lead = _find_lead_in_group(group or {})
-        if not lead or lead.get("discord_id") != str(interaction.user.id):
-            await interaction.followup.send("Only the group leader can invite.", ephemeral=True)
+        if not await self._builds(interaction, order_number):
             return
 
         # If no mentions, show available boosters as recommendations
@@ -1009,107 +1056,104 @@ class RecruitmentCog(BaseCog):
             )
             return
 
-        # Call backend with optional roles
+        # The API decides, with the rules of the web
         result = await self.api.invite_boosters(
-            order_number, discord_ids, roles=roles,
+            order_number, discord_ids, str(interaction.user.id), roles=roles,
         )
-        if not result:
-            await interaction.followup.send(
-                "Failed to process invitations. The order may not be in assembling state.",
-                ephemeral=True,
-            )
+        if not result or "error" in result:
+            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
             return
 
-        invited = result.get("invited", [])
-        errors = result.get("errors", [])
-        order_context = result.get("order_context", {})
+        invited, errors = result["invited"], result["errors"]
+        ended = (await self.sync_team(order_number) or {}) if invited else {}
 
-        # Send DMs to successfully invited boosters with rate limiting
-        dm_successes = 0
-        dm_failures: list[str] = []
-        guild = interaction.guild
+        def mentions(items, extra=lambda inv: "") -> str:
+            return ", ".join(f"<@{inv['discord_id']}>{extra(inv)}" for inv in items)
 
-        for i, inv in enumerate(invited):
-            # Rate limit: 0.5s delay between DMs (stays under Discord ~5/5s limit)
-            if i > 0:
-                await asyncio.sleep(0.5)
-
-            booster_discord_id = inv["discord_id"]
-            order_booster_id = inv["order_booster_id"]
-            try:
-                booster_member = guild.get_member(int(booster_discord_id))
-                if not booster_member:
-                    booster_member = await guild.fetch_member(int(booster_discord_id))
-            except discord.HTTPException:
-                dm_failures.append(f"<@{booster_discord_id}> (not found in server)")
-                continue
-
-            embed = _build_invite_embed(order_number, inv, order_context)
-            view = InvitationView(order_booster_id, booster_discord_id)
-
-            try:
-                self.invitation_messages[order_booster_id] = await booster_member.send(embed=embed, view=view)
-                dm_successes += 1
-                # Update composition so next DM reflects this invite
-                inv_role = inv.get("role")
-                rb = order_context.get("role_breakdown")
-                if rb and inv_role and inv_role in rb:
-                    rb[inv_role]["filled"] += 1
-            except discord.Forbidden:
-                dm_failures.append(f"{booster_member.mention} (DMs closed)")
-            except discord.HTTPException as exc:
-                if exc.status == 429:
-                    # Rate limited — wait and retry once
-                    retry_after = getattr(exc, "retry_after", 5.0) or 5.0
-                    logger.warning(
-                        "Rate limited sending DM to %s, retrying after %.1fs",
-                        booster_discord_id, retry_after,
-                    )
-                    await asyncio.sleep(retry_after)
-                    try:
-                        await booster_member.send(embed=embed, view=view)
-                        dm_successes += 1
-                        # Update composition after successful retry
-                        inv_role = inv.get("role")
-                        rb = order_context.get("role_breakdown")
-                        if rb and inv_role and inv_role in rb:
-                            rb[inv_role]["filled"] += 1
-                    except (discord.Forbidden, discord.HTTPException) as retry_exc:
-                        logger.error(
-                            "DM retry failed for %s: %s", booster_discord_id, retry_exc,
-                        )
-                        dm_failures.append(f"{booster_member.mention} (DM error after retry)")
-                else:
-                    logger.error(
-                        "Failed to DM booster %s for invite: %s",
-                        booster_discord_id, exc,
-                    )
-                    dm_failures.append(f"{booster_member.mention} (DM error)")
-
-        # Build summary message for the ticket channel
+        by_result: dict[str | None, list[dict]] = {}
+        for inv in invited:
+            by_result.setdefault(ended.get(inv["order_booster_id"]), []).append(inv)
+        on_the_web = "they can answer in Assigned on the website."
         parts: list[str] = []
         if invited:
-            names = ", ".join(f"<@{inv['discord_id']}>" for inv in invited)
-            parts.append(f"Invited: {names}")
-            parts.append(f"DMs sent: {dm_successes}/{len(invited)}")
-        if dm_failures:
-            parts.append(f"DM failed for: {', '.join(dm_failures)}")
+            parts.append(f"Invited: {mentions(invited, lambda inv: ' as ' + _role_label(inv['role']))}")
+        busy = [inv for inv in invited if inv["open_orders"]]
+        if busy:
+            parts.append(f"Also in another order now: {mentions(busy, lambda inv: ' (%d)' % inv['open_orders'])}")
+        if by_result.get("dm_closed"):
+            parts.append(
+                f"Private messages closed: {mentions(by_result['dm_closed'])}. "
+                f"I mentioned them in the orders channel, and {on_the_web}"
+            )
+        if by_result.get("not_mentioned"):
+            parts.append(
+                f"Private messages closed: {mentions(by_result['not_mentioned'])}. "
+                "I could not mention them either: tell them to answer in Assigned on the website."
+            )
+        if by_result.get("not_in_server"):
+            parts.append(
+                f"Not in this server: {mentions(by_result['not_in_server'])}. They get the invitation when they join."
+            )
+        waiting = by_result.get("failed", []) + by_result.get(None, [])
+        if waiting:
+            parts.append(f"Not sent yet: {mentions(waiting)}. I will try again, and {on_the_web}")
         if errors:
-            error_lines = [
-                f"<@{e['discord_id']}>: {e['error']}" for e in errors
-            ]
-            parts.append("Errors:\n" + "\n".join(error_lines))
-
-        summary = "\n".join(parts) if parts else "No invitations were sent."
-        await interaction.followup.send(summary, ephemeral=True)
+            parts += ["Not invited:", *(f"<@{e['discord_id']}>: {e['error']}" for e in errors)]
+        for page in _pages(parts or ["No invitations were sent."]):  # a whole team can be invited at once
+            await interaction.followup.send(page, ephemeral=True)
 
         # Also post a non-ephemeral message so the whole channel sees the invite
         if invited:
-            names = ", ".join(f"<@{inv['discord_id']}>" for inv in invited)
-            await interaction.channel.send(
-                f"Invitations sent to: {names}. Waiting for responses..."
+            await interaction.channel.send(f"Invitations sent to: {mentions(invited)}. Waiting for responses...")
+
+    async def _builds(self, interaction: discord.Interaction, order_number: str) -> bool:
+        """Is it the leader of the team, or an admin? If not, they are told. The API checks it again."""
+        group = await self.api.get_group(order_number)
+        if group is None:
+            await interaction.followup.send(UNREACHABLE, ephemeral=True)
+            return False
+        lead = _find_lead_in_group(group)
+        user = interaction.user
+        if (lead and lead.get("discord_id") == str(user.id)) or user.guild_permissions.administrator \
+                or (Config.ADMIN_ROLE_ID and any(role.id == Config.ADMIN_ROLE_ID for role in user.roles)):
+            return True
+        await interaction.followup.send(NOT_YOURS, ephemeral=True)
+        return False
+
+    # -- /remove --------------------------------------------------------------
+
+    @app_commands.command(
+        name="remove",
+        description="Take a booster out of this order's group, or withdraw their invitation",
+    )
+    @app_commands.describe(booster="Who leaves the group")
+    @app_commands.guild_only()
+    @app_commands.checks.cooldown(2, 15.0)
+    async def remove(self, interaction: discord.Interaction, booster: discord.User) -> None:
+        await interaction.response.defer(ephemeral=True)
+
+        order_number = resolve_order_number(interaction.channel)
+        if not order_number:
+            await interaction.followup.send(
+                "This command can only be used in an order ticket channel.",
+                ephemeral=True,
             )
-            await self.update_group_embed(order_number, interaction.channel)
+            return
+        if not await self._builds(interaction, order_number):
+            return
+
+        result = await self.api.remove_booster(order_number, str(booster.id), str(interaction.user.id))
+        if not result or "error" in result:
+            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
+            return
+
+        await self.sync_team(order_number, {result["order_booster_id"]: "remove"})
+        line = (
+            f"{booster.display_name} was removed from the group." if result["was_member"]
+            else f"The invitation of {booster.display_name} was withdrawn."
+        )
+        await interaction.followup.send(line, ephemeral=True)
+        await interaction.channel.send(line)
 
     # -- /start ---------------------------------------------------------------
 
@@ -1214,18 +1258,11 @@ class RecruitmentCog(BaseCog):
         )
 
         # DM the lead booster
-        lead = _find_lead_in_group(group)
-        if lead and lead.get("discord_id") != caller_id:
-            try:
-                lead_member = guild.get_member(int(lead["discord_id"]))
-                if lead_member:
-                    await lead_member.send(
-                        f"{interaction.user.display_name} has left the group for "
-                        f"order **{order_number}**. You can invite a replacement "
-                        f"with `/invite`."
-                    )
-            except (discord.Forbidden, discord.HTTPException):
-                pass
+        await self.tell_leader(
+            group,
+            f"{interaction.user.display_name} has left the group for order **{order_number}**. "
+            f"You can invite a replacement with `/invite`.",
+        )
 
         await self.update_group_embed(order_number)
 

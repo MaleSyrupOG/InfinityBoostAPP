@@ -185,8 +185,6 @@ export const adminApi = {
     api.get('/admin/bulk-import/template'),
 
   // Assembly management
-  removeBooster: (orderId: string, boosterId: string) =>
-    api.delete(`/admin/orders/${orderId}/boosters/${boosterId}`),
   extendAssemblyTimeout: (orderId: string, minutes: number) =>
     api.post(`/admin/orders/${orderId}/assembly/extend-timeout`, { minutes }),
   partialApproveAssembly: (orderId: string) =>

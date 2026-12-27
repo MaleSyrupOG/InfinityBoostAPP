@@ -201,7 +201,8 @@ export default function OrderDetailPanel({
                     {isRolling ? 'Rolling...' : 'Roll as'}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {GAME_ROLES.map(({ value, label }) => (
+                    {/* The leader takes a place of the team: the API refuses a role that it does not need. */}
+                    {GAME_ROLES.filter(({ value }) => !selectedOrder.role_template_override || selectedOrder.role_template_override[value]).map(({ value, label }) => (
                       <button
                         key={value}
                         type="button"

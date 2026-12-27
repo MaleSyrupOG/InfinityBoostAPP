@@ -4,17 +4,23 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { hasRole } from '../services/api/auth'
-import { dismissAssigned, showAssigned, showNotice } from '../utils/liveNotices'
+import { dismissAssigned, dismissInvitation, showAssigned, showInvitation, showLead, showNotice } from '../utils/liveNotices'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { PAYOUT_KEYS } from '../utils/payouts'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
-    | 'payout_update' | 'team_update'
+    | 'payout_update' | 'team_update' | 'team_invitation' | 'team_lead'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
+    /** In `team_update`: the invitation that nobody can answer any more. */
+    ended_invitation?: string
+    invitation_id?: string
+    invited_by?: string
+    role?: string
+    required_boosters?: number
     order_id?: string
     order_number?: string
     /** The order's, in `order_update`. Many senders leave it out. */
@@ -116,6 +122,7 @@ export function useOrderWebSocket() {
 
         switch (message.type) {
           case 'team_update':
+            if (message.data.ended_invitation) dismissInvitation(message.data.ended_invitation)
             live.refresh(['order-lookup', message.data.order_id])
             if (message.data.invitation_only) {
               live.refresh(['team', message.data.order_id])
@@ -125,6 +132,16 @@ export function useOrderWebSocket() {
             for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
               live.refresh([key])
             }
+            break
+
+          case 'team_invitation':
+            live.refresh(['orders', 'assigned'], ...BELL_KEYS)
+            showInvitation(message.data, () => latest.current.navigate('/booster/assigned'))
+            break
+
+          case 'team_lead':
+            live.refresh(['booster-orders'], ...BELL_KEYS)
+            showLead(message.data, () => latest.current.navigate('/booster/orders'))
             break
 
           case 'payout_update':
