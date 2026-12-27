@@ -114,8 +114,9 @@ test('the open affiliate page follows them too', async ({ page }) => {
 test('a page that lost the connection reads the balance when it is back', async ({ page }) => {
   const { has, sockets } = await openWindow(page);
   has.affiliate = 10000;
-  await sockets[0].close();
-  await expect.poll(() => sockets.length).toBeGreaterThan(1);
+  const before = sockets.length;  // the dev server mounts the page twice, and drops its first connection
+  await sockets[before - 1].close();
+  await expect.poll(() => sockets.length).toBeGreaterThan(before);
   await expect(page.getByText('10,000g available')).toBeVisible();
 });
 
