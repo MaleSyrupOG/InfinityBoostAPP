@@ -24,7 +24,6 @@ import BoostersNeededForm from './BoostersNeededForm'
 import TeamFields from '../../components/admin/TeamFields'
 import ReassignBoosterForm from './ReassignBoosterForm'
 import PartialCompletionReview from './PartialCompletionReview'
-import { deadline } from '../booster/shared/RollCountdown'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -94,8 +93,6 @@ export default function OrderDetail() {
   const [showPartialReview, setShowPartialReview] = useState(false)
   const [partialDecision, setPartialDecision] = useState<'complete' | 'reassign' | 'continue'>('continue')
   const [partialReason, setPartialReason] = useState('')
-  const [showPartialApproveConfirm, setShowPartialApproveConfirm] = useState(false)
-  const [extendMinutes, setExtendMinutes] = useState('')
 
   // -------------------------------------------------------------------------
   // Queries
@@ -117,18 +114,6 @@ export default function OrderDetail() {
   const order: Order | null = orderData?.data || null
   const boosters: User[] = boostersData?.data || []
   const boosterMap = useMemo(() => new Map(boosters.map(b => [b.id, b])), [boosters])
-
-  const isAssemblyTimedOut = useMemo(() => {
-    if (!order?.assembly_timeout_at || order.assembly_status !== 'assembling') return false
-    return deadline(order.assembly_timeout_at) < new Date()
-  }, [order?.assembly_timeout_at, order?.assembly_status])
-
-  const filledSlots = useMemo(() => {
-    if (!order?.order_boosters) return 0
-    return order.order_boosters.filter(
-      (ob) => ob.status.toLowerCase() === 'accepted' || ob.status.toLowerCase() === 'active'
-    ).length
-  }, [order?.order_boosters])
 
   const { data: recommendationsData, isLoading: recommendationsLoading } = useQuery({
     queryKey: ['booster-recommendations', id],
@@ -164,7 +149,6 @@ export default function OrderDetail() {
     setShowReassignForm,
     setReassignBoosterId,
     setReassignReason,
-    setShowPartialApproveConfirm,
     setShowPartialReview,
     setPartialDecision,
     setPartialReason,
@@ -223,6 +207,11 @@ export default function OrderDetail() {
   const teamToCheck = teamWithPayment
     ? ` Its roll opens at once, for ${order.required_boosters} booster${order.required_boosters > 1 ? 's' : ''}. If that is wrong, change Boosters Needed first.`
     : ''
+  // While it can be changed, a team is shown with the panel that changes it.
+  const hasOpenTeam = isMultiBoosterOrder(order) && !!order.booster_id && ['confirmed', 'in_progress'].includes(order.status)
+  // A team starts when its leader says so: the API refuses these.
+  const refusedTargets = !isMultiBoosterOrder(order) ? []
+    : order.status === 'in_progress' ? ['rolling'] : ['rolling', 'in_progress', 'completed']
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -275,6 +264,8 @@ export default function OrderDetail() {
             onChangeTeam={() => setShowTeamForm(!showTeamForm)}
             onAssignBooster={() => setShowAssignForm(!showAssignForm)}
             onReassignBooster={() => setShowReassignForm(!showReassignForm)}
+            advanceIsPending={mutations.advanceStageMutation.isPending}
+            onAdvance={(step) => mutations.advanceStageMutation.mutate({ orderId: order.id, step })}
             onComplete={() => mutations.completeOrderMutation.mutate(order.id)}
             onCancel={() => setCancelTarget(order)}
             onPartialReview={() => setShowPartialReview(!showPartialReview)}
@@ -370,52 +361,10 @@ export default function OrderDetail() {
 
           {/* Right column: Group Composition + Booster Payments */}
           <div className="space-y-6">
-            {/* Assembly timeout warning */}
-            {isAssemblyTimedOut && isMultiBoosterOrder(order) && (
-              <div className="bg-amber-900/40 border border-amber-500/50 rounded-lg p-4">
-                <div className="flex items-center justify-between flex-wrap gap-3">
-                  <div>
-                    <p className="text-amber-400 font-semibold">Assembly Timeout Reached</p>
-                    <p className="text-amber-300/70 text-sm">
-                      {filledSlots}/{order.required_boosters} slots filled. Choose an action below.
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <select
-                      value={extendMinutes}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val) {
-                          setExtendMinutes('')
-                          mutations.extendTimeoutMutation.mutate({ orderId: order.id, minutes: parseInt(val) })
-                        }
-                      }}
-                      className="bg-wow-card border border-wow-gold/30 text-wow-gold rounded px-2 py-1 text-sm"
-                      disabled={mutations.extendTimeoutMutation.isPending}
-                    >
-                      <option value="" disabled>Extend Timeout</option>
-                      <option value="30">+30 minutes</option>
-                      <option value="60">+1 hour</option>
-                      <option value="120">+2 hours</option>
-                    </select>
-                    {!order.roll_winner_id && filledSlots > 0 && (
-                      <button
-                        onClick={() => setShowPartialApproveConfirm(true)}
-                        className="bg-green-700 hover:bg-green-600 text-white px-3 py-1 rounded text-sm"
-                        disabled={mutations.partialApproveMutation.isPending}
-                      >
-                        Approve Partial
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* While a team is being built its admins invite and remove too, with the panel of its leader */}
+            {/* The admins build a team with the panel of its leader, and change it once it plays */}
             {isMultiBoosterOrder(order) && (
               <div className="card p-5">
-                {order.status === 'confirmed' && (order.assembly_status === 'assembling' || order.assembly_status === 'ready') ? (
+                {hasOpenTeam ? (
                   <TeamPanel order={order} />
                 ) : (
                   <GroupComposition
@@ -659,7 +608,7 @@ export default function OrderDetail() {
                 >
                   <option value="">Select status...</option>
                   {['pending', 'confirmed', 'rolling', 'in_progress', 'completed', 'cancelled']
-                    .filter((s) => s !== order.status)
+                    .filter((s) => s !== order.status && !refusedTargets.includes(s))
                     .map((s) => (
                       <option key={s} value={s}>
                         {orderStatus(s).label}
@@ -789,21 +738,6 @@ export default function OrderDetail() {
         confirmLabel="Confirm Override"
         variant="warning"
         isPending={mutations.overrideStatusMutation.isPending}
-      />
-
-      <ConfirmAction
-        isOpen={showPartialApproveConfirm}
-        onConfirm={() => {
-          if (order) {
-            mutations.partialApproveMutation.mutate(order.id)
-          }
-        }}
-        onCancel={() => setShowPartialApproveConfirm(false)}
-        title="Approve Partial Assembly"
-        message={`Approve assembly with ${filledSlots}/${order?.required_boosters ?? 0} slots filled? The required booster count will be reduced and pending invitations will be declined.`}
-        confirmLabel="Approve Partial"
-        variant="warning"
-        isPending={mutations.partialApproveMutation.isPending}
       />
     </>
   )

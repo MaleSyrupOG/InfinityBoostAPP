@@ -24,7 +24,7 @@ from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, 
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
-from app.services.assignment_service import refuse_unless_doing
+from app.services.assignment_service import is_in_order, refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user, has_role
 from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
@@ -431,9 +431,7 @@ async def get_order_tracking(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     # Get service name
     service = await db.get(Service, order.service_id) if order.service_id else None
@@ -594,9 +592,7 @@ async def get_order_eta(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     estimated_minutes = None
     estimated_completion = None
@@ -643,9 +639,7 @@ async def list_order_screenshots(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     result = await db.execute(
         select(OrderScreenshot)
@@ -686,16 +680,15 @@ async def upload_order_screenshot(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Upload a screenshot for an order (booster/admin only)."""
+    """Upload a screenshot for an order: its booster, anybody of its team, or an admin."""
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Only booster or admin can upload
-    if order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Only assigned booster or admin can upload screenshots")
+    if not (has_role(user, "admin") or await is_in_order(db, order, user)):
+        raise HTTPException(status_code=403, detail="Only the boosters of this order or an admin can upload screenshots")
 
     # Read file content in chunks with a 10 MB hard limit (screenshots)
     max_size = 10 * 1024 * 1024  # 10 MB

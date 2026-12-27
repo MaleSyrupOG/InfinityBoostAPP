@@ -670,6 +670,26 @@ async def test_the_bot_finds_an_old_order_among_newer_cancellations(clients, db_
     assert late_number not in await first_page()
 
 
+@pytest.mark.parametrize("days, is_found", [(0, True), (30, False)], ids=["now", "long ago"])
+async def test_the_bot_finds_an_old_order_that_somebody_cancels(days, is_found, clients, db_session, make_order):
+    """Its customer and its team read it in Discord. One that was never told is not told weeks later."""
+    order = await make_order(created_at=_now() - timedelta(days=60))
+    number = order.order_number
+    assert (await clients.customer.post(f"/orders/{order.id}/cancel")).status_code == 200
+    ended = await db_session.scalar(select(OrderTransitionHistory).where(
+        OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "cancelled",
+    ))
+    ended.created_at = _now() - timedelta(days=days)
+    db_session.add_all([
+        _new_order(order.customer_id, order.service_id, status=OrderStatus.CANCELLED) for _ in range(50)
+    ])
+    await db_session.commit()
+
+    listed = (await clients.bot.get("/bot/orders", params={"status": "cancelled"})).json()["orders"]
+
+    assert (number in [each["order_number"] for each in listed]) is is_found
+
+
 # ---------------------------------------------------------------- where it is shown
 
 

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from app.middleware import rate_limit_orders, _extract_client_ip
 from app.database import get_db
-from app.routers.orders._settlement import settle_completion, settle_cancellation
+from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
@@ -41,6 +41,7 @@ from app.services.roll_service import (
     assign_over_roll, hand_over, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
 )
 from app.services.marketing_service import marketing_service
+from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
 
 from app.routers.orders._helpers import (
@@ -596,6 +597,7 @@ async def submit_payment(
 @router.post("/{order_id}/cancel", response_model=OrderResponse)
 async def cancel_order(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -633,6 +635,7 @@ async def cancel_order(
     await notify_order_status_change(db, order, OrderStatus.PENDING, OrderStatus.CANCELLED)
 
     await db.commit()
+    await announce_end(db, order, background_tasks)
 
     # WebSocket order_update for TanStack Query cache invalidation (fire-and-forget)
     try:
@@ -691,6 +694,7 @@ async def update_order(
         ended_round = await assign_over_roll(db, order, data.booster_id, ActorType.ADMIN, user.id)
 
     # Update fields
+    old_status = order.status
     if data.status is not None and not ended_round:
         # Guard: prevent completing an already-completed order (would double-count gold)
         if data.status == OrderStatus.COMPLETED and order.status == OrderStatus.COMPLETED:
@@ -726,8 +730,7 @@ async def update_order(
                 actor_id=None,
             )
         if data.status == OrderStatus.COMPLETED:
-
-            await settle_completion(db, order)
+            await finish_order(db, order, actor_type, user.id)
         elif data.status == OrderStatus.CANCELLED:
             await settle_cancellation(db, order, user)
 
@@ -757,6 +760,10 @@ async def update_order(
 
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
+    elif data.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+        await announce_end(db, order, background_tasks)
+    else:
+        await announce_status(db, order, old_status, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:

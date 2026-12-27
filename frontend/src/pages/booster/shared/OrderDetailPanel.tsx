@@ -50,6 +50,8 @@ export default function OrderDetailPanel({
   const [showCompleteConfirm, setShowCompleteConfirm] = useState(false)
   const [pendingUpload, setPendingUpload] = useState<{ orderId: string; file: File } | null>(null)
   const [captionInput, setCaptionInput] = useState('')
+  // The rest of the team reads the stages and adds screenshots.
+  const movesStages = selectedOrder.booster_id === userId
 
   const handleFileUpload = async (orderId: string, file: File) => {
     setPendingUpload({ orderId, file })
@@ -266,11 +268,12 @@ export default function OrderDetailPanel({
       </div>
 
       {/* Tracking Update Section - Only for assigned orders */}
-      {selectedOrder.status === 'in_progress' && selectedOrder.booster_id === userId && (
+      {selectedOrder.status === 'in_progress' && (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
-            <span>{'\uD83D\uDCCD'}</span> Update Progress
+            <span>{'\uD83D\uDCCD'}</span> {movesStages ? 'Update Progress' : 'Progress'}
           </h3>
+          {!movesStages && <p className="mb-4 text-sm text-gray-400">The leader of the team moves the stages.</p>}
 
           {/* Step Progress Timeline */}
           {(() => {
@@ -284,7 +287,7 @@ export default function OrderDetailPanel({
               return <p role="alert" className="text-sm text-red-400">Progress unavailable. Refresh to try again.</p>
             }
             const nextStep = BOOST_STEPS[currentStepIndex + 1]
-            const showAdvance = nextStep && nextStep.value !== 'completed'
+            const showAdvance = movesStages && nextStep && nextStep.value !== 'completed'
 
             return (
               <>
@@ -345,7 +348,7 @@ export default function OrderDetailPanel({
       {/* Mark Complete Button — only at waiting_completion */}
       {tracking?.current_step === 'waiting_completion' &&
         selectedOrder.status === 'in_progress' &&
-        selectedOrder.booster_id === userId && (
+        movesStages && (
         <div className="card p-6">
           <button
             ref={completeButtonRef}
@@ -362,7 +365,7 @@ export default function OrderDetailPanel({
       )}
 
       {/* Screenshot Upload Section */}
-      {selectedOrder.status === 'in_progress' && selectedOrder.booster_id === userId && (
+      {selectedOrder.status === 'in_progress' && (
         <div className="card p-6">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
             <span>{'\uD83D\uDCF8'}</span> Screenshots ({screenshots.length}/20)

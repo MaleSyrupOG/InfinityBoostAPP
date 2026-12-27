@@ -97,7 +97,7 @@ class TestOptimisticConcurrency:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "completed"
-        assert data["version"] == 2
+        assert data["version"] == 3  # the status and its last stage
 
     @patch("app.routers.admin.orders.manager", new_callable=AsyncMock)
     async def test_override_with_stale_version_returns_409(
@@ -133,7 +133,7 @@ class TestOptimisticConcurrency:
             json={"status": "completed", "reason": "No version check"},
         )
         assert resp.status_code == 200
-        assert resp.json()["version"] == 2
+        assert resp.json()["version"] == 3
 
     async def test_reassign_with_stale_version_returns_409(
         self, admin_client, db_session, customer_user, booster_user, test_service

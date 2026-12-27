@@ -100,6 +100,8 @@ async def notify_order_status_change(
     # Format message
     title = status_config["title"]
     message = status_config["message"].format(order_number=order.order_number)
+    if new_status == OrderStatus.IN_PROGRESS and order.required_boosters > 1:
+        message = f"Your order {order.order_number} is now being worked on by your team!"
 
     # Create notification in database
     notification = await create_notification(

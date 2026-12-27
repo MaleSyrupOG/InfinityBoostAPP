@@ -254,6 +254,7 @@ async def help_command(interaction: discord.Interaction):
                 "`/admin setprice` - Set custom order price\n"
                 "`/admin payout` - Record a booster payout\n"
                 "`/admin payments` - View payment history\n"
+                "`/leader` - Choose another leader for a group order\n"
                 "`/admin stats` - View statistics\n"
                 "`/admin summary` - Weekly performance summary\n"
                 "`/report` - Generate performance report\n"

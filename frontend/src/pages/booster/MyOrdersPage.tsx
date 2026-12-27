@@ -58,14 +58,14 @@ export default function MyOrdersPage() {
   const { data: trackingData, isLoading: trackingLoading } = useQuery({
     queryKey: ['tracking', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getTracking(selectedOrder!.id),
-    enabled: !!selectedOrder && selectedOrder.booster_id === user?.id && selectedOrder.status === 'in_progress',
+    enabled: selectedOrder?.status === 'in_progress',
   })
 
   // Fetch screenshots for selected order
   const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
     queryKey: ['screenshots', selectedOrder?.id],
     queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
-    enabled: !!selectedOrder && selectedOrder.booster_id === user?.id,
+    enabled: !!selectedOrder,
   })
 
   // Update tracking mutation

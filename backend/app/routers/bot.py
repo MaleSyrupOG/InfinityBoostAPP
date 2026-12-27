@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy import and_, select, func
+from sqlalchemy import and_, or_, select, func
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
 import secrets
@@ -17,7 +17,7 @@ from app.services.booster_payouts import guard_manual_payout, refuse_if_paid
 from app.routers.orders.refunds import BotReceipt, confirm_discord
 from app.schemas.order import RefundSummary
 from app.schemas.user import GameRole
-from app.routers.orders._settlement import settle_completion, settle_cancellation
+from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
@@ -47,16 +47,17 @@ from app.services.order_service import (
     charge_order_total, generate_order_number, loyalty_tier_discount, loyalty_tier_of, refuse_another_price,
     refuse_options_to_choose, required_options, service_price, team_for,
 )
-from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
+from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
 from app.services.team_sync import (
-    TEAM, refresh_team, refuse_unless_builder, refuse_unless_leader, team_state, tell_invited,
+    TEAM, announce_status, announce_team, refresh_team, refuse_unless_admin, refuse_unless_builder,
+    refuse_unless_leader, refuse_unless_replacer, team_state, tell_invited,
 )
-from app.services.assignment_service import refuse_unfit_booster, refuse_unless_doing
+from app.services.assignment_service import is_in_order, refuse_unfit_booster, refuse_unless_doing
 from app.services.roll_service import (
-    add_roll, assign_over_roll, close_roll, hand_over, load_rolls, pending_invitation, refuse_if_assigned,
-    reset_round, roll_state,
+    add_roll, assign_over_roll, change_leader, close_roll, hand_over, load_rolls, pending_invitation,
+    refuse_if_assigned, reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
     announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_roll_state,
@@ -615,9 +616,11 @@ async def list_bot_orders(
         status_enum = validate_enum(status.lower(), OrderStatus, "status")
         query = query.where(Order.status == status_enum)
         if status_enum == OrderStatus.CANCELLED:
-            # Only the bot tells the customer about these, and it reads the first page: an old
-            # order must be on it until it is told.
-            query = query.order_by(and_(Order.cancellation_dm_sent.is_(False), payment_expired()).desc())
+            # Only the bot tells the customer and the boosters about these, and it reads the first page: an
+            # old order must be on it until it is told. Not one from before this rule, weeks later.
+            query = query.order_by(and_(
+                Order.cancellation_dm_sent.is_(False), or_(payment_expired(), cancelled_since(timedelta(days=7))),
+            ).desc())
 
     if customer_discord_id is not None:
         # A first-time Discord user may have no local account yet. Only an
@@ -747,7 +750,7 @@ async def update_bot_order(
 
     booster_name = None
     if data.booster_discord_id and order.required_boosters > 1:
-        raise HTTPException(409, "Group leader is selected by roll")
+        raise HTTPException(409, "The highest roll leads a team. Later, /leader in its ticket chooses another leader")
     if data.booster_discord_id:
         if not booster:
             # Create booster user if they don't exist
@@ -825,17 +828,19 @@ async def update_bot_order(
     if data.notes is not None:
         order.notes = data.notes
 
-    if old_status != order.status:
-        if order.status == OrderStatus.COMPLETED:
-            await settle_completion(db, order)
-        elif order.status == OrderStatus.CANCELLED:
-            await settle_cancellation(db, order, None)
+    ended = old_status != order.status and order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+    if ended and order.status == OrderStatus.COMPLETED:
+        await finish_order(db, order, ActorType.SYSTEM, None)
+    elif ended:
+        await settle_cancellation(db, order, None)
 
     await db.commit()
     await db.refresh(order)
 
     # Send notifications for status changes
-    if old_status != order.status:
+    if ended:
+        await announce_end(db, order, background_tasks)
+    if old_status != order.status and order.status != OrderStatus.COMPLETED:
         await notify_order_status_change(db, order, old_status, order.status)
 
     # Send notification for price being set (custom orders)
@@ -850,6 +855,8 @@ async def update_bot_order(
 
     if ended_round:
         await announce_assigned_over_roll(ended_round, background_tasks)
+    else:
+        await announce_status(db, order, old_status, background_tasks)
 
     # Broadcast order update to web clients (manager auto-resolves UUID → discord_id)
     try:
@@ -929,8 +936,8 @@ async def create_order_progress(
     if not booster:
         raise HTTPException(status_code=404, detail="Booster not found")
 
-    # Verify booster is assigned
-    if order.booster_id != booster.id:
+    # Its booster, or anybody of its team
+    if not await is_in_order(db, order, booster):
         raise HTTPException(status_code=403, detail="Not assigned to this order")
     refuse_unless_booster(booster)
 
@@ -1073,6 +1080,7 @@ class BotTransactionCreate(BaseModel):
 @router.post("/transactions")
 async def create_bot_transaction(
     data: BotTransactionCreate,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -1176,6 +1184,7 @@ async def create_bot_transaction(
     if old_status != order.status:
         await notify_order_status_change(db, order, old_status, order.status)
         await db.commit()
+        await announce_status(db, order, old_status, background_tasks)
 
     return {
         "success": True,
@@ -1998,6 +2007,12 @@ async def bot_get_advertiser_earnings(
 # ==================== MULTI-BOOSTER RECRUITMENT ENDPOINTS ====================
 
 
+NO_PROFILE = (
+    "Profile not found on the website. It is created a few minutes after they get the Booster role, "
+    "or when they sign in there once"
+)
+
+
 class InviteBoostersBody(BaseModel):
     model_config = ConfigDict()
 
@@ -2011,6 +2026,12 @@ class RemoveBoosterBody(BaseModel):
     removed_by_discord_id: str
 
 
+class NewLeaderBody(BaseModel):
+    booster_discord_id: str
+    role: GameRole | None = None  # as on the web
+    changed_by_discord_id: str
+
+
 class DeliveryBody(BaseModel):
     result: Delivery
 
@@ -2021,18 +2042,24 @@ class StartOrderBody(BaseModel):
     lead_discord_id: str
 
 
-async def _team_for_builder(db: AsyncSession, order_number: str, discord_id: str) -> tuple[Order, User]:
-    """The team, locked, and the account of whoever invites or removes in Discord: the same people as on the web."""
+OPEN = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
+
+
+async def _team_for(
+    db: AsyncSession, order_number: str, discord_id: str, refuse_unless, statuses=(OrderStatus.CONFIRMED,),
+) -> tuple[Order, User]:
+    """The team, locked, and the account of whoever changes it in Discord: the same people as on the web."""
     order = await db.scalar(
         select(Order).where(Order.order_number == order_number.upper()).options(*TEAM).with_for_update()
     )
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-    builder = await _account(db, discord_id)
-    refuse_unless_builder(order, builder)
-    if order.status != OrderStatus.CONFIRMED:
+    # The booster of a solo order is changed in another way: what they were paid counts there.
+    if not order or order.required_boosters < 2:
+        raise HTTPException(status_code=404, detail="Group order not found")
+    user = await _account(db, discord_id)
+    refuse_unless(order, user)
+    if order.status not in statuses:
         raise HTTPException(409, "Group assembly is closed")
-    return order, builder
+    return order, user
 
 
 @router.post("/orders/{order_number}/invite")
@@ -2049,7 +2076,7 @@ async def bot_invite_boosters(
     group, as for an invitation of the web.
     """
     # Lock the order row to prevent concurrent invite races
-    order, sender = await _team_for_builder(db, order_number, data.invited_by_discord_id)
+    order, sender = await _team_for(db, order_number, data.invited_by_discord_id, refuse_unless_builder)
 
     if order.assembly_status is not AssemblyStatus.ASSEMBLING:
         raise HTTPException(
@@ -2093,10 +2120,7 @@ async def bot_invite_boosters(
         booster_user = user_result.scalar_one_or_none()
 
         if not booster_user:
-            errors.append({"discord_id": discord_id, "error": (
-                "Profile not found on the website. It is created a few minutes after they get the Booster role, "
-                "or when they sign in there once"
-            )})
+            errors.append({"discord_id": discord_id, "error": NO_PROFILE})
             continue
 
         if not has_role(booster_user, "booster"):
@@ -2144,10 +2168,8 @@ async def bot_remove_booster(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """Take somebody out of a team that has not started, or take their invitation back."""
-    order, _builder = await _team_for_builder(db, order_number, data.removed_by_discord_id)
-    if order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
-        raise HTTPException(409, "Group membership cannot be changed")
+    """Take somebody out of a team, or take their invitation back. Once the order has started, only an admin does it."""
+    order, remover = await _team_for(db, order_number, data.removed_by_discord_id, refuse_unless_replacer, OPEN)
     place = next((
         ob for ob in order.order_boosters
         if ob.booster.discord_id == data.booster_discord_id and ob.status not in FORMER_BOOSTER_STATUSES
@@ -2156,12 +2178,38 @@ async def bot_remove_booster(
         raise HTTPException(404, "They are not in this team")
     was_member = place.status != OrderBoosterStatus.INVITED
     try:
-        await assembly_service.remove_booster(db, order, place.booster_id)
+        if order.status == OrderStatus.IN_PROGRESS:
+            await assembly_service.replace_member(db, order, place.booster, remover)
+        else:
+            await assembly_service.remove_booster(db, order, place.booster_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await refresh_team(db, order, ended=place.id)
+    await announce_team(db, order, "remove", place, by=remover)
     return {"order_booster_id": str(place.id), "was_member": was_member}
+
+
+@router.post("/orders/{order_number}/leader")
+async def bot_change_leader(
+    order_number: str,
+    data: NewLeaderBody,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """An admin gives the team to somebody else, as on the web."""
+    order, admin = await _team_for(
+        db, order_number, data.changed_by_discord_id, lambda order, user: refuse_unless_admin(user), OPEN,
+    )
+    leader = await db.scalar(select(User).where(User.discord_id == data.booster_discord_id))
+    if not leader:
+        raise HTTPException(404, NO_PROFILE)
+    try:
+        place, old = await change_leader(db, order, leader, data.role, admin)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await db.commit()
+    await announce_team(db, order, "lead", place, by=admin, old=old)
+    return {"order_booster_id": str(place.id)}
 
 
 async def _compute_available_slots(
@@ -2280,7 +2328,7 @@ async def bot_accept_invitation(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order, ended=ob.id)
+    await announce_team(db, order, "accept", ob)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2344,7 +2392,7 @@ async def bot_decline_invitation(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order, ended=ob.id)
+    await announce_team(db, order, "decline", ob)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2386,7 +2434,7 @@ async def bot_leave_group(
     ws_booster_id = str(ob.booster_id)
 
     await db.commit()
-    await refresh_team(db, order, ob.booster_id, ended=ob.id)
+    await announce_team(db, order, "leave", ob)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2440,7 +2488,7 @@ async def bot_start_order(
     ws_booster_id = str(order.booster_id) if order.booster_id else None
 
     await db.commit()
-    await refresh_team(db, order)
+    await announce_team(db, order, "start")
 
     # Fire-and-forget WebSocket notification
     try:
@@ -2534,8 +2582,10 @@ async def bot_get_timed_out_assemblies(
             selectinload(Order.order_boosters),
             selectinload(Order.service),
             selectinload(Order.customer),
+            selectinload(Order.booster),
         )
         .where(
+            Order.status == OrderStatus.CONFIRMED,
             Order.assembly_status == AssemblyStatus.ASSEMBLING,
             Order.assembly_timeout_at < now,
             Order.timeout_notified_at.is_(None),
@@ -2568,6 +2618,7 @@ async def bot_get_timed_out_assemblies(
             "role_breakdown": role_breakdown,
             "assembly_timeout_at": order.assembly_timeout_at.isoformat() if order.assembly_timeout_at else None,
             "customer_discord_id": order.customer.discord_id if order.customer else None,
+            "leader_discord_id": order.booster.discord_id if order.booster else None,
         })
 
     return {"timed_out": timed_out}
@@ -2579,7 +2630,10 @@ async def bot_mark_timeout_notified(
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
-    """Mark an order's assembly timeout as notified to prevent duplicate notifications."""
+    """Discord told that the time of a team ran out, and does not tell it again.
+
+    If it has more time since, what was told is not about it: when it runs out, Discord is asked again.
+    """
     result = await db.execute(
         select(Order).where(Order.id == order_id).with_for_update()
     )
@@ -2590,7 +2644,8 @@ async def bot_mark_timeout_notified(
     if order.assembly_status != AssemblyStatus.ASSEMBLING:
         raise HTTPException(status_code=400, detail="Order is not assembling")
 
-    order.timeout_notified_at = _utc_now_naive()
+    if order.assembly_timeout_at and order.assembly_timeout_at < _utc_now_naive():
+        order.timeout_notified_at = _utc_now_naive()
 
     ws_order_number = order.order_number
     await db.commit()

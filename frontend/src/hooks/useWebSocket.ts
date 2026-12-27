@@ -21,6 +21,8 @@ interface WebSocketMessage {
     invited_by?: string
     role?: string
     required_boosters?: number
+    /** In `team_lead`: how many boosters the team still needs. */
+    missing?: number
     order_id?: string
     order_number?: string
     /** The order's, in `order_update`. Many senders leave it out. */

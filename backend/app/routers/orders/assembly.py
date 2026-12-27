@@ -18,6 +18,7 @@ from app.schemas.order import (
 )
 from app.services.auth import get_current_user, has_role
 from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
+from app.services.assignment_service import refuse_unless_follows
 from app.services.state_machine import get_transition_history
 
 from app.routers.orders._helpers import _verify_bot_key
@@ -137,15 +138,8 @@ async def get_order_history(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Multi-role access control: user must have some relationship to the order
-    if not has_role(user, "admin"):
-        has_access = (
-            order.customer_id == user.id
-            or order.booster_id == user.id
-            or order.advertiser_id == user.id
-        )
-        if not has_access:
-            raise HTTPException(status_code=403, detail="Access denied")
+    if order.advertiser_id != user.id:
+        await refuse_unless_follows(db, order, user)
 
     from app.models.order import OrderTransitionHistory
     history = await get_transition_history(db, order_id)

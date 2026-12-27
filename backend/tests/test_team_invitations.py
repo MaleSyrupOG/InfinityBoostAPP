@@ -570,7 +570,8 @@ async def test_discord_reads_the_whole_invitation(side, build, invite, bot_clien
     slot = await _place(db_session, order, guest)
     assert next(b for b in group["boosters"] if b["id"] == str(slot.id)) == {
         "id": str(slot.id), "booster_id": str(guest.id), "discord_id": guest.discord_id, "discord_username": "Guest",
-        "role": "healer", "plays": "healer", "status": "invited", "invited_by": "TestBooster", "delivery": None,
+        "role": "healer", "plays": "healer", "status": "invited", "joined": False, "invited_by": "TestBooster",
+        "delivery": None,
         "invitation_expires_at": slot.invitation_expires_at.isoformat(), "expiry_untold": False,
     }
     assert next(b["plays"] for b in group["boosters"] if b["role"] == "lead") == "tank"
@@ -747,13 +748,14 @@ async def test_nobody_starts_or_moves_an_order_without_an_account(build, bot_cli
 
 
 REFUSED_STAGES = {
+    "somebody of the team": (403, "Only the team leader or an admin can move the stages of this order"),
     "another booster": (403, "You are not assigned to this order"),
     "whoever left it": (409, "This order has been reassigned to another booster. Your update cannot be applied."),
 }
 
 
 @pytest.mark.parametrize("side", SIDES)
-@pytest.mark.parametrize("who", ["the leader", "somebody of the team", "an admin", *REFUSED_STAGES])
+@pytest.mark.parametrize("who", ["the leader", "an admin", *REFUSED_STAGES])
 async def test_the_same_people_move_the_stages_on_both_sides(
     who, side, do, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, monkeypatch,
 ):
@@ -798,22 +800,24 @@ async def test_the_same_people_move_the_stages_on_both_sides(
 async def test_the_admins_read_who_says_that_it_is_ready(
     side, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, do,
 ):
+    """Whoever moved it, who is not always the leader."""
     order, mate = await build(boosters=2), await person("Mate")
+    other = await person("Boss", "admin", role=UserRole.ADMIN, admin_permissions=["*"])
     await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
     await _ok(do("start", "web", order, booster_user))
     order.current_step = BoostStep.WRAPPING_UP
     await db_session.commit()
 
     body = {"step": "waiting_completion"}
-    await _ok(as_user(mate).patch(f"/orders/{order.id}/tracking", json=body) if side == "web" else bot_client.patch(
-        f"/bot/orders/{order.order_number}/tracking", json={**body, "discord_id": mate.discord_id},
+    await _ok(as_user(other).patch(f"/orders/{order.id}/tracking", json=body) if side == "web" else bot_client.patch(
+        f"/bot/orders/{order.order_number}/tracking", json={**body, "discord_id": other.discord_id},
     ))
 
     notice = await db_session.scalar(select(Notification.message).where(
         Notification.order_id == order.id, Notification.user_id == admin_user.id,
         Notification.type == NotificationType.ORDER_READY_FOR_COMPLETION,
     ))
-    assert notice.endswith(f"Booster: {mate.discord_username}")
+    assert notice.endswith("Booster: Boss")
 
 
 @pytest.mark.parametrize("why", NOT_ANY_MORE)
@@ -875,6 +879,7 @@ async def test_a_removal_is_told_to_discord_and_can_be_undone(
         await _ok(as_user(who).post(f"/orders/{order.id}/team/{first}/remove"))
         assert discord == [{
             "order_number": order.order_number, "action": "remove", "discord_id": guest.discord_id, "member_id": first,
+            "by": who.discord_id,
         }]
     else:
         answer = await _ok(bot_client.post(f"/bot/orders/{order.order_number}/remove", json={
@@ -925,7 +930,7 @@ async def test_discord_hears_of_everything_that_the_web_does_to_a_team(
     async def heard(by, action, slot=None):
         discord.clear()
         await _ok(as_user(by).post(f"{path}/{slot.id}/{action}" if slot else f"{path}/{action}"))
-        about = {"discord_id": guest.discord_id, "member_id": str(slot.id)} if slot else {}
+        about = {"discord_id": guest.discord_id, "member_id": str(slot.id), "by": by.discord_id} if slot else {}
         assert discord == [{"order_number": order.order_number, "action": action, **about}]
 
     slot = await invited(order, guest)
@@ -950,7 +955,7 @@ async def test_only_somebody_of_the_team_can_be_removed(build, bot_client, boost
         }))
 
     assert await remove(await person("Stranger")) == (404, "They are not in this team")
-    assert await remove(booster_user) == (409, "Cannot remove lead booster")
+    assert await remove(booster_user) == (409, "The leader cannot be taken out: an admin has to choose another leader")
     assert await remove(booster_user, by="nobody") == (
         403, "Your Discord account has no profile on the website. Sign in there once and try again",
     )
@@ -1224,16 +1229,17 @@ async def test_the_leader_is_told_in_discord_even_if_the_bot_was_off(build, invi
 async def test_an_invitation_to_a_cancelled_order_is_not_a_refusal(
     end, build, invited, as_user, bot_client, db_session, person,
 ):
+    """The order takes the invitation back when it is cancelled: what comes later changes nothing."""
     order, guest = await build(roles=FIVE), await person("Guest")
     slot = await invited(order, guest)
     await _ok(bot_client.post(f"/bot/assembly/delivery/{slot.id}", json={"result": "sent"}))
-    order.status = OrderStatus.CANCELLED
+    await _ok(bot_client.patch(f"/bot/orders/{order.order_number}", json={"status": "cancelled"}))
     if end == "time":
         await _run_out(db_session, slot)
         await main.expire_assignments(db_session)
     else:
-        await db_session.commit()
-        await _ok(bot_client.post(f"/bot/assembly/decline/{slot.id}"))
+        late = await bot_client.post(f"/bot/assembly/decline/{slot.id}")
+        assert _refusal(late) == (400, "This invitation was withdrawn, or you are no longer in the team")
 
     over = await _place(db_session, order, guest)
     assert (over.status, over.expiry_untold) == (OrderBoosterStatus.REASSIGNED, False)  # nor a place to fill

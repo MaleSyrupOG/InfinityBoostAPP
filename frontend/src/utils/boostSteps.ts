@@ -7,3 +7,10 @@ export const BOOST_STEPS = [
   { value: 'waiting_completion', label: 'Waiting for Completion', icon: '\u2705', description: 'Ready to be marked complete' },
   { value: 'completed', label: 'Completed', icon: '\uD83C\uDFC6', description: 'Boost finished successfully' },
 ]
+
+/** The stage that comes after this one. None after the last: Complete ends the order. */
+export function nextStage(current: string | null | undefined) {
+  const index = BOOST_STEPS.findIndex(step => step.value === (current ?? 'waiting'))
+  const next = index < 0 ? undefined : BOOST_STEPS[index + 1]
+  return next?.value === 'completed' ? undefined : next
+}

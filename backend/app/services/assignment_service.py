@@ -13,7 +13,7 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
-from app.services.assembly_service import assembly_service, share_to_lock
+from app.services.assembly_service import IN_TEAM, assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.auth import has_role, refuse_unless_booster
 from app.services.state_machine import execute_status_transition, execute_step_transition
@@ -65,8 +65,24 @@ async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: U
     )
 
 
+async def is_in_order(db: AsyncSession, order: Order, user: User) -> bool:
+    """Its booster, or anybody who is in its team: not who was only invited, nor who left it."""
+    return order.booster_id == user.id or bool(await db.scalar(
+        select(OrderBooster.id).where(
+            OrderBooster.order_id == order.id, OrderBooster.booster_id == user.id,
+            OrderBooster.status.in_((*IN_TEAM, OrderBoosterStatus.COMPLETED)),
+        )
+    ))
+
+
+async def refuse_unless_follows(db: AsyncSession, order: Order, user: User) -> None:
+    """Who reads how an order goes: whoever bought it, whoever does it, and the admins."""
+    if not (order.customer_id == user.id or has_role(user, "admin") or await is_in_order(db, order, user)):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+
 async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> None:
-    """Who moves the stages of an order, on the web and in Discord: its booster, whoever plays in its team, or an admin."""
+    """Who moves the stages of an order, on the web and in Discord: its booster, who is the leader of a team, or an admin."""
     if not (has_role(user, "admin") or order.booster_id == user.id):
         place = await db.scalar(
             select(OrderBooster.status).where(OrderBooster.order_id == order.id, OrderBooster.booster_id == user.id)
@@ -76,8 +92,11 @@ async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> Non
                 status_code=409,
                 detail="This order has been reassigned to another booster. Your update cannot be applied.",
             )
-        if place != OrderBoosterStatus.ACTIVE:  # it was never theirs: in Discord they type the number
-            raise HTTPException(status_code=403, detail="You are not assigned to this order")
+        raise HTTPException(
+            status_code=403,
+            detail="Only the team leader or an admin can move the stages of this order" if place in IN_TEAM
+            else "You are not assigned to this order",  # it was never theirs: in Discord they type the number
+        )
     refuse_unless_booster(user)
 
 
@@ -161,10 +180,7 @@ async def expire_assignment(db: AsyncSession, order: Order, slot: OrderBooster) 
     if order.required_boosters > 1:
         if slot.delivery is None:
             slot.delivery = NOT_SENT  # Discord never said it had it: the bot was off
-        if order.status == OrderStatus.CANCELLED:
-            slot.status = OrderBoosterStatus.REASSIGNED  # nobody waited for them any more: they refused nothing
-        else:
-            slot.expiry_untold = True  # the leader looks for somebody else
+        slot.expiry_untold = True  # the leader looks for somebody else
     released = (
         order.required_boosters == 1
         and order.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED)

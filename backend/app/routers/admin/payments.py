@@ -2,7 +2,7 @@
 
 import logging
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -30,6 +30,7 @@ from app.services.notification_service import notify_gift_card_delivered
 from app.services.commission_service import calculate_commission, order_rate_bp
 from app.services.payment_deadline import restart_period
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
+from app.services.team_sync import announce_status
 from app.routers.admin._helpers import BOT_WEBHOOK_URL
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ router = APIRouter()
 @router.post("/transactions", response_model=TransactionResponse)
 async def record_transaction(
     data: TransactionCreate,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -75,6 +77,7 @@ async def record_transaction(
     db.add(transaction)
 
     # Update order gold_paid
+    old_status = order.status
     gift_card_created = None
     if data.type == TransactionType.PAYMENT:
         order.gold_paid += data.gold_amount
@@ -97,6 +100,7 @@ async def record_transaction(
 
     await db.commit()
     await db.refresh(transaction)
+    await announce_status(db, order, old_status, background_tasks)
 
     # Send gift card notification if one was created
     if gift_card_created:

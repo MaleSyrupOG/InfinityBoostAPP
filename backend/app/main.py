@@ -626,7 +626,11 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
 
     for order_id, number, slot_id, _ in teams:
         try:
-            await team_sync.refresh_team(db, await db.get(Order, order_id, populate_existing=True), ended=slot_id)
+            order, slot = await db.get(Order, order_id, populate_existing=True), await db.get(OrderBooster, slot_id)
+            if slot:
+                await team_sync.announce_team(db, order, "expire", slot)
+            else:  # invited again meanwhile, which deletes that place: only its pop-up is left
+                await team_sync.refresh_team(db, order, ended=slot_id)
         except Exception as e:
             await db.rollback()
             audit_logger.error("[ASSIGNMENT] Could not announce the expiry of %s: %s", number, e, exc_info=True)
@@ -642,15 +646,23 @@ async def expire_assignments(db) -> list[tuple[str, str]]:
     return expired
 
 
+async def run_team_times(db) -> None:
+    """One pass: end the invitations whose time ran out, and tell of the teams that are not complete in theirs."""
+    from app.services import team_sync
+
+    await expire_assignments(db)
+    await team_sync.tell_late_teams(db)
+
+
 async def expired_assignment_task():
-    """End the invitations whose time ran out: the backend owns it, with or without the bot."""
+    """Run out the time of the invitations and of the teams: the backend owns it, with or without the bot."""
     from app.database import async_session
 
     while True:
         try:
             await asyncio.sleep(60)  # Check every 60 seconds
             async with async_session() as db:
-                await expire_assignments(db)
+                await run_team_times(db)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -787,8 +799,10 @@ async def cancel_unpaid_orders(db) -> list[dict]:
 async def run_payment_deadlines(db) -> None:
     """One pass: cancel the orders nobody paid in time and tell the web, as with any cancellation."""
     from app.models.order import Order, OrderStatus
+    from app.services import team_sync
     from app.services.notification_service import notify_order_status_change
 
+    teams = []
     for notice in await cancel_unpaid_orders(db):
         number = notice["order_number"]
         audit_logger.info("[PAYMENT] Cancelled order %s: it was not paid in time", number)
@@ -803,9 +817,14 @@ async def run_payment_deadlines(db) -> None:
                 db, order, OrderStatus.PENDING, OrderStatus.CANCELLED, discord_dm=False,
             )
             await db.commit()
+            if order.required_boosters > 1:
+                teams.append(number)
+                await team_sync.announce_team(db, order, "cancel")
         except Exception as e:
             await db.rollback()
             audit_logger.error("[PAYMENT] Could not announce that %s was cancelled: %s", number, e, exc_info=True)
+    # At the end and together: a slow bot must not hold up the other orders.
+    await asyncio.gather(*(team_sync.notify_team(number, "cancel") for number in teams))
 
 
 async def payment_deadline_task():

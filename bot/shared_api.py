@@ -472,6 +472,14 @@ class SharedAPIClient:
             "booster_discord_id": booster_discord_id, "removed_by_discord_id": removed_by,
         })
 
+    async def change_leader(
+        self, order_number: str, booster_discord_id: str, role: str | None, changed_by: str,
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/leader. The API decides if `changed_by` can, and who can lead."""
+        return await self._ask("post", f"/bot/orders/{order_number}/leader", {
+            "booster_discord_id": booster_discord_id, "role": role, "changed_by_discord_id": changed_by,
+        })
+
     async def accept_invitation(self, order_booster_id: str) -> dict | None:
         """POST /bot/assembly/accept/{order_booster_id}"""
         return await self._ask("post", f"/bot/assembly/accept/{order_booster_id}")

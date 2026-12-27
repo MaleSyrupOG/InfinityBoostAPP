@@ -34,6 +34,18 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 - **El resultado de cada mensaje** lo cuenta el bot a `POST /bot/assembly/delivery/{plaza}`: `sent`, `dm_closed`, `not_mentioned`, `not_in_server` o `failed`. Hay un solo camino para las invitaciones de la web, las de `/invite` y las del repaso, así que la respuesta del webhook no lo repite. `dm_closed` quiere decir que se le mencionó en el canal de pedidos, y `not_mentioned` que tampoco se pudo. `failed` se vuelve a intentar, y `not_in_server` se envía cuando la persona entra en el servidor.
 - **El tiempo lo cuenta el backend**, como en los rolls individuales. El bot ya no caduca invitaciones. Una invitación vencida no ocupa plaza aunque la tarea no haya pasado todavía. La plaza guarda en `expiry_untold` que falta decírselo al líder, hasta que el bot confirma que lo hizo (`POST /bot/assembly/expiry-told/{plaza}`). Así se entera una sola vez, aunque el bot estuviera apagado.
 
+## Cómo se recupera un equipo
+
+- **El equipo sigue a su pedido.** `follow_order` (`assembly_service.py`) se llama desde `execute_status_transition`, así que da igual quién cambie el estado y por dónde. Un pedido cancelado cierra su equipo: retira las invitaciones y quita el tiempo y el estado de montaje. Uno que vuelve a `pending` conserva a su gente, pero nadie construye y no corre ningún tiempo hasta que se paga otra vez. Uno que vuelve a `confirmed` queda listo para empezar si no falta nadie, y si falta alguien tiene una hora entera. `announce_status` (`team_sync.py`) lo cuenta: al equipo que su pedido espera el pago, y al líder que sigue adelante. La llaman todas las rutas que confirman un pedido, también las que registran un pago.
+- **Después de empezar, cualquier cambio de personas devuelve el pedido a su equipo.** Es la misma regla para cambiar al líder y para sustituir a un miembro. Quien sale queda como `REASSIGNED`, sin parte y sin pedido completado. Los demás conservan su plaza. Las partes se borran y se vuelven a calcular cuando el líder pulsa Start, que empieza por la primera etapa. Mientras tanto el pedido no se puede completar.
+- **Cambiar al líder** lo hace un administrador con permiso de pedidos: **Change Leader** en el panel del equipo o `/leader` en el ticket. La regla está en `roll_service.change_leader`. Alguien del equipo, o invitado, sigue con su rol y queda libre el del líder anterior. Alguien de fuera ocupa la plaza que deja el líder, con su rol o con otro que esté libre. Si un administrador había dado más de una hora, el equipo la conserva. Un pedido de un solo booster no tiene equipo: la web y Discord lo rechazan aquí, y su booster se cambia con Reassign Booster o `/admin assign`, que miran lo que ya se pagó.
+- **Sustituir después de empezar** lo hace solo un administrador, con el mismo botón **Remove** y con `/remove`. Antes de empezar también lo hace el líder.
+- **La hora.** `tell_late_teams` (`team_sync.py`) avisa en la web al líder y a los administradores que pueden hacer algo, y el bot les llama en el ticket o, si no hay, en su canal de avisos. Cada lado guarda que ya avisó (`timeout_told_at` y `timeout_notified_at`, migración `059_team_recovery`), así que se dice una vez en cada uno aunque el bot esté apagado. El aviso solo nombra lo que se puede hacer en ese momento. Dar más tiempo suma al que queda, y si se da mientras el bot avisa, el aviso siguiente no se pierde. Un equipo completo que pierde a alguien tiene otra hora.
+- **Empezar con menos** exige dos boosters como mínimo. Con uno ya no es un equipo sino un pedido individual, que se asigna de otra manera. El pedido pasa a necesitar a los que hay, con los roles que juegan, y se retiran las invitaciones sin responder. Si no se sabe el rol de alguno, el pedido se queda sin roles. Lo empieza el líder.
+- **Quien ya no puede jugar** (cuenta suspendida o sin el rol de booster) conserva su plaza, el panel lo dice y el equipo no empieza con él. Lo saca el líder o un administrador. Si es el líder, un administrador elige a otro.
+- **Quién se entera.** En la web, `announce_team` es la única función que lo dice, venga el cambio de la web, de Discord o de una tarea. En Discord, `sync_team` compara el equipo con la última vez que lo leyó y dice en el ticket lo que ha cambiado (`_news`). Por eso se dice una vez, con las mismas palabras, aunque el aviso se repita o se pierda. Si el repaso ve una salida antes que el aviso, le quita el ticket en el momento y espera una vuelta para decirla, porque el aviso trae quién lo hizo. Solo un cambio hecho con el bot apagado no se cuenta en el ticket: el mensaje del equipo sí lo enseña.
+- **Un pedido que termina** pasa siempre por `finish_order` y `announce_end` (`_settlement.py`), con cualquiera de los botones y también si es individual.
+
 ## Estado de los hallazgos
 
 ### Parte 1, preparar el equipo: hecha
@@ -72,6 +84,19 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 - **C16.** Hecho. `/remove` retira una invitación o quita a alguien, para el líder y los administradores. El mensaje del equipo nombra los roles que faltan y cabe con 40 boosters.
 - **C20.** Hecho. La guía de comandos pone `/invite`, `/remove`, `/start` y `/leave` con los de los boosters y dice quién puede usarlos y dónde.
 
+### Parte 3, recuperarse: hecha
+
+- **C1.** Hecho. Un administrador da el equipo a otro líder, del equipo o de fuera, antes o después de empezar, desde la web y con `/leader`. El anterior queda fuera, el ticket cambia de manos y se enteran el nuevo, el anterior, el equipo y el cliente. Si no había ticket porque el primer líder no estaba en el servidor, se abre, también si el cambio se hizo con el bot apagado o si Discord falló. Quien entra en el servidor más tarde lee el ticket desde entonces.
+- **C4.** Hecho. El ticket dice lo mismo si se hace en la web o en Discord: invitaciones, respuestas, salidas, inicio, cambio de líder, más tiempo y empezar con menos. El líder se entera de cada respuesta y de cada salida en la web y por mensaje privado, menos de lo que hace él. A quien sacan se le dice.
+- **C7.** Hecho. Cancelar cierra el equipo por cualquiera de las cinco vías. Los mensajes pierden los botones en el momento, y también si el bot estaba apagado. Se avisa a todos los miembros en la web y en Discord. Rechazar una invitación retirada ya no hace que el bot pida un sustituto. El bot lee antes los pedidos cancelados en la última semana que nadie ha contado todavía, así que uno antiguo no se queda detrás de los más nuevos. `/admin cancel` ya no escribe por su cuenta: lo dice todo ese repaso, una vez a cada uno. La migración cierra los equipos de los pedidos cancelados antes.
+- **C10.** Hecho. Al acabar la hora se avisa al líder y a los administradores una vez en cada lado. El panel del equipo y el mensaje del ticket enseñan el tiempo que queda, y un administrador puede dar más, cambiar al líder o dejar que empiecen con menos.
+- **C11.** Hecho. El cliente recibe el aviso de que su equipo empieza, igual desde la web y desde Discord.
+- **C13.** Hecho. Complete, Override Status, Review Partial, el cambio de estado y `/admin complete` hacen lo mismo: última etapa, pago, aviso al cliente con el botón para opinar, y equipo. `/admin complete` ya no manda otro mensaje ni borra el ticket, que queda abierto para los pagos.
+- **C15.** Hecho. Override Status no ofrece a un equipo los estados que la API rechaza, y un rechazo enseña el motivo real. Review Partial no ofrece reasignar un equipo y dice dónde se hace.
+- **D1.** Hecho. Un administrador sustituye a alguien después de empezar. Quien sale no cobra ni suma el pedido, y su sustituto cobra una parte entera.
+- **D2.** Hecho. Un pedido empezado que vuelve a Confirmed tiene un equipo que puede empezar otra vez. La migración libera los que ya se habían quedado parados.
+- **D9.** Hecho. Las etapas las mueven el líder y los administradores, en la web y en Discord. Un administrador lo hace en la página del pedido, con **Advance to**. El resto del equipo ve las etapas, sube capturas y escribe notas con `/booster progress`. `is_in_order` (`assignment_service.py`) es la única cuenta de quién está en un pedido.
+
 ### Hechos antes, en otros encargos
 
 - **A13:** pago con saldo.
@@ -82,7 +107,6 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 
 ### Pendientes
 
-- **Parte 3, recuperarse:** C1, C4, C7, D2, C10, C11, C13, C15, D1, D9.
 - **Parte 4, pagar:** D4, D7, D8, D13, D14, D15, D16, D17.
 - **Fuera de los pedidos de grupo:** C19.
 

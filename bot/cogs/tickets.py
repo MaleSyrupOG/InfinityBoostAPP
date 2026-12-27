@@ -979,6 +979,18 @@ class BoosterCog(BaseCog):
                 if not guild:
                     continue
 
+                boosters = [order["booster_discord_id"]] if order.get("booster_discord_id") else []
+                if order.get("required_boosters", 1) > 1:
+                    team = await self.api.get_group(order_number)
+                    if team is None:
+                        continue  # the next pass tells everybody
+                    boosters = [
+                        place["discord_id"] for place in team["boosters"] if place["status"] in ("accepted", "active")
+                    ]
+                    recruitment_cog = self.bot.get_cog("RecruitmentCog")
+                    if recruitment_cog:  # nobody has to answer an invitation to it any more
+                        await recruitment_cog.sync_team(order_number, action="cancel", repost=False)
+
                 # Mark as processed immediately to prevent double processing in this session
                 self.processed_cancellations.add(order_number)
 
@@ -1034,10 +1046,10 @@ class BoosterCog(BaseCog):
                 except discord.HTTPException as e:
                     logger.error("[CancellationCheck] Error notifying customer for %s: %s", order_number, e)
 
-                # Notify booster via DM (if one was assigned)
-                if order.get("booster_discord_id"):
+                # Notify the booster, or the whole team, via DM
+                for booster_discord_id in boosters:
                     try:
-                        booster = await self.bot.fetch_user(int(order["booster_discord_id"]))
+                        booster = await self.bot.fetch_user(int(booster_discord_id))
                         if booster:
                             booster_embed = discord.Embed(
                                 title="Order Cancelled",
@@ -1337,7 +1349,7 @@ class BoosterCog(BaseCog):
     def _find_ticket(self, guild: discord.Guild, order_number: str) -> discord.TextChannel | None:
         return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
 
-    async def _open_ticket(
+    async def open_ticket(
         self, guild: discord.Guild, order: dict, booster: discord.Member, role: str | None = None
     ) -> tuple[discord.TextChannel | None, bool]:
         """The ticket of an order, and whether it was opened and announced before the bot restarted."""
@@ -1356,6 +1368,10 @@ class BoosterCog(BaseCog):
             await self.api.update_order(order_number, {"discord_channel_id": str(ticket_channel.id)})
         return ticket_channel, False
 
+    def is_opening(self, order_number: str) -> bool:
+        """Is somebody opening the ticket of this order now? A second one would not find it yet."""
+        return order_number in self._accepting
+
     @contextmanager
     def opening_ticket(self, order_number: str):
         """While a command opens the ticket of an order, the order check must not open another."""
@@ -1370,7 +1386,7 @@ class BoosterCog(BaseCog):
     ) -> discord.TextChannel | None:
         """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
         order_number = order["order_number"]
-        ticket_channel, already_open = await self._open_ticket(guild, order, booster, role)
+        ticket_channel, already_open = await self.open_ticket(guild, order, booster, role)
         if already_open:
             return ticket_channel
 
@@ -1706,7 +1722,11 @@ class BoosterCog(BaseCog):
         self, guild: discord.Guild, order: dict, leader: discord.Member, role: str | None
     ) -> discord.TextChannel | None:
         """A team leader has nothing to accept: the ticket is where they recruit the group."""
-        ticket_channel, already_open = await self._open_ticket(guild, order, leader, role)
+        number = order["order_number"]
+        if self.is_opening(number):  # the check of the teams, for whoever an admin chose with the bot off
+            return self._find_ticket(guild, number)
+        with self.opening_ticket(number):
+            ticket_channel, already_open = await self.open_ticket(guild, order, leader, role)
         if already_open:
             return ticket_channel
         recruitment_cog = self.bot.get_cog("RecruitmentCog")
@@ -2031,11 +2051,6 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        # Verify booster is assigned to this order
-        if order.get("booster_discord_id") != str(interaction.user.id):
-            await interaction.followup.send("You are not assigned to this order.", ephemeral=True)
-            return
-
         if order["status"] != "in_progress":
             await interaction.followup.send("This order is not in progress.", ephemeral=True)
             return
@@ -2045,7 +2060,7 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Progress percentage must be between 0 and 100.", ephemeral=True)
             return
 
-        # Post progress via API
+        # The API decides who posts: the booster of the order, or anybody of its team
         result = await self.api.post_progress(order_number, str(interaction.user.id), message, percent)
         if not result or "error" in result:
             await interaction.followup.send(

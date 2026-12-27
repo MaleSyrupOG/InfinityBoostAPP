@@ -22,6 +22,8 @@ export default function PartialCompletionReview({
   partialCompletionMutation,
   onClose,
 }: PartialCompletionReviewProps) {
+  // The form that names another booster is for the orders of one. A team is changed in its own panel.
+  const isTeam = order.required_boosters > 1
   return (
     <div className="card p-6">
       <div className="flex justify-between items-center mb-4">
@@ -58,7 +60,7 @@ export default function PartialCompletionReview({
       >
         <div className="space-y-2">
           <label className="block text-xs text-gray-400 mb-1">Decision</label>
-          {(['complete', 'reassign', 'continue'] as const).map((d) => (
+          {(['complete', 'reassign', 'continue'] as const).filter((d) => d !== 'reassign' || !isTeam).map((d) => (
             <label key={d} className="flex items-center gap-2 text-sm text-white cursor-pointer">
               <input
                 type="radio"
@@ -73,6 +75,9 @@ export default function PartialCompletionReview({
               {d === 'continue' && 'Approve Continuation'}
             </label>
           ))}
+          {isTeam && (
+            <p className="text-xs text-gray-400">To replace somebody or change the leader, use the team of this order.</p>
+          )}
         </div>
         <div>
           <label htmlFor="partial-reason" className="block text-xs text-gray-400 mb-1">

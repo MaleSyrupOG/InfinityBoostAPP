@@ -10,11 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.order import AssemblyStatus, BoosterRole, Order, OrderStatus
 from app.models.user import User, UserRole
+from app.permissions import MANAGE_ORDERS, has_permission
 from app.schemas.user import GameRole
-from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders
+from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders, problem_of
 from app.services.auth import get_booster_or_admin, has_role
+from app.services.roll_service import change_leader
 from app.services.team_sync import (
-    TEAM, is_leader, may_build, notify_team, refresh_team, refuse_unless_builder, refuse_unless_leader, tell_invited,
+    TEAM, announce_team, building_until, is_leader, may_build, notify_team, refresh_team, refuse_unless_admin,
+    refuse_unless_builder, refuse_unless_leader, refuse_unless_replacer, tell_invited,
 )
 
 router = APIRouter()
@@ -25,12 +28,22 @@ class Invitation(BaseModel):
     role: GameRole
 
 
-async def _order(db, order_id, *, lock=False):
+class NewLeader(BaseModel):
+    booster_id: UUID
+    role: GameRole | None = None  # of somebody who is not in the team. Without one, the role of the old leader
+
+
+BUILDING = (OrderStatus.CONFIRMED,)
+OPEN = (OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS)
+
+
+async def _order(db, order_id, *, lock_if=None):
+    """The order with its team. To change it, `lock_if` says in which states of the order that can be done."""
     query = select(Order).where(Order.id == order_id).options(*TEAM)
-    order = await db.scalar(query.with_for_update() if lock else query)
+    order = await db.scalar(query.with_for_update() if lock_if else query)
     if not order or order.required_boosters < 2:
         raise HTTPException(404, "Group order not found")
-    if lock and order.status != OrderStatus.CONFIRMED:
+    if lock_if and order.status not in lock_if:
         raise HTTPException(409, "Group assembly is closed")
     return order
 
@@ -42,11 +55,13 @@ async def get_team(
 ):
     order = await _order(db, order_id)
     active = [ob for ob in order.order_boosters if ob.holds_place]
-    builds = may_build(order, user)
+    builds, admin = may_build(order, user), has_permission(user, MANAGE_ORDERS)
     if not builds and not has_role(user, "admin") and not any(ob.booster_id == user.id for ob in active):
         raise HTTPException(403, "Not a member of this team")
     candidates = []
-    if builds and order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters:
+    has_room = order.assembly_status == AssemblyStatus.ASSEMBLING and len(active) < order.required_boosters
+    # An admin can also give a full team to somebody else.
+    if builds and (has_room or admin and order.status in OPEN):
         excluded = [ob.booster_id for ob in active] + [order.customer_id]
         if order.advertiser_id:
             excluded.append(order.advertiser_id)
@@ -65,14 +80,17 @@ async def get_team(
             for u in found
         ]
     return {
-        "leader": is_leader(order, user), "manager": builds,
+        "leader": is_leader(order, user), "manager": builds, "admin": admin,
         "status": order.assembly_status, "required": order.required_boosters, "free": free_roles(order, active),
+        "deadline": building_until(order),
         "candidates": candidates,
         "members": [{
-            "id": ob.id, "name": ob.booster.discord_username, "role": ob.role, "plays": ob.plays, "status": ob.status,
+            "id": ob.id, "booster_id": ob.booster_id, "name": ob.booster.discord_username,
+            "role": ob.role, "plays": ob.plays, "status": ob.status,
             "mine": ob.booster_id == user.id,
             # Only for whoever can do something about it
             "delivery": ob.delivery if builds else None,
+            "problem": problem_of(ob) if builds else None,
         } for ob in sorted(active, key=lambda x: (x.role != BoosterRole.LEAD, x.invited_at))],
     }
 
@@ -82,7 +100,7 @@ async def invite(
     order_id: UUID, data: Invitation, tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin), db: AsyncSession = Depends(get_db),
 ):
-    order = await _order(db, order_id, lock=True)
+    order = await _order(db, order_id, lock_if=BUILDING)
     refuse_unless_builder(order, user)
     target = await db.get(User, data.booster_id)
     if not target or not has_role(target, "booster") or target.is_banned:
@@ -108,31 +126,56 @@ async def respond(
     order_id: UUID, member_id: UUID, action: Literal["accept", "decline", "remove", "leave"],
     tasks: BackgroundTasks, user: User = Depends(get_booster_or_admin), db: AsyncSession = Depends(get_db),
 ):
-    order = await _order(db, order_id, lock=True)
+    order = await _order(db, order_id, lock_if=OPEN if action == "remove" else BUILDING)
     ob = next((slot for slot in order.order_boosters if slot.id == member_id), None)
     if not ob:
         raise HTTPException(404, "Invitation no longer exists")
     if action == "remove":
-        refuse_unless_builder(order, user)
+        refuse_unless_replacer(order, user)
     elif ob.booster_id != user.id:
         raise HTTPException(403, "This invitation belongs to another booster")
-    if ob.role == BoosterRole.LEAD or order.assembly_status not in (AssemblyStatus.ASSEMBLING, AssemblyStatus.READY):
-        raise HTTPException(409, "Group membership cannot be changed")
-    target_id, discord_id = ob.booster_id, ob.booster.discord_id
+    discord_id = ob.booster.discord_id
     try:
         if action == "accept":
             await assembly_service.accept_invitation(db, ob, order=order)
         elif action == "decline":
             await assembly_service.decline_invitation(db, ob)
+        elif order.status == OrderStatus.IN_PROGRESS:
+            await assembly_service.replace_member(db, order, ob.booster, user)
         else:
-            await assembly_service.remove_booster(db, order, target_id)
+            await assembly_service.remove_booster(db, order, ob.booster_id)
     except NotEligibleError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await refresh_team(db, order, target_id, ended=member_id)
-    tasks.add_task(notify_team, order.order_number, action, discord_id=discord_id, member_id=str(member_id))
+    await announce_team(db, order, action, ob, by=user)
+    tasks.add_task(
+        notify_team, order.order_number, action, discord_id=discord_id, member_id=str(member_id), by=user.discord_id,
+    )
+    return {"status": order.assembly_status}
+
+
+@router.post("/{order_id}/team/leader")
+async def set_leader(
+    order_id: UUID, data: NewLeader, tasks: BackgroundTasks,
+    user: User = Depends(get_booster_or_admin), db: AsyncSession = Depends(get_db),
+):
+    """An admin gives the team to somebody else, of the team or not, before or after the start."""
+    refuse_unless_admin(user)
+    order = await _order(db, order_id, lock_if=OPEN)
+    target = await db.get(User, data.booster_id)
+    if not target:
+        raise HTTPException(404, "Booster not found")
+    try:
+        place, old = await change_leader(db, order, target, data.role, user)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await db.commit()
+    await announce_team(db, order, "lead", place, by=user, old=old)
+    tasks.add_task(
+        notify_team, order.order_number, "lead", discord_id=target.discord_id, member_id=str(place.id), by=user.discord_id,
+    )
     return {"status": order.assembly_status}
 
 
@@ -141,13 +184,13 @@ async def start_team(
     order_id: UUID, tasks: BackgroundTasks, user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    order = await _order(db, order_id, lock=True)
+    order = await _order(db, order_id, lock_if=BUILDING)
     refuse_unless_leader(order, user)
     try:
         await assembly_service.start_order(db, order, user.id)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await db.commit()
-    await refresh_team(db, order)
+    await announce_team(db, order, "start")
     tasks.add_task(notify_team, order.order_number, "start")
     return {"status": order.status, "current_step": order.current_step}

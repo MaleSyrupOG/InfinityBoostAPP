@@ -1,4 +1,3 @@
-import asyncio
 from contextlib import nullcontext
 import logging
 
@@ -503,71 +502,7 @@ class AdminCog(BaseCog):
 
         await interaction.followup.send(embed=embed)
 
-        # Delete the ticket channel if it exists
-        if order.get("discord_channel_id"):
-            try:
-                ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
-                if ticket_channel:
-                    cancel_embed = discord.Embed(
-                        title="Order Cancelled",
-                        description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
-                        color=discord.Color.red()
-                    )
-                    if reason:
-                        cancel_embed.add_field(name="Reason", value=reason, inline=False)
-                    await ticket_channel.send(embed=cancel_embed)
-
-                    async def _delete_after_delay():
-                        await asyncio.sleep(60)
-                        try:
-                            await ticket_channel.delete(reason=f"Order {order_number} cancelled")
-                        except (discord.NotFound, discord.Forbidden):
-                            pass
-                    asyncio.create_task(_delete_after_delay())
-            except discord.Forbidden:
-                logger.warning("No permission to manage ticket channel for cancelled order")
-            except discord.HTTPException as e:
-                logger.error("Discord error managing ticket channel: %s", e)
-            except Exception as e:
-                logger.error("Error deleting ticket channel: %s", e)
-
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Order Cancelled",
-                    description=f"Your order **{order_number}** has been cancelled.",
-                    color=discord.Color.red()
-                )
-                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                if reason:
-                    customer_embed.add_field(name="Reason", value=reason, inline=False)
-                customer_embed.set_footer(text="If you have any questions, please contact support.")
-                await customer.send(embed=customer_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM customer for cancellation %s: %s", order_number, e)
-
-        # Notify booster via DM (if one was assigned)
-        if order.get("booster_discord_id"):
-            try:
-                booster = await self.bot.fetch_user(int(order["booster_discord_id"]))
-                if booster:
-                    booster_embed = discord.Embed(
-                        title="Order Cancelled",
-                        description=f"Order **{order_number}** that you were assigned to has been cancelled.",
-                        color=discord.Color.red()
-                    )
-                    booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                    if reason:
-                        booster_embed.add_field(name="Reason", value=reason, inline=False)
-                    await booster.send(embed=booster_embed)
-            except (ValueError, discord.Forbidden):
-                pass
-            except discord.HTTPException as e:
-                logger.warning("Failed to DM booster for cancellation %s: %s", order_number, e)
+        # The check of the cancelled orders (tickets.py) closes the ticket and tells the customer and the boosters
 
     @admin_group.command(name="complete", description="Mark an order as completed")
     @is_admin()
@@ -616,53 +551,7 @@ class AdminCog(BaseCog):
 
         await interaction.followup.send(embed=embed)
 
-        # Notify customer via DM
-        try:
-            customer = await self.bot.fetch_user(int(order["customer_discord_id"]))
-            if customer:
-                customer_embed = discord.Embed(
-                    title="Order Completed!",
-                    description=f"Your order **{order_number}** has been completed!",
-                    color=discord.Color.gold()
-                )
-                customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                customer_embed.add_field(
-                    name="Thank You",
-                    value="Thank you for using Infinity Boost!",
-                    inline=False
-                )
-                await customer.send(embed=customer_embed)
-        except (ValueError, discord.Forbidden):
-            pass
-        except discord.HTTPException as e:
-            logger.warning("Failed to DM customer for completion %s: %s", order_number, e)
-
-        # Delete the ticket channel after 60 seconds
-        if order.get("discord_channel_id"):
-            try:
-                ticket_channel = interaction.guild.get_channel(int(order["discord_channel_id"]))
-                if ticket_channel:
-                    completion_embed = discord.Embed(
-                        title="Order Completed!",
-                        description=f"Order **{order_number}** has been completed successfully.\n\nThis ticket will be deleted in 60 seconds.",
-                        color=discord.Color.gold()
-                    )
-                    completion_embed.set_footer(text="Thank you for using Infinity Boost!")
-                    await ticket_channel.send(embed=completion_embed)
-
-                    async def _delete_after_delay():
-                        await asyncio.sleep(60)
-                        try:
-                            await ticket_channel.delete(reason=f"Order {order_number} completed")
-                        except (discord.NotFound, discord.Forbidden):
-                            pass
-                    asyncio.create_task(_delete_after_delay())
-            except discord.Forbidden:
-                logger.warning("No permission to manage ticket channel for completed order")
-            except discord.HTTPException as e:
-                logger.error("Discord error managing ticket channel: %s", e)
-            except Exception as e:
-                logger.error("Error deleting ticket channel: %s", e)
+        # The backend tells the customer, and the ticket stays open for the payouts (webhook_handlers.py)
 
     @admin_group.command(name="setprice", description="Set the price for a custom order")
     @is_admin()

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -16,6 +16,7 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, OrderBooster, ActorType, FORMER_BOOSTER_STATUSES
 from app.services.payment_deadline import restart_period, set_price
 from app.services.state_machine import execute_status_transition
+from app.services.team_sync import announce_status
 from app.models.transaction import Transaction, TransactionType
 from app.models.service import Service
 from app.schemas.transaction import (
@@ -166,6 +167,7 @@ async def get_transaction(
 @router.post("", response_model=TransactionResponse)
 async def create_transaction(
     data: TransactionCreate,
+    background_tasks: BackgroundTasks,
     user: User = require_permission(MANAGE_PAYMENTS),
     db: AsyncSession = Depends(get_db)
 ):
@@ -215,6 +217,7 @@ async def create_transaction(
         set_price(order, data.total_gold)
 
     # Handle different transaction types
+    old_status = order.status
     if data.type == TransactionType.PAYMENT:
         order.gold_paid = (order.gold_paid or 0) + data.gold_amount
         # If fully paid and order is pending, confirm it
@@ -227,6 +230,7 @@ async def create_transaction(
 
     await db.commit()
     await db.refresh(transaction)
+    await announce_status(db, order, old_status, background_tasks)
 
     # For payout transactions, notify booster via Discord webhook
     logger.info("Transaction type: %s, Order booster_id: %s", data.type, order.booster_id)

@@ -15,6 +15,7 @@ from app.models.order import (
     OrderTransitionHistory,
     _utc_now_naive,
 )
+from app.services.assembly_service import assembly_service
 from app.services.booster_stats import refresh_completed_counts
 from app.services.payment_deadline import refuse_without_price
 
@@ -243,6 +244,7 @@ async def execute_status_transition(
     # COMPLETED is terminal, so entering it is the only moment the boosters' count changes.
     if new_status == OrderStatus.COMPLETED:
         await refresh_completed_counts(db, order)
+    await assembly_service.follow_order(db, order, old_status)
 
     return order
 

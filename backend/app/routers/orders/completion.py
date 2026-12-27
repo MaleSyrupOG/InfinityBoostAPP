@@ -7,17 +7,14 @@ from sqlalchemy import select
 from uuid import UUID
 
 from app.database import get_db
-from app.routers.orders._settlement import settle_completion
+from app.routers.orders._settlement import announce_end, finish_order
 from app.websocket import manager
-from app.services.team_sync import refresh_team, notify_team
 
 from app.models.order import Order, OrderStatus, ActorType, BoostStep
-from app.services.state_machine import execute_status_transition, execute_step_transition
-from app.models.service import Service
+from app.services.state_machine import execute_status_transition
 from app.models.user import User
 from app.schemas.order import OrderResponse
 from app.services.auth import get_booster_or_admin, has_role
-from app.services.notification_service import notify_order_status_change
 
 
 logger = logging.getLogger(__name__)
@@ -65,23 +62,7 @@ async def complete_order(
         expected_version=order.version,
     )
 
-    await execute_step_transition(
-        db=db,
-        order=order,
-        new_step=BoostStep.COMPLETED,
-        actor_type=actor_type,
-        actor_id=user.id,
-        is_override=has_role(user, "admin"),
-    )
-
-    await settle_completion(db, order)
-
-    # Get service name for notification
-    service = await db.get(Service, order.service_id) if order.service_id else None
-    service_name = order.sold_as(service) or "[Deleted Service]"
-
-    # Create notification record + send Discord DM / push / email
-    await notify_order_status_change(db, order, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, service_name)
+    await finish_order(db, order, actor_type, user.id)
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
     ws_order_id = str(order.id)
@@ -91,9 +72,7 @@ async def complete_order(
 
     await db.commit()
     await db.refresh(order)
-    if order.required_boosters > 1:
-        await refresh_team(db, order)
-        tasks.add_task(notify_team, order.order_number, "completed")
+    await announce_end(db, order, tasks)
 
     # Fire-and-forget WebSocket notification
     try:

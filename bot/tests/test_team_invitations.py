@@ -47,8 +47,10 @@ class Backend:
 
     def __init__(self) -> None:
         self.places = [place(LEAD, "111", "lead", "active", plays="tank")]
+        self.joined: set[str] = set()  # the places of whoever accepted at some moment
         self.team = {
-            "order_number": NUMBER, "required_boosters": 5, "assembly_status": "assembling", "filled_slots": 1,
+            "order_number": NUMBER, "status": "confirmed", "required_boosters": 5, "assembly_status": "assembling",
+            "assembly_timeout_at": None, "filled_slots": 1,
             "remaining_slots": 4, "is_ready": False, "customer_discord_id": "222",
             "role_template_override": {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1},
             "free_roles": {"healer": 1, "mdps": 2, "rdps": 1},
@@ -86,7 +88,9 @@ class Backend:
         raise AssertionError(f"The API has no {method} {path}")
 
     def state(self):
-        return json.loads(json.dumps({**self.team, "boosters": self.places}))  # what travels, not the same objects
+        self.joined |= {each["id"] for each in self.places if each["status"] in ("accepted", "active")}
+        places = [{"joined": each["id"] in self.joined, **each} for each in self.places]
+        return json.loads(json.dumps({**self.team, "boosters": places}))  # what travels, not the same objects
 
     @property
     def session(self):
@@ -147,9 +151,10 @@ def web(fake_bot, cog, monkeypatch):
     monkeypatch.setattr(webhook_handlers, "_bot", fake_bot)
     monkeypatch.setattr(Config, "BOT_API_KEY", "test-key")
 
-    async def post(action, discord_id="333", member_id=GUEST):
+    async def post(action, discord_id="333", member_id=GUEST, **more):
         async def body():
-            return {"order_number": NUMBER, "action": action, "discord_id": discord_id, "member_id": member_id}
+            about = {"discord_id": discord_id, "member_id": member_id} if member_id else {}
+            return {"order_number": NUMBER, "action": action, **about, **more}
 
         return (await webhook_handlers.handle_team_update(
             SimpleNamespace(headers={"X-Bot-Key": "test-key"}, json=body)
@@ -711,6 +716,7 @@ async def test_a_refusal_says_the_real_reason(status, detail, reason, action, pr
 
 async def test_accepting_in_discord_opens_the_ticket(press, message, backend, guest, ticket):
     backend.places[1]["status"] = "accepted"
+    backend.team["assembly_status"] = "ready"
 
     said = await press("accept", message, (200, {
         "order_booster_id": GUEST, "order_number": NUMBER, "role": "healer", "filled_slots": 5, "required_boosters": 5,
@@ -1053,7 +1059,7 @@ async def test_whoever_leaves_loses_the_ticket(command, web, backend, guest, boo
 
     assert guest not in ticket.overwrites
     assert "Bea has left the group." in [m.content for m in ticket.sent]
-    assert "Bea has left the group for order **WOW-0001**" in booster_member.dms[0]["content"]
+    assert "Bea has left the group for order **WOW-0001**" in booster_member.dms[-1]["content"]
 
 
 @pytest.mark.parametrize("answer, reason", [

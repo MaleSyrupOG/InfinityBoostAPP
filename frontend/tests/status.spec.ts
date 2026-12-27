@@ -28,4 +28,7 @@ test('the team status shows only while it adds to the order status', () => {
   expect(teamStatusToShow({ status: 'confirmed', assembly_status: 'assembling' })).toBe('assembling');
   expect(teamStatusToShow({ status: 'completed', assembly_status: 'completed' })).toBeNull();
   expect(teamStatusToShow({ status: 'pending', assembly_status: null })).toBeNull();
+  // Nobody builds the team of an order that takes nobody.
+  expect(teamStatusToShow({ status: 'cancelled', assembly_status: 'assembling' })).toBeNull();
+  expect(teamStatusToShow({ status: 'pending', assembly_status: 'ready' })).toBeNull();
 });

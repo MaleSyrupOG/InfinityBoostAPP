@@ -38,7 +38,7 @@ export function orderStatus(status: string, audience: StatusAudience = 'staff'):
 
 export const assemblyStatus = (status: string): StatusStyle => ASSEMBLY[status] ?? fallback(status)
 
-/** Once the team is working or done, the order status already says so. */
+/** Only while the team is being built: after that, or in an order that takes nobody, the order status says it all. */
 export function teamStatusToShow(order: { status: string; assembly_status?: string | null }): string | null {
-  return order.assembly_status && order.assembly_status !== order.status ? order.assembly_status : null
+  return order.status === 'confirmed' ? order.assembly_status ?? null : null
 }

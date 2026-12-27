@@ -73,6 +73,20 @@ def overdue() -> tuple:
     )
 
 
+def cancelled_since(age: timedelta):
+    """Condition on Order: it was cancelled not longer ago than that, by anybody."""
+    return (
+        select(OrderTransitionHistory.id)
+        .where(
+            OrderTransitionHistory.order_id == Order.id,
+            OrderTransitionHistory.to_value == OrderStatus.CANCELLED.value,
+            OrderTransitionHistory.created_at > _utc_now_naive() - age,
+        )
+        .correlate(Order)
+        .exists()
+    )
+
+
 def payment_expired():
     """Condition on Order: the deadline cancelled it, not a person."""
     return (

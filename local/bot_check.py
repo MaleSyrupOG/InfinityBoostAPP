@@ -315,9 +315,9 @@ async def sign_in(web, profile):
 
 
 async def check_team_invitations():
-    """A team built from the web and answered in Discord, against the real API.
+    """A team built from the web, answered in Discord and changed after its start, against the real API.
 
-    Local Booster leads it. The notices of the backend end in offline_bot.py: here each one is given
+    Local Booster leads it until an admin chooses Local Booster 2. The notices of the backend end in offline_bot.py: here each one is given
     to the same webhook handler, or lost, as when the bot is off.
     """
     from webhook_handlers import handle_team_update
@@ -342,9 +342,15 @@ async def check_team_invitations():
                 assert response.status == status, (path, response.status, await response.text())
                 return await response.json()
 
-        async def told(action, member_id, member):
+        async def manage(what, **body):
+            """What only an admin does with a team whose time runs."""
+            async with web.post(f"/admin/orders/{order_id}/assembly/{what}", headers=admin_session, json=body or None) as response:
+                assert response.status == 200, (what, response.status, await response.text())
+
+        async def told(action, member_id=None, member=None, **more):
             """Give Discord the notice that the backend sends."""
-            payload = {"order_number": number, "action": action, "discord_id": str(member.id), "member_id": member_id}
+            about = {"discord_id": str(member.id), "member_id": member_id} if member else {}
+            payload = {"order_number": number, "action": action, **about, **more}
             request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value=payload))
             assert (await handle_team_update(request)).status == 200
 
@@ -421,8 +427,37 @@ async def check_team_invitations():
                 await told("remove", first, healer)
                 assert healer not in ticket.overwrites
 
+                # An admin gives them the team in Discord: the ticket changes hands.
+                place = (await api.change_leader(number, str(healer.id), "mdps", str(admin.id)))["order_booster_id"]
+                await cog.sync_team(number, {place: "lead"}, by=str(admin.id))
+                assert ticket.overwrites_for(healer).read_messages and leader not in ticket.overwrites
+                assert "You lead the group" in healer.dm_channel[-1].content, healer.dm_channel[-1].content
+                assert "not paid for it" in leader.dm_channel[-1].content, leader.dm_channel[-1].content
+
+                # With one more it starts with fewer, and the new leader starts it on the web.
+                fourth = (await call(admin_session, "POST", "/invite", booster_id=people[tank.name], role="tank"))["id"]
+                await told("invite", fourth, tank)
+                assert await press(tank.dm_channel[-1], tank) == "You have accepted the invitation!"
+                await manage("partial-approve")
+                await told("fewer")
+                assert any("can start with 2 boosters" in (line.content or "") for line in ticket.sent)
+                await call(guest_session, "POST", "/start")
+                await told("start")
+                assert (await api.get_group(number))["status"] == "in_progress"
+
+                # Taken out after the start: they lose the ticket, and the order is back to its team with more time.
+                await call(admin_session, "POST", f"/{fourth}/remove")
+                await told("remove", fourth, tank, by=str(admin.id))
+                assert tank not in ticket.overwrites and "not paid for it" in tank.dm_channel[-1].content
+                team = await api.get_group(number)
+                assert (team["status"], team["assembly_status"]) == ("confirmed", "assembling")
+                await manage("extend-timeout", minutes=30)
+                await told("time")
+                assert (await api.get_group(number))["assembly_timeout_at"] > team["assembly_timeout_at"]
+                assert any("has more time" in (line.content or "") for line in ticket.sent)
+
             async with asyncio.timeout(10):  # the backend sent every notice by itself
-                while (await deliveries() - before)["/webhook/team-update"] < 5:
+                while (await deliveries() - before)["/webhook/team-update"] < 10:
                     await asyncio.sleep(0.25)
         finally:
             # Cancelled like the orders of the commands, and without gold that somebody has to give back.
@@ -430,6 +465,7 @@ async def check_team_invitations():
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
             assert await api.update_order(number, {"status": "cancelled"})
     print("OK Team invitations from the web to Discord and back, repair, closed messages, removal and ticket access")
+    print("OK Another leader, fewer boosters, start, removal after the start and more time")
 
 
 async def check_solo_discord():

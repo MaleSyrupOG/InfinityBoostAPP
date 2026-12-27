@@ -96,12 +96,17 @@ export function dismissInvitation(invitationId = '') {
   }
 }
 
-/** Tells whoever won the roll of a team that they lead it: they have nothing to accept. */
-export function showLead(
-  { order_id, order_number, required_boosters = 2 }: { order_id?: string; order_number?: string; required_boosters?: number },
-  onBuild: () => void,
-) {
-  const missing = required_boosters - 1
-  showTask(`lead-${order_id}`, 'You Lead a Team',
-    `You lead order ${order_number}. Invite ${missing} more booster${missing > 1 ? 's' : ''} to start it.`, 'Build Team', onBuild)
+interface Lead {
+  order_id?: string
+  order_number?: string
+  required_boosters?: number
+  /** How many boosters are missing. Whoever wins the roll of a team begins it alone. */
+  missing?: number
+}
+
+/** Tells whoever leads a team, by its roll or because an admin chose them: they have nothing to accept. */
+export function showLead({ order_id, order_number, required_boosters = 2, missing = required_boosters - 1 }: Lead, onBuild: () => void) {
+  showTask(`lead-${order_id}`, 'You Lead a Team', `You lead order ${order_number}. ${missing
+    ? `Invite ${missing} more booster${missing > 1 ? 's' : ''} to start it.`
+    : 'The team is complete: start it when everybody is ready.'}`, missing ? 'Build Team' : 'Open Team', onBuild)
 }

@@ -1,27 +1,42 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Crown, Users, Check, Clock3 } from 'lucide-react'
-import { Order, ordersApi } from '../../../services/api'
+import { Order, adminApi, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
 import { ConfirmAction } from '../../../components/admin/shared'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { rolesText } from '../../../utils/team'
+import RollCountdown, { deadline } from './RollCountdown'
 
 interface Team {
   leader: boolean
   /** Whoever invites and removes: the leader and the admins. */
   manager: boolean
+  /** Whoever gives more time, changes the leader and takes somebody out once the order has started. */
+  admin: boolean
   required: number
   status: string
+  /** Until when it can be completed. Null: nobody is missing. */
+  deadline: string | null
   /** The places of each role that nobody has, the leader's included. Null: any combination is valid. */
   free: Record<string, number> | null
   candidates: { id: string; name: string; available: boolean; roles: string[]; open_orders: number }[]
   members: {
-    id: string; name: string; role: string; plays: string | null; status: string; mine: boolean
+    id: string; booster_id: string; name: string; role: string; plays: string | null; status: string; mine: boolean
     delivery: string | null
+    /** Why the team cannot start with them, and what to do. */
+    problem: string | null
   }[]
 }
+
+/** A change of the team, and what whoever makes it reads. */
+interface Change {
+  send: () => Promise<unknown>
+  said?: string
+  isInvitation?: boolean
+}
+interface Question { title: string; message: string; label: string; change: Change }
 
 const ON_THE_WEB = 'they can answer in Assigned on the website.'
 /** How the message of an invitation went in Discord, and what to do about it. */
@@ -46,7 +61,9 @@ export default function TeamPanel({ order }: { order: Order }) {
   const [search, setSearch] = useState('')
   const [choice, setChoice] = useState('')
   const [role, setRole] = useState('')
-  const [leaving, setLeaving] = useState<Team['members'][number] | null>(null)
+  const [question, setQuestion] = useState<Question | null>(null)
+  const [choosesLeader, setChoosesLeader] = useState(false)
+  const [, lookAgain] = useReducer((times: number) => times + 1, 0)
   useEffect(() => {
     const timer = setTimeout(() => setSearch(filter.trim()), 300)
     return () => clearTimeout(timer)
@@ -55,31 +72,34 @@ export default function TeamPanel({ order }: { order: Order }) {
     queryKey: ['team', order.id, search],
     queryFn: async () => (await api.get<Team>('/orders/' + order.id + '/team', { params: { search } })).data,
     refetchInterval: order.status === 'confirmed' ? 10000 : false,
+    // While a search loads the panel stays, with whoever is typing in it. The team of another order does not.
+    placeholderData: (before, query) => query?.queryKey[1] === order.id ? before : undefined,
     retry: false,
   })
-  const mutate = useMutation({
-    mutationFn: (action: string) => ordersApi.teamAction(order.id, action,
-      action === 'invite' ? { booster_id: choice, role } : undefined),
-    onSuccess: (_, action) => {
-      if (action === 'invite') {
-        setChoice('')
-        setRole('')
-        setFilter('')
-        toast.success('Invitation created. This panel says if it arrived in Discord.')
-      }
-      if (action === 'start') toast.success('Team started')
+  const clearChoice = () => {
+    setChoice('')
+    setRole('')
+    setFilter('')
+  }
+  const { mutate, isPending: busy } = useMutation({
+    mutationFn: ({ send }: Change) => send(),
+    onSuccess: (_, { said, isInvitation }) => {
+      if (said) toast.success(said)
+      if (isInvitation || choosesLeader) clearChoice()
+      setChoosesLeader(false)
     },
     onError: (err: any) => toast.error(err.response?.data?.detail || 'Could not update team'),
-    onSettled: async (_, error, action) => {
-      setLeaving(null)
-      if (!error && action === 'invite') {
+    onSettled: async (_, error, { isInvitation }) => {
+      setQuestion(null)
+      if (!error && isInvitation) {
         await client.invalidateQueries({ queryKey: ['team', order.id] })
         return
       }
-      await Promise.all(['team', 'booster-orders', 'orders', 'order', 'admin-orders', 'tracking'].map(key =>
+      await Promise.all(['team', 'booster-orders', 'orders', 'order', 'admin-orders', 'order-history', 'tracking'].map(key =>
         client.invalidateQueries({ queryKey: [key] })))
     },
   })
+  const act = (action: string, data?: { booster_id: string; role: string | null }) => () => ordersApi.teamAction(order.id, action, data)
   if (isError) return <button className="text-amber-400" onClick={() => refetch()}>Refresh team</button>
   if (!team) return <div className="text-gray-400">Loading team…</div>
   const count = team.members.filter(m => m.status !== 'invited').length
@@ -87,10 +107,42 @@ export default function TeamPanel({ order }: { order: Order }) {
   const status = order.status === 'confirmed' ? team.status : order.status
   const ready = status === 'ready'
   const editing = status === 'assembling' || ready
-  const canInvite = team.manager && editing && team.members.length < team.required
+  const playing = status === 'in_progress'
+  const canInvite = team.manager && editing && team.members.length < team.required && !choosesLeader
   const allowed: string[] = GAME_ROLES.map(({ value }) => value).filter(value => !team.free || team.free[value])
   const chosen = team.candidates.find(c => c.id === choice)
-  const busy = mutate.isPending
+  const leader = team.members.find(m => m.role === 'lead')
+  // None if they left the list since they were chosen: the panel is read again every few seconds.
+  const nextLeader = team.members.find(m => m.booster_id === choice)?.name ?? chosen?.name
+  const isLate = !!team.deadline && deadline(team.deadline) <= new Date()
+
+  const askToLeave = (m: Team['members'][number]) => {
+    const isInvited = m.status === 'invited'
+    setQuestion({
+      title: m.mine ? 'Leave Group' : isInvited ? 'Revoke Invitation' : 'Remove Booster',
+      label: m.mine ? 'Leave' : isInvited ? 'Revoke' : 'Remove',
+      message: m.mine ? 'Your place will be free for another booster.'
+        : playing ? `Remove ${m.name}? They are not paid for this order. It goes back to building its team, and starts again when somebody takes their place.`
+          : `${isInvited ? 'Take back the invitation of' : 'Remove'} ${m.name}? Their place will be free, and Discord takes them out too.`,
+      change: { send: act(m.id + (m.mine ? '/leave' : '/remove')) },
+    })
+  }
+  const askForFewer = () => setQuestion({
+    title: 'Start With Fewer',
+    label: 'Let Them Start',
+    message: `Let the team start with ${count} boosters instead of ${team.required}? The gold is split among them, and whoever has not answered yet loses the invitation. ${leader?.name ?? 'The leader'} starts it.`,
+    change: { send: () => adminApi.partialApproveAssembly(order.id), said: `The team can start with ${count} boosters` },
+  })
+  const askForLeader = (event: FormEvent) => {
+    event.preventDefault()
+    setQuestion({
+      title: 'Change Leader',
+      label: 'Change Leader',
+      message: `${nextLeader} leads the team from now on. ${leader?.name} is out of it and is not paid for this order.${
+        playing ? ' It goes back to building its team, and starts again when it is complete.' : ''}`,
+      change: { send: act('leader', { booster_id: choice, role: role || null }), said: `${nextLeader} leads the team now` },
+    })
+  }
   return (
     <section aria-label="Order team" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -99,6 +151,17 @@ export default function TeamPanel({ order }: { order: Order }) {
           {ready ? 'Ready to start' : status?.replace('_', ' ')}
         </span>
       </div>
+      {isLate && (
+        <p className="rounded-lg border border-amber-500/50 bg-amber-900/40 p-3 text-sm text-amber-300">
+          The time to complete the team ran out. {team.admin ? 'Choose how it goes on.'
+            : `An admin can give more time${count > 1 ? ', change the leader or let it start with fewer' : ' or change the leader'}.`}
+        </p>
+      )}
+      {!isLate && team.deadline && (
+        <p className="text-sm text-gray-400">
+          Time left to complete the team: <span role="timer"><RollCountdown endTime={team.deadline} onEnd={lookAgain} /></span>
+        </p>
+      )}
       <div className={`${COLUMNS} gap-2`}>
         {team.members.map(m => (
           <div key={m.id} className="bg-black/20 rounded-lg border border-white/10 p-3">
@@ -110,8 +173,8 @@ export default function TeamPanel({ order }: { order: Order }) {
             </div>
             <div className="flex justify-between gap-2 mt-2 text-sm text-gray-400">
               <span>{[m.role === 'lead' && 'Leader', m.plays && GAME_ROLE_LABELS[m.plays], m.status].filter(Boolean).join(' · ')}</span>
-              {editing && m.role !== 'lead' && (team.manager || m.mine) && (
-                <button disabled={busy} className="text-red-300 underline" onClick={() => setLeaving(m)}>
+              {m.role !== 'lead' && (editing && (team.manager || m.mine) || playing && team.admin && !m.mine) && (
+                <button disabled={busy} className="text-red-300 underline" onClick={() => askToLeave(m)}>
                   {m.mine ? 'Leave' : m.status === 'invited' ? 'Revoke' : 'Remove'}
                 </button>
               )}
@@ -121,6 +184,7 @@ export default function TeamPanel({ order }: { order: Order }) {
                 {DELIVERY[m.delivery ?? 'waiting']}
               </p>
             )}
+            {m.problem && <p className="mt-2 text-xs text-amber-300">{m.problem}</p>}
           </div>
         ))}
       </div>
@@ -149,23 +213,73 @@ export default function TeamPanel({ order }: { order: Order }) {
           )}
           <button type="button" className="btn-primary disabled:opacity-50 w-full"
             disabled={busy || !allowed.includes(role) || !chosen}
-            onClick={() => mutate.mutate('invite')}>Send Invitation</button>
+            onClick={() => mutate({
+              send: act('invite', { booster_id: choice, role }), isInvitation: true,
+              said: 'Invitation created. This panel says if it arrived in Discord.',
+            })}>Send Invitation</button>
         </div>
       )}
       {editing && !ready && <p className="text-sm text-gray-400">Invited boosters can accept in Assigned or Discord. All places must be confirmed before the leader starts.</p>}
-      {ready && team.leader && <button className="btn-primary w-full" disabled={busy} onClick={() => mutate.mutate('start')}>Start Group</button>}
+      {ready && team.leader && (
+        <button className="btn-primary w-full disabled:opacity-50" disabled={busy || team.members.some(m => m.problem)}
+          onClick={() => mutate({ send: act('start'), said: 'Team started' })}>Start Group</button>
+      )}
       {ready && !team.leader && <p className="text-sm text-gray-400">Waiting for the leader to start.</p>}
-      {order.status === 'in_progress' && !team.leader && order.current_step &&
-        <p className="text-sm text-gray-300">Current stage · {order.current_step.replace(/_/g, ' ')}</p>}
+      {team.admin && (editing || playing) && (
+        <div role="group" aria-label="Admin actions" className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
+          {status === 'assembling' && (
+            <select className="input !w-auto text-sm" aria-label="Give More Time" value="" disabled={busy}
+              onChange={({ target: { value } }) => mutate({
+                send: () => adminApi.extendAssemblyTimeout(order.id, Number(value)), said: `The team has ${value} more minutes`,
+              })}>
+              <option value="" disabled>Give More Time</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+            </select>
+          )}
+          {status === 'assembling' && count > 1 && (
+            <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={askForFewer}>Start With Fewer</button>
+          )}
+          <button type="button" className="btn-secondary text-sm" aria-expanded={choosesLeader} disabled={busy}
+            onClick={() => { clearChoice(); setChoosesLeader(!choosesLeader) }}>Change Leader</button>
+        </div>
+      )}
+      {team.admin && (editing || playing) && choosesLeader && (
+        <form aria-label="Change leader" className="space-y-3" onSubmit={askForLeader}>
+          <input type="search" className="input w-full" aria-label="Search boosters" placeholder="Search boosters by name"
+            maxLength={60} value={filter} onChange={e => { setChoice(''); setFilter(e.target.value) }} />
+          <select className="input w-full" aria-label="New leader" value={choice}
+            onChange={e => { setRole(''); setChoice(e.target.value) }}>
+            <option value="">Select the new leader</option>
+            <optgroup label="In the team, with the role they have">
+              {team.members.filter(m => m.role !== 'lead').map(m => <option key={m.id} value={m.booster_id}>
+                {[m.name, m.plays && GAME_ROLE_LABELS[m.plays], m.status === 'invited' && 'invited'].filter(Boolean).join(' · ')}
+              </option>)}
+            </optgroup>
+            <optgroup label="Other boosters">
+              {team.candidates.map(c => <option key={c.id} value={c.id}>
+                {[c.name, !c.available && 'away', c.open_orders > 0 && activeOrders(c.open_orders)].filter(Boolean).join(' · ')}
+              </option>)}
+            </optgroup>
+          </select>
+          {chosen && !team.members.some(m => m.booster_id === choice) && (
+            <select className="input w-full" aria-label="Role of the new leader" value={role} onChange={e => setRole(e.target.value)}>
+              <option value="">{leader?.plays ? `${GAME_ROLE_LABELS[leader.plays]}, like ${leader.name}` : 'Any role'}</option>
+              {allowed.filter(key => key !== leader?.plays).map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
+            </select>
+          )}
+          <button className="btn-primary w-full disabled:opacity-50" disabled={busy || !nextLeader}>Change Leader</button>
+        </form>
+      )}
       <ConfirmAction
-        isOpen={!!leaving}
-        title={leaving?.mine ? 'Leave Group' : leaving?.status === 'invited' ? 'Revoke Invitation' : 'Remove Booster'}
-        message={leaving?.mine ? 'Your place will be free for another booster.'
-          : `${leaving?.status === 'invited' ? 'Take back the invitation of' : 'Remove'} ${leaving?.name}? Their place will be free, and Discord takes them out too.`}
-        confirmLabel={leaving?.mine ? 'Leave' : leaving?.status === 'invited' ? 'Revoke' : 'Remove'}
+        isOpen={!!question}
+        title={question?.title ?? ''}
+        message={question?.message ?? ''}
+        confirmLabel={question?.label}
         isPending={busy}
-        onConfirm={() => leaving && mutate.mutate(leaving.id + (leaving.mine ? '/leave' : '/remove'))}
-        onCancel={() => setLeaving(null)}
+        onConfirm={() => question && mutate(question.change)}
+        onCancel={() => setQuestion(null)}
       />
     </section>
   )

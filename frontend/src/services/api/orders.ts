@@ -315,7 +315,7 @@ export const ordersApi = {
   // Payment submission
   submitPayment: (id: string) => api.post(`/orders/${id}/submit-payment`),
   // Multi-booster assembly
-  teamAction: (id: string, action: string, data?: { booster_id: string; role: string }) =>
+  teamAction: (id: string, action: string, data?: { booster_id: string; role: string | null }) =>
     api.post(`/orders/${id}/team/${action}`, data),
   getBoosters: (id: string) => api.get(`/orders/${id}/boosters`),
   // Cancel order

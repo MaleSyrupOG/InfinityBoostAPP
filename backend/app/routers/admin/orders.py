@@ -1,7 +1,6 @@
 """Admin order management endpoints."""
 
 import logging
-from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +12,7 @@ import httpx
 
 from app.config import get_settings
 from app.database import get_db
-from app.routers.orders._settlement import settle_completion, settle_cancellation
+from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.middleware import _extract_client_ip
 from app.models.user import User
 from app.models.order import (
@@ -44,6 +43,7 @@ from app.services.roll_service import assign_over_roll, hand_over, lead_slot, re
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
 from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, estimate_payout_per_booster
+from app.services.team_sync import announce_status, announce_team, notify_team
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
 from app.routers.orders._helpers import announce_assigned_over_roll, announce_new_order
@@ -364,7 +364,7 @@ async def reassign_booster(
         raise HTTPException(status_code=404, detail="Order not found")
 
     if order.required_boosters > 1:
-        raise HTTPException(409, "Team orders use a roll-selected leader")
+        raise HTTPException(409, "Use Change Leader in the team of this order")
 
     # 2. Validate reassignable status
     reassignable_statuses = {OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS}
@@ -604,6 +604,7 @@ async def confirm_order_payment(
     response = OrderResponse.model_validate(order)
 
     await db.commit()
+    await announce_status(db, order, OrderStatus.PENDING, background_tasks)
 
     # Fire-and-forget bot notification
     if customer_discord_id:
@@ -715,6 +716,7 @@ async def override_order_status(
     order_id: UUID,
     data: OverrideStatusRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -745,7 +747,7 @@ async def override_order_status(
     if data.status == OrderStatus.ROLLING:
         refuse_if_assigned(order)
 
-    old_status_value = order.status.value
+    old_status = order.status
 
     await execute_status_transition(
         db=db,
@@ -763,7 +765,7 @@ async def override_order_status(
     elif order.status == OrderStatus.IN_PROGRESS and order.booster_id:
         await hand_over(db, order, order.booster_id)
     elif order.status == OrderStatus.COMPLETED:
-        await settle_completion(db, order)
+        await finish_order(db, order, ActorType.ADMIN, admin.id)
     elif order.status == OrderStatus.CANCELLED:
         await settle_cancellation(db, order, admin)
     elif order.status == OrderStatus.PENDING:
@@ -775,7 +777,7 @@ async def override_order_status(
         order=order,
         user=admin,
         details={
-            "from_status": old_status_value,
+            "from_status": old_status.value,
             "to_status": data.status.value,
             "reason": data.reason,
             "admin_username": admin.discord_username,
@@ -794,6 +796,10 @@ async def override_order_status(
     response = OrderResponse.model_validate(order)
 
     await db.commit()
+    if order.status in (OrderStatus.COMPLETED, OrderStatus.CANCELLED):
+        await announce_end(db, order, background_tasks)
+    else:
+        await announce_status(db, order, old_status, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -813,6 +819,7 @@ async def review_partial_completion(
     order_id: UUID,
     data: PartialCompletionReviewRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     admin: User = require_permission(MANAGE_ORDERS),
 ):
@@ -861,7 +868,7 @@ async def review_partial_completion(
             is_override=True,
             expected_version=data.version,
         )
-        await settle_completion(db, order)
+        await finish_order(db, order, ActorType.ADMIN, admin.id)
     else:
         # "continue" and "reassign" — no status change, but still check + bump version
         if data.version is not None and order.version != data.version:
@@ -890,6 +897,8 @@ async def review_partial_completion(
     )
 
     await db.commit()
+    if data.decision == "complete":
+        await announce_end(db, order, background_tasks)
 
     # Fire-and-forget WebSocket notification
     try:
@@ -1051,26 +1060,29 @@ async def get_order_boosters(
     )
 
 
+def _refuse_unless_assembling(order: Order) -> None:
+    if order.assembly_status != AssemblyStatus.ASSEMBLING or order.status != OrderStatus.CONFIRMED:
+        raise HTTPException(status_code=400, detail="Order is not assembling")
+
+
 @router.post("/orders/{order_id}/assembly/extend-timeout")
 async def extend_assembly_timeout(
     order_id: UUID,
     data: ExtendTimeoutRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Extend the assembly timeout for a multi-booster order."""
+    """Give a team more time to be complete, on top of what is left."""
     result = await db.execute(
         select(Order).where(Order.id == order_id).with_for_update()
     )
     order = result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.assembly_status != AssemblyStatus.ASSEMBLING:
-        raise HTTPException(status_code=400, detail="Order is not assembling")
-
-    order.assembly_timeout_at = _utc_now_naive() + timedelta(minutes=data.minutes)
-    order.timeout_notified_at = None
+    _refuse_unless_assembling(order)
+    _assembly_svc.give_time(order, data.minutes)
 
     await log_order_event(
         db=db,
@@ -1088,8 +1100,11 @@ async def extend_assembly_timeout(
     ws_order_id = str(order.id)
     ws_order_number = order.order_number
     ws_customer_id = str(order.customer_id)
+    new_timeout_at = order.assembly_timeout_at.isoformat()  # now: once it is saved, somebody can cancel the order
 
     await db.commit()
+    await announce_team(db, order, "time", minutes=data.minutes)
+    background_tasks.add_task(notify_team, ws_order_number, "time")
 
     try:
         await manager.notify_order_update(
@@ -1102,7 +1117,7 @@ async def extend_assembly_timeout(
     return {
         "message": "Timeout extended",
         "order_number": ws_order_number,
-        "new_timeout_at": order.assembly_timeout_at.isoformat(),
+        "new_timeout_at": new_timeout_at,
     }
 
 
@@ -1110,10 +1125,11 @@ async def extend_assembly_timeout(
 async def partial_approve_assembly(
     order_id: UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Approve assembly with fewer boosters than originally required."""
+    """Let a team start with the boosters it has. Its leader starts it, and all the gold is shared among them."""
     # Use separate queries: FOR UPDATE on Order, then load order_boosters separately
     result = await db.execute(
         select(Order).where(Order.id == order_id).with_for_update()
@@ -1121,35 +1137,12 @@ async def partial_approve_assembly(
     order = result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.roll_winner_id:
-        raise HTTPException(409, "Roll-selected teams must fill all required slots")
-    if order.assembly_status != AssemblyStatus.ASSEMBLING:
-        raise HTTPException(status_code=400, detail="Order is not assembling")
-
-    # Load order_boosters separately (FOR UPDATE + selectinload incompatible in same query)
-    ob_result = await db.execute(
-        select(OrderBooster).where(OrderBooster.order_id == order.id)
-    )
-    order_boosters = list(ob_result.scalars().all())
-
-    filled = sum(
-        1 for ob in order_boosters
-        if ob.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
-    )
-    if filled == 0:
-        raise HTTPException(status_code=400, detail="Cannot approve with no accepted boosters")
-
+    _refuse_unless_assembling(order)
     original_required = order.required_boosters
-    order.required_boosters = filled
-
-    # Decline all pending invitations
-    for ob in order_boosters:
-        if ob.status == OrderBoosterStatus.INVITED:
-            ob.status = OrderBoosterStatus.DECLINED
-
-    # Transition to READY (filled_slots now >= required_boosters)
-    assembly_svc = AssemblyService()
-    await assembly_svc.auto_transition_to_ready(db, order)
+    try:
+        await _assembly_svc.settle_for_fewer(db, order)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
     # Audit log
     await log_order_event(
@@ -1159,7 +1152,7 @@ async def partial_approve_assembly(
         user=admin,
         details={
             "original_required": original_required,
-            "new_required": filled,
+            "new_required": order.required_boosters,
             "admin_username": admin.discord_username,
         },
         ip_address=request.client.host if request.client else None,
@@ -1170,6 +1163,8 @@ async def partial_approve_assembly(
     ws_customer_id = str(order.customer_id)
 
     await db.commit()
+    await announce_team(db, order, "fewer")
+    background_tasks.add_task(notify_team, ws_order_number, "fewer")
 
     try:
         await manager.notify_order_update(

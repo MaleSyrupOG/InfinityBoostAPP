@@ -286,7 +286,9 @@ class Order(Base):
         nullable=True, default=None, index=True
     )
     assembly_timeout_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When Discord and the web said that the time ran out. Each side on its own: the bot can be off.
     timeout_notified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    timeout_told_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     required_boosters: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     role_template_override: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 

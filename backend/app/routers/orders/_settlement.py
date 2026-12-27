@@ -1,22 +1,66 @@
 """Terminal order effects. Call once after a successful, locked status transition."""
+import logging
+from uuid import UUID
+
+from fastapi import BackgroundTasks
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction
 from app.models.marketing import Affiliate
-from app.models.order import AssemblyStatus, Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
+from app.models.order import (
+    ActorType, AssemblyStatus, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
+)
+from app.models.service import Service
 from app.models.user import User
 from app.services.assembly_service import share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.booster_stats import refresh_completed_counts
 from app.services.customer_tier_service import get_customer_completed_count
 from app.services.marketing_service import marketing_service
+from app.services.notification_service import notify_order_status_change
 from app.services.roll_service import hand_over
+from app.services.state_machine import execute_step_transition
+from app.services.team_sync import announce_team, notify_team
 from app.routers.orders._helpers import (
     _process_advertiser_tier,
     _process_customer_loyalty_tier,
     _process_customer_milestones,
 )
+
+logger = logging.getLogger(__name__)
+
+
+async def finish_order(db: AsyncSession, order: Order, actor_type: ActorType, actor_id: UUID | None) -> None:
+    """An order ends well, with whatever button: its last stage and its gold. announce_end tells it after the commit."""
+    if order.current_step != BoostStep.COMPLETED:
+        await execute_step_transition(
+            db=db, order=order, new_step=BoostStep.COMPLETED, actor_type=actor_type, actor_id=actor_id, is_override=True,
+        )
+    await settle_completion(db, order)
+
+
+async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -> None:
+    """After the commit: an order was completed or cancelled, and the same people hear it whoever did it.
+
+    The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
+    ticket for them. A team hears both. The order is saved, so a notice that fails is only logged.
+    """
+    completed = order.status == OrderStatus.COMPLETED
+    if completed:
+        try:
+            async with db.begin_nested():
+                service = await db.get(Service, order.service_id) if order.service_id else None
+                await notify_order_status_change(
+                    db, order, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, order.sold_as(service) or "[Deleted Service]",
+                )
+        except Exception:
+            logger.warning("Could not tell the customer that %s is completed", order.order_number, exc_info=True)
+        await db.commit()
+    if order.required_boosters > 1:
+        action = "completed" if completed else "cancel"
+        await announce_team(db, order, action)
+        tasks.add_task(notify_team, order.order_number, action)
 
 
 async def settle_completion(db: AsyncSession, order: Order) -> None:

@@ -1,5 +1,6 @@
 import { Order } from '../../services/api'
-import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
+import { nextStage } from '../../utils/boostSteps'
+import { CheckCircle, ChevronsRight, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
 
 interface OrderActionButtonsProps {
   order: Order
@@ -12,12 +13,14 @@ interface OrderActionButtonsProps {
   canComplete: boolean
   canCancel: boolean
   completeOrderIsPending: boolean
+  advanceIsPending: boolean
   onConfirmPayment: () => void
   onRejectPayment: () => void
   onRecordPayment: () => void
   onChangeTeam: () => void
   onAssignBooster: () => void
   onReassignBooster: () => void
+  onAdvance: (step: string) => void
   onComplete: () => void
   onCancel: () => void
   onPartialReview: () => void
@@ -35,17 +38,20 @@ export default function OrderActionButtons({
   canComplete,
   canCancel,
   completeOrderIsPending,
+  advanceIsPending,
   onConfirmPayment,
   onRejectPayment,
   onRecordPayment,
   onChangeTeam,
   onAssignBooster,
   onReassignBooster,
+  onAdvance,
   onComplete,
   onCancel,
   onPartialReview,
   onOverrideStatus,
 }: OrderActionButtonsProps) {
+  const stage = order.status === 'in_progress' ? nextStage(order.current_step) : undefined
   return (
     <div className="flex flex-wrap gap-2">
       {(hasPaymentSubmission || isWaitingWithBalance) && (
@@ -100,6 +106,16 @@ export default function OrderActionButtons({
         >
           <RefreshCw size={14} />
           Reassign Booster
+        </button>
+      )}
+      {stage && (
+        <button
+          onClick={() => onAdvance(stage.value)}
+          disabled={advanceIsPending}
+          className="text-sm bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5"
+        >
+          <ChevronsRight size={14} />
+          Advance to: {stage.label}
         </button>
       )}
       {canComplete && (

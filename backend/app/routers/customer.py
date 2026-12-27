@@ -24,7 +24,8 @@ from app.models.marketing import (
     CustomerMilestone, CustomerMilestoneConfig, CustomerMilestoneAchievement,
     normalize_milestone,
 )
-from app.services.auth import get_current_user, has_role
+from app.services.assignment_service import refuse_unless_follows
+from app.services.auth import get_current_user
 from app.services.customer_tier_service import (
     get_active_loyalty_configs, get_customer_completed_count,
     evaluate_customer_loyalty, assign_customer_tier,
@@ -1283,9 +1284,7 @@ async def get_order_progress(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Allow customer, assigned booster, or admin
-    if order.customer_id != user.id and order.booster_id != user.id and not has_role(user, "admin"):
-        raise HTTPException(status_code=403, detail="Access denied")
+    await refuse_unless_follows(db, order, user)
 
     result = await db.execute(
         select(OrderProgress)

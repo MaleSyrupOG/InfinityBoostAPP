@@ -67,9 +67,9 @@ def order(backend, make_order):
     backend.answers["get", f"/bot/orders/{NUMBER}"] = (200, make_order(status="in_progress", booster_discord_id="111"))
 
 
-@pytest.mark.parametrize("who", ["the booster", "somebody of their team"])
+@pytest.mark.parametrize("who", ["the booster", "somebody else"])
 async def test_the_api_hears_who_moves_the_stage(who, track, backend, booster_member, fake_guild):
-    """Everybody in a team moves them on the web: the bot does not say no before asking."""
+    """An admin moves them too: the bot does not say no before asking."""
     by = booster_member if who == "the booster" else fake_guild.add_member(FakeMember(333, "Bea", role_ids=(50,)))
     backend.answers["patch", TRACKING] = (200, {"success": True})
 

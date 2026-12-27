@@ -483,7 +483,7 @@ class TestAssemblyService:
         await db_session.commit()
 
         svc = AssemblyService()
-        with pytest.raises(ValueError, match="Cannot remove lead booster"):
+        with pytest.raises(ValueError, match="The leader cannot be taken out"):
             await svc.remove_booster(db_session, order, booster_user.id)
 
     async def test_begin_assembly_sets_timeout(
@@ -2302,45 +2302,6 @@ class TestAdminRemoveBooster:
         resp = await admin_client.post(f"/orders/{order.id}/team/{uuid.uuid4()}/remove")
         assert resp.status_code == 404
 
-    async def test_remove_during_in_progress_is_refused(
-        self, admin_client, db_session, customer_user, test_service,
-    ):
-        """Nobody is removed from an IN_PROGRESS order."""
-        now = _utc_now_naive()
-        order = Order(
-            id=uuid.uuid4(),
-            order_number=_unique_order_number(),
-            customer_id=customer_user.id,
-            service_id=test_service.id,
-            status=OrderStatus.IN_PROGRESS,
-            total_gold=100000,
-            gold_paid=0,
-            character_name="RmIPChar",
-            character_realm="Silvermoon",
-            faction=Faction.HORDE,
-            region=Region.EU,
-            required_boosters=2,
-            assembly_status=AssemblyStatus.IN_PROGRESS,
-            verification_code=generate_payment_code(),
-            created_at=now,
-            updated_at=now,
-            started_at=now,
-        )
-        db_session.add(order)
-
-        booster = await _create_test_booster(db_session, "rm_ip")
-        ob = OrderBooster(
-            id=uuid.uuid4(), order_id=order.id, booster_id=booster.id,
-            role=BoosterRole.TANK, status=OrderBoosterStatus.ACTIVE,
-            invited_at=now, accepted_at=now,
-        )
-        db_session.add(ob)
-        await db_session.commit()
-
-        resp = await admin_client.post(f"/orders/{order.id}/team/{ob.id}/remove")
-        assert resp.status_code == 409
-        assert (await db_session.get(OrderBooster, ob.id)).status == OrderBoosterStatus.ACTIVE
-
 
 # ---------------------------------------------------------------------------
 # Class: TestAssemblyTimeout (AC 1)
@@ -2556,10 +2517,10 @@ class TestPartialApprove:
         assert refreshed.required_boosters == 2
         assert refreshed.assembly_status == AssemblyStatus.READY
 
-    async def test_partial_approve_declines_pending_invitations(
+    async def test_partial_approve_withdraws_pending_invitations(
         self, test_app, db_session, customer_user, test_service, admin_client,
     ):
-        """All INVITED OrderBoosters are declined after partial approve."""
+        """Whoever had not answered yet is not in the team, and refused nothing."""
         order = await _create_test_order(
             db_session, customer_user.id, test_service.id,
             status=OrderStatus.CONFIRMED,
@@ -2570,9 +2531,14 @@ class TestPartialApprove:
         b1 = await _create_test_booster(db_session, "pad_b1")
         b2 = await _create_test_booster(db_session, "pad_b2")
         b3 = await _create_test_booster(db_session, "pad_b3")
+        b4 = await _create_test_booster(db_session, "pad_b4")
         await _create_test_order_booster(
             db_session, order.id, b1.id,
             role=BoosterRole.TANK, status=OrderBoosterStatus.ACCEPTED,
+        )
+        await _create_test_order_booster(
+            db_session, order.id, b4.id,
+            role=BoosterRole.RDPS, status=OrderBoosterStatus.ACCEPTED,
         )
         invited_ob = await _create_test_order_booster(
             db_session, order.id, b2.id,
@@ -2589,19 +2555,18 @@ class TestPartialApprove:
         )
         assert resp.status_code == 200
 
-        # Verify invited OBs are now DECLINED
         ob2_id = invited_ob.id  # save before expire_all
         ob3_id = invited_ob2.id
         db_session.expire_all()
         r1 = await db_session.execute(select(OrderBooster).where(OrderBooster.id == ob2_id))
         r2 = await db_session.execute(select(OrderBooster).where(OrderBooster.id == ob3_id))
-        assert r1.scalar_one().status == OrderBoosterStatus.DECLINED
-        assert r2.scalar_one().status == OrderBoosterStatus.DECLINED
+        assert r1.scalar_one().status == OrderBoosterStatus.REASSIGNED
+        assert r2.scalar_one().status == OrderBoosterStatus.REASSIGNED
 
     async def test_partial_approve_rejects_zero_filled(
         self, test_app, db_session, customer_user, test_service, admin_client,
     ):
-        """Returns 400 when no boosters have accepted."""
+        """Nobody is not a team, and one booster is not either (test_team_recovery.py)."""
         order = await _create_test_order(
             db_session, customer_user.id, test_service.id,
             status=OrderStatus.CONFIRMED,
@@ -2614,8 +2579,8 @@ class TestPartialApprove:
         resp = await admin_client.post(
             f"/admin/orders/{order.id}/assembly/partial-approve",
         )
-        assert resp.status_code == 400
-        assert "no accepted boosters" in resp.json()["detail"].lower()
+        assert resp.status_code == 409
+        assert resp.json()["detail"] == "A team starts with two boosters or more"
 
     async def test_partial_approve_rejects_non_assembling(
         self, test_app, db_session, customer_user, test_service, admin_client,

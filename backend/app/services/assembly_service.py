@@ -6,6 +6,7 @@ from typing import Iterable, TypedDict
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.order import (
     AssemblyStatus, ActorType, BoostStep,
@@ -15,13 +16,20 @@ from app.models.order import (
     OrderBoosterStatus,
     OrderStatus,
     SENT,
+    TransitionType,
     _utc_now_naive,
 )
 from app.config import get_settings
+from app.models.audit import AuditAction
 from app.models.user import User
 from app.schemas.user import ROLE_LABELS
+from app.services.audit_service import log_order_event
 from app.services.auth import has_role
 from app.services.booster_stats import refresh_completed_counts
+
+
+# Who is in a team that is being built or plays. Who was invited is not yet.
+IN_TEAM = (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
 
 
 def filled_team_slots(boosters) -> int:
@@ -72,6 +80,12 @@ class AssemblyRuleError(ValueError):
     """Fixed, user-facing validation message safe for the Discord bot."""
 
 
+def no_place_for(role: str, free: dict[str, int]) -> AssemblyRuleError:
+    return AssemblyRuleError(
+        f"No place is left for a {ROLE_LABELS[role]}" + (f". Free roles: {role_names(free)}" if free else "")
+    )
+
+
 class RoleCapacityError(ValueError):
     """Raised when a role slot is fully filled and cannot accept more boosters."""
 
@@ -94,6 +108,35 @@ ALREADY_OVER = {
 def refuse_if_over(place: OrderBooster) -> None:
     if place.status is not OrderBoosterStatus.INVITED:
         raise InvalidStateError(ALREADY_OVER.get(place.status, "You already accepted this invitation"))
+
+
+def problem_of(place: OrderBooster) -> str | None:
+    """Why the team cannot start with somebody who is in it, and what to do. The place comes with its booster."""
+    if place.status not in IN_TEAM:
+        return None
+    if place.booster.is_banned:
+        why = "Their account is suspended"
+    elif not has_role(place.booster, "booster"):
+        why = "They no longer have the Booster role"
+    else:
+        return None
+    return f"{why}: " + (
+        "an admin has to choose another leader" if place.role is BoosterRole.LEAD else "take them out of the team"
+    )
+
+
+def refuse_unfit(order: Order, booster: User) -> None:
+    """Who can be in no team of this order, as its leader or as a guest."""
+    if booster.is_banned:
+        raise AssemblyRuleError("This booster is unavailable")
+
+    # Self-referral prevention: advertiser cannot be a booster on their own order
+    if order.advertiser_id and order.advertiser_id == booster.id:
+        raise AssemblyRuleError("The advertiser of this order cannot boost it")
+
+    # Prevent customer from boosting their own order
+    if order.customer_id and order.customer_id == booster.id:
+        raise AssemblyRuleError("The customer cannot boost their own order")
 
 
 class RoleBreakdownBooster(TypedDict):
@@ -289,8 +332,119 @@ class AssemblyService:
         order.assembly_timeout_at = _utc_now_naive() + timedelta(
             minutes=ASSEMBLY_TIMEOUT_MINUTES
         )
-        order.timeout_notified_at = None  # a warning of an earlier clock would hide the one of this
+        # a warning of an earlier clock would hide the one of this
+        order.timeout_notified_at = order.timeout_told_at = None
         return order
+
+    def give_time(self, order: Order, minutes: int) -> None:
+        """More time on top of what is left. When it runs out too, everybody is told again."""
+        now = _utc_now_naive()
+        order.assembly_timeout_at = max(now, order.assembly_timeout_at or now) + timedelta(minutes=minutes)
+        order.timeout_notified_at = order.timeout_told_at = None
+
+    async def build_again(self, db: AsyncSession, order: Order) -> None:
+        """The order waits for its team, as before it started. Everybody who is in it keeps their place.
+
+        If nobody is missing the leader can start it. If somebody is, there is a whole hour at least to find them.
+        The shares are locked again when it starts: they can be other people, or fewer.
+        """
+        await db.execute(update(OrderBooster).where(OrderBooster.order_id == order.id).values(payout_amount=None))
+        await db.execute(
+            update(OrderBooster)
+            .where(
+                OrderBooster.order_id == order.id, OrderBooster.role != BoosterRole.LEAD,
+                OrderBooster.status == OrderBoosterStatus.ACTIVE,
+            )
+            .values(status=OrderBoosterStatus.ACCEPTED)
+        )
+        if await self.check_group_ready(db, order):
+            order.assembly_status = AssemblyStatus.READY
+            return
+        # An admin can have given a team that was being built more than an hour: it keeps it.
+        given = order.assembly_timeout_at if order.assembly_status is AssemblyStatus.ASSEMBLING else None
+        await self.begin_assembly(db, order)
+        if given:
+            order.assembly_timeout_at = max(given, order.assembly_timeout_at)
+
+    async def withdraw_invitations(self, db: AsyncSession, order: Order) -> None:
+        """Nobody waits for their answer any more. They refused nothing, so it is not DECLINED."""
+        await db.execute(
+            update(OrderBooster)
+            .where(OrderBooster.order_id == order.id, OrderBooster.status == OrderBoosterStatus.INVITED)
+            .values(status=OrderBoosterStatus.REASSIGNED)
+        )
+
+    async def follow_order(self, db: AsyncSession, order: Order, old_status: OrderStatus) -> None:
+        """What a change of status does to the team, whoever makes it: execute_status_transition calls it."""
+        if order.required_boosters == 1 or order.assembly_status is None:
+            return
+        if order.status is OrderStatus.CANCELLED:
+            await self.withdraw_invitations(db, order)
+            order.assembly_status = order.assembly_timeout_at = None
+        elif order.status is OrderStatus.PENDING:
+            # Nobody builds a team without its payment, so no time runs and nobody has to answer.
+            await self.withdraw_invitations(db, order)
+            order.assembly_timeout_at = None
+        elif order.status is OrderStatus.CONFIRMED and old_status in (OrderStatus.PENDING, OrderStatus.IN_PROGRESS):
+            await self.build_again(db, order)
+
+    async def back_to_building(self, db: AsyncSession, order: Order, admin: User, reason: str) -> None:
+        """An admin changed who is in the team: the order starts again, or for the first time, with who is in it now."""
+        from app.services.state_machine import execute_status_transition, record_transition
+
+        await db.flush()
+        if order.status is OrderStatus.IN_PROGRESS:
+            await execute_status_transition(
+                db=db, order=order, new_status=OrderStatus.CONFIRMED, actor_type=ActorType.ADMIN, actor_id=admin.id,
+                reason=reason, is_override=True,
+            )
+            return
+        await record_transition(
+            db=db, order_id=order.id, transition_type=TransitionType.STATUS, from_value=order.status.value,
+            to_value=order.status.value, actor_type=ActorType.ADMIN, actor_id=admin.id, reason=reason,
+        )
+        order.version += 1
+        await self.build_again(db, order)
+
+    async def replace_member(self, db: AsyncSession, order: Order, booster: User, admin: User) -> None:
+        """Take somebody out of a team that plays. They are not paid, and the order waits for who takes their place."""
+        await self.remove_booster(db, order, booster.id)
+        await self.back_to_building(db, order, admin, f"{booster.discord_username} was taken out of the team")
+        await log_order_event(
+            db, AuditAction.ORDER_TEAM_CHANGED, order, admin, details={"taken_out": booster.discord_username},
+        )
+
+    async def settle_for_fewer(self, db: AsyncSession, order: Order) -> None:
+        """The team is whoever is in it now. When their leader starts it, all the gold is shared among them.
+
+        Two at least: with one booster it is not a team but another kind of order, with its own way to be
+        assigned. The roles that were missing go away, or nobody could be replaced later.
+        """
+        team = await self._team(db, order)
+        if len(team) < 2:
+            raise AssemblyRuleError("A team starts with two boosters or more")
+        self._refuse_who_cannot_play(team)
+        await self.withdraw_invitations(db, order)
+        order.required_boosters = len(team)
+        if order.role_template_override:
+            roles = Counter(place.plays for place in team)
+            order.role_template_override = None if None in roles else dict(roles)
+        await self.transition_assembly(db, order, AssemblyStatus.READY)
+
+    async def _team(self, db: AsyncSession, order: Order) -> list[OrderBooster]:
+        """Who is in the team now, each one with their account."""
+        return list(await db.scalars(
+            select(OrderBooster)
+            .where(OrderBooster.order_id == order.id, OrderBooster.status.in_(IN_TEAM))
+            .options(selectinload(OrderBooster.booster))
+            .execution_options(populate_existing=True)
+        ))
+
+    @staticmethod
+    def _refuse_who_cannot_play(team: list[OrderBooster]) -> None:
+        for place in team:
+            if problem := problem_of(place):
+                raise AssemblyRuleError(f"The team cannot start with {place.booster.discord_username}. {problem}")
 
     async def remove_booster(
         self, db: AsyncSession, order: Order, booster_id: uuid.UUID
@@ -315,17 +469,16 @@ class AssemblyService:
             raise AssemblyRuleError("Booster not in this order")
 
         if order_booster.role is BoosterRole.LEAD:
-            raise AssemblyRuleError("Cannot remove lead booster")
+            raise AssemblyRuleError("The leader cannot be taken out: an admin has to choose another leader")
 
         order_booster.status = OrderBoosterStatus.REASSIGNED
 
         # If the order was READY but now falls below the required count,
         # revert back to ASSEMBLING so additional boosters can be recruited.
+        # The time of before counted until the team was complete: this is another search.
         if order.assembly_status is AssemblyStatus.READY:
             if not await self.check_group_ready(db, order):
-                await self.transition_assembly(
-                    db, order, AssemblyStatus.ASSEMBLING
-                )
+                await self.begin_assembly(db, order)
 
         return order
 
@@ -395,7 +548,7 @@ class AssemblyService:
     # Recruitment flow methods (Phase 9)
     # ------------------------------------------------------------------
 
-    async def _places(self, db: AsyncSession, order: Order) -> list[OrderBooster]:
+    async def places(self, db: AsyncSession, order: Order) -> list[OrderBooster]:
         """Every place of the order as it is now. The caller holds the order row lock."""
         return list(await db.scalars(
             select(OrderBooster).where(OrderBooster.order_id == order.id)
@@ -442,20 +595,11 @@ class AssemblyService:
                 f"Order must be in ASSEMBLING state, currently {order.assembly_status}"
             )
 
-        if booster.is_banned:
-            raise AssemblyRuleError("This booster is unavailable")
         if role is BoosterRole.LEAD:
             raise ValueError("Cannot invite as LEAD; leads are assigned during assembly start")
+        refuse_unfit(order, booster)
 
-        # Self-referral prevention: advertiser cannot be a booster on their own order
-        if order.advertiser_id and order.advertiser_id == booster.id:
-            raise AssemblyRuleError("The advertiser of this order cannot boost it")
-
-        # Prevent customer from boosting their own order
-        if order.customer_id and order.customer_id == booster.id:
-            raise AssemblyRuleError("The customer cannot boost their own order")
-
-        places = await self._places(db, order)
+        places = await self.places(db, order)
         prior = next((place for place in places if place.booster_id == booster.id), None)
         if prior is not None and prior.holds_place:
             raise AssemblyRuleError("Booster already in this order")
@@ -467,10 +611,7 @@ class AssemblyService:
                     raise AssemblyRuleError("No unfilled roles available")
                 role = BoosterRole(next(iter(free)))
             elif role.value not in free:
-                raise AssemblyRuleError(
-                    f"No place is left for a {ROLE_LABELS[role.value]}"
-                    + (f". Free roles: {role_names(free)}" if free else "")
-                )
+                raise no_place_for(role.value, free)
 
         if sum(place.holds_place for place in places) >= order.required_boosters:
             raise AssemblyRuleError("All slots are filled or pending")
@@ -547,7 +688,7 @@ class AssemblyService:
         if order.role_template_override:
             role = order_booster.plays
             required_for_role = order.role_template_override.get(role, 0)
-            others = [place for place in await self._places(db, order) if place.id != order_booster.id]
+            others = [place for place in await self.places(db, order) if place.id != order_booster.id]
             filled_for_role = sum(
                 place.plays == role and place.status in (OrderBoosterStatus.ACCEPTED, OrderBoosterStatus.ACTIVE)
                 for place in others
@@ -573,16 +714,13 @@ class AssemblyService:
     ) -> OrderBooster:
         """Decline an outstanding invitation.
 
-        Sets the OrderBooster status to DECLINED. If the order was cancelled nobody
-        waited for them any more, so they refused nothing: REASSIGNED, as when its time runs out.
+        Sets the OrderBooster status to DECLINED.
 
         Raises:
             InvalidStateError: If the invitation is not in INVITED status.
         """
         refuse_if_over(order_booster)
-        order = await db.get(Order, order_booster.order_id)
-        order_booster.status = OrderBoosterStatus.REASSIGNED if order.status == OrderStatus.CANCELLED \
-            else OrderBoosterStatus.DECLINED
+        order_booster.status = OrderBoosterStatus.DECLINED
         order_booster.delivery = SENT
         return order_booster
 
@@ -637,6 +775,7 @@ class AssemblyService:
         # Defense-in-depth: verify group readiness
         if not await self.check_group_ready(db, order):
             raise AssemblyRuleError("Group is not ready: insufficient accepted boosters")
+        self._refuse_who_cannot_play(await self._team(db, order))
 
         # Transition all ACCEPTED boosters to ACTIVE
         await db.execute(

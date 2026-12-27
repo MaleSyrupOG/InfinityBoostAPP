@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ordersApi, adminApi } from '../../services/api'
+import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
 import type { OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
 import type { Team } from '../../utils/team'
@@ -21,7 +21,6 @@ interface UseOrderDetailMutationsParams {
   setShowReassignForm: (v: boolean) => void
   setReassignBoosterId: (v: string) => void
   setReassignReason: (v: string) => void
-  setShowPartialApproveConfirm: (v: boolean) => void
   setShowPartialReview: (v: boolean) => void
   setPartialDecision: (v: 'complete' | 'reassign' | 'continue') => void
   setPartialReason: (v: string) => void
@@ -44,7 +43,6 @@ export function useOrderDetailMutations({
   setShowReassignForm,
   setReassignBoosterId,
   setReassignReason,
-  setShowPartialApproveConfirm,
   setShowPartialReview,
   setPartialDecision,
   setPartialReason,
@@ -59,6 +57,16 @@ export function useOrderDetailMutations({
     queryClient.invalidateQueries({ queryKey: ['order-history', orderId] })
   }
 
+  /** The reason of the API. Only a change that crossed with the one of somebody else has words of its own. */
+  function refused(title: string, error: any) {
+    const reason = error.response?.data?.detail || error.message
+    const isCrossed = error.response?.status === 409 && String(reason).includes('modified concurrently')
+    addToast(isCrossed
+      ? { type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' }
+      : { type: 'error', title, message: reason })
+    if (error.response?.status === 409) invalidateAll()
+  }
+
   const completeOrderMutation = useMutation({
     mutationFn: (oid: string) => ordersApi.complete(oid),
     onSuccess: () => {
@@ -67,6 +75,18 @@ export function useOrderDetailMutations({
     },
     onError: (error: Error) => {
       addToast({ type: 'error', title: 'Complete failed', message: error.message })
+    },
+  })
+
+  const advanceStageMutation = useMutation({
+    mutationFn: ({ orderId, step }: { orderId: string; step: string }) => customerExperienceApi.updateTracking(orderId, step),
+    onSuccess: () => {
+      invalidateAll()
+      addToast({ type: 'success', title: 'Stage updated' })
+    },
+    onError: (error: any) => {
+      invalidateAll()  // its leader may have moved it meanwhile
+      addToast({ type: 'error', title: 'Stage not updated', message: error.response?.data?.detail || error.message })
     },
   })
 
@@ -105,12 +125,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Booster assigned' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Assign failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Assign failed', error)
     },
   })
 
@@ -123,12 +138,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Order cancelled' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Cancel failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Cancel failed', error)
     },
   })
 
@@ -170,13 +180,8 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Status overridden', message: 'Order status has been updated' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-        setOverrideConfirmPending(false)
-      } else {
-        addToast({ type: 'error', title: 'Override failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Override failed', error)
+      if (error.response?.status === 409) setOverrideConfirmPending(false)
     },
   })
 
@@ -191,38 +196,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Booster reassigned', message: 'Order has been reassigned to a new booster' })
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Reassign failed', message: error.response?.data?.detail || error.message })
-      }
-    },
-  })
-
-  const extendTimeoutMutation = useMutation({
-    mutationFn: ({ orderId, minutes }: { orderId: string; minutes: number }) =>
-      adminApi.extendAssemblyTimeout(orderId, minutes),
-    onSuccess: () => {
-      invalidateAll()
-      addToast({ type: 'success', title: 'Timeout extended', message: 'Assembly timeout has been extended' })
-    },
-    onError: (error: any) => {
-      addToast({ type: 'error', title: 'Extend failed', message: error.response?.data?.detail || error.message })
-    },
-  })
-
-  const partialApproveMutation = useMutation({
-    mutationFn: (oid: string) =>
-      adminApi.partialApproveAssembly(oid),
-    onSuccess: () => {
-      invalidateAll()
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'success', title: 'Partial approve', message: 'Assembly approved with current team' })
-    },
-    onError: (error: any) => {
-      setShowPartialApproveConfirm(false)
-      addToast({ type: 'error', title: 'Approve failed', message: error.response?.data?.detail || error.message })
+      refused('Reassign failed', error)
     },
   })
 
@@ -243,18 +217,14 @@ export function useOrderDetailMutations({
       setPartialReason('')
     },
     onError: (error: any) => {
-      if (error.response?.status === 409) {
-        addToast({ type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' })
-        invalidateAll()
-      } else {
-        addToast({ type: 'error', title: 'Review failed', message: error.response?.data?.detail || error.message })
-      }
+      refused('Review failed', error)
     },
   })
 
   return {
     invalidateAll,
     completeOrderMutation,
+    advanceStageMutation,
     recordPaymentMutation,
     changeTeamMutation,
     assignBoosterMutation,
@@ -263,8 +233,6 @@ export function useOrderDetailMutations({
     rejectPaymentMutation,
     overrideStatusMutation,
     reassignBoosterMutation,
-    extendTimeoutMutation,
-    partialApproveMutation,
     partialCompletionMutation,
   }
 }

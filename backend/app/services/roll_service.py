@@ -15,11 +15,15 @@ from app.models.order import (
     ActorType, BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
     _utc_now_naive,
 )
+from app.models.audit import AuditAction
 from app.models.user import User
 from app.schemas.user import GameRole, ROLE_LABELS
-from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service, role_names
+from app.services.assembly_service import (
+    INVITATION_TIMEOUT_MINUTES, AssemblyRuleError, assembly_service, free_roles, no_place_for, refuse_unfit, role_names,
+)
+from app.services.audit_service import log_order_event
 from app.services.auth import has_role
-from app.services.booster_payouts import payout_recorded
+from app.services.booster_payouts import payout_recorded, refuse_if_paid
 from app.services.state_machine import execute_status_transition, execute_step_transition
 
 
@@ -81,7 +85,9 @@ async def lead_slot(
     now = _utc_now_naive()
     slot.role = BoosterRole.LEAD
     slot.game_role = plays
-    slot.invited_by_id = slot.delivery = None  # of an invitation they had before, if any
+    # Of an invitation they had before, if any: Discord has nothing left to say of it
+    slot.invited_by_id = slot.delivery = None
+    slot.expiry_untold = False
     slot.status = OrderBoosterStatus.INVITED if invited else OrderBoosterStatus.ACTIVE
     slot.invited_at = now
     slot.accepted_at = None if invited else now
@@ -126,6 +132,54 @@ async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bo
         own.accepted_at = _utc_now_naive()
         own.invitation_expires_at = None
     return was_pending
+
+
+async def change_leader(
+    db: AsyncSession, order: Order, leader: User, role: GameRole | None, admin: User
+) -> tuple[OrderBooster, User]:
+    """An admin gives a team to somebody else, before or after the start. Whoever led it is out, and is not paid.
+
+    Somebody of the team, or who was invited to it, keeps their role, and the one of the old leader is free.
+    Anybody else takes the place that the old leader leaves: with `role`, or with the one they had. The order
+    waits for its team as when somebody is replaced. The caller holds the order row lock and commits.
+    Returns the place of the new leader, and who led before.
+    """
+    before = await db.get(User, order.booster_id) if order.booster_id else None
+    if not before:
+        raise AssemblyRuleError("This team has no leader yet: the highest roll leads it")
+    if order.booster_id == leader.id:
+        raise AssemblyRuleError("They already lead this team")
+    refuse_unfit(order, leader)
+    if not has_role(leader, "booster"):
+        raise AssemblyRuleError("They need the Booster role to lead a team")
+    await refuse_if_paid(db, order.id)
+
+    # All of it before the first change: whoever is refused leaves the team as it was.
+    places = await assembly_service.places(db, order)
+    old = next((p for p in places if p.role is BoosterRole.LEAD and p.booster_id == order.booster_id), None)
+    own = next((p for p in places if p.booster_id == leader.id and p.holds_place), None)
+    if own:
+        role = own.plays
+    else:
+        role = role or (old.plays if old else None)
+        free = free_roles(order, [place for place in places if place is not old])
+        if free is not None:
+            role = role or next(iter(free), None)
+            if role not in free:
+                raise no_place_for(role, free)
+
+    if old:
+        old.status = OrderBoosterStatus.REASSIGNED
+    order.booster_id = order.roll_winner_id = leader.id
+    slot = await lead_slot(db, order, leader.id, invited=False, plays=role)
+    await assembly_service.back_to_building(
+        db, order, admin, f"{leader.discord_username} leads the team instead of {before.discord_username}"
+    )
+    await log_order_event(
+        db, AuditAction.ORDER_REASSIGNED, order, admin,
+        details={"old_leader": before.discord_username, "new_leader": leader.discord_username},
+    )
+    return slot, before
 
 
 async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -> OrderRoll:

@@ -35,7 +35,7 @@ All customer commands above are also available to boosters.
 | `/my-earnings` | View pending and confirmed payments | Shows gold owed and payment history |
 | `/confirm-payout` | Confirm you received a payout | Marks a pending payout as received |
 | `/invite` | Invite boosters to the team of an order | For the team leader and the admins, only in the order ticket. `/invite @user1 tank @user2 healer`; without a role, the first one that is free. The invitation is a private message with Accept and Decline, and the answer to the command says how each one ended: private messages closed, not in the server, or busy in another order. Without names, it lists the boosters who are not in the team |
-| `/remove` | Take a booster out of the team, or withdraw their invitation | For the team leader and the admins, only in the order ticket and before the start. They lose the ticket, or the buttons of the invitation |
+| `/remove` | Take a booster out of the team, or withdraw their invitation | For the team leader and the admins, only in the order ticket. They lose the ticket, or the buttons of the invitation. Once the order has started, only an admin can: whoever is out is not paid, and the order goes back to building its team until somebody takes their place |
 | `/start` | Start the boost once every place of the team is accepted | Only for the team leader, in the order ticket |
 | `/leave` | Leave the team of an order before it starts | For a member of the team, in the order ticket. The leader cannot leave |
 | `/report-session` | Submit addon session stats | Paste `[IBStats:1]` data from addon |
@@ -73,6 +73,7 @@ All commands from every role above are available to admins, plus:
 | `/admin-link` | Override a user's linked character | Force-set character for any user |
 | `/applications` | View pending booster applications | Review and approve/deny applications |
 | `/announce-prices` | Post macro export in a channel | Publishes current price list publicly. Tells only you when its sales end |
+| `/leader` | Choose another leader for the team of an order | Only in the order ticket, before or after the start. `/leader @user healer`. Somebody of the team keeps their role; anybody else takes the role of the old leader if you do not say one. The old leader is out and is not paid, the ticket changes hands and everybody is told. The new leader starts the order when the team is complete |
 | `/payout-export` | Export gold payout list for addon Mail Sender | Multi-order payout export for mass mail |
 | `/report` | Generate a performance report | Server-wide analytics and stats |
 | `/close-ticket` | Close a support ticket | Resolve a ticket channel |

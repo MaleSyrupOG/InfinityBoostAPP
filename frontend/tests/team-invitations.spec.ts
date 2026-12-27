@@ -1,76 +1,7 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { LEADER, ORDER, TEAM_PATH, inMinutes, member, open, panel, popup, popups } from './team-page';
 
 /** An invitation to a team: whoever is invited finds out, and whoever invites knows if it arrived. The API is mocked. */
-
-const ORDER = {
-  id: '00000000-0000-4000-8000-000000000070', order_number: 'WOW-7', verification_code: 'PAY-ABC123', customer_id: 'user-1',
-  booster_id: 'booster-1', advertiser_id: null, service_id: 'service-1', service_name: 'Heroic Raid', status: 'confirmed',
-  total_gold: 100000, needs_price: false, paid_with_balance: false, gold_paid: 100000, character_name: 'Thrall',
-  character_realm: 'Illidan', character_class: null, faction: 'horde', region: 'eu', notes: null, selected_options: null,
-  discord_channel_id: null, created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00', completed_at: null,
-  payment_submitted_at: null, payment_rejection_reason: null, roll_ends_at: null, roll_count: 0, roll_winner_id: 'booster-1',
-  assembly_status: 'assembling', assembly_timeout_at: null, required_boosters: 5, my_payout: 13000,
-  role_template_override: { tank: 1, healer: 1, mdps: 2, rdps: 1 }, current_step: null, version: 1, reorder_from_id: null,
-  order_boosters: [{
-    id: 'place-1', order_id: '00000000-0000-4000-8000-000000000070', booster_id: 'booster-1', role: 'lead', plays: 'tank',
-    status: 'active', payout_amount: null, payment_status: 'unpaid', booster_discord_username: 'Ana',
-    booster_discord_avatar: null, invited_at: '2026-12-26T10:00:00', accepted_at: '2026-12-26T10:00:00',
-    completed_at: null, invitation_expires_at: null,
-  }],
-};
-const TEAM_PATH = `/orders/${ORDER.id}/team`;
-
-const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString().replace('Z', '000');
-const person = (role: string) => ({
-  id: `${role}-1`, discord_id: '900000000000000002', discord_username: role === 'admin' ? 'Boss' : 'Ana', discord_avatar: null,
-  role, roles: [...new Set(['customer', role])], admin_permissions: role === 'admin' ? ['*'] : [], is_guild_member: true,
-  is_banned: false, has_seen_walkthrough: true,
-});
-
-const member = (id: string, name: string, plays: string | null, more: object = {}) => ({
-  id, name, role: plays, plays, status: 'accepted', mine: false, delivery: null, ...more,
-});
-const LEADER = member('place-1', 'Ana', 'tank', { role: 'lead', status: 'active' });
-const team = (more: object = {}) => ({
-  leader: true, manager: true, required: 5, status: 'assembling', free: { healer: 1, mdps: 2, rdps: 1 },
-  candidates: [
-    { id: 'booster-2', name: 'Bea', available: true, roles: ['healer'], open_orders: 0 },
-    { id: 'booster-3', name: 'Cid', available: false, roles: [], open_orders: 1 },
-    { id: 'booster-4', name: 'Dan', available: true, roles: [], open_orders: 2 },
-  ],
-  members: [{ ...LEADER, mine: true }], ...more,
-});
-
-type Sent = { path: string; body: unknown };
-
-/** Opens a page as somebody with this role. `api.team` is what the API says of the team from then on. */
-async function open(page: Page, role: string, path: string, more: { team?: object; answers?: Record<string, unknown> } = {}) {
-  const api = { team: team(more.team), unread: 1 };
-  const sent: Sent[] = [];
-  let socket: WebSocketRoute | undefined;
-  await page.routeWebSocket('**/ws/orders', (ws) => { ws.onMessage(() => { socket = ws; }); });
-  await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
-  await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
-    const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (request.method() === 'POST') {
-      sent.push({ path: pathname, body: request.postDataJSON() });
-      await route.fulfill({ json: { id: 'place-9', status: 'invited' } });
-      return;
-    }
-    const answers: Record<string, unknown> = {
-      '/auth/me': person(role), '/notifications/unread-count': { unread_count: api.unread }, [TEAM_PATH]: api.team,
-      '/orders/': { orders: [ORDER], total: 1, page: 1, page_size: 20 }, [`/orders/${ORDER.id}`]: ORDER, ...more.answers,
-    };
-    await route.fulfill({ json: answers[pathname] ?? [] });
-  });
-  await page.goto(path);
-  await expect.poll(() => socket !== undefined).toBe(true);
-  return { api, sent, send: (message: object) => socket!.send(JSON.stringify(message)) };
-}
-
-const popups = (page: Page) => page.locator('[data-sonner-toast]');
-const popup = (page: Page, text: string | RegExp) => popups(page).filter({ hasText: text });
 
 const invitation = (more: object = {}) => ({
   type: 'team_invitation', data: {
@@ -163,11 +94,6 @@ test('Whoever wins the roll of a team is told to build it', async ({ page }) => 
 });
 
 test.describe('The panel of the team', () => {
-  const panel = async (page: Page) => {
-    await page.getByText('WOW-7', { exact: true }).first().click();
-    return page.getByRole('region', { name: 'Order team' });
-  };
-
   test('counts the role of the leader and offers the ones that are free', async ({ page }) => {
     const { sent } = await open(page, 'booster', '/booster/orders');
     const section = await panel(page);
@@ -299,7 +225,7 @@ test.describe('An admin, from the page of the order', () => {
   });
 
   for (const [status, assembly_status] of [
-    ['in_progress', 'in_progress'], ['cancelled', 'assembling'], ['cancelled', 'ready'], ['pending', 'assembling'],
+    ['completed', 'completed'], ['cancelled', null], ['cancelled', 'assembling'], ['pending', 'assembling'],
   ]) {
     test(`only reads the team of an order that takes nobody: ${status}, ${assembly_status}`, async ({ page }) => {
       await open(page, 'admin', PAGE, { answers: { [`/orders/${ORDER.id}`]: { ...ORDER, status, assembly_status } } });
