@@ -40,7 +40,11 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection):
     """Execute migrations on the given synchronous connection."""
-    context.configure(connection=connection, target_metadata=target_metadata)
+    # PostgreSQL does not let a new value of an enum be used in the transaction that adds it. With one for all
+    # the migrations, an empty database could not get past the first that uses a value of an earlier one.
+    context.configure(
+        connection=connection, target_metadata=target_metadata, transaction_per_migration=True,
+    )
 
     with context.begin_transaction():
         context.run_migrations()
