@@ -198,6 +198,29 @@ async def test_the_catalogue_crosses_out_the_old_price(fake_bot, sells, backend)
     assert backend.params[-1] == {"category": "MYTHIC_PLUS", "game_id": "g-1"}
 
 
+async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend):  # noqa: F811
+    pack = {"description": "Two keys", "discount_type": "percentage", "discount_value": 10, "is_active": True}
+    backend.answers["/marketing/bundles"] = (200, {"bundles": [
+        {**pack, "name": name, "price_eu": eu, "price_us": us}
+        for name, eu, us in (("Both", 80000, 1200000), ("One", 0, 72000), ("Neither", 0, 0))
+    ]})
+    fake_bot.api_client = SimpleNamespace(session=fake_bot.shared_api._session)
+    shown = []
+
+    async def edit_message(*, embed, view):
+        shown.append(embed)
+
+    await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+        SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
+    )
+
+    assert embed_fields(shown[0]) == {
+        "Both (-10%)": "**80Kg** EU / **1.2Mg** US\n_Two keys_",
+        "One (-10%)": "**72Kg** US\n_Two keys_",
+        "Neither (-10%)": "Not sold in EU or US\n_Two keys_",
+    }
+
+
 async def test_a_full_page_of_the_catalogue_fits_in_its_message(fake_bot, sells):
     sale = {**ON_SALE, "sale": {**WEEKEND, "name": LONG_NAME}}
     sells(*(listed_service(name=f"Service number {n:02} of a raid", description="Long " * 30, **sale) for n in range(25)))

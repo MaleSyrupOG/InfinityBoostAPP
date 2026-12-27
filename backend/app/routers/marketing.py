@@ -352,7 +352,7 @@ async def get_bundles(
                 "ends_at": b.ends_at,
                 "max_purchases": b.max_purchases,
                 "times_purchased": b.times_purchased,
-                "is_available": b.is_available(),
+                "is_available": True,  # only these are listed
                 "game_id": str(b.game_id) if b.game_id else None,
                 "items": [
                     {
@@ -380,6 +380,7 @@ async def get_all_bundles(
     bundles = await marketing_service.get_all_bundles(db)
     if game_id:
         bundles = [b for b in bundles if str(b.game_id) == game_id]
+    for_sale = await marketing_service.bundles_for_sale(db, bundles)
     return {
         "bundles": [
             {
@@ -408,7 +409,7 @@ async def get_all_bundles(
                     }
                     for item in b.items
                 ],
-                "is_available": b.is_available(),
+                "is_available": b.id in for_sale,
                 "game_id": str(b.game_id) if b.game_id else None,
                 "created_at": b.created_at.isoformat() if b.created_at else None
             }
@@ -427,6 +428,7 @@ async def get_bundle(
     bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id), public=True)
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
+    for_sale = await marketing_service.bundles_for_sale(db, [bundle])
 
     return {
         "id": str(bundle.id),
@@ -436,7 +438,7 @@ async def get_bundle(
         "discount_type": bundle.discount_type,
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
-        "is_available": bundle.is_available(),
+        "is_available": bundle.id in for_sale,
         "game_id": str(bundle.game_id) if bundle.game_id else None,
         "items": [
             {

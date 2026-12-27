@@ -26,6 +26,7 @@ from app.validation import validate_discord_id, validate_wow_name
 logger = logging.getLogger(__name__)
 
 MAX_ROWS = 500
+MAX_MB = 1  # 500 rows with a long note each
 
 COLUMNS = [
     {"name": "service_name", "required": True, "description": "Name of an active service, as in the catalog"},
@@ -307,8 +308,9 @@ async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) ->
         try:
             async with db.begin_nested():
                 await _create_order(db, new, admin_id)
-        except Exception:  # Intentionally broad: whatever happened to this row, the others go on
-            logger.warning("Row %d of an import could not be saved", row.number, exc_info=True)
+        except Exception as error:  # Intentionally broad: whatever happened to this row, the others go on
+            # Without its text: an error of the database carries the character and the Discord ID.
+            logger.warning("Row %d of an import could not be saved: %s", row.number, type(error).__name__)
             errors.append({"row": row.number, "error": "It could not be saved. Try it again, or create this order by hand"})
         else:
             created += 1

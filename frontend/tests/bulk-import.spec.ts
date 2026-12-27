@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 /** The page that creates orders from a CSV file. The API is mocked: its rules have their own tests. */
 
 // Playwright wants one for a file, and the project does not have the types of Node.
-declare const Buffer: { from(text: string): any };
+declare const Buffer: { from(text: string): any; alloc(size: number, fill: string): any };
 
 const admin = (permissions: string[]) => ({
   id: 'admin-1', discord_id: '900000000000000003', discord_username: 'Import Admin', discord_avatar: null,
@@ -19,6 +19,7 @@ const TEMPLATE = {
   ],
   example: 'service_name,faction,total_gold\nMythic+ 10 Key,horde,200000',
   max_rows: 500,
+  max_mb: 1,
 };
 
 const CSV = 'service_name,faction,total_gold\nMythic+ 10 Key,horde,\n';
@@ -67,7 +68,7 @@ test('shows the columns of the template and what happens with the orders', async
   await expect(row('faction')).toContainText('Yes');
   await expect(row('faction')).toContainText('alliance or horde');
   await expect(row('total_gold')).toContainText('No');
-  await expect(page.getByText('Up to 500 orders in each file')).toBeVisible();
+  await expect(page.getByText('Up to 500 orders and 1 MB in each file')).toBeVisible();
   await expect(page.getByText(/cancelled if it does not arrive in time.*No ticket is opened in Discord/)).toBeVisible();
 });
 
@@ -155,6 +156,22 @@ test('a file that the page does not send does not keep the result of the one bef
 
   await expect(notice(page, 'Please upload a CSV file')).toBeVisible();
   await expect(results(page)).toHaveCount(0);
+  expect(files).toHaveLength(1);
+});
+
+test('a file over the limit of the API is not sent', async ({ page }) => {
+  const files = await open(page, [says(ALL_RIGHT)]);
+  // The page takes the limit from the template: without it, the file would be sent for the API to refuse.
+  await expect(page.getByText('1 MB in each file')).toBeVisible();
+  const send = (size: number) =>
+    input(page).setInputFiles({ name: 'orders.csv', mimeType: 'text/csv', buffer: Buffer.alloc(size, 'x') });
+
+  await send(1024 * 1024 + 1);
+  await expect(notice(page, 'Maximum file size is 1 MB')).toBeVisible();
+  expect(files).toHaveLength(0);
+
+  await send(1024 * 1024);
+  await expect(results(page)).toBeVisible();
   expect(files).toHaveLength(1);
 });
 

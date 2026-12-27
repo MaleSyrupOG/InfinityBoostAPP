@@ -2,8 +2,8 @@
 
 Provides :func:`setup_logging` which configures the root logger with a
 consistent format and a :class:`PIIRedactionFilter` that scrubs sensitive
-data (emails, IPs, tokens, credentials, Discord usernames) from log
-output before it reaches any handler.
+data (emails, IPs, tokens, credentials, Discord usernames, the values in
+a database error) from log output before it reaches any handler.
 
 In production (non-debug) mode, logs are emitted as single-line JSON
 objects with ``timestamp``, ``level``, ``logger``, and ``message`` fields
@@ -24,6 +24,22 @@ from typing import Sequence
 # ---------------------------------------------------------------------------
 
 PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # PostgreSQL repeats the values it refused in the DETAIL of an error: "Key (discord_id)=(...) already
+    # exists" or the whole row. A value can have several lines, so it ends where the next part starts:
+    # what is not one of them is taken out too. The "|" are of an exception inside a group.
+    (
+        re.compile(
+            r"(DETAIL:\s).*?"
+            r"(?=\n[ |]*(?:HINT:|\[SQL|\(Background on this error|The above exception|During handling|\+-)|\Z)",
+            re.DOTALL,
+        ),
+        r"\1[REDACTED]",
+    ),
+    # The driver does the same with a value that does not fit in its column, before it is sent.
+    (
+        re.compile(r"(invalid input for query argument \$\d+[^:\n]*: ).*"),
+        r"\1[REDACTED]",
+    ),
     # Bearer tokens -- "Bearer <base64-ish>"
     (
         re.compile(r"Bearer\s+[A-Za-z0-9\-_\.]+", re.IGNORECASE),
@@ -72,36 +88,45 @@ def _redact(text: str) -> str:
     return text
 
 
+def _redact_value(value: object) -> object:
+    # An exception is only text once it is written, and "%s" with one is how most errors are logged.
+    return _redact(str(value)) if isinstance(value, (str, BaseException)) else value
+
+
+def redact_exception(record: logging.LogRecord) -> bool:
+    """Logging filter that scrubs PII from the traceback of a record.
+
+    Every formatter writes ``record.exc_text`` when it is there instead of
+    formatting ``record.exc_info`` again.
+    """
+    if record.exc_info and record.exc_info[1] is not None:
+        record.exc_text = _redact(record.exc_text or logging.Formatter().formatException(record.exc_info))
+    return True
+
+
 class PIIRedactionFilter(logging.Filter):
     """Logging filter that scrubs PII from log records in-place.
 
-    Applies :data:`PII_PATTERNS` to both ``record.msg`` (for literal
-    strings passed to ``logger.info("text")``) and ``record.args`` (for
+    Applies :data:`PII_PATTERNS` to ``record.msg`` (for literal strings
+    passed to ``logger.info("text")``), to ``record.args`` (for
     ``logger.info("User %s", email)``-style calls where PII lands in the
-    args tuple rather than the message template).
+    args tuple rather than the message template) and to the traceback.
 
     Always returns ``True`` -- this filter modifies records, it never
     drops them.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        # Redact the message template itself
-        if isinstance(record.msg, str):
-            record.msg = _redact(record.msg)
+        # Redact the message template itself, or the exception that was logged as the message
+        record.msg = _redact_value(record.msg)
 
         # Redact positional args (used with %-formatting)
         if record.args is not None:
             if isinstance(record.args, dict):
-                record.args = {
-                    k: _redact(str(v)) if isinstance(v, str) else v
-                    for k, v in record.args.items()
-                }
+                record.args = {k: _redact_value(v) for k, v in record.args.items()}
             elif isinstance(record.args, (tuple, list)):
-                record.args = tuple(
-                    _redact(str(a)) if isinstance(a, str) else a
-                    for a in record.args
-                )
-        return True
+                record.args = tuple(_redact_value(a) for a in record.args)
+        return redact_exception(record)
 
 
 class JSONFormatter(logging.Formatter):
@@ -120,7 +145,7 @@ class JSONFormatter(logging.Formatter):
             "message": message,
         }
         if record.exc_info and record.exc_info[1] is not None:
-            log_entry["exception"] = self.formatException(record.exc_info)
+            log_entry["exception"] = record.exc_text or self.formatException(record.exc_info)
         return json.dumps(log_entry, default=str)
 
 
@@ -147,6 +172,10 @@ def setup_logging(debug: bool = False) -> None:
     The :class:`PIIRedactionFilter` is attached to the handler so all log
     output -- regardless of which logger emits it -- passes through PII
     scrubbing before reaching the console.
+
+    Uvicorn writes the exceptions that no route caught with a handler of its
+    own, so its logger gets :func:`redact_exception`. Its other messages,
+    like the address it listens on, stay as they are.
 
     .. note::
         This function does **not** touch the audit file handler
@@ -175,3 +204,5 @@ def setup_logging(debug: bool = False) -> None:
     # basicConfig or prior calls to setup_logging).
     root.handlers.clear()
     root.addHandler(handler)
+
+    logging.getLogger("uvicorn.error").addFilter(redact_exception)

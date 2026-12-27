@@ -510,20 +510,9 @@ class Bundle(Base):
     game: Mapped["Game | None"] = relationship("Game")
 
     def get_price(self, region: str) -> int:
+        """0 is that it is not sold there. Whether it is for sale is in MarketingService."""
         prices = {"eu": self.price_eu, "us": self.price_us, "kr": self.price_kr, "tw": self.price_tw}
-        return prices.get(region.lower(), self.price_eu)
-
-    def is_available(self) -> bool:
-        now = datetime.now(timezone.utc)
-        if not self.is_active:
-            return False
-        if self.starts_at and now < self.starts_at:
-            return False
-        if self.ends_at and now > self.ends_at:
-            return False
-        if self.max_purchases and self.times_purchased >= self.max_purchases:
-            return False
-        return True
+        return prices.get(region.lower(), 0)
 
 
 class BundleItem(Base):

@@ -7,7 +7,7 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
-from service_prices import embed_price
+from service_prices import NOT_SOLD, REGIONS, embed_price
 
 logger = logging.getLogger(__name__)
 
@@ -197,8 +197,10 @@ class ServiceCategoryView(discord.ui.View):
             )
             if bundles:
                 for bundle in bundles:
-                    price_eu = self.cog.format_gold(bundle.get("price_eu", 0))
-                    price_us = self.cog.format_gold(bundle.get("price_us", 0))
+                    price = " / ".join(
+                        f"**{self.cog.format_gold(bundle[f'price_{region}'])}g** {region.upper()}"
+                        for region in REGIONS if bundle.get(f"price_{region}")
+                    ) or NOT_SOLD
                     discount = ""
                     if bundle.get("discount_type") == "percentage":
                         discount = f" (-{bundle.get('discount_value', 0)}%)"
@@ -206,7 +208,7 @@ class ServiceCategoryView(discord.ui.View):
                         discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
                     embed.add_field(
                         name=f"{bundle['name']}{discount}",
-                        value=f"**{price_eu}g** EU / **{price_us}g** US\n_{bundle.get('description', '')[:60]}_",
+                        value=f"{price}\n_{bundle.get('description', '')[:60]}_",
                         inline=False
                     )
             else:

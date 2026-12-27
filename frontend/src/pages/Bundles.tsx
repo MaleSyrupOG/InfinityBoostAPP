@@ -3,11 +3,14 @@ import { marketingApi } from '../services/api'
 import BundleCard from '../components/BundleCard'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import RegionSelector from '../components/RegionSelector'
+import { useRegion } from '../hooks/useRegion'
 
 function Bundles() {
+  const [region, setRegion] = useRegion()
   const { data, isLoading } = useQuery({
-    queryKey: ['bundles'],
-    queryFn: () => marketingApi.getBundles('eu'),
+    queryKey: ['bundles', region],
+    queryFn: () => marketingApi.getBundles(region),
   })
 
   const bundles = data?.data?.bundles || []
@@ -31,6 +34,11 @@ function Bundles() {
           </p>
         </div>
 
+        <div className="flex items-center justify-center gap-2 mb-6 sm:mb-8">
+          <span className="text-sm sm:text-base text-gray-400">Region:</span>
+          <RegionSelector value={region} onChange={setRegion} size="sm" />
+        </div>
+
         {isLoading ? (
           <div className="text-center py-12 flex flex-col items-center gap-4">
             <InfinityLoader size="lg" color="gold" />
@@ -47,7 +55,7 @@ function Bundles() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {bundles.map((bundle) => (
-              <BundleCard key={bundle.id} bundle={bundle} />
+              <BundleCard key={bundle.id} bundle={bundle} region={region} />
             ))}
           </div>
         )}

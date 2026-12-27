@@ -7,6 +7,7 @@ import discord
 from config import Config
 
 REGIONS = ("eu", "us")  # KR and TW have never been listed in Discord
+NOT_SOLD = "Not sold in EU or US"
 
 
 def _sale_ends(service: dict) -> datetime:
@@ -27,7 +28,7 @@ def menu_price(service: dict) -> str:
     """For the options of a menu, where Discord neither crosses out a price nor shows a local time."""
     regions = _sold_in(service)
     if not regions:
-        return "Not sold in EU or US"
+        return NOT_SOLD
     text = " / ".join(f"{service[f'price_{region}']:,}g {region.upper()}" for region in regions)
     if service["sale"]:
         before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
@@ -39,7 +40,7 @@ def embed_price(service: dict) -> str:
     before = {region: f"~~{service[f'full_price_{region}']:,}g~~ " if service["sale"] else "" for region in REGIONS}
     text = " / ".join(
         f"{before[region]}**{service[f'price_{region}']:,}g** {region.upper()}" for region in _sold_in(service)
-    ) or "Not sold in EU or US"
+    ) or NOT_SOLD
     if service["sale"]:
         text += f"\n🔥 {_sale_name(service)}, until {discord.utils.format_dt(_sale_ends(service), 'f')}"
     return text

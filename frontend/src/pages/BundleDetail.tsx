@@ -31,7 +31,7 @@ function BundleDetail() {
   const [notes, setNotes] = useState('')
   const [showOrderForm, setShowOrderForm] = useState(false)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['bundle', id, region],
     queryFn: () => marketingApi.getBundle(id!, region),
     enabled: !!id,
@@ -64,6 +64,8 @@ function BundleDetail() {
     onError: (error: any) => {
       const message = error.response?.data?.detail || error.message || 'Unknown error'
       toast.error(`Failed to create order: ${message}`)
+      // It may have ended or been sold out since the page was opened.
+      if (error.response?.status === 400) refetch()
     },
   })
 
@@ -128,6 +130,7 @@ function BundleDetail() {
 
   const originalPrice = getOriginalPrice()
   const savings = originalPrice - bundle.price
+  const isSoldHere = bundle.price > 0
 
   const bundleJsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -135,12 +138,14 @@ function BundleDetail() {
     "name": bundle.name,
     "description": bundle.description || `Save gold with the ${bundle.name} bundle deal.`,
     "brand": { "@type": "Organization", "name": "Infinity Boost" },
-    "offers": {
-      "@type": "Offer",
-      "price": String(bundle.price),
-      "priceCurrency": "XAU",
-      "availability": bundle.is_available ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-    },
+    ...(isSoldHere ? {
+      "offers": {
+        "@type": "Offer",
+        "price": String(bundle.price),
+        "priceCurrency": "XAU",
+        "availability": bundle.is_available ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      },
+    } : {}),
     ...(bundle.items.length > 0 ? {
       "isRelatedTo": bundle.items.map((item) => ({
         "@type": "Product",
@@ -201,9 +206,11 @@ function BundleDetail() {
               <div className="absolute top-4 left-4 bg-green-500 text-white text-sm font-bold px-3 py-1 rounded-full">
                 BUNDLE DEAL
               </div>
-              <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
-                SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
-              </div>
+              {isSoldHere && (
+                <div className="absolute top-4 right-4 bg-red-500 text-white text-sm font-bold px-3 py-1 rounded-full shimmer-on-hover">
+                  SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
+                </div>
+              )}
               {bundle.times_purchased >= 5 && (
                 <div className="absolute bottom-4 left-4 bg-wow-gold text-black text-xs font-bold px-3 py-1.5 rounded-full shadow-lg">
                   MOST POPULAR
@@ -271,36 +278,38 @@ function BundleDetail() {
             </div>
 
             {/* Pricing */}
-            <div className="card p-6 mb-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <div className="text-gray-500 text-sm">Regular Price</div>
-                  <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}</div>
+            {isSoldHere && (
+              <div className="card p-6 mb-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <div className="text-gray-500 text-sm">Regular Price</div>
+                    <div className="text-gray-400 line-through text-xl">{formatGold(originalPrice)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-gray-500 text-sm">Bundle Price</div>
+                    <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}</div>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-gray-500 text-sm">Bundle Price</div>
-                  <div className="text-wow-gold font-bold text-3xl">{formatGold(bundle.price)}</div>
+                <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
+                  <span className="text-green-400 font-bold text-lg">
+                    You save {formatGold(savings)} ({bundle.discount_value}% off)!
+                  </span>
                 </div>
-              </div>
-              <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
-                <span className="text-green-400 font-bold text-lg">
-                  You save {formatGold(savings)} ({bundle.discount_value}% off)!
-                </span>
-              </div>
-              {loyaltyDiscount > 0 && (
-                <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                  Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
-                </div>
-              )}
+                {loyaltyDiscount > 0 && (
+                  <div className="mt-3 text-center text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                    Your {loyaltyTierDisplay} tier adds an extra {loyaltyDiscount}% discount at checkout (-{formatGold(Math.floor(bundle.price * loyaltyDiscount / 100))})
+                  </div>
+                )}
 
-              {/* Live purchase indicator */}
-              {bundle.times_purchased > 0 && (
-                <div className="flex items-center justify-center gap-2 mt-3 text-sm text-gray-400">
-                  <span className="w-2 h-2 bg-green-400 rounded-full live-dot" />
-                  <span>{bundle.times_purchased} players bought this bundle</span>
-                </div>
-              )}
-            </div>
+                {/* Live purchase indicator */}
+                {bundle.times_purchased > 0 && (
+                  <div className="flex items-center justify-center gap-2 mt-3 text-sm text-gray-400">
+                    <span className="w-2 h-2 bg-green-400 rounded-full live-dot" />
+                    <span>{bundle.times_purchased} players bought this bundle</span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Region Selector */}
             <div className="card p-6 mb-6">
@@ -309,7 +318,11 @@ function BundleDetail() {
             </div>
 
             {/* Order Form or Button */}
-            {!showOrderForm ? (
+            {!isSoldHere ? (
+              <div className="w-full text-center py-4 bg-gray-800 rounded-lg text-gray-400">
+                This bundle is not available in the {region.toUpperCase()} region
+              </div>
+            ) : !showOrderForm || !bundle.is_available ? (
               <button
                 onClick={() => {
                   if (!isAuthenticated) {

@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, func, select, or_, update
+from sqlalchemy import and_, func, select, or_
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import datetime, timedelta
@@ -303,17 +303,11 @@ async def create_order(
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
 
-        if not bundle.is_active:
-            raise HTTPException(status_code=400, detail="Bundle is not available")
-
-        # Get bundle price for the region
-        region_prices = {
-            "eu": bundle.price_eu,
-            "us": bundle.price_us,
-            "kr": bundle.price_kr,
-            "tw": bundle.price_tw,
-        }
-        total_gold = region_prices.get(data.region.value, bundle.price_eu)
+        total_gold = bundle.get_price(data.region.value)
+        if total_gold <= 0:
+            raise HTTPException(
+                status_code=400, detail=f"This bundle is not available in {data.region.value.upper()}"
+            )
         service_name = f"[BUNDLE] {bundle.name}"
 
         # A bundle is sold as it is: the booster would read anything else in the order, which nobody paid.
@@ -336,12 +330,10 @@ async def create_order(
         else:
             data.notes = bundle_note
 
-        # Atomically increment bundle purchase count to prevent race conditions
-        await db.execute(
-            update(Bundle).where(Bundle.id == bundle.id).values(
-                times_purchased=Bundle.times_purchased + 1
-            )
-        )
+        try:
+            await marketing_service.purchase_bundle(db, bundle.id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     # Handle regular service orders
     elif data.service_id:

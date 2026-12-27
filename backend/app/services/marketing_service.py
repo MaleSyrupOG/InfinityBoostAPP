@@ -25,6 +25,23 @@ class MarketingService:
 
     # ==================== BUNDLE DEALS ====================
 
+    @classmethod
+    def _bundle_sale_rules(cls) -> dict:
+        """What a bundle needs to be for sale. The key is what a customer reads when it is not so.
+
+        The catalogue, the page of a bundle and its order use these same ones.
+        """
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return {
+            "This bundle is not available": Bundle.is_active == True,
+            "This bundle is not on sale yet": or_(Bundle.starts_at == None, Bundle.starts_at <= now),
+            "This bundle has ended": or_(Bundle.ends_at == None, Bundle.ends_at > now),
+            "This bundle is sold out": or_(
+                Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases
+            ),
+            "This bundle includes a service that is not available": cls._all_services_active_subquery(),
+        }
+
     @staticmethod
     def _all_services_active_subquery():
         """Subquery: True when NO component service in the bundle is inactive.
@@ -41,27 +58,23 @@ class MarketingService:
         )
 
     async def get_active_bundles(self, db: AsyncSession, region: str = "eu") -> list[Bundle]:
-        """Get all currently active bundles.
-
-        Excludes bundles where any component service is disabled.
-        """
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        """Get all the bundles that are for sale."""
         result = await db.execute(
             select(Bundle)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
-            .where(
-                and_(
-                    Bundle.is_active == True,
-                    or_(Bundle.starts_at == None, Bundle.starts_at <= now),
-                    or_(Bundle.ends_at == None, Bundle.ends_at > now),
-                    or_(Bundle.max_purchases == None, Bundle.times_purchased < Bundle.max_purchases),
-                    self._all_services_active_subquery(),
-                )
-            )
+            .where(*self._bundle_sale_rules().values())
             .order_by(Bundle.sort_order)
             .limit(100)
         )
         return list(result.scalars().all())
+
+    async def bundles_for_sale(self, db: AsyncSession, bundles: Sequence[Bundle]) -> set[uuid.UUID]:
+        """Which of these bundles a customer can buy now."""
+        return set(await db.scalars(
+            select(Bundle.id).where(
+                Bundle.id.in_([bundle.id for bundle in bundles]), *self._bundle_sale_rules().values()
+            )
+        ))
 
     async def get_bundle_by_id(
         self, db: AsyncSession, bundle_id: uuid.UUID, *, public: bool = False
@@ -135,19 +148,27 @@ class MarketingService:
             await db.flush()
         return bundle
 
-    async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> bool:
-        """Record a bundle purchase with atomic counter increment."""
-        from sqlalchemy import update as sa_update
-        bundle = await self.get_bundle_by_id(db, bundle_id)
-        if bundle and bundle.is_available():
-            await db.execute(
-                sa_update(Bundle).where(Bundle.id == bundle_id).values(
-                    times_purchased=Bundle.times_purchased + 1
-                )
-            )
-            await db.commit()
-            return True
-        return False
+    async def purchase_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> None:
+        """Count one purchase of a bundle. Raises ValueError with the reason if it is not for sale.
+
+        The caller commits: the purchase and its order are saved together or not at all. A second
+        customer waits for the first one here, and the limit is checked on what that one left.
+        """
+        rules = self._bundle_sale_rules()
+        result = await db.execute(
+            update(Bundle)
+            .where(Bundle.id == bundle_id, *rules.values())
+            .values(times_purchased=Bundle.times_purchased + 1)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount == 1:
+            return
+        met = (await db.execute(select(*rules.values()).where(Bundle.id == bundle_id))).one_or_none() or ()
+        # The last one is for a bundle that was deleted just now, or is for sale again.
+        raise ValueError(next(
+            (reason for reason, is_met in zip(rules, met) if not is_met),
+            "This bundle is not available right now. Please try again",
+        ))
 
     async def update_bundle(
         self, db: AsyncSession, bundle_id: uuid.UUID,

@@ -216,8 +216,8 @@ function Services() {
   })
 
   const { data: bundlesData, isLoading: bundlesLoading } = useQuery({
-    queryKey: ['bundles', selectedGameId],
-    queryFn: () => marketingApi.getBundles('eu', selectedGameId || undefined),
+    queryKey: ['bundles', selectedGameId, selectedRegion],
+    queryFn: () => marketingApi.getBundles(selectedRegion, selectedGameId || undefined),
     enabled: (selectedCategory === 'bundles' || selectedCategory === 'all') && selectedGameId !== null,
     staleTime: 0,
     gcTime: 0,

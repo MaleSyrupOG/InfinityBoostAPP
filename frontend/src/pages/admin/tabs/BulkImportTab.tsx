@@ -65,9 +65,9 @@ export default function BulkImportTab() {
       addToast({ type: 'error', title: 'Invalid file', message: 'Please upload a CSV file' })
       return
     }
-    const MAX_MB = 5
-    if (file.size > MAX_MB * 1024 * 1024) {
-      addToast({ type: 'error', title: 'File too large', message: `Maximum file size is ${MAX_MB}MB` })
+    // The API refuses it too, for a file that is chosen before the template arrives.
+    if (template && file.size > template.max_mb * 1024 * 1024) {
+      addToast({ type: 'error', title: 'File too large', message: `Maximum file size is ${template.max_mb} MB` })
       return
     }
     importMutation.mutate(file)
@@ -152,7 +152,7 @@ export default function BulkImportTab() {
             <h3 className="font-medium mb-3">CSV Format</h3>
             <div className="bg-wow-accent/20 rounded-lg p-4">
               {template && (
-                <p className="mb-3 text-xs text-gray-400">Up to {template.max_rows} orders in each file.</p>
+                <p className="mb-3 text-xs text-gray-400">Up to {template.max_rows} orders and {template.max_mb} MB in each file.</p>
               )}
               <table className="w-full text-sm">
                 <thead>

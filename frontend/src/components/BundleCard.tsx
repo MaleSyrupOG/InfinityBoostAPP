@@ -1,6 +1,7 @@
 import { formatGold } from '../utils/format'
 import { Bundle, API_URL } from '../services/api'
 import { Link } from 'react-router'
+import { REGION_LABELS, type Region } from '../types/region'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null
@@ -10,10 +11,11 @@ function resolveImageUrl(url: string | null): string | null {
 
 interface BundleCardProps {
   bundle: Bundle
-  region?: string
+  /** The one that the prices of the bundle were asked for. */
+  region: Region
 }
 
-function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
+function BundleCard({ bundle, region }: BundleCardProps) {
   const getOriginalPrice = () => {
     // Calculate what the bundle would cost without discount
     if (bundle.discount_type === 'percentage') {
@@ -93,19 +95,23 @@ function BundleCard({ bundle, region: _region = 'eu' }: BundleCardProps) {
 
       {/* Pricing */}
       <div className="border-t border-gray-700 pt-3 mt-auto">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <span className="text-gray-500 line-through text-sm mr-2">
-              {formatGold(originalPrice)}
-            </span>
-            <span className="text-wow-gold font-bold text-xl">
-              {formatGold(bundle.price)}
-            </span>
+        {bundle.price > 0 ? (
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <span className="text-gray-500 line-through text-sm mr-2">
+                {formatGold(originalPrice)}
+              </span>
+              <span className="text-wow-gold font-bold text-xl">
+                {formatGold(bundle.price)}
+              </span>
+            </div>
+            <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
+              SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
+            </div>
           </div>
-          <div className="bg-red-500/20 text-red-400 text-xs font-bold px-2 py-1 rounded">
-            SAVE {bundle.discount_type === 'percentage' ? `${bundle.discount_value}%` : `${formatGold(savings)}`}
-          </div>
-        </div>
+        ) : (
+          <div className="text-gray-400 text-sm mb-2">Not available in {REGION_LABELS[region]}</div>
+        )}
 
         {/* Limited availability */}
         {bundle.max_purchases && (

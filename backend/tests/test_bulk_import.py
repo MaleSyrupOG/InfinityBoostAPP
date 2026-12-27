@@ -6,6 +6,7 @@ Covers:
 - A row that is wrong says what to correct, and the others are created
 - The files that people really have: encodings, separators, blank rows, quotes
 - A file that cannot be read is refused whole
+- What the log says of a row that could not be saved
 - One message for the staff and one entry in the audit log
 """
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import io
+import threading
 
 import pytest
 from sqlalchemy import func, select, update
@@ -99,7 +101,7 @@ async def test_the_template_names_the_columns_of_its_example(admin_client):
     assert names == next(csv.reader(io.StringIO(template["example"])))
     assert set(names) == set(COLUMNS)
     assert {column["name"] for column in template["columns"] if column["required"]} == set(REQUIRED)
-    assert template["max_rows"] == 500
+    assert (template["max_rows"], template["max_mb"]) == (500, 1)
 
 
 # ------------------------------------------------------------- an imported order
@@ -272,6 +274,20 @@ async def test_a_row_the_database_refuses_does_not_stop_the_others(admin_client,
     assert await db_session.scalar(select(User).where(User.discord_id == "900000000000000778")) is None
 
 
+async def test_the_log_says_which_row_could_not_be_saved_and_nothing_of_who(admin_client, monkeypatch, caplog):
+    """The text of an error of the database carries the character and the Discord ID of the row."""
+    async def number(_db):
+        return "WOW-I1"
+
+    monkeypatch.setattr(order_import, "generate_order_number", number)
+
+    await _import(admin_client, _file(GOOD, {**GOOD, "character_name": "Jaina"}))
+
+    [record] = [record for record in caplog.records if record.name == order_import.logger.name]
+    assert record.getMessage() == "Row 3 of an import could not be saved: IntegrityError"
+    assert record.exc_info is None
+
+
 # ------------------------------------------------------ the files that people have
 
 
@@ -405,8 +421,33 @@ async def test_a_file_has_a_limit_of_rows(admin_client, db_session, monkeypatch)
 
 
 async def test_a_file_has_a_limit_of_size(admin_client, db_session):
-    detail = await _refused(admin_client, db_session, b"x" * (10 * 1024 * 1024 + 1), status=413)
-    assert "10 MB" in detail
+    most = 1024 * 1024
+    assert "1 MB" in await _refused(admin_client, db_session, b"x" * (most + 1), status=413)
+
+    assert "columns are missing" in await _refused(admin_client, db_session, b"x" * most)
+
+
+async def test_a_full_file_fits_in_the_limit(admin_client, db_session):
+    row = {**GOOD, "customer_name": "x" * 100, "notes": "Slowly, please. " * 100, "total_gold": "999999999"}
+    # Rows that are wrong create nothing: only the size matters here.
+    text = _file(*[{**row, "region": "mars"}] * 500)
+    assert len(text) > 800_000
+
+    assert (await _import(admin_client, text))["total_rows"] == 500
+
+
+async def test_the_file_is_read_outside_the_event_loop(admin_client, monkeypatch):
+    """Nobody else would be answered while a big one is read."""
+    read, threads = order_import.read_rows, []
+
+    def reading(content):
+        threads.append(threading.get_ident())
+        return read(content)
+
+    monkeypatch.setattr(order_import, "read_rows", reading)
+
+    assert (await _import(admin_client, _file(GOOD)))["successful"] == 1
+    assert len(threads) == 1 and threads[0] != threading.get_ident()
 
 
 async def test_only_a_csv_is_read(admin_client, db_session):
