@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notificationsApi, Notification } from '../services/api'
 import { Link } from 'react-router'
+import { deadline } from '../pages/booster/shared/RollCountdown'
 
 const notificationConfig: Record<string, { color: string; icon: string }> = {
   order_created: { color: 'text-blue-400', icon: '📦' },
@@ -72,7 +73,7 @@ export default function NotificationBell() {
   const notifications: Notification[] = notificationsData?.data?.notifications || []
 
   const formatTime = (dateString: string) => {
-    const date = new Date(dateString)
+    const date = deadline(dateString)
     const now = new Date()
     const diff = now.getTime() - date.getTime()
     const minutes = Math.floor(diff / 60000)

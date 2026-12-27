@@ -267,6 +267,7 @@ export interface CreateOrderData {
   affiliate_balance_amount?: number  // Specific amount to use (optional)
   use_loyalty_balance?: boolean  // Apply milestone loyalty balance as discount
   reorder_from_id?: string  // Original order ID for one-click reorder tracking
+  expected_price?: number  // The price the customer saw: the API refuses the order if it is no longer that
 }
 
 export interface UpdateOrderData {

@@ -20,6 +20,7 @@ import OrderActionButtons from './OrderActionButtons'
 import AssignBoosterForm from './AssignBoosterForm'
 import ReassignBoosterForm from './ReassignBoosterForm'
 import PartialCompletionReview from './PartialCompletionReview'
+import { deadline } from '../booster/shared/RollCountdown'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -121,7 +122,7 @@ export default function OrderDetail() {
 
   const isAssemblyTimedOut = useMemo(() => {
     if (!order?.assembly_timeout_at || order.assembly_status !== 'assembling') return false
-    return new Date(order.assembly_timeout_at) < new Date()
+    return deadline(order.assembly_timeout_at) < new Date()
   }, [order?.assembly_timeout_at, order?.assembly_status])
 
   const filledSlots = useMemo(() => {

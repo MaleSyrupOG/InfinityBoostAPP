@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { deadline } from '../pages/booster/shared/RollCountdown'
 
 interface CountdownTimerProps {
   endTime: string
@@ -10,7 +11,7 @@ function CountdownTimer({ endTime, className = '' }: CountdownTimerProps) {
 
   useEffect(() => {
     const calculateTimeLeft = () => {
-      const end = new Date(endTime).getTime()
+      const end = deadline(endTime).getTime()
       const now = Date.now()
       const diff = end - now
 

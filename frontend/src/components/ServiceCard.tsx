@@ -60,7 +60,7 @@ export default function ServiceCard({
   return (
     <article
       className={`card service-card-glow card-interactive border transition-all duration-300 p-4 sm:p-6 hover:-translate-y-1 hover:shadow-[0_0_15px_rgba(255,215,0,0.2)] rarity-${rarity} ${glowClass} relative overflow-hidden`}
-      aria-label={`${service.name} - ${formattedPrice}`}
+      aria-label={`${service.name} - ${discountedPrice ?? loyaltyPrice ?? formattedPrice}`}
     >
       <Link to={`/service/${service.id}`} className="block">
         {/* Service Image */}
@@ -122,20 +122,19 @@ export default function ServiceCard({
           <div className="text-xs text-gray-400 uppercase tracking-wider mb-0.5 font-medium">
             {regionLabel}
           </div>
-          {flashSale && discountedPrice ? (
-            <div className="flex items-center gap-2">
-              <span className="text-gray-500 line-through text-sm">{formattedPrice}</span>
-              <span className="text-red-400 text-lg sm:text-xl font-black drop-shadow-md">{discountedPrice}</span>
-            </div>
-          ) : loyaltyDiscount && loyaltyDiscount > 0 && loyaltyPrice ? (
+          {discountedPrice || loyaltyPrice ? (
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
                 <span className="text-gray-500 line-through text-sm">{formattedPrice}</span>
-                <span className="text-green-400 text-lg sm:text-xl font-black drop-shadow-md">{loyaltyPrice}</span>
+                <span className={`${discountedPrice ? 'text-red-400' : 'text-green-400'} text-lg sm:text-xl font-black drop-shadow-md`}>
+                  {discountedPrice ?? loyaltyPrice}
+                </span>
               </div>
-              <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                {loyaltyTierDisplay} -{loyaltyDiscount}%
-              </span>
+              {!!loyaltyDiscount && (
+                <span className="text-xs font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+                  {loyaltyTierDisplay} -{loyaltyDiscount}%
+                </span>
+              )}
             </div>
           ) : (
             <div className="text-wow-gold text-lg sm:text-xl font-black drop-shadow-md">

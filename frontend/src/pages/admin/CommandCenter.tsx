@@ -19,6 +19,7 @@ import {
   boosterPaymentsApi,
 } from '../../services/api'
 import HelpTooltip from '../../components/admin/shared/HelpTooltip'
+import { deadline } from '../booster/shared/RollCountdown'
 
 export default function CommandCenter() {
   // --- Data queries ---
@@ -71,7 +72,7 @@ export default function CommandCenter() {
 
   // --- Helper: time since ---
   const timeSince = (dateStr: string) => {
-    const diff = Date.now() - new Date(dateStr).getTime()
+    const diff = Date.now() - deadline(dateStr).getTime()
     const hours = Math.floor(diff / 3600000)
     if (hours < 1) return 'just now'
     if (hours < 24) return `${hours}h ago`
@@ -108,7 +109,7 @@ export default function CommandCenter() {
                 <div key={o.id} className="flex items-center justify-between text-xs">
                   <span className="text-gray-300 truncate">{o.order_number}</span>
                   <span className={`text-gray-500 ${
-                    Date.now() - new Date(o.created_at).getTime() > 86400000 ? 'text-amber-400' : ''
+                    Date.now() - deadline(o.created_at).getTime() > 86400000 ? 'text-amber-400' : ''
                   }`}>
                     {timeSince(o.created_at)}
                   </span>

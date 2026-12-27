@@ -1190,7 +1190,7 @@ class TestAssemblyStateTracking:
                 # Other booster: sensitive fields filtered out
                 assert b["booster_discord_username"] is None
                 assert b["booster_discord_avatar"] is None
-                assert b["payout_amount"] is None
+                assert "payout_amount" not in b
 
         # Verify role_breakdown filtering matches boosters list filtering
         rb = body["role_breakdown"]

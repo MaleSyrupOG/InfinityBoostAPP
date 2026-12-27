@@ -55,6 +55,13 @@ export interface Category {
   service_count: number
 }
 
+/** What an order would cost now, before balances and the loyalty discount. */
+export interface ServicePrice {
+  total_gold: number
+  full_price: number  // the same options without the sale
+  sale_name: string | null
+}
+
 export interface CreateServiceData {
   name: string
   category: string
@@ -93,6 +100,8 @@ export const servicesApi = {
   listAll: (category?: string, game_id?: string) =>
     api.get('/services', { params: { category, game_id, active_only: false } }),
   get: (id: string) => api.get(`/services/${id}`),
+  getPrice: (id: string, region: string, selected_options: Record<string, unknown>) =>
+    api.post<ServicePrice>(`/services/${id}/price`, { region, selected_options }),
   create: (data: CreateServiceData) => api.post('/services', data),
   update: (id: string, data: Partial<CreateServiceData>) =>
     api.put(`/services/${id}`, data),

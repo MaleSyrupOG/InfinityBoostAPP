@@ -21,17 +21,14 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
 from app.models.user import User
-from app.models.marketing import (
-    Bundle, BundleItem, Affiliate,
-    CustomerLoyaltyTierConfig, normalize_customer_tier,
-)
+from app.models.marketing import Bundle, BundleItem, Affiliate
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
-    CheckoutOrderResponse,
+    CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import notify_order_status_change
-from app.services.order_service import generate_order_number, calculate_order_total
+from app.services.order_service import charge_order_total, generate_order_number, loyalty_tier_discount
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_deadline import refuse_without_price
@@ -184,7 +181,7 @@ async def list_orders(
     )
 
 
-@router.get("/{order_id}", response_model=OrderDetailResponse)
+@router.get("/{order_id}", response_model=OrderDetailResponse | OrderCustomerDetail | OrderMemberDetail)
 async def get_order(
     order_id: UUID,
     user: User = Depends(get_current_user),
@@ -208,8 +205,10 @@ async def get_order(
         raise HTTPException(status_code=404, detail="Order not found")
 
     # Check access - role-based IDOR prevention
+    view = OrderDetailResponse
     if not has_role(user, "admin"):
         is_own_customer = order.customer_id == user.id
+        view = OrderCustomerDetail if is_own_customer else OrderMemberDetail
         is_own_booster = order.booster_id == user.id
         is_own_advertiser = order.advertiser_id == user.id
         is_participant = any(
@@ -218,7 +217,8 @@ async def get_order(
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
-    resp = OrderDetailResponse.model_validate(order)
+    resp = view.model_validate(order)
+    resp.my_payout = next((ob.payout_amount for ob in order.order_boosters if ob.booster_id == user.id), None)
     if order.service:
         resp.service_name = order.service.name
     if order.customer:
@@ -230,7 +230,10 @@ async def get_order(
     return resp
 
 
-@router.get("/lookup/{order_number}", response_model=CheckoutOrderResponse, response_model_exclude_none=True)
+@router.get(
+    "/lookup/{order_number}", response_model=CheckoutOrderResponse | OrderLookupResponse,
+    response_model_exclude_none=True,
+)
 async def lookup_order(
     order_number: str,
     user: User = Depends(get_current_user),
@@ -258,11 +261,11 @@ async def lookup_order(
         if not (is_own_customer or is_own_booster or is_own_advertiser or is_participant):
             raise HTTPException(status_code=403, detail="Access denied")
 
-    response = CheckoutOrderResponse.model_validate(order)
+    sees_code = order.customer_id == user.id or has_role(user, "admin")
+    view = CheckoutOrderResponse if sees_code else OrderLookupResponse
+    response = view.model_validate(order)
     if order.required_boosters > 1:
         response.filled_slots = filled_team_slots(order.order_boosters)
-    if order.customer_id != user.id:
-        response.verification_code = None
     return response
 
 
@@ -278,6 +281,7 @@ async def create_order(
     """Create a new order."""
     service = None
     bundle = None
+    sale = None
     service_name = "[Custom Order]"
 
     # Handle bundle orders
@@ -343,13 +347,14 @@ async def create_order(
         if not service.is_active:
             raise HTTPException(status_code=400, detail="Service is not available")
 
-        # Calculate total
+        # Calculate total, with the sale and the options
         try:
-            total_gold = await calculate_order_total(
-                service, data.region.value, data.selected_options
+            price = await charge_order_total(
+                db, service, data.region.value, data.selected_options
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+        total_gold, sale = price.total, price.sale
         service_name = service.name
     else:
         # Custom order -- price TBD by admin
@@ -368,6 +373,13 @@ async def create_order(
             raise HTTPException(status_code=403, detail="Cannot reorder another customer's order")
         if original_order.status != OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Can only reorder completed orders")
+
+    # A sale can end, or a price change, while the customer has the order window open
+    if data.expected_price is not None and data.expected_price != total_gold:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The price is now {total_gold:,}g. Please check it and order again.",
+        )
 
     # Handle affiliate balance discount
     affiliate_balance_used = 0
@@ -412,26 +424,9 @@ async def create_order(
                 total_gold -= loyalty_balance_used
 
     # Apply loyalty tier discount (after affiliate balance, on remaining amount)
-    loyalty_discount_percentage = 0
-    loyalty_tier_at_creation = None
-    loyalty_discount_gold = None
-
-    if user.customer_loyalty_tier:
-        tier_enum = normalize_customer_tier(user.customer_loyalty_tier)
-        tier_config_result = await db.execute(
-            select(CustomerLoyaltyTierConfig)
-            .where(CustomerLoyaltyTierConfig.tier_level == tier_enum)
-            .where(CustomerLoyaltyTierConfig.is_active == True)  # noqa: E712
-        )
-        config = tier_config_result.scalar_one_or_none()
-        if config and config.discount_percentage > 0:
-            calculated_discount = total_gold * config.discount_percentage // 100
-            if calculated_discount > 0:
-                loyalty_discount_percentage = config.discount_percentage
-                loyalty_tier_at_creation = tier_enum.value
-                loyalty_discount_gold = calculated_discount
-                total_gold -= loyalty_discount_gold
-                total_gold = max(total_gold, 0)
+    loyalty = await loyalty_tier_discount(db, user, total_gold)
+    if loyalty:
+        total_gold -= loyalty.gold
 
     # Generate order number
     order_number = await generate_order_number(db)
@@ -462,9 +457,9 @@ async def create_order(
         total_gold=total_gold,
         affiliate_balance_used=affiliate_balance_used,
         loyalty_balance_used=loyalty_balance_used,
-        loyalty_discount_percentage=loyalty_discount_percentage if loyalty_discount_percentage > 0 else None,
-        loyalty_tier_at_creation=loyalty_tier_at_creation,
-        loyalty_discount_gold=loyalty_discount_gold,
+        loyalty_discount_percentage=loyalty.percentage if loyalty else None,
+        loyalty_tier_at_creation=loyalty.tier if loyalty else None,
+        loyalty_discount_gold=loyalty.gold if loyalty else None,
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,
@@ -507,9 +502,10 @@ async def create_order(
             "character_name": data.character_name,
             "region": data.region.value,
             "total_gold": total_gold,
+            **({"flash_sale": sale.name} if sale else {}),
             **({"affiliate_balance_used": affiliate_balance_used} if affiliate_balance_used > 0 else {}),
             **({"loyalty_balance_used": loyalty_balance_used} if loyalty_balance_used > 0 else {}),
-            **({"loyalty_discount_percentage": loyalty_discount_percentage, "loyalty_tier": loyalty_tier_at_creation, "loyalty_discount_gold": loyalty_discount_gold} if loyalty_discount_gold else {}),
+            **({"loyalty_discount_percentage": loyalty.percentage, "loyalty_tier": loyalty.tier, "loyalty_discount_gold": loyalty.gold} if loyalty else {}),
             **({"reorder_from": str(data.reorder_from_id)} if data.reorder_from_id else {}),
         },
         ip_address=client_ip,

@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
@@ -6,9 +7,11 @@ from sqlalchemy.exc import IntegrityError
 from uuid import UUID
 from datetime import datetime, timezone
 
+from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.models.user import User
+from app.services.marketing_service import marketing_service
 
 _logger = logging.getLogger(__name__)
 
@@ -27,15 +30,69 @@ async def generate_order_number(db: AsyncSession) -> str:
     return f"WOW-{next_num:04d}"
 
 
-async def calculate_order_total(
-    service: Service,
-    region: str,
-    selected_options: dict | None
-) -> int:
-    """Calculate total gold price based on service and options."""
-    base_price = service.get_price(region)
-    total = base_price
+@dataclass(frozen=True)
+class OrderPrice:
+    """What a service costs before balances and the loyalty discount."""
+    total: int
+    full: int  # the same choice without the sale
+    sale: FlashSale | None
 
+
+def _sale_price(price: int, sale: FlashSale) -> int:
+    if sale.discount_type == "percentage":
+        return price * (100 - sale.discount_value) // 100
+    return max(0, price - sale.discount_value)
+
+
+async def calculate_order_total(
+    db: AsyncSession, service: Service, region: str, selected_options: dict | None
+) -> OrderPrice:
+    """The one price of a service: shown before buying and charged in the order.
+
+    The sale is on the service itself, as its page shows it. The options cost what they say: a choice
+    multiplies the reduced price, and runs or extras add their own.
+    """
+    sale = await marketing_service.get_flash_sale_for_service(db, service.id, service.category.value)
+    price = service.get_price(region)
+    full = _add_options(price, service, selected_options)
+    total = _add_options(_sale_price(price, sale), service, selected_options) if sale else full
+    return OrderPrice(total=total, full=full, sale=sale)
+
+
+async def charge_order_total(
+    db: AsyncSession, service: Service, region: str, selected_options: dict | None
+) -> OrderPrice:
+    """The price of an order that is being created. Counts the use of the sale in its transaction."""
+    while True:
+        price = await calculate_order_total(db, service, region, selected_options)
+        # Not counted: somebody took the last use just now, so the sale no longer applies.
+        if price.sale is None or await marketing_service.use_flash_sale(db, price.sale.id):
+            return price
+
+
+@dataclass(frozen=True)
+class TierDiscount:
+    percentage: int
+    tier: str
+    gold: int
+
+
+async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: int) -> TierDiscount | None:
+    """What the loyalty tier takes off an order, on what is left after the sale and the balances."""
+    if not customer.customer_loyalty_tier:
+        return None
+    tier = normalize_customer_tier(customer.customer_loyalty_tier)
+    percentage = await db.scalar(
+        select(CustomerLoyaltyTierConfig.discount_percentage).where(
+            CustomerLoyaltyTierConfig.tier_level == tier,
+            CustomerLoyaltyTierConfig.is_active == True,  # noqa: E712
+        )
+    ) or 0
+    gold = min(total_gold * percentage // 100, total_gold)
+    return TierDiscount(percentage, tier.value, gold) if gold > 0 else None
+
+
+def _add_options(total: int, service: Service, selected_options: dict | None) -> int:
     if selected_options and service.options:
         for option in service.options:
             opt_value = selected_options.get(option.name)
@@ -57,7 +114,10 @@ async def calculate_order_total(
 
             elif option.option_type.value == "number" and option.price_per_unit:
                 # Validate number is within allowed bounds
-                num_value = int(opt_value)
+                try:
+                    num_value = int(opt_value)
+                except (TypeError, ValueError, OverflowError):
+                    raise ValueError(f"Value for option '{option.name}' must be a number") from None
                 if option.min_value is not None and num_value < option.min_value:
                     raise ValueError(
                         f"Value {num_value} for option '{option.name}' is below minimum {option.min_value}"

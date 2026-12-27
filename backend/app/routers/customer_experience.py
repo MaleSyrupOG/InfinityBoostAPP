@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
@@ -273,7 +274,7 @@ async def reorder_from_favorite(
 ):
     """Create a new order from a saved favorite."""
     from app.models.order import Order, Faction, Region
-    from app.services.order_service import generate_order_number
+    from app.services.order_service import charge_order_total, generate_order_number, loyalty_tier_discount
     from app.utils.code_generation import generate_payment_code
 
     result = await db.execute(
@@ -288,14 +289,22 @@ async def reorder_from_favorite(
         raise HTTPException(status_code=404, detail="Favorite not found")
 
     # Get service to calculate price
-    service_result = await db.execute(select(Service).where(Service.id == favorite.service_id))
+    service_result = await db.execute(
+        select(Service).options(selectinload(Service.options)).where(Service.id == favorite.service_id)
+    )
     service = service_result.scalar_one_or_none()
 
     if not service or not service.is_active:
         raise HTTPException(status_code=400, detail="Service is no longer available")
 
-    # Calculate price
-    total_gold = service.get_price(favorite.region)
+    # The same price as in the order window
+    try:
+        total_gold = (await charge_order_total(db, service, favorite.region, favorite.selected_options)).total
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    loyalty = await loyalty_tier_discount(db, user, total_gold)
+    if loyalty:
+        total_gold -= loyalty.gold
 
     # Generate order number (atomic via PG sequence) and verification code
     order_number = await generate_order_number(db)
@@ -317,6 +326,9 @@ async def reorder_from_favorite(
         customer_id=user.id,
         service_id=favorite.service_id,
         total_gold=total_gold,
+        loyalty_discount_percentage=loyalty.percentage if loyalty else None,
+        loyalty_tier_at_creation=loyalty.tier if loyalty else None,
+        loyalty_discount_gold=loyalty.gold if loyalty else None,
         character_name=favorite.character_name,
         character_realm=favorite.character_realm,
         character_class=favorite.character_class,

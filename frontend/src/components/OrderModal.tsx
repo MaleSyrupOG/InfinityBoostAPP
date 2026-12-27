@@ -1,11 +1,10 @@
 import { formatGold } from '../utils/format'
 import { useState, useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Service, ordersApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
 import { getStoredReferralCode } from '../hooks/useReferral'
 import { useAuth } from '../context/AuthContext'
 import type { Region } from '../types/region'
-import { getRegionPrice } from '../types/region'
 import { AxiosError } from 'axios'
 import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
 import OrderConfirmation from './OrderConfirmation'
@@ -93,6 +92,25 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   })
   const loyaltyDiscount = discountPreviewData?.data?.discount_percentage || 0
   const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
+
+  // A number is priced once it is typed: the "1" of "12" may be below the minimum.
+  const [pricedOptions, setPricedOptions] = useState(formData.selected_options)
+  useEffect(() => {
+    const timer = setTimeout(() => setPricedOptions(formData.selected_options), 300)
+    return () => clearTimeout(timer)
+  }, [formData.selected_options])
+
+  // The API works out the price with the sale and the options, so what is shown here is what is charged.
+  const { data: priceData, error: priceError, isFetching, refetch: refetchPrice } = useQuery({
+    queryKey: ['service-price', service.id, region, pricedOptions],
+    queryFn: () => servicesApi.getPrice(service.id, region, pricedOptions),
+    enabled: isOpen && !orderNumber,
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  })
+  const isCheckingPrice = isFetching || pricedOptions !== formData.selected_options
+  const price = priceError ? undefined : priceData?.data
+  const priceErrorDetail = (priceError as AxiosError<{ detail?: unknown }> | null)?.response?.data?.detail
 
   useEffect(() => {
     const storedCode = getStoredReferralCode()
@@ -205,6 +223,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     onError: (error: AxiosError<{ detail?: string }>) => {
       const detail = error.response?.data?.detail
       setApiError(detail || 'Failed to create order. Please try again.')
+      if (error.response?.status === 409) refetchPrice()
     },
   })
 
@@ -268,7 +287,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     e.preventDefault()
     setApiError(null)
 
-    if (!validateForm()) return
+    if (!validateForm() || !price || isCheckingPrice) return
 
     const selectedOpts = Object.keys(formData.selected_options).length > 0
       ? formData.selected_options
@@ -287,6 +306,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       use_affiliate_balance: useAffiliateBalance,
       use_loyalty_balance: useLoyaltyBalance,
       reorder_from_id: reorderData?.reorder_from_id,
+      expected_price: price.total_gold,
     })
   }
 
@@ -387,7 +407,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     setShowUpdatePrompt(false)
   }
 
-  const basePrice = getRegionPrice(service, region)
+  const basePrice = price?.total_gold ?? 0
   const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
   const afterAffiliatePrice = basePrice - discountAmount
   const loyaltyBalanceDiscount = useLoyaltyBalance ? Math.min(loyaltyBalance, afterAffiliatePrice) : 0
@@ -438,7 +458,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
               <OrderPricingSection
                 service={service}
                 region={region}
-                basePrice={basePrice}
+                price={price}
+                priceError={priceError
+                  ? (typeof priceErrorDetail === 'string' ? priceErrorDetail : 'The price could not be loaded.')
+                  : null}
+                onRetryPrice={() => refetchPrice()}
                 finalPrice={finalPrice}
                 formatGold={formatGold}
                 hasAffiliateBalance={hasAffiliateBalance}
@@ -469,7 +493,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 savedCharacters={savedCharacters}
                 isAuthenticated={isAuthenticated}
                 formatGold={formatGold}
-                finalPrice={finalPrice}
+                submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
+                canSubmit={!!price && !isCheckingPrice}
                 apiError={apiError}
                 onSubmit={handleSubmit}
                 onClose={onClose}

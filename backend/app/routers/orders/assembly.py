@@ -13,7 +13,7 @@ from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_ST
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
-    OrderBoosterResponse, OrderTransitionHistoryResponse,
+    OrderBoosterResponse, OrderPlace, OrderTransitionHistoryResponse,
     AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
 )
 from app.services.auth import get_current_user, has_role
@@ -73,15 +73,11 @@ async def get_order_boosters(
 
     # Filter response based on caller role
     is_full_access = is_admin
-    booster_responses = []
-    for b in boosters:
-        ob_resp = OrderBoosterResponse.model_validate(b)
-        if not is_full_access and b.booster_id != user.id:
-            # Non-admin callers cannot see other boosters' sensitive fields
-            ob_resp.booster_discord_username = None
-            ob_resp.booster_discord_avatar = None
-            ob_resp.payout_amount = None
-        booster_responses.append(ob_resp)
+    booster_responses = [
+        OrderBoosterResponse.model_validate(b) if is_full_access or b.booster_id == user.id
+        else OrderPlace(booster_id=b.booster_id, role=b.role, status=b.status)
+        for b in boosters
+    ]
 
     # Build role breakdown with same filtering
     role_breakdown_typed: dict[str, RoleSlotInfo] | None = None

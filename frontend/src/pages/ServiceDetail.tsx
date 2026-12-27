@@ -14,6 +14,7 @@ import CountdownTimer from '../components/CountdownTimer'
 import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
+import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
 import { buildOAuthState } from '../utils/security'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
@@ -224,11 +225,13 @@ function ServiceDetail() {
   }
 
   const originalPrice = getRegionPrice(service, region)
-  const discountedPrice = flashSale
-    ? flashSale.discount_type === 'percentage'
-      ? Math.floor(originalPrice * (1 - flashSale.discount_value / 100))
-      : Math.max(0, originalPrice - flashSale.discount_value)
-    : originalPrice
+  const discountedPrice = flashSale ? salePrice(originalPrice, flashSale) : originalPrice
+  const customerPrice = afterLoyalty(discountedPrice, loyaltyDiscount)
+  const tierSaving = loyaltyDiscount > 0 && (
+    <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
+      Your {loyaltyTierDisplay} tier saves you {formatGold(discountedPrice - customerPrice)} on this service
+    </div>
+  )
   const categoryName = CATEGORY_DISPLAY[service.category] || service.category
   const duration = formatDuration(service.estimated_minutes)
 
@@ -334,13 +337,14 @@ function ServiceDetail() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-center gap-3">
                       <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
-                      <span className="text-red-500 font-bold text-4xl">{formatGold(discountedPrice)}</span>
+                      <span className="text-red-500 font-bold text-4xl">{formatGold(customerPrice)}</span>
                     </div>
                     <span className="inline-block bg-red-600 text-white text-sm px-3 py-1 rounded-full font-bold">
                       {flashSale.discount_type === 'percentage'
                         ? `${flashSale.discount_value}% OFF`
                         : `${formatGold(flashSale.discount_value)} OFF`}
                     </span>
+                    {tierSaving}
                     <div className="flex flex-col items-center mt-2">
                       <span className="text-gray-400 text-xs mb-1">Sale ends in:</span>
                       <CountdownTimer endTime={flashSale.ends_at} className="text-sm" />
@@ -350,11 +354,9 @@ function ServiceDetail() {
                   <div className="space-y-2">
                     <div className="flex items-center justify-center gap-3">
                       <span className="text-gray-400 line-through text-2xl">{formatGold(originalPrice)}</span>
-                      <span className="text-green-400 font-bold text-4xl">{formatGold(originalPrice - Math.floor(originalPrice * loyaltyDiscount / 100))}</span>
+                      <span className="text-green-400 font-bold text-4xl">{formatGold(customerPrice)}</span>
                     </div>
-                    <div className="text-sm font-semibold" style={{ color: loyaltyTierColor || '#4ade80' }}>
-                      Your {loyaltyTierDisplay} tier saves you {formatGold(Math.floor(originalPrice * loyaltyDiscount / 100))} on this service
-                    </div>
+                    {tierSaving}
                   </div>
                 ) : (
                   <div className="text-wow-gold font-bold text-4xl">{formatGold(originalPrice)}</div>
@@ -394,10 +396,8 @@ function ServiceDetail() {
                                 className="text-xs bg-wow-accent px-2 py-1 rounded text-gray-300"
                               >
                                 {choice.label}
-                                {choice.price_modifier !== 0 && (
-                                  <span className="text-wow-gold ml-1">
-                                    {choice.price_modifier > 0 ? '+' : ''}{choice.price_modifier}g
-                                  </span>
+                                {modifierLabel(choice.price_modifier) && (
+                                  <span className="text-wow-gold ml-1"> {modifierLabel(choice.price_modifier)}</span>
                                 )}
                               </span>
                             ))}

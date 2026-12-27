@@ -283,6 +283,8 @@ async def get_order_transactions(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    query = select(Transaction).where(Transaction.order_id == order.id)
+
     # Check access - combined ownership guard
     if not has_role(user, "admin"):
         is_customer = order.customer_id == user.id
@@ -299,13 +301,11 @@ async def get_order_transactions(
         has_access = is_customer or is_advertiser or is_lead or is_participant
         if not has_access:
             raise HTTPException(status_code=403, detail="Access denied")
+        # A payout does not say whose it is. Each booster has their own in the order and in their earnings.
+        query = query.where(Transaction.type != TransactionType.PAYOUT)
 
     # Get transactions
-    result = await db.execute(
-        select(Transaction)
-        .where(Transaction.order_id == order.id)
-        .order_by(Transaction.created_at.desc())
-    )
+    result = await db.execute(query.order_by(Transaction.created_at.desc()))
     transactions = result.scalars().all()
 
     return [TransactionResponse.model_validate(t) for t in transactions]

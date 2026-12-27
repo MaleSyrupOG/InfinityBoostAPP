@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { marketingApi, SeasonalEvent } from '../services/api'
+import { deadline } from '../pages/booster/shared/RollCountdown'
 
 function CountdownTimer({ endTime }: { endTime: string }) {
   const [timeLeft, setTimeLeft] = useState({
@@ -14,7 +15,7 @@ function CountdownTimer({ endTime }: { endTime: string }) {
 
   useEffect(() => {
     const calculateTimeLeft = () => {
-      const end = new Date(endTime).getTime()
+      const end = deadline(endTime).getTime()
       const now = Date.now()
       const diff = end - now
 

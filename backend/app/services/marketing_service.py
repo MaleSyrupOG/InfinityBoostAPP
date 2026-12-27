@@ -5,7 +5,7 @@ import secrets
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, and_, or_, func, exists
+from sqlalchemy import select, and_, or_, func, exists, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -259,19 +259,21 @@ class MarketingService:
 
     # ==================== FLASH SALES ====================
 
+    @staticmethod
+    def _flash_sale_applies_now():
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return and_(
+            FlashSale.is_active == True,
+            FlashSale.starts_at <= now,
+            FlashSale.ends_at > now,
+            or_(FlashSale.max_uses == None, FlashSale.times_used < FlashSale.max_uses)
+        )
+
     async def get_active_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
         """Get currently active flash sales."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
         result = await db.execute(
             select(FlashSale)
-            .where(
-                and_(
-                    FlashSale.is_active == True,
-                    FlashSale.starts_at <= now,
-                    FlashSale.ends_at > now,
-                    or_(FlashSale.max_uses == None, FlashSale.times_used < FlashSale.max_uses)
-                )
-            )
+            .where(self._flash_sale_applies_now())
             .order_by(FlashSale.homepage_priority.desc(), FlashSale.ends_at)
             .limit(100)
         )
@@ -421,21 +423,18 @@ class MarketingService:
         return sale
 
     async def use_flash_sale(self, db: AsyncSession, sale_id: uuid.UUID) -> bool:
-        """Record usage of a flash sale with atomic counter increment."""
-        from sqlalchemy import update as sa_update
+        """Count one use of a sale, or return False if it no longer applies.
+
+        The caller commits: the use and its order are saved together or not at all. A second
+        purchase waits for the first one here, and the limit is checked on what that one left.
+        """
         result = await db.execute(
-            select(FlashSale).where(FlashSale.id == sale_id).with_for_update()
+            update(FlashSale)
+            .where(FlashSale.id == sale_id, self._flash_sale_applies_now())
+            .values(times_used=FlashSale.times_used + 1)
+            .execution_options(synchronize_session=False)
         )
-        sale = result.scalar_one_or_none()
-        if sale and sale.is_available():
-            await db.execute(
-                sa_update(FlashSale).where(FlashSale.id == sale_id).values(
-                    times_used=FlashSale.times_used + 1
-                )
-            )
-            await db.commit()
-            return True
-        return False
+        return result.rowcount == 1
 
     # ==================== AFFILIATE PROGRAM ====================
 

@@ -52,9 +52,9 @@ const MOCK_SERVICE = {
       name: 'Armor Stack',
       option_type: 'select',
       choices: { items: [
-        { value: 'cloth', label: 'Cloth', price_modifier: 0 },
-        { value: 'leather', label: 'Leather', price_modifier: 0 },
-        { value: 'plate', label: 'Plate', price_modifier: 5000 },
+        { value: 'cloth', label: 'Cloth', price_modifier: 1 },
+        { value: 'leather', label: 'Leather', price_modifier: 1 },
+        { value: 'plate', label: 'Plate', price_modifier: 1.5 },
       ]},
       min_value: null,
       max_value: null,
@@ -116,7 +116,9 @@ async function mockApis(page: Page, serviceData = MOCK_SERVICE) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(serviceData),
+      body: JSON.stringify(url.endsWith('/price')
+        ? { total_gold: serviceData.price_eu, full_price: serviceData.price_eu, sale_name: null }
+        : serviceData),
     });
   });
 

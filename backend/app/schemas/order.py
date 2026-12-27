@@ -55,6 +55,7 @@ class OrderCreate(OrderBase):
     affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # Specific amount to use
     use_loyalty_balance: bool = False  # Apply milestone loyalty balance as discount
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
+    expected_price: int | None = Field(None, ge=0)  # The price the customer saw, before balances and loyalty
 
     @field_validator('referral_code')
     @classmethod
@@ -307,20 +308,55 @@ class AdminOrderResponse(OrderResponse):
     payout_per_booster: int = 0
 
 
-class CheckoutOrderResponse(OrderResponse):
-    """Payment instructions for the order owner. Never use as a list item."""
-    verification_code: str | None = None
+class OrderLookupResponse(OrderResponse):
+    """An order found by its number, for anybody in it."""
     payment_due_at: datetime | None = None
     filled_slots: int | None = None
 
 
-class OrderDetailResponse(OrderResponse):
-    """Extended order response with related entities and verification_code.
+class CheckoutOrderResponse(OrderLookupResponse):
+    """Payment instructions for the order owner. Never use as a list item."""
+    verification_code: str | None = None
 
-    verification_code is intentionally excluded from OrderResponse (visible
-    to boosters) and only surfaced here where the router enforces that the
-    requester is admin, the customer, or the assigned booster.
-    """
+
+class OrderPerson(BaseModel):
+    """What two people in the same order may know of each other."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    discord_username: str
+    discord_avatar: str | None = None
+
+
+class OrderPlace(BaseModel):
+    """A place in an order for whoever is not an admin: who holds it, never what it pays."""
+    model_config = ConfigDict(from_attributes=True)
+
+    booster_id: UUID
+    role: BoosterRole
+    status: OrderBoosterStatus
+    booster_discord_username: str | None = None
+    booster_discord_avatar: str | None = None
+
+
+class OrderMemberDetail(OrderResponse):
+    """An order for a booster or the advertiser in it. my_payout is the only payout it can carry."""
+    model_config = ConfigDict(from_attributes=True)
+
+    customer: OrderPerson
+    booster: OrderPerson | None
+    service: ServiceResponse | None = None
+    order_boosters: list[OrderPlace] = []
+
+
+class OrderCustomerDetail(OrderMemberDetail):
+    """The same order for its customer, with their own data and their payment code."""
+    verification_code: str | None = None
+    customer: UserResponse
+
+
+class OrderDetailResponse(OrderResponse):
+    """The whole order with everybody's data. Only for admins."""
     model_config = ConfigDict(from_attributes=True)
 
     verification_code: str | None = None
@@ -394,7 +430,7 @@ class OrderBoosterListResponse(BaseModel):
     order_number: str
     required_boosters: int
     assembly_status: AssemblyStatus | None = None
-    boosters: list[OrderBoosterResponse]
+    boosters: list[OrderBoosterResponse | OrderPlace]
     filled_slots: int
     remaining_slots: int
 

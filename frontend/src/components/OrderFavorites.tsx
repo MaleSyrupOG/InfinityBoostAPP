@@ -28,8 +28,10 @@ export default function OrderFavorites() {
       // Show success message or redirect
       toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
     },
-    onError: () => {
+    onError: (error: { response?: { data?: { detail?: unknown } } }) => {
       setReorderingId(null)
+      const detail = error.response?.data?.detail
+      toast.error(typeof detail === 'string' ? detail : 'Failed to create the order. Please try again.')
     },
   })
 

@@ -10,6 +10,7 @@ import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import RecommendedOrders from '../../components/booster/RecommendedOrders'
 import { SEO } from '../../components/SEO'
+import { deadline } from './shared/RollCountdown'
 
 function formatDuration(minutes: number): string {
   if (minutes >= 60) {
@@ -22,7 +23,7 @@ function formatDuration(minutes: number): string {
 
 function formatRelativeTime(dateString: string): string {
   const now = Date.now()
-  const then = new Date(dateString).getTime()
+  const then = deadline(dateString).getTime()
   const diffMs = now - then
   const diffMin = Math.floor(diffMs / 60000)
   if (diffMin < 1) return 'just now'

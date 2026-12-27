@@ -26,8 +26,9 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
 from app.models.audit import AuditLog, AuditAction
 from app.services.marketing_service import marketing_service
+from app.services.order_service import calculate_order_total
 from app.schemas.service import (
-    CategoryResponse,
+    CategoryResponse, PriceRequest, PriceResponse,
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse
 )
@@ -213,6 +214,25 @@ async def get_service(service_id: UUID, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Service not found")
 
     return ServiceResponse.model_validate(service)
+
+
+@router.post("/{service_id}/price", response_model=PriceResponse)
+async def get_service_price(service_id: UUID, data: PriceRequest, db: AsyncSession = Depends(get_db)):
+    """What an order of this service would cost now. The order window shows this price."""
+    service = await db.scalar(
+        select(Service).options(selectinload(Service.options)).where(Service.id == service_id)
+    )
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+    if not service.is_active:
+        raise HTTPException(status_code=400, detail="Service is not available")
+    try:
+        price = await calculate_order_total(db, service, data.region.value, data.selected_options)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return PriceResponse(
+        total_gold=price.total, full_price=price.full, sale_name=price.sale.name if price.sale else None
+    )
 
 
 @router.post("", response_model=ServiceResponse)

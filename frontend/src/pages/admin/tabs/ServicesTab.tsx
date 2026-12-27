@@ -10,6 +10,7 @@ import ServiceImportPanel from './ServiceImportPanel'
 import ServiceForm from './ServiceForm'
 import BundleForm from './BundleForm'
 import FlashSaleForm from './FlashSaleForm'
+import { deadline } from '../../booster/shared/RollCountdown'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -470,8 +471,8 @@ export default function ServicesTab() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {flashSales.map((sale) => {
                 const now = new Date()
-                const startsAt = new Date(sale.starts_at)
-                const endsAt = new Date(sale.ends_at)
+                const startsAt = deadline(sale.starts_at)
+                const endsAt = deadline(sale.ends_at)
                 const isActive = sale.is_active && startsAt <= now && endsAt > now
                 const isUpcoming = sale.is_active && startsAt > now
                 const isExpired = endsAt <= now

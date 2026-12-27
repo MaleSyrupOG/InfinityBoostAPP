@@ -1,5 +1,6 @@
 import type { Service, ServiceOption, ChoiceItem, SavedCharacter } from '../services/api'
 import { WOW_CLASSES } from '../utils/wow-constants'
+import { modifierLabel } from '../utils/price'
 
 interface FormData {
   character_name: string
@@ -38,7 +39,8 @@ interface OrderFormFieldsProps {
   savedCharacters: SavedCharacter[]
   isAuthenticated: boolean
   formatGold: (amount: number) => string
-  finalPrice: number
+  submitLabel: string
+  canSubmit: boolean
   apiError: string | null
   onSubmit: (e: React.FormEvent) => void
   onClose: () => void
@@ -59,7 +61,8 @@ export default function OrderFormFields({
   savedCharacters,
   isAuthenticated,
   formatGold,
-  finalPrice,
+  submitLabel,
+  canSubmit,
   apiError,
   onSubmit,
   onClose,
@@ -257,7 +260,7 @@ export default function OrderFormFields({
                         {choices.map((choice) => (
                           <option key={choice.value} value={choice.value}>
                             {choice.label}
-                            {choice.price_modifier !== 0 && ` (${choice.price_modifier > 0 ? '+' : ''}${choice.price_modifier}g)`}
+                            {modifierLabel(choice.price_modifier) && ` (${modifierLabel(choice.price_modifier)})`}
                           </option>
                         ))}
                       </select>
@@ -383,10 +386,10 @@ export default function OrderFormFields({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !canSubmit}
             className="btn-primary flex-1 min-h-[44px]"
           >
-            {isSubmitting ? 'Creating...' : `Order for ${formatGold(finalPrice)}`}
+            {isSubmitting ? 'Creating...' : submitLabel}
           </button>
         </div>
       </form>

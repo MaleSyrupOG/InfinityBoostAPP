@@ -1,9 +1,11 @@
-import type { Service } from '../services/api'
+import type { Service, ServicePrice } from '../services/api'
 
 interface OrderPricingSectionProps {
   service: Service
   region: string
-  basePrice: number
+  price: ServicePrice | undefined
+  priceError: string | null
+  onRetryPrice: () => void
   finalPrice: number
   formatGold: (amount: number) => string
   // Affiliate
@@ -28,7 +30,9 @@ interface OrderPricingSectionProps {
 export default function OrderPricingSection({
   service,
   region,
-  basePrice,
+  price,
+  priceError,
+  onRetryPrice,
   finalPrice,
   formatGold,
   hasAffiliateBalance,
@@ -46,6 +50,9 @@ export default function OrderPricingSection({
   loyaltyTierDisplay,
   loyaltyDiscountGold,
 }: OrderPricingSectionProps) {
+  const basePrice = price?.total_gold ?? 0
+  const fullPrice = price?.full_price ?? 0
+
   return (
     <>
       {/* Service Summary */}
@@ -53,11 +60,23 @@ export default function OrderPricingSection({
         <h3 className="font-bold text-sm sm:text-base">{service.name}</h3>
         <p className="text-xs sm:text-sm text-gray-400">{service.description}</p>
         <div className="mt-2">
-          {(discountAmount > 0 || loyaltyBalanceDiscount > 0 || loyaltyDiscountGold > 0) ? (
-            <div className="flex items-center gap-2">
-              <span className="text-gray-500 line-through text-sm">{formatGold(basePrice)}</span>
-              <span className="text-wow-gold text-lg sm:text-xl font-bold">{formatGold(finalPrice)}</span>
+          {priceError ? (
+            <div className="text-red-400 text-sm" role="alert">
+              {priceError}{' '}
+              <button type="button" onClick={onRetryPrice} className="underline min-h-[44px]">Try again</button>
             </div>
+          ) : !price ? (
+            <div className="text-gray-400 text-sm">Checking price...</div>
+          ) : finalPrice < fullPrice ? (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="text-gray-500 line-through text-sm">{formatGold(fullPrice)}</span>
+                <span className="text-wow-gold text-lg sm:text-xl font-bold">{formatGold(finalPrice)}</span>
+              </div>
+              {price.sale_name && (
+                <p className="text-xs text-red-400 mt-1">{price.sale_name}: -{formatGold(fullPrice - basePrice)}</p>
+              )}
+            </>
           ) : (
             <div className="text-wow-gold text-lg sm:text-xl font-bold">
               {formatGold(basePrice)} ({region.toUpperCase()})

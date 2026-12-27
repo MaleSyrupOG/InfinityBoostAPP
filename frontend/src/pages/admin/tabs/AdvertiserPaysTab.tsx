@@ -6,6 +6,7 @@ import { adminApi, advertiserPaymentsApi } from '../../../services/api'
 import type { AdvertiserBulkInitiateResult } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
+import { deadline } from '../../booster/shared/RollCountdown'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -205,7 +206,7 @@ export default function AdvertiserPaysTab() {
   const paymentRows: AdvertiserPaymentRow[] = useMemo(() => {
     const payments = (advertiserPaymentsData?.data?.payments ?? []) as AdvertiserPaymentRow[]
     return payments.filter((p) => {
-      const date = p.created_at ? new Date(p.created_at) : null
+      const date = p.created_at ? deadline(p.created_at) : null
       if (paymentsDateRange.from && date && date < paymentsDateRange.from) return false
       if (paymentsDateRange.to && date && date > paymentsDateRange.to) return false
       return true

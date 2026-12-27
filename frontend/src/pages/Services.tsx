@@ -11,6 +11,8 @@ import ServiceCard from '../components/ServiceCard'
 import { SEO } from '../components/SEO'
 import { useSearchParams } from 'react-router'
 import { getRegionPrice } from '../types/region'
+import { afterLoyalty, salePrice } from '../utils/price'
+import { deadline } from './booster/shared/RollCountdown'
 
 import GameSelector from './GameSelector'
 import CustomOrderForm from './CustomOrderForm'
@@ -247,8 +249,8 @@ function Services() {
     const now = new Date()
     for (const sale of activeFlashSales) {
       if (!sale.is_active) continue
-      const starts = new Date(sale.starts_at)
-      const ends = new Date(sale.ends_at)
+      const starts = deadline(sale.starts_at)
+      const ends = deadline(sale.ends_at)
       if (starts > now || ends <= now) continue
       if (sale.applies_to === 'all') return sale
       if (sale.applies_to === 'category' && sale.category === service.category) return sale
@@ -277,18 +279,10 @@ function Services() {
     return getRegionPrice(service, selectedRegion)
   }
 
-  const getLoyaltyPrice = (service: Service): number => {
-    const price = getPrice(service)
-    return price - Math.floor(price * loyaltyDiscount / 100)
-  }
+  const getLoyaltyPrice = (service: Service): number => afterLoyalty(getPrice(service), loyaltyDiscount)
 
-  const getDiscountedPrice = (service: Service, sale: FlashSale): number => {
-    const price = getPrice(service)
-    if (sale.discount_type === 'percentage') {
-      return Math.floor(price * (1 - sale.discount_value / 100))
-    }
-    return Math.max(0, price - sale.discount_value)
-  }
+  const getDiscountedPrice = (service: Service, sale: FlashSale): number =>
+    afterLoyalty(salePrice(getPrice(service), sale), loyaltyDiscount)
 
   const handleOrder = (service: Service) => {
     setSelectedService(service)

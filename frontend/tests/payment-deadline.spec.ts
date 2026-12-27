@@ -37,6 +37,7 @@ async function open(page: Page, path: string, order: object) {
         roles: ['customer'], is_guild_member: true,
       }],
       [`/services/${SERVICE.id}`, SERVICE],
+      [`/services/${SERVICE.id}/price`, { total_gold: 80000, full_price: 80000, sale_name: null }],
       ['/orders/lookup/WOW-0100', order],
       ['/orders/order-001/submit-payment', { ...order, payment_submitted_at: '2026-12-26T19:00:00', payment_due_at: undefined }],
       ['/orders/order-001/history', []],

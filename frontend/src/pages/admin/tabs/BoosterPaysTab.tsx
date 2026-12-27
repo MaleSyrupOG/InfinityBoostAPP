@@ -15,6 +15,7 @@ import type { EarningRow } from './EarningDetailPanel'
 import PaymentDetailPanel from './PaymentDetailPanel'
 import type { PaymentRow } from './PaymentDetailPanel'
 import PayBoosterPanel from './PayBoosterPanel'
+import { deadline } from '../../booster/shared/RollCountdown'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -194,7 +195,7 @@ export default function BoosterPaysTab() {
         id: e.order_booster_id ?? `${e.order_id}-${e.booster_id}`,
       }))
       .filter((e) => {
-        const date = e.created_at ? new Date(e.created_at) : null
+        const date = e.created_at ? deadline(e.created_at) : null
         if (earningsDateRange.from && date && date < earningsDateRange.from) return false
         if (earningsDateRange.to && date && date > earningsDateRange.to) return false
         return true
@@ -210,7 +211,7 @@ export default function BoosterPaysTab() {
   const paymentRows: PaymentRow[] = useMemo(() => {
     const payments = (boosterPaymentsData?.data?.payments ?? []) as PaymentRow[]
     return payments.filter((p) => {
-      const date = p.created_at ? new Date(p.created_at) : null
+      const date = p.created_at ? deadline(p.created_at) : null
       if (paymentsDateRange.from && date && date < paymentsDateRange.from) return false
       if (paymentsDateRange.to && date && date > paymentsDateRange.to) return false
       return true

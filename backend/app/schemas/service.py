@@ -1,6 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
+from app.models.order import Region
 from app.models.service import ServiceCategory, OptionType
 from app.schemas.game import GameResponse
 from app.validation import validate_dict_size
@@ -100,6 +101,24 @@ class ServiceUpdate(BaseModel):
         if v is not None:
             return validate_dict_size(v, max_bytes=10240)
         return v
+
+
+class PriceRequest(BaseModel):
+    """The choice of a customer who has not ordered yet."""
+    region: Region
+    selected_options: dict | None = None
+
+    @field_validator('selected_options')
+    @classmethod
+    def validate_selected_options(cls, v):
+        return v if v is None else validate_dict_size(v, max_bytes=10240)
+
+
+class PriceResponse(BaseModel):
+    """What the order will cost, before balances and the loyalty discount."""
+    total_gold: int
+    full_price: int
+    sale_name: str | None = None
 
 
 class GameBrief(BaseModel):

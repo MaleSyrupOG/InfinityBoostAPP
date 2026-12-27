@@ -34,13 +34,15 @@ with httpx.Client(base_url="http://backend:8000", timeout=12) as api:
         service = next(item for item in api.get("/services").raise_for_status().json()
                        if item["id"] == "11111111-2222-4333-8444-000000000001")
         before = received()
+        # The catalog price is not enough: a sale may cover this service.
+        price = api.post("/services/" + service["id"] + "/price", json={"region": "eu"}).raise_for_status().json()
         order = api.post("/orders/", json={
             "service_id": service["id"], "character_name": "Localcheck",
             "character_realm": "Silvermoon", "region": "eu", "faction": "alliance",
         }).raise_for_status().json()
         path = "/orders/" + order["id"]
         try:
-            assert order["total_gold"] == service["price_eu"]
+            assert order["total_gold"] == price["total_gold"]
             lookup = api.get("/orders/lookup/" + order["order_number"]).raise_for_status().json()
             assert lookup["verification_code"] and lookup["verification_code"] == order["verification_code"]
             for _ in range(20):
