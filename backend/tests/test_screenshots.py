@@ -284,7 +284,7 @@ async def test_an_order_has_twenty_at_most(team, upload, as_user, bot_client, db
 
 
 @pytest.mark.parametrize("who, status", [
-    ("the leader", 200), ("a member", 200), ("an admin", 200),
+    ("the leader", 200), ("a member", 200), ("an admin", 200), ("an admin of something else", 403),
     ("whoever was taken out", 403), ("the customer", 403), ("another booster", 403), ("a suspended booster", 403),
 ])
 async def test_who_adds_a_picture_from_discord(
@@ -299,7 +299,9 @@ async def test_who_adds_a_picture_from_discord(
     user = {
         "the leader": booster_user, "a member": mdps, "an admin": admin_user, "whoever was taken out": healer,
         "the customer": customer_user, "a suspended booster": mdps,
-    }.get(who) or await person("Other")
+    }.get(who) or await person(
+        "Other", "admin" if "admin" in who else "booster", admin_permissions=["MANAGE_CATALOG"],
+    )
 
     answer = await bot_client.post(f"/bot/orders/{order.order_number}/progress/picture", files=_png(), data={
         "booster_discord_id": user.discord_id, "message": "Half way", "progress_percent": "50",
@@ -397,6 +399,22 @@ def _delete(client, order, picture, user):
         f"/orders/{order.id}/screenshots/{picture['id']}",
         headers={"Authorization": "Bearer " + make_token(user.discord_id)},
     )
+
+
+async def test_an_admin_of_something_else_changes_no_picture(team, upload, client, person, db_session, booster_user):  # noqa: F811
+    """They cannot see the pictures of an order. Their own ones are still theirs, from when they were in it."""
+    order, *_ = await team()
+    of_the_order = await upload(order, booster_user)
+    other = await person("Other", "admin", admin_permissions=["MANAGE_CATALOG"])
+
+    await upload(order, other, status=403)
+    assert (await _delete(client, order, of_the_order, other)).status_code == 403
+    assert await _saved(db_session, order) == 1
+
+    picture = await db_session.get(OrderScreenshot, uuid.UUID(of_the_order["id"]))
+    assert not screenshots.may_delete(picture, other)
+    picture.booster_id = other.id
+    assert screenshots.may_delete(picture, other)
 
 
 async def test_who_deletes_a_picture(team, upload, listed, client, booster_user, customer_user, admin_user):  # noqa: F811

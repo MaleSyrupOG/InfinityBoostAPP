@@ -401,6 +401,12 @@ def make_token(discord_id: str, expires_delta: timedelta | None = None) -> str:
     return create_access_token({"sub": discord_id}, expires_delta)
 
 
+def channel_id(ago: timedelta = timedelta(), number: int = 0) -> str:
+    """The id of a channel that Discord made then: the id says when."""
+    since = datetime.now(timezone.utc) - ago - datetime(2015, 1, 1, tzinfo=timezone.utc)
+    return str((since // timedelta(milliseconds=1) << 22) + number)
+
+
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def customer_token(customer_user) -> str:
     """JWT token for the customer user."""

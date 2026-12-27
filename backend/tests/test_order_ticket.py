@@ -1,9 +1,12 @@
 """The channel of an order in Discord. The bot saves it, and takes it off when it deletes the channel."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from app.models.operations import Dispute, DisputeStatus
 from app.models.order import BoosterRole, OrderBooster, OrderBoosterStatus, OrderStatus, PaymentStatus
+from tests.conftest import channel_id
 from tests.test_order_price import _order
 from tests.test_team_invitations import _ok
 from tests.test_team_money import solo  # noqa: F401
@@ -52,14 +55,38 @@ async def test_an_order_keeps_the_ticket_it_got_while_the_bot_deleted_another(bo
 def ended(bot_client):
     """Which of these channels are the ticket of an order that ended, and how it ended."""
     async def ask(**channels: str | None) -> dict[str, str]:
+        ids = {channel: channel_id(number=int(channel.removeprefix("c"))) for channel in channels}
         answer = await _ok(bot_client.post("/bot/tickets/ended", json={"tickets": [
-            {"channel_id": channel.removeprefix("c"), "order_number": number} for channel, number in channels.items()
+            {"channel_id": ids[channel], "order_number": number} for channel, number in channels.items()
         ]}))
-        return {f"c{ticket['channel_id']}": ticket["status"] for ticket in answer["tickets"]}
+        names = {made: channel for channel, made in ids.items()}
+        return {names[ticket["channel_id"]]: ticket["status"] for ticket in answer["tickets"]}
     return ask
 
 
 OPEN = [status for status in DisputeStatus if status not in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED)]
+
+
+@pytest.mark.parametrize("before_the_order, found_by, over", [
+    (timedelta(days=200), "its name", False), (timedelta(hours=1), "its name", False),
+    (timedelta(minutes=1), "its name", True),  # the clocks of Discord and of the server
+    (timedelta(days=200), "its id", True),  # the order itself says that it is its ticket
+])
+async def test_an_older_channel_with_the_same_name_is_not_its_ticket(
+    before_the_order, found_by, over, solo, bot_client, db_session, booster_user,  # noqa: F811
+):
+    """The numbers of the orders start again with a new database, and a server can keep the tickets of the old one."""
+    order = await solo(booster_user, order_status=OrderStatus.CANCELLED)
+    channel = channel_id(datetime.now(timezone.utc).replace(tzinfo=None) - order.created_at + before_the_order)
+    if found_by == "its id":
+        order.discord_channel_id = channel
+        await db_session.commit()
+
+    answer = await _ok(bot_client.post("/bot/tickets/ended", json={"tickets": [
+        {"channel_id": channel, "order_number": order.order_number},
+    ]}))
+
+    assert [ticket["channel_id"] for ticket in answer["tickets"]] == ([channel] if over else [])
 
 
 @pytest.mark.parametrize("found_by", ["its id", "its name"])
@@ -77,21 +104,26 @@ OPEN = [status for status in DisputeStatus if status not in (DisputeStatus.RESOL
     *[(OrderStatus.COMPLETED, PaymentStatus.PAID, dispute, None) for dispute in OPEN],
 ])
 async def test_which_tickets_are_over(
-    found_by, status, paid, dispute, says, solo, ended, db_session, customer_user, booster_user,  # noqa: F811
+    found_by, status, paid, dispute, says, solo, bot_client, db_session, customer_user, booster_user,  # noqa: F811
 ):
     place = {"payout_amount": 65000, "payment_status": paid} if paid else {}
     order = await solo(booster_user, order_status=status, **place)
-    if found_by == "its id":
-        order.discord_channel_id = "77"
     if dispute:
         db_session.add(Dispute(
             order_id=order.id, customer_id=customer_user.id, category="TIMING", subject="Late", description="Very",
             status=dispute,
         ))
+    # Its name says nothing when somebody changed it, and its id nothing when the order lost it.
+    channel, name = channel_id(), order.order_number
+    if found_by == "its id":
+        order.discord_channel_id, name = channel, None
     await db_session.commit()
 
-    # Its name says nothing when somebody changed it, and its id nothing when the order lost it.
-    assert await ended(c77=None if found_by == "its id" else order.order_number) == ({"c77": says} if says else {})
+    answer = await _ok(bot_client.post("/bot/tickets/ended", json={"tickets": [
+        {"channel_id": channel, "order_number": name},
+    ]}))
+
+    assert [ticket["status"] for ticket in answer["tickets"]] == ([says] if says else [])
 
 
 async def test_a_team_is_over_when_everybody_is_paid(solo, ended, db_session, booster_user, booster2_user):  # noqa: F811
@@ -123,13 +155,14 @@ async def test_a_cancelled_ticket_says_why(solo, bot_client, db_session, booster
     order = await solo(booster_user, order_status=OrderStatus.CANCELLED)
     order.notes = "Cancelled: The customer asked"
     await db_session.commit()
+    channel = channel_id()
 
     (ticket,) = (await _ok(bot_client.post("/bot/tickets/ended", json={"tickets": [
-        {"channel_id": "77", "order_number": order.order_number.lower()},
+        {"channel_id": channel, "order_number": order.order_number.lower()},
     ]})))["tickets"]
 
     assert ticket == {
-        "channel_id": "77", "order_number": order.order_number, "status": "cancelled",
+        "channel_id": channel, "order_number": order.order_number, "status": "cancelled",
         "notes": "Cancelled: The customer asked", "payment_expired": False,
     }
 

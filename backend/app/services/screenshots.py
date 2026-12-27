@@ -21,7 +21,6 @@ from app.models.user import User
 from app.permissions import MANAGE_ORDERS, has_permission
 from app.services.assembly_service import IN_TEAM
 from app.services.assignment_service import is_in_order
-from app.services.auth import has_role
 from app.services.private_files import UPLOADS, signed
 from app.upload_validation import validate_image_upload
 from app.websocket import manager
@@ -46,7 +45,7 @@ async def refuse_unless_sees(db: AsyncSession, order: Order, user: User) -> None
 
 
 def may_delete(screenshot: OrderScreenshot, user: User) -> bool:
-    return screenshot.booster_id == user.id or has_role(user, "admin")
+    return screenshot.booster_id == user.id or has_permission(user, MANAGE_ORDERS)
 
 
 async def _read(file: UploadFile) -> bytes:
@@ -65,7 +64,7 @@ async def add_screenshot(
     db: AsyncSession, order: Order, user: User, file: UploadFile, caption: str | None,
 ) -> OrderScreenshot:
     """Add a picture to an order. The caller commits, and then calls announce_screenshots."""
-    if not (has_role(user, "admin") or await is_in_order(db, order, user)):
+    if not (has_permission(user, MANAGE_ORDERS) or await is_in_order(db, order, user)):
         raise HTTPException(status_code=403, detail="Only the boosters of this order or an admin can upload screenshots")
     content = await _read(file)
     try:

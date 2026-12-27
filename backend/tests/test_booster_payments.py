@@ -21,6 +21,7 @@ from app.models.order import (
     PaymentStatus as OrderPaymentStatus, Faction, Region, BoosterRole,
 )
 from app.utils.code_generation import generate_payment_code
+from tests.conftest import channel_id
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -185,7 +186,7 @@ async def test_bot_waits_for_each_completed_booster_and_notifies_only_payment_pa
         })
         assert receipt.json()["all_confirmed"] is complete
         check = await bot_client.post("/bot/tickets/ended", json={
-            "tickets": [{"channel_id": "77", "order_number": order.order_number}],
+            "tickets": [{"channel_id": channel_id(), "order_number": order.order_number}],
         })
         assert len(check.json()["tickets"]) == (1 if complete else 0)
         assert {account for _, account in events} == {admin_user.discord_id, recipient.discord_id}

@@ -833,7 +833,7 @@ async def list_bot_orders(
 class OpenTicket(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    channel_id: str = Field(..., max_length=50)
+    channel_id: str = Field(..., pattern=r"^\d{1,20}$")
     order_number: str | None = Field(None, max_length=50)  # the one in its name, if it has one
 
 
@@ -843,17 +843,23 @@ class OpenTickets(BaseModel):
     tickets: list[OpenTicket] = Field(..., max_length=500)  # a server has no more channels
 
 
+def _made_at(channel_id: str) -> datetime:
+    """When Discord made a channel, in UTC: its id counts the milliseconds since 2015."""
+    return datetime(2015, 1, 1) + timedelta(milliseconds=int(channel_id) >> 22)
+
+
 @router.post("/tickets/ended")
 async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key)):
     """Which of the tickets that are open in Discord are of an order that ended: cancelled, or completed and paid.
 
     An order with an open dispute keeps its ticket. Asked for each ticket, so an old order is found too, and by its
-    number when the order lost the id of its channel.
+    number when the order lost the id of its channel. Not one older than the order: it is of another order, from a
+    database that this server had before.
     """
     numbers = [ticket.order_number.upper() for ticket in data.tickets if ticket.order_number]
     rows = (await db.execute(
         select(Order.id, Order.order_number, Order.status, Order.notes, Order.discord_channel_id,
-               payment_expired().label("payment_expired"), open_dispute().label("disputed"))
+               Order.created_at, payment_expired().label("payment_expired"), open_dispute().label("disputed"))
         .where(or_(
             Order.discord_channel_id.in_([ticket.channel_id for ticket in data.tickets]), Order.order_number.in_(numbers),
         ))
@@ -863,7 +869,10 @@ async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_d
     paid = await paid_orders(db, [row.id for row in rows if row.status == OrderStatus.COMPLETED])
     ended = []
     for ticket in data.tickets:
-        order = by_channel.get(ticket.channel_id) or by_number.get((ticket.order_number or "").upper())
+        order = by_channel.get(ticket.channel_id)
+        if not order and (named := by_number.get((ticket.order_number or "").upper())):
+            # The clocks of Discord and of this server can differ a little
+            order = named if _made_at(ticket.channel_id) > named.created_at - timedelta(minutes=5) else None
         if order and not order.disputed and (order.status == OrderStatus.CANCELLED or order.id in paid):
             ended.append({
                 "channel_id": ticket.channel_id, "order_number": order.order_number, "status": order.status.value,

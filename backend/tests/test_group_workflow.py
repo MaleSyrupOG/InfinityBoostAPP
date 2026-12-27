@@ -4,7 +4,7 @@ from sqlalchemy import select
 from app.models.service import Service
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
-from tests.conftest import make_token
+from tests.conftest import channel_id, make_token
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -151,7 +151,7 @@ async def test_roll_invites_start_and_four_receipts(
             assert (earnings["confirmed_earnings"], earnings["pending_earnings"]) == (
                 (8125, 0) if j in paid else (0, 8125)
             )
-        ended = await post(bot_client, "/bot/tickets/ended", {"tickets": [{"channel_id": "77", "order_number": num}]})
+        ended = await post(bot_client, "/bot/tickets/ended", {"tickets": [{"channel_id": channel_id(), "order_number": num}]})
         assert len(ended["tickets"]) == (1 if len(paid) == 4 else 0)
     txs = (await db_session.scalars(select(Transaction).where(Transaction.type == TransactionType.PAYOUT))).all()
     assert len(txs) == 4 and sum(t.gold_amount for t in txs) == 32500
