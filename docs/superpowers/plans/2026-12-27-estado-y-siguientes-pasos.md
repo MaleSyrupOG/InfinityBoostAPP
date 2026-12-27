@@ -20,13 +20,19 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Descuento de fidelidad sobre el precio entero**, antes del saldo.
 - **Packs**: solo se venden como los enseña el catálogo, y se lee dónde no están disponibles.
 - **Grupos, parte 1 de 4**: cada servicio decide cuántos boosters necesita (hasta 40) y qué roles, y todos los pedidos lo respetan, vengan de donde vengan. Un administrador puede corregirlo antes del roll.
+- **Grupos, parte 2 de 4, invitar**: aviso en la web y privado en Discord, con el resultado de cada mensaje a la vista. El líder y los administradores invitan y quitan desde los dos sitios.
+- **Grupos, parte 3 de 4, recuperarse**: otro líder, sustituir a alguien después de empezar, más tiempo o empezar con menos. Cancelar cierra el equipo y se avisa a todos.
+- **Fidelidad en Discord** igual que en la web, **packs limitados** con las reglas de las ofertas, **CSV** que rechaza columnas desconocidas, y **«Save as Favorite»** y las solicitudes de booster, que ya funcionan.
+- **Nombres del juego**: cualquier vía acepta los nombres reales, con acentos y en otros alfabetos, y rechaza los que no pueden existir.
+- **Un pack se llama siempre por su nombre**, en la web, en Discord y en los avisos.
+- **Instalación desde cero**: cada migración va en su propia transacción.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Cuatro puntos ya decididos (`small-answers`): rechazar un CSV con columnas desconocidas, packs limitados con las reglas de las ofertas, descuento de fidelidad en Discord igual que en la web y arreglar «Save as Favorite».
-2. Grupos, partes 2 a 4: invitar, recuperarse y pagar (`team-2-invite`, `team-3-alive`, `team-4-money`). El estado de cada hallazgo está en `docs/superpowers/specs/2026-12-27-pedidos-de-grupo-design.md`.
+1. Formularios y mensajes que pierden o esconden algo (`small-forms`).
+2. Grupos, parte 4: exportación de pagos, reseñas, disputas y cifras (`team-4-money`). El estado de cada hallazgo está en `docs/superpowers/specs/2026-12-27-pedidos-de-grupo-design.md`.
 3. Pagar con saldo desde Discord, con el mismo saldo de la web (`discord-balance`).
 4. Diseño de las runs de raid. Se enseña antes de construir nada.
 5. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
@@ -46,7 +52,7 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 ## Pendiente de decidir
 
 1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
-2. Sin respuesta desde antes: rangos de `/profile`, si `/admin complete` borra el ticket, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
+2. Sin respuesta desde antes: rangos de `/profile`, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
 
 ## Preguntas para diseñar las raids
 
