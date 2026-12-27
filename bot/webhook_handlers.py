@@ -9,7 +9,7 @@ from aiohttp import web
 
 from config import Config
 from ticket_access import take_out
-from views import FeedbackView, PayoutConfirmView
+from views import FeedbackView, PayoutConfirmView, PayoutShowView, payout_embed, receipt_embed
 
 logger = logging.getLogger(__name__)
 
@@ -121,9 +121,10 @@ async def handle_order_complete(request):
                         value="Thank you for using our boosting service. We hope you're satisfied with the results!",
                         inline=False
                     )
+                    rate = "rate the team. Your review counts for everybody in it" if data.get("team") else "rate your booster"
                     embed.add_field(
                         name="\u2b50 Leave Feedback",
-                        value="We'd love to hear about your experience! Click the button below to rate your booster.",
+                        value=f"We'd love to hear about your experience! Click the button below to {rate}.",
                         inline=False
                     )
                     embed.set_footer(text="Your feedback helps us improve!")
@@ -898,7 +899,8 @@ async def handle_new_review(request):
 
                 embed = discord.Embed(
                     title="New Review Received!",
-                    description=f"You received a review for order **{order_number}**",
+                    description=f"Your team received a review for order **{order_number}**. It counts for each of you."
+                    if data.get("team") else f"You received a review for order **{order_number}**",
                     color=discord.Color.gold() if rating >= 4 else discord.Color.orange() if rating >= 3 else discord.Color.red()
                 )
                 embed.add_field(name="Overall Rating", value=stars, inline=True)
@@ -1106,7 +1108,7 @@ async def handle_dispute_created(request):
         dispute_id = data.get("dispute_id")
         customer_discord_id = data.get("customer_discord_id")
         customer_name = data.get("customer_name")
-        booster_discord_id = data.get("booster_discord_id")
+        booster_discord_ids = data.get("booster_discord_ids") or []  # one, or a team with its leader first
         order_number = data.get("order_number")
         service_name = data.get("service_name")
         category = data.get("category")
@@ -1139,18 +1141,18 @@ async def handle_dispute_created(request):
             except discord.HTTPException as e:
                 logger.warning("[Webhook] Could not find customer %s: %s", customer_discord_id, e)
 
-        # Get booster member
-        booster = None
-        if booster_discord_id:
+        # Whoever cannot be found is only logged: the others and the customer need their channel
+        async def find(booster_discord_id):
             if not _validate_discord_id(booster_discord_id):
                 logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
-                return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
+                return None
             try:
-                booster = guild.get_member(int(booster_discord_id))
-                if not booster:
-                    booster = await guild.fetch_member(int(booster_discord_id))
+                return guild.get_member(int(booster_discord_id)) or await guild.fetch_member(int(booster_discord_id))
             except discord.HTTPException as e:
                 logger.warning("[Webhook] Could not find booster %s: %s", booster_discord_id, e)
+                return None
+
+        boosters = [one for one in await asyncio.gather(*map(find, booster_discord_ids)) if one]
 
         # Set up channel permissions
         overwrites = {
@@ -1169,7 +1171,7 @@ async def handle_dispute_created(request):
                 attach_files=True
             )
 
-        if booster:
+        for booster in boosters:
             overwrites[booster] = discord.PermissionOverwrite(
                 read_messages=True,
                 send_messages=True,
@@ -1221,8 +1223,14 @@ async def handle_dispute_created(request):
             customer_mention = customer.mention if customer else f"Customer ({customer_name})"
             embed.add_field(name="Customer", value=customer_mention, inline=True)
 
-            if booster:
-                embed.add_field(name="Booster", value=booster.mention, inline=True)
+            if len(booster_discord_ids) > 1:
+                team = [
+                    f"{one.mention} (leader)" if str(one.id) == booster_discord_ids[0] else one.mention for one in boosters
+                ]
+                if team:
+                    embed.add_field(name="Team", value=", ".join(team), inline=False)
+            elif boosters:
+                embed.add_field(name="Booster", value=boosters[0].mention, inline=True)
 
             embed.set_footer(text=f"Dispute ID: {dispute_id}")
 
@@ -1234,8 +1242,7 @@ async def handle_dispute_created(request):
                 ping_parts.append(f"<@&{Config.ADMIN_ROLE_ID}>")
             if customer:
                 ping_parts.append(customer.mention)
-            if booster:
-                ping_parts.append(booster.mention)
+            ping_parts += [booster.mention for booster in boosters]
 
             if ping_parts:
                 await channel.send(
@@ -1539,6 +1546,7 @@ async def handle_payment_initiated(request):
         amount = data.get("amount", 0)
         payment_code = data.get("payment_code")
         order_numbers = data.get("order_numbers", [])
+        team_orders = data.get("team_orders", [])
         admin_name = data.get("admin_name", "Admin")
 
         logger.info("[Webhook] Payment initiated: %s - %sg for booster %s", payment_code, amount, booster_discord_id)
@@ -1550,17 +1558,8 @@ async def handle_payment_initiated(request):
             logger.warning("[Webhook] Invalid booster_discord_id: %s", booster_discord_id)
             return web.json_response({"error": "Invalid booster_discord_id"}, status=400)
 
-        # Build payout embed (shared between DM and ticket)
-        embed = discord.Embed(
-            title="\U0001f4b0 Payout Initiated",
-            description="An admin has initiated a gold payout.",
-            color=0xFFD700,
-        )
-        embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
-        embed.add_field(name="Verification Code", value=f"`{payment_code}`", inline=True)
-        if order_numbers:
-            orders_display = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
-            embed.add_field(name="Orders", value=orders_display, inline=False)
+        # Build payout embed (shared between the DM and the ticket of an order for one booster)
+        embed = payout_embed("An admin has initiated a gold payout.", amount, payment_code, order_numbers)
         embed.add_field(name="Admin", value=admin_name, inline=True)
 
         # Post in order ticket channel(s) with confirm button (pinned to Config.GUILD_ID)
@@ -1572,7 +1571,22 @@ async def handle_payment_initiated(request):
                 logger.warning("[Webhook] No guild configured \u2014 cannot post payout in ticket %s", order_num)
                 break
             channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
-            if channel:
+            if channel and order_num in team_orders:
+                # The whole team reads it: neither how much nor the code
+                try:
+                    await channel.send(
+                        f"<@{booster_discord_id}>",
+                        embed=discord.Embed(
+                            title="\U0001f4b0 Payout Initiated",
+                            description=f"An admin has started your payout, <@{booster_discord_id}>. "
+                                        "Only you can see its amount and its code: they are in your private messages and here.",
+                            color=0xFFD700,
+                        ),
+                        view=PayoutShowView(data["payment_id"], booster_discord_id),
+                    )
+                except discord.HTTPException as e:
+                    logger.error("[Webhook] Failed to post in ticket %s: %s", order_num, e)
+            elif channel:
                 try:
                     ticket_embed = embed.copy()
                     ticket_embed.add_field(
@@ -1626,6 +1640,7 @@ async def handle_payment_confirmed(request):
         booster_discord_id = data.get("booster_discord_id")
         amount = data.get("amount", 0)
         order_numbers = data.get("order_numbers", [])
+        team_orders = data.get("team_orders", [])
         payment_code = data.get("payment_code")
         all_payouts_complete = data.get("all_payouts_complete", False)
 
@@ -1647,12 +1662,9 @@ async def handle_payment_confirmed(request):
             channel = discord.utils.get(guild.text_channels, name=f"order-{order_num.lower()}")
             if channel:
                 try:
-                    confirmed_embed = discord.Embed(
-                        title="\u2705 Payout Confirmed",
-                        description=f"<@{booster_discord_id}> confirmed receipt of **{amount:,}g** (code: `{payment_code}`).",
-                        color=discord.Color.green(),
-                    )
-                    await channel.send(embed=confirmed_embed)
+                    await channel.send(embed=receipt_embed(
+                        booster_discord_id, amount, payment_code, team=order_num in team_orders,
+                    ))
 
                     # If all payouts for this order are complete, archive the ticket
                     if all_payouts_complete:

@@ -141,7 +141,8 @@ async def accept_assignment(db: AsyncSession, order: Order, user: User) -> bool:
         raise HTTPException(status_code=400, detail="Assignment has expired")
 
     slot.status = OrderBoosterStatus.ACTIVE
-    slot.accepted_at = _utc_now_naive()
+    if was_invited:  # whoever an admin named only starts it: it is no answer (booster_stats.minutes_to_answer)
+        slot.accepted_at = _utc_now_naive()
     slot.payout_amount = share_to_lock(order)
 
     await execute_status_transition(

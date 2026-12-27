@@ -26,6 +26,8 @@ export interface AdminReview {
   booster_id: string | null
   booster_name: string | null
   booster_avatar: string | null
+  /** With more than one, the booster is the one who led them. */
+  team_size: number
   service_name: string
   rating: number
   communication_rating: number | null

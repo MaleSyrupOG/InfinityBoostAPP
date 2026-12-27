@@ -35,6 +35,27 @@ class FeedbackView(discord.ui.View):
         ))
 
 
+def receipt_embed(discord_id: str, amount: int, code: str, team: bool) -> discord.Embed:
+    """What a ticket reads when somebody has their gold. The rest of a team does not read how much, nor the code."""
+    return discord.Embed(
+        title="\u2705 Payout Confirmed",
+        description=f"<@{discord_id}> confirmed their payout." if team
+        else f"<@{discord_id}> confirmed receipt of **{amount:,}g** (code: `{code}`).",
+        color=discord.Color.green(),
+    )
+
+
+def payout_embed(description: str, amount: int, code: str, order_numbers: list[str]) -> discord.Embed:
+    """A payout with its amount and its code: only for whoever gets it, and the admins."""
+    embed = discord.Embed(title="\U0001f4b0 Payout Initiated", description=description, color=0xFFD700)
+    embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
+    embed.add_field(name="Verification Code", value=f"`{code}`", inline=True)
+    if order_numbers:
+        orders = ", ".join(order_numbers) if len(order_numbers) <= 5 else f"{len(order_numbers)} orders"
+        embed.add_field(name="Orders", value=orders, inline=False)
+    return embed
+
+
 # Payout confirmation button for order tickets (DynamicItem survives restarts)
 class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                           template=r"payout:confirm:(?P<payment_code>[A-Z0-9\-]+):(?P<uid>\d+)"):
@@ -93,12 +114,10 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     amount = result.get("amount", 0)
 
                     # Post confirmation embed in ticket
-                    confirmed_embed = discord.Embed(
-                        title="\u2705 Payout Confirmed",
-                        description=f"<@{discord_id}> confirmed receipt of **{amount:,}g** (code: `{self.payment_code}`).",
-                        color=discord.Color.green(),
-                    )
-                    await interaction.channel.send(embed=confirmed_embed)
+                    of_a_team = {f"order-{number.lower()}" for number in result.get("team_orders", [])}
+                    await interaction.channel.send(embed=receipt_embed(
+                        discord_id, amount, self.payment_code, team=getattr(interaction.channel, "name", None) in of_a_team,
+                    ))
 
                     # Disable the button — reconstruct view for DynamicItem compatibility
                     self.item.disabled = True
@@ -106,7 +125,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
                     self.item.emoji = None
                     new_view = discord.ui.View(timeout=None)
                     new_view.add_item(self.item)
-                    await interaction.message.edit(view=new_view)
+                    await interaction.edit_original_response(view=new_view)  # also a message that only they see
 
                     await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
                     logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
@@ -149,8 +168,56 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
             await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
 
 
+class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],
+                       template=r"payout:show:(?P<payment_id>[0-9a-f\-]{36}):(?P<uid>\d+)"):
+    """In the ticket of a team: whoever is paid sees their payout, and nobody else does. Their private messages can
+    be closed. Its id has no code, because everybody in the ticket receives it."""
+
+    def __init__(self, payment_id: str, booster_discord_id: str):
+        super().__init__(discord.ui.Button(
+            label="Show My Payout",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"payout:show:{payment_id}:{booster_discord_id}",
+        ))
+        self.payment_id = payment_id
+        self.booster_discord_id = booster_discord_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match):
+        return cls(match.group("payment_id"), match.group("uid"))
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        if str(interaction.user.id) != self.booster_discord_id:
+            await interaction.followup.send("This payout is not yours.", ephemeral=True)
+            return
+        payout = await _bot.shared_api.get_payout(self.booster_discord_id, self.payment_id)
+        if payout is None:
+            await interaction.followup.send("Could not reach the server. Please try again later.", ephemeral=True)
+        elif not payout:
+            await interaction.followup.send("This payout is not waiting for you any more.", ephemeral=True)
+        elif not payout["payment_code"]:
+            await interaction.followup.send("The code of this payout has expired. Ask an admin for a new one.", ephemeral=True)
+        else:
+            code = payout["payment_code"]
+            await interaction.followup.send(
+                embed=payout_embed(
+                    f"Only you can see this. After receiving the gold, click the button below or use `/confirm-payout {code}`.",
+                    payout["amount"], code, payout["order_numbers"],
+                ),
+                view=PayoutConfirmView(code, self.booster_discord_id), ephemeral=True,
+            )
+
+
 class PayoutConfirmView(discord.ui.View):
     """Wrapper view to attach the DynamicItem PayoutConfirmButton."""
     def __init__(self, payment_code: str, booster_discord_id: str = "0"):
         super().__init__(timeout=None)
         self.add_item(PayoutConfirmButton(payment_code, booster_discord_id))
+
+
+class PayoutShowView(discord.ui.View):
+    """Wrapper view to attach the DynamicItem PayoutShowButton."""
+    def __init__(self, payment_id: str, booster_discord_id: str):
+        super().__init__(timeout=None)
+        self.add_item(PayoutShowButton(payment_id, booster_discord_id))

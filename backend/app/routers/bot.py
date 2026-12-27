@@ -42,6 +42,7 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
+from app.services.analytics_service import analytics_service
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     charge_order_total, generate_order_number, loyalty_tier_discount, loyalty_tier_of, refuse_another_price,
@@ -541,7 +542,7 @@ async def get_order_boosters(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Not whoever declined or was replaced: the exports share the gold and invite with this list.
+    # Not whoever declined or was replaced: the exports of the addon invite with this list.
     ob_result = await db.execute(
         select(OrderBooster)
         .where(
@@ -597,6 +598,16 @@ async def bot_order_stats(
         if status == OrderStatus.COMPLETED:
             completed_gold = int(value or 0)
     return {"counts": counts, "completed_gold": completed_gold, "gold_received": gold_received}
+
+
+@router.get("/stats/boosters")
+async def bot_top_boosters(
+    limit: int = Query(5, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """Who leads the list of /admin summary: every member of a team counts, with what they earned."""
+    return {"boosters": await analytics_service.get_top_boosters(db, limit)}
 
 
 @router.get("/orders")

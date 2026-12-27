@@ -20,6 +20,7 @@ from app.models.order import (
 )
 from app.models.service import Service
 from app.models.user import User
+from app.services.booster_stats import minutes_to_answer
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -258,24 +259,10 @@ async def _get_booster_profile(
     active_result = await db.execute(active_count_stmt)
     active_count = active_result.scalar() or 0
 
-    # 3. Average response time (minutes between invited_at and accepted_at)
-    resp_stmt = (
-        select(
-            func.avg(
-                func.extract("epoch", OrderBooster.accepted_at)
-                - func.extract("epoch", OrderBooster.invited_at)
-            ).label("avg_seconds")
-        )
-        .where(
-            OrderBooster.booster_id == booster_id,
-            OrderBooster.accepted_at.isnot(None),
-        )
-    )
-    resp_result = await db.execute(resp_stmt)
-    avg_seconds = resp_result.scalar()
-    avg_response_minutes = float(avg_seconds) / 60.0 if avg_seconds is not None else None
+    # 3. Average response time
+    minutes = await db.scalar(select(minutes_to_answer()).where(OrderBooster.booster_id == booster_id))
 
-    return category_counts, total_completions, active_count, avg_response_minutes
+    return category_counts, total_completions, active_count, float(minutes) if minutes is not None else None
 
 
 # ── Main orchestrator ───────────────────────────────────────────────────

@@ -3,13 +3,11 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import Float, and_, case, func, select
-from sqlalchemy.sql.expression import literal
+from sqlalchemy import Float, case, func, select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
 from datetime import date, datetime, time, timedelta, timezone
 
-from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
 
@@ -30,8 +28,8 @@ from app.schemas.order import (
 from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.notification_service import notify_booster_assigned
-from app.services.assembly_service import booster_share
-from app.services.booster_stats import counts_for_acceptance
+from app.services.assembly_service import booster_share, estimated_share
+from app.services.booster_stats import counts_for_acceptance, minutes_to_answer, review_credits, review_of_place
 
 from app.routers.orders._helpers import (
     _fetch_queue_orders,
@@ -167,11 +165,7 @@ async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsRe
     ]
 
     # SQL expression for payout with NULL fallback
-    settings = get_settings()
-    payout_expr = func.coalesce(
-        OrderBooster.payout_amount,
-        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / Order.required_boosters),
-    )
+    payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
     # SQL-level aggregation -- avoids loading all rows into Python memory
     agg_result = await db.execute(
@@ -256,11 +250,7 @@ async def get_my_performance(
             func.count().filter(
                 counts_for_acceptance()
             ).label("total_invitations"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(
-                OrderBooster.accepted_at.isnot(None)
-            ).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
         )
         .where(OrderBooster.booster_id == user.id)
     )
@@ -277,15 +267,14 @@ async def get_my_performance(
     if avg_response_minutes is not None:
         avg_response_minutes = round(avg_response_minutes, 1)
 
-    # 2. Average rating from reviews (query Review table directly for accuracy)
-    # Join to Order and filter by COMPLETED status for defense-in-depth (AC2)
+    # 2. Average rating from the reviews themselves, theirs and the ones of their teams
+    credits = review_credits()
     rating_result = await db.execute(
         select(
-            func.avg(Review.rating).label("avg_rating"),
-            func.count(Review.id).label("review_count"),
+            func.avg(credits.c.rating).label("avg_rating"),
+            func.count().label("review_count"),
         )
-        .join(Order, Review.order_id == Order.id)
-        .where(Review.booster_id == user.id, Order.status == OrderStatus.COMPLETED)
+        .where(credits.c.booster_id == user.id)
     )
     rating_row = rating_result.one()
     review_count = int(rating_row.review_count)
@@ -299,7 +288,7 @@ async def get_my_performance(
         select(OrderBooster, Order, Service, Review)
         .join(Order, OrderBooster.order_id == Order.id)
         .join(Service, Order.service_id == Service.id, isouter=True)
-        .outerjoin(Review, and_(Review.order_id == Order.id, Review.booster_id == user.id))
+        .outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
@@ -365,11 +354,7 @@ async def get_performance_trends(
     prev_start_dt = datetime.combine(start_date - duration, time.min)
 
     # Payout expression with NULL fallback (reuse /my-earnings formula)
-    settings = get_settings()
-    payout_expr = func.coalesce(
-        OrderBooster.payout_amount,
-        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / Order.required_boosters),
-    )
+    payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
     trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
 
@@ -379,14 +364,12 @@ async def get_performance_trends(
             trunc_expr.label("period"),
             func.count().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
         )
         .select_from(OrderBooster)
         .join(Order, OrderBooster.order_id == Order.id)
-        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == user.id))
+        .outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
@@ -416,14 +399,12 @@ async def get_performance_trends(
             ).label("period_type"),
             func.count().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
         )
         .select_from(OrderBooster)
         .join(Order, OrderBooster.order_id == Order.id)
-        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == user.id))
+        .outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == user.id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,
@@ -475,9 +456,7 @@ async def get_performance_percentiles(
         select(
             OrderBooster.booster_id,
             func.count().label("completions"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
         )
         .where(OrderBooster.status == OrderBoosterStatus.COMPLETED)
         .group_by(OrderBooster.booster_id)
@@ -486,14 +465,10 @@ async def get_performance_percentiles(
     )
 
     # CTE: per-booster rating averages
+    credits = review_credits()
     booster_ratings = (
-        select(
-            Review.booster_id,
-            func.avg(Review.rating).label("avg_rating"),
-        )
-        .join(Order, Review.order_id == Order.id)
-        .where(Order.status == OrderStatus.COMPLETED)
-        .group_by(Review.booster_id)
+        select(credits.c.booster_id, func.avg(credits.c.rating).label("avg_rating"))
+        .group_by(credits.c.booster_id)
         .cte("booster_ratings")
     )
 
@@ -558,15 +533,14 @@ async def get_performance_percentiles(
     # Single booster edge case: PERCENT_RANK returns 0.0 for 1 row; override to 1.0
     if peer_count == 1:
         # Check if the single booster is the requesting user
-        single_check = await db.execute(
-            select(booster_agg.c.booster_id).limit(1)
-        )
-        single_id = single_check.scalar_one_or_none()
+        single_id, single_minutes = (await db.execute(
+            select(booster_agg.c.booster_id, booster_agg.c.avg_response_minutes).limit(1)
+        )).one()
         if single_id == user.id:
             return BoosterPercentilesResponse(
                 completions_percentile=1.0,
                 rating_percentile=1.0,
-                response_time_percentile=1.0,
+                response_time_percentile=1.0 if single_minutes is not None else None,
                 acceptance_rate_percentile=1.0,
                 peer_count=1,
             )
@@ -584,7 +558,8 @@ async def get_performance_percentiles(
     return BoosterPercentilesResponse(
         completions_percentile=round(float(row.completions_pctile), 3) if row.completions_pctile is not None else None,
         rating_percentile=round(float(row.rating_pctile), 3) if row.rating_pctile is not None else None,
-        response_time_percentile=round(float(row.response_time_pctile), 3) if row.response_time_pctile is not None else None,
+        # Nobody ever asked them: it is not that they are the slowest
+        response_time_percentile=round(float(row.response_time_pctile), 3) if row.avg_response_minutes is not None else None,
         acceptance_rate_percentile=round(float(row.acceptance_rate_pctile), 3) if row.acceptance_rate_pctile is not None else None,
         peer_count=peer_count,
     )

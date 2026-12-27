@@ -23,7 +23,9 @@ function ReviewCard({ review }: ReviewCardProps) {
       <div className="flex items-start justify-between mb-3">
         <div>
           <div className="font-medium">{review.customer_name}</div>
-          <div className="text-sm text-gray-400">{review.service_name}</div>
+          <div className="text-sm text-gray-400">
+            {review.service_name}{review.team_size > 1 && ` · For a team of ${review.team_size}`}
+          </div>
         </div>
         <StarRating rating={review.rating} />
       </div>

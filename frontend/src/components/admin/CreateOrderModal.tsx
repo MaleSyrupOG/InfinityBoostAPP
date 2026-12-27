@@ -267,7 +267,9 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
               <span className="text-white">{requiredBoosters}</span>
             </div>
             <div className="flex justify-between text-sm border-t border-gray-700 pt-2">
-              <span className="text-gray-400">Per Booster ({Math.round(earningsRate * 100)}%)</span>
+              <span className="text-gray-400">
+                Per Booster ({Math.round(earningsRate * 100)}%{requiredBoosters > 1 && ` split between ${requiredBoosters}`})
+              </span>
               <span className="text-green-400 font-medium">{formatGold(payoutPerBooster)}</span>
             </div>
             <div className="flex justify-between text-sm">

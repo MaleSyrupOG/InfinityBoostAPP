@@ -1,5 +1,6 @@
-"""Reservations for order-linked booster payouts, shared by admin reads and writes."""
+"""What the boosters are owed and what is reserved for them, shared by admin reads and writes, and by the bot."""
 import json
+from typing import Iterable
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -8,8 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.booster_payment import BoosterPayment, PaymentStatus, _utc_now_naive
-from app.models.order import OrderBooster
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus
+from app.models.order import PaymentStatus as SharePaymentStatus
 from app.models.transaction import Transaction, TransactionType
+
+
+# What Booster Pays owes: the share that was saved for each booster who finished an order, until they confirm it.
+OWED = (
+    Order.status == OrderStatus.COMPLETED,
+    OrderBooster.status == OrderBoosterStatus.COMPLETED,
+    OrderBooster.payment_status == SharePaymentStatus.UNPAID,
+    OrderBooster.payout_amount > 0,
+)
 
 
 def payout_order_ids(payment: BoosterPayment) -> list[UUID]:
@@ -47,6 +58,79 @@ def reservations(payments: list[BoosterPayment]) -> dict[tuple[UUID, UUID], Boos
     return {
         (payment.booster_id, order_id): payment
         for payment in payments for order_id in payout_order_ids(payment)
+    }
+
+
+async def owed_places(db: AsyncSession, open_now: list[BoosterPayment], *only) -> list[OrderBooster]:
+    """The places that are owed and not reserved, each one with its order and its booster.
+
+    `open_now` is what open_payouts gave, asked before: a payout that is confirmed between the two reads was
+    reserved in the first one and is paid in this one. The other way round it would be owed again.
+    """
+    reserved = reservations(open_now)
+    places = await db.scalars(
+        select(OrderBooster).join(Order, Order.id == OrderBooster.order_id).where(*OWED, *only)
+        .options(selectinload(OrderBooster.booster), selectinload(OrderBooster.order))
+        .order_by(OrderBooster.completed_at, OrderBooster.id)
+    )
+    return [place for place in places if (place.booster_id, place.order_id) not in reserved]
+
+
+async def payouts_to_send(db: AsyncSession, numbers: list[str]) -> dict:
+    """What to send for these orders, and what is left out and why: nobody is forgotten nor paid twice.
+
+    It reserves nothing. Until an admin opens the payouts in Booster Pays, it gives the same again.
+    """
+    numbers = list(dict.fromkeys(number.strip().upper() for number in numbers))
+    orders = {order.order_number: order for order in await db.scalars(
+        select(Order).where(Order.order_number.in_(numbers))
+        .options(selectinload(Order.order_boosters).selectinload(OrderBooster.booster))
+    )}
+    open_now = await open_payouts(db)
+    reserved = reservations(open_now)
+    due = {place.id for place in await owed_places(db, open_now, Order.order_number.in_(numbers))}
+
+    payouts, left_out = [], []
+
+    def leave(number: str, reason: str, boosters: Iterable[str] = ()) -> None:
+        left_out.append({"order_number": number, "reason": reason, "boosters": list(boosters)})
+
+    for number in numbers:
+        order = orders.get(number)
+        if not order or order.status != OrderStatus.COMPLETED:
+            leave(number, "not found" if not order else "cancelled" if order.status == OrderStatus.CANCELLED
+                  else "not completed yet")
+            continue
+        places = [place for place in order.order_boosters if place.status == OrderBoosterStatus.COMPLETED]
+        if not places:
+            # With any place at all, guard_manual_payout refuses to pay it by hand
+            leave(number, "already paid by hand" if await payout_recorded(db, order.id)
+                  else "nobody has a share of it in Booster Pays" if order.order_boosters
+                  else "not in Booster Pays: pay it by hand")
+        why: dict[str, list[str]] = {}
+        for place in places:
+            payment = reserved.get((place.booster_id, order.id))
+            if place.id in due:
+                payouts.append({
+                    "order_number": number, "discord_id": place.booster.discord_id,
+                    "discord_username": place.booster.discord_username, "amount": place.payout_amount,
+                })
+                continue
+            if payment:
+                reason = "sent, and not confirmed yet" if payment.sent_at else "their payout is open in Booster Pays"
+            else:
+                reason = "already paid" if place.payout_amount else "no share saved in Booster Pays"
+            why.setdefault(reason, []).append(place.booster.discord_username)
+        for reason, boosters in why.items():
+            leave(number, reason, boosters)
+
+    to_send = {payout["order_number"] for payout in payouts}
+    return {
+        "orders": [
+            {"order_number": number, "total_gold": orders[number].total_gold} for number in numbers if number in to_send
+        ],
+        "payouts": payouts,
+        "left_out": left_out,
     }
 
 

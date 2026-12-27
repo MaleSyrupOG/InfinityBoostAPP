@@ -37,6 +37,8 @@ export interface Review {
   customer_name: string
   booster_id: string | null
   booster_name: string | null
+  /** How many boosters did the order: it counts for all of them. */
+  team_size: number
   service_name: string
   created_at: string
   updated_at: string | null

@@ -4,17 +4,17 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import select, func, and_, case
+from sqlalchemy import select, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.expression import literal
 
-from app.config import get_settings
 from app.database import get_db
 from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
 from app.models.customer import Review
 from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.analytics_service import analytics_service
+from app.services.assembly_service import estimated_share
+from app.services.booster_stats import minutes_to_answer, review_of_place
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
@@ -126,11 +126,7 @@ async def get_booster_trends(
     start_dt = datetime.combine(start_date, time.min)
     end_dt = datetime.combine(end_date + timedelta(days=1), time.min)
 
-    settings = get_settings()
-    payout_expr = func.coalesce(
-        OrderBooster.payout_amount,
-        func.floor(Order.total_gold * literal(settings.booster_earnings_rate_bp) / literal(10000) / func.nullif(Order.required_boosters, 0)),
-    )
+    payout_expr = func.coalesce(OrderBooster.payout_amount, estimated_share())
 
     trunc_expr = func.date_trunc(granularity, OrderBooster.completed_at)
 
@@ -139,14 +135,12 @@ async def get_booster_trends(
             trunc_expr.label("period"),
             func.count().label("completions"),
             func.avg(Review.rating).label("avg_rating"),
-            func.avg(
-                func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-            ).filter(OrderBooster.accepted_at.isnot(None)).label("avg_response_minutes"),
+            minutes_to_answer().label("avg_response_minutes"),
             func.sum(payout_expr).label("earnings"),
         )
         .select_from(OrderBooster)
         .join(Order, OrderBooster.order_id == Order.id)
-        .outerjoin(Review, and_(Review.order_id == OrderBooster.order_id, Review.booster_id == booster_id))
+        .outerjoin(Review, review_of_place())
         .where(
             OrderBooster.booster_id == booster_id,
             OrderBooster.status == OrderBoosterStatus.COMPLETED,

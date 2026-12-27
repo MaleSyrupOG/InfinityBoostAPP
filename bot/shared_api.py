@@ -9,6 +9,7 @@ All methods delegate to the shared aiohttp session from BackendAPIClient.
 import asyncio
 import json
 import logging
+from urllib.parse import urlencode
 
 import aiohttp
 
@@ -31,6 +32,11 @@ class SharedAPIClient:
         async with self._session.get("/bot/stats/orders") as resp:
             resp.raise_for_status()
             return await resp.json()
+
+    async def top_boosters(self, limit: int = 5) -> list[dict] | None:
+        """GET /bot/stats/boosters: who completed most orders, each one with their own share. None if it fails."""
+        answer = await self._ask("get", f"/bot/stats/boosters?limit={limit}")
+        return answer.get("boosters") if answer else None
 
     async def list_orders(
         self,
@@ -334,6 +340,18 @@ class SharedAPIClient:
         except Exception as e:
             logger.error("API connection error (get_pending_payments): %s", e)
             return {"pending": []}
+
+    async def get_payout(self, discord_id: str, payment_id: str) -> dict | None:
+        """One of the payouts that wait for this booster, with its code: only they read it. {} if it does not wait
+        any more, None if the API fails."""
+        answer = await self._ask("get", f"/booster-payments/bot/pending/{discord_id}")
+        if not answer or "pending" not in answer:
+            return None
+        return next((payment for payment in answer["pending"] if payment["id"] == payment_id), {})
+
+    async def payouts_to_send(self, order_numbers: list[str]) -> dict | None:
+        """GET /booster-payments/bot/to-send: what is owed for these orders, and what is left out and why."""
+        return await self._ask("get", f"/booster-payments/bot/to-send?{urlencode([('orders', n) for n in order_numbers])}")
 
     async def check_all_paid(self, order_number: str) -> bool:
         """GET /booster-payments/bot/all-paid/{order_number}"""

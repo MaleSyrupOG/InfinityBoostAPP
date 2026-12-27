@@ -428,6 +428,7 @@ async def reassign_booster(
 
     # 10. Create or reactivate OrderBooster for new booster
     # Check if new booster was previously assigned (unique constraint on order_id + booster_id)
+    now = _utc_now_naive()  # the same in both dates: nobody asked them (booster_stats.minutes_to_answer)
     existing_ob = next(
         (ob for ob in order.order_boosters
          if ob.booster_id == data.new_booster_id),
@@ -436,7 +437,7 @@ async def reassign_booster(
     if existing_ob:
         existing_ob.role = BoosterRole.LEAD
         existing_ob.status = OrderBoosterStatus.ACTIVE
-        existing_ob.accepted_at = _utc_now_naive()
+        existing_ob.invited_at = existing_ob.accepted_at = now
         existing_ob.invitation_expires_at = None
     else:
         new_ob = OrderBooster(
@@ -444,8 +445,8 @@ async def reassign_booster(
             booster_id=data.new_booster_id,
             role=BoosterRole.LEAD,
             status=OrderBoosterStatus.ACTIVE,
-            invited_at=_utc_now_naive(),
-            accepted_at=_utc_now_naive(),
+            invited_at=now,
+            accepted_at=now,
         )
         order.order_boosters.append(new_ob)
 

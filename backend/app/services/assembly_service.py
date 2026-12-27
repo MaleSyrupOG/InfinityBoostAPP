@@ -4,7 +4,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, TypedDict
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -213,6 +213,12 @@ def booster_share(order: Order, locked: int | None = None) -> int:
     return estimate_payout_per_booster(
         base, max(order.required_boosters, 1), get_settings().booster_earnings_rate_bp
     )
+
+
+def estimated_share():
+    """What booster_share gives for a finished order without a locked share. Column for a query on Order."""
+    rate = get_settings().booster_earnings_rate_bp
+    return func.floor(Order.total_gold * literal(rate) / literal(10000) / func.greatest(Order.required_boosters, 1))
 
 
 def share_to_lock(order: Order) -> int:
@@ -616,6 +622,7 @@ class AssemblyService:
         if sum(place.holds_place for place in places) >= order.required_boosters:
             raise AssemblyRuleError("All slots are filled or pending")
 
+        had_left = prior is not None and (prior.had_left or prior.accepted_at is not None)
         if prior is not None:
             # A fresh invitation ID makes old Discord buttons harmless. Only now: whoever is refused stays as they were.
             await db.delete(prior)
@@ -631,6 +638,7 @@ class AssemblyService:
             status=OrderBoosterStatus.INVITED,
             invitation_expires_at=expires_at,
             invited_by_id=invited_by.id if invited_by else None,
+            had_left=had_left,
         )
         db.add(order_booster)
         return order_booster

@@ -29,11 +29,16 @@ async def test_the_booster_named_before_the_payment_is_told_the_whole_pay(
     assert _field(ready, "Your Earnings") == "65,000g"
 
 
-async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, make_order):
+async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, fake_api):
     """The mail of the addon pays what was settled: it does not divide the total again."""
-    cog = PayoutExportCog(SimpleNamespace(get_cog=lambda name: None))
-    order = make_order(status="completed", total_gold=0, required_boosters=2, booster_earnings=32500)
-    team = [{"discord_id": "111"}, {"discord_id": "333"}]
+    due = [
+        {"order_number": "WOW-0001", "discord_id": discord_id, "discord_username": "Ana", "amount": 32500}
+        for discord_id in ("111", "333")
+    ]
+    fake_api.responses["payouts_to_send"] = {
+        "orders": [{"order_number": "WOW-0001", "total_gold": 0}], "payouts": due, "left_out": [],
+    }
+    cog = PayoutExportCog(SimpleNamespace(get_cog=lambda name: None, shared_api=fake_api))
     sent, exported = [], []
 
     async def answer(value):
@@ -42,8 +47,6 @@ async def test_the_payout_list_takes_each_share_from_the_api(monkeypatch, make_o
     async def send(*args, **kwargs):
         sent.append(kwargs.get("embed"))
 
-    monkeypatch.setattr(cog, "_fetch_order", lambda number: answer(order))
-    monkeypatch.setattr(cog, "_fetch_boosters", lambda number: answer(team))
     monkeypatch.setattr(cog, "_get_payout_character", lambda discord_id: answer(
         {"character_name": f"Char{discord_id}", "character_realm": "Draenor"}
     ))

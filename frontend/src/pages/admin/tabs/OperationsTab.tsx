@@ -4,6 +4,9 @@ import { useAuth } from '../../../context/AuthContext'
 import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+
+const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
 const categoryOptions = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -23,6 +26,8 @@ export default function OperationsTab() {
   const [slaPanel, setSlaPanel] = useState<'create' | 'edit' | null>(null)
   const [editingSLAConfig, setEditingSLAConfig] = useState<SLAConfig | null>(null)
   const [deleteSLATarget, setDeleteSLATarget] = useState<string | null>(null)
+  // A warning goes to one account, even if a team did the order
+  const whoIsWarned = selectedDispute?.team && selectedDispute.booster_name ? ` (${selectedDispute.booster_name})` : ''
 
   // Operations queries
   const { data: slaStatsData, isLoading: slaStatsLoading } = useQuery({
@@ -659,10 +664,12 @@ export default function OperationsTab() {
                 <span className="text-gray-400">Customer:</span>
                 <span className="ml-2">{selectedDispute.customer_name || 'Unknown'}</span>
               </div>
-              <div>
-                <span className="text-gray-400">Booster:</span>
-                <span className="ml-2">{selectedDispute.booster_name || 'N/A'}</span>
-              </div>
+              {!selectedDispute.team && (
+                <div>
+                  <span className="text-gray-400">Booster:</span>
+                  <span className="ml-2">{selectedDispute.booster_name || 'N/A'}</span>
+                </div>
+              )}
               <div>
                 <span className="text-gray-400">Category:</span>
                 <span className="ml-2 capitalize">{selectedDispute.category.replace('_', ' ')}</span>
@@ -682,6 +689,21 @@ export default function OperationsTab() {
                 <span className="ml-2">{new Date(selectedDispute.created_at).toLocaleString('en-US')}</span>
               </div>
             </div>
+
+            {selectedDispute.team && (
+              <div className="text-sm">
+                <h4 id="dispute-team" className="text-gray-400 mb-1">Team</h4>
+                <ul aria-labelledby="dispute-team" className="space-y-1">
+                  {selectedDispute.team.map((member) => (
+                    <li key={member.booster_id} className={member.state === 'former' ? 'text-gray-500' : undefined}>
+                      {[
+                        member.name, TEAM_STATES[member.state], member.plays && GAME_ROLE_LABELS[member.plays],
+                      ].filter(Boolean).join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {selectedDispute.status !== 'resolved' && (
               <div className="border-t border-gray-700 pt-4 mt-4">
@@ -722,8 +744,8 @@ export default function OperationsTab() {
                         <option value="full_refund">Full Refund</option>
                         <option value="partial_refund">Partial Refund</option>
                         <option value="redo_service">Redo Service</option>
-                        <option value="booster_warning">Booster Warning</option>
-                        <option value="booster_suspended">Booster Suspended</option>
+                        <option value="booster_warning">Booster Warning{whoIsWarned}</option>
+                        <option value="booster_suspended">Booster Suspended{whoIsWarned}</option>
                         <option value="no_action">No Action Needed</option>
                       </select>
                     </div>

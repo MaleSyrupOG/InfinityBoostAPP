@@ -1,7 +1,10 @@
-"""Keeps ``User.total_completed`` equal to the orders a booster really completed."""
-from sqlalchemy import and_, exists, func, or_, select
+"""What the figures of a booster count: the orders they really completed, their reviews and their answers."""
+from datetime import timedelta
+
+from sqlalchemy import and_, exists, func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.customer import Review
 from app.models.order import SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus
 from app.models.user import User
 
@@ -25,6 +28,67 @@ def counts_for_acceptance():
         OrderBooster.status != OrderBoosterStatus.REASSIGNED,
         or_(OrderBooster.delivery.is_(None), OrderBooster.delivery == SENT),
     )
+
+
+def minutes_to_answer():
+    """Column for a query on OrderBooster: how long somebody takes to answer. None if nobody ever asked them.
+
+    A place that was given and not offered has the same moment in both dates: whoever leads a team, and whoever an
+    admin names. The orders of before can have microseconds between them, and nobody answers within a second.
+    """
+    answer = OrderBooster.accepted_at - OrderBooster.invited_at
+    return func.avg(func.extract("epoch", answer) / 60.0).filter(answer > timedelta(seconds=1))
+
+
+def review_of_place():
+    """Condition to join a finished place with the review of its order, if it counts for that booster (review_credits).
+
+    The query needs Order too.
+    """
+    return and_(
+        Review.order_id == OrderBooster.order_id,
+        or_(Order.required_boosters > 1, Review.booster_id == OrderBooster.booster_id),
+    )
+
+
+def review_credits():
+    """Who each review counts for: a row with review_id, booster_id and rating for every booster who finished the order.
+
+    A review is of the whole team. Whoever left it before the end finished nothing. An order for one booster is of
+    the one that its review names: Discord used to leave whoever they replaced with their place, which ended with it.
+    So is a team from before the places of the boosters.
+    """
+    finished = (
+        OrderBooster.order_id == Review.order_id, OrderBooster.status == OrderBoosterStatus.COMPLETED,
+        Review.order_id.in_(select(Order.id).where(Order.required_boosters > 1)),
+    )
+    return union_all(
+        select(Review.id.label("review_id"), OrderBooster.booster_id, Review.rating).join(OrderBooster, and_(*finished)),
+        select(Review.id, Review.booster_id, Review.rating).where(
+            Review.booster_id.isnot(None), ~select(OrderBooster.id).where(*finished).correlate(Review).exists(),
+        ),
+    ).subquery("review_credits")
+
+
+async def refresh_average_ratings(db: AsyncSession, review: Review) -> list[User]:
+    """Average again the reviews of everybody this one counts for, and return them. Call it before the commit.
+
+    Their rows are locked first, always in the same order: with two reviews at once, the second one waits and then
+    counts the first.
+    """
+    await db.flush()
+    credits = review_credits()
+    boosters = list(await db.scalars(
+        select(User).where(User.id.in_(select(credits.c.booster_id).where(credits.c.review_id == review.id)))
+        .order_by(User.id).with_for_update(key_share=True).execution_options(populate_existing=True)
+    ))
+    averages = dict((await db.execute(
+        select(credits.c.booster_id, func.avg(credits.c.rating))
+        .where(credits.c.booster_id.in_([booster.id for booster in boosters])).group_by(credits.c.booster_id)
+    )).all())
+    for booster in boosters:
+        booster.average_rating = float(averages[booster.id])
+    return boosters
 
 
 def _completed_orders_of_user():

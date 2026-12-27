@@ -1,7 +1,7 @@
 """Analytics service for revenue, service popularity, peak hours, and customer retention."""
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, distinct, case
+from sqlalchemy import select, func, and_, distinct, case, union_all
 from sqlalchemy.orm import selectinload
 from collections import defaultdict
 
@@ -9,7 +9,8 @@ from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatu
 from app.models.marketing import AdvertiserTier, ADVERTISER_TIERS
 from app.models.service import Service
 from app.models.user import User
-from app.services.booster_stats import counts_for_acceptance
+from app.services.assembly_service import estimated_share
+from app.services.booster_stats import counts_for_acceptance, minutes_to_answer
 
 
 class AnalyticsService:
@@ -126,6 +127,30 @@ class AnalyticsService:
             'daily': daily_data[-days:],
         }
 
+    async def get_top_boosters(self, db: AsyncSession, limit: int) -> list[dict]:
+        """Who completed most orders, alone or in a team, and what they earned in them: each one their own share."""
+        done = Order.status == OrderStatus.COMPLETED
+        finished = and_(OrderBooster.order_id == Order.id, OrderBooster.status == OrderBoosterStatus.COMPLETED)
+        shares = union_all(
+            select(OrderBooster.booster_id, func.coalesce(OrderBooster.payout_amount, estimated_share()).label("gold"))
+            .join(Order, finished).where(done),
+            # Discord used to name a booster without giving them a place.
+            select(Order.booster_id, estimated_share()).where(
+                done, Order.booster_id.isnot(None),
+                ~select(OrderBooster.id).where(finished).correlate(Order).exists(),
+            ),
+        ).subquery()
+        orders, gold = func.count().label("orders"), func.sum(shares.c.gold).label("gold")
+        rows = await db.execute(
+            select(User.discord_id, User.discord_username, orders, gold)
+            .join(shares, shares.c.booster_id == User.id)
+            .group_by(User.id).order_by(orders.desc(), gold.desc(), User.id).limit(limit)
+        )
+        return [
+            {"discord_id": row.discord_id, "discord_username": row.discord_username, "orders": row.orders, "gold": int(row.gold)}
+            for row in rows
+        ]
+
     async def get_all_booster_performance(self, db: AsyncSession) -> list[dict]:
         """Get performance metrics for all boosters (admin report)."""
         # Get all boosters
@@ -152,11 +177,7 @@ class AnalyticsService:
                 func.count().filter(
                     counts_for_acceptance()
                 ).label("total_invitations"),
-                func.avg(
-                    func.extract('epoch', OrderBooster.accepted_at - OrderBooster.invited_at) / 60.0
-                ).filter(
-                    OrderBooster.accepted_at.isnot(None)
-                ).label("avg_response_minutes"),
+                minutes_to_answer().label("avg_response_minutes"),
             )
             .where(OrderBooster.booster_id.in_(booster_ids))
             .group_by(OrderBooster.booster_id)

@@ -468,6 +468,162 @@ async def check_team_invitations():
     print("OK Another leader, fewer boosters, start, removal after the start and more time")
 
 
+async def check_team_money():
+    """A team finishes its order: all of it is rated, reads the dispute and is paid, and its ticket does not say how much.
+
+    Local Advertiser buys it, so that the prices of Local Customer stay as they are for the other checks. The order,
+    its review and its payouts cannot be deleted: they stay, with everybody paid.
+    """
+    from webhook_handlers import handle_payment_initiated
+
+    api, export = bot.shared_api, bot.get_cog("PayoutExportCog")
+    admin = FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
+    leader, healer, tank = team = [
+        FakeMember(900000000000000000 + number, name)
+        for number, name in ((2, "Local Booster"), (5, "Local Booster 2"), (6, "Local Booster 3"))
+    ]
+    guild, before = FakeGuild([], [admin, *team]), await deliveries()
+
+    async with web_client() as web:
+        buyer, boss, leads, heals = [
+            (await sign_in(web, profile))[0] for profile in ("advertiser", "admin", "booster", "booster2")
+        ]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        order = await api.create_order({
+            "discord_id": "900000000000000003", "discord_username": "Local Advertiser",
+            "service_id": TEAM_SERVICE, "service_name": "Mythic+ Team", "total_gold": 50000,
+            "character_name": "Moneycheck", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number, order_id = order["order_number"], order["id"]
+        gold = {  # with a few orders behind them, a customer pays less
+            "order_number": number, "gold_amount": order["total_gold"], "character_received": "Localtest",
+            "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
+        }
+        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+
+        async def exported():
+            """What /payout-export sends for this order, and what it says of the rest."""
+            event = interaction()
+            event.guild, event.user = guild, admin
+            character = AsyncMock(return_value={"character_name": "Alt", "character_realm": "Silvermoon"})
+            with patch.object(export, "_get_payout_character", character), \
+                    patch.object(bot.get_cog("CharactersCog"), "_require_linked_character", AsyncMock(return_value=True)), \
+                    patch("cogs.payout_export._encode", side_effect=lambda prefix, payload: str(payload["payouts"])):
+                await export.payout_export.callback(export, event, number)
+            said = event.followup.send.call_args
+            return str(said.args) + str(said.kwargs["embed"].to_dict() if "embed" in said.kwargs else "")
+
+        async def start_payout(member):
+            return await call(boss, "POST", "/booster-payments/initiate", booster_id=people[member.name],
+                              amount=share, order_ids=[order_id])
+
+        try:
+            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            async with asyncio.timeout(15):  # offline_bot.py opens the round
+                while (await api.get_order(number))["status"] != "rolling":
+                    await asyncio.sleep(0.5)
+            assert (await api.roll_on_order(number, str(leader.id), "mdps"))["your_roll"]
+            assert (await api.end_roll(number))["winner"]["discord_id"] == str(leader.id)
+            view = await call(boss, "GET", f"/orders/{order_id}/team")
+            people = {person["name"]: person["id"] for person in view["candidates"]}
+            for member, role in ((healer, "healer"), (tank, "tank")):
+                place = await call(boss, "POST", f"/orders/{order_id}/team/invite", booster_id=people[member.name], role=role)
+                assert "error" not in await api.accept_invitation(place["id"])
+            people[leader.name] = (await call(leads, "GET", "/auth/me"))["id"]
+            await call(boss, "POST", f"/admin/orders/{order_id}/assembly/partial-approve")
+            await call(leads, "POST", f"/orders/{order_id}/team/start")
+            assert "not completed yet" in await exported()
+            share = (await api.get_group(number))["order"]["payout_per_booster"]
+            assert 3 * share <= order["total_gold"] * 65 // 100 < 3 * share + 3, share
+            await call(boss, "POST", f"/orders/{order_id}/complete")
+
+            # The review counts for the three of them, and each one hears it.
+            await call(buyer, "POST", "/customer/reviews", order_id=order_id, rating=4)
+            for member in team:
+                newest = (await call(buyer, "GET", f"/customer/boosters/{people[member.name]}/reviews"))["reviews"][0]
+                assert (newest["order_id"], newest["rating"], newest["team_size"]) == (order_id, 4, 3), newest
+                assert (await api.get_booster_info(str(member.id)))["average_rating"]
+
+            # A member reads the dispute, and an admin sees who they are.
+            opened = (await call(buyer, "POST", "/operations/disputes", order_id=order_id, category="behavior",
+                                 subject="One of them", description="Somebody of the team was rude"))["id"]
+            assert opened in [row["id"] for row in (await call(heals, "GET", "/operations/disputes/my"))["disputes"]]
+            page = await call(boss, "GET", f"/operations/disputes/{opened}")
+            assert [(row["name"], row["plays"], row["state"]) for row in page["team"]] == [
+                (leader.name, "mdps", "leader"), (healer.name, "healer", "member"), (tank.name, "tank", "member"),
+            ]
+            await call(boss, "POST", f"/operations/disputes/{opened}/resolve",
+                       resolution_type="no_action", resolution_notes="They talked about it")
+
+            # Everybody is owed the same, until somebody is paid or has a payout on its way.
+            assert f"{3 * share:,}g" in await exported()
+            payments = {member.name: await start_payout(member) for member in (healer, tank)}
+            await call(boss, "POST", f"/booster-payments/{payments[healer.name]['id']}/mark-sent")
+            said = await exported()
+            assert f"{{'name': 'Alt', 'realm': 'Silvermoon', 'amount': {share}}}]" in said, said
+            assert f"sent, and not confirmed yet ({healer.name})" in said, said
+            assert f"their payout is open in Booster Pays ({tank.name})" in said, said
+
+            # The ticket of the team has a button instead of the code, and only who is paid sees what is behind it.
+            code = payments[healer.name]["payment_code"]
+
+            async def press(button, member):
+                click = interaction()
+                click.user, click.channel, click.edit_original_response = member, ticket, AsyncMock()
+                await button.callback(click)
+                return click.followup.send.call_args
+
+            with patch.object(Config, "GUILD_ID", 1), patch.object(bot, "get_guild", return_value=guild), \
+                    patch.object(bot, "fetch_user", guild.fetch_member):
+                request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(return_value={
+                    "booster_discord_id": str(healer.id), "amount": share, "payment_code": code, "admin_name": admin.name,
+                    "payment_id": payments[healer.name]["id"], "order_numbers": [number], "team_orders": [number],
+                }))
+                assert (await handle_payment_initiated(request)).status == 200
+                posted, = ticket.sent
+                assert (await press(posted.view.children[0], tank)).args[0] == "This payout is not yours."
+                shown = (await press(posted.view.children[0], healer)).kwargs
+                assert shown["ephemeral"] and code in str(shown["embed"].to_dict()) and f"{share:,}g" in str(shown["embed"].to_dict())
+                assert (await press(shown["view"].children[0], healer)).args[0] == "Payment confirmed successfully!"
+            assert ticket.sent[-1].embed.description == f"{healer.mention} confirmed their payout."
+            written = str([(line.content, line.embed.to_dict(), [b.custom_id for b in line.view.children] if line.view else [])
+                           for line in ticket.sent])
+            assert code not in written and f"{share:,}" not in written, written
+
+            # The others are paid too, and then there is nothing left to export.
+            payments[leader.name] = await start_payout(leader)
+            for member in (tank, leader):
+                await call(boss, "POST", f"/booster-payments/{payments[member.name]['id']}/mark-sent")
+                receipt = await api.confirm_booster_payment(str(member.id), payments[member.name]["payment_code"])
+                assert receipt["success"], receipt
+            assert await api.check_all_paid(number)
+            said = await exported()
+            assert "No payouts to export." in said and "already paid" in said, said
+
+            top = {row["discord_id"]: row for row in await api.top_boosters(limit=50)}
+            assert all(top[str(member.id)]["orders"] >= 1 and top[str(member.id)]["gold"] >= share for member in team), top
+            summary = (await invoke("admin summary", "admin")).followup.send.call_args.kwargs["embed"]
+            first, = await api.top_boosters(limit=1)
+            assert f"{first['gold']:,}g" in next(field.value for field in summary.fields if field.name == "Top Boosters")
+
+            async with asyncio.timeout(10):  # the backend sent every notice by itself
+                while True:
+                    sent = await deliveries() - before
+                    if (sent["/webhook/new-review"], sent["/webhook/dispute-created"], sent["/webhook/payment-initiated"]) == (3, 1, 3):
+                        break
+                    await asyncio.sleep(0.25)
+        finally:
+            if (await api.get_order(number))["status"] != "completed":  # as in the other checks
+                assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
+                assert await api.update_order(number, {"status": "cancelled"})
+    print("OK The review, the dispute, the payouts, their export and the leaderboard of a team")
+
+
 async def check_solo_discord():
     """One solo roll shared by Discord and the web, against the real API and its real deadline.
 
@@ -699,6 +855,7 @@ async def main():
         await checkout("order")
         await checkout("schedule")
         await check_custom_order()
+        await check_team_money()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Your Earnings"),

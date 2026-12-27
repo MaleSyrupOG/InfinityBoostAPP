@@ -129,7 +129,7 @@ async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bo
             await lead_slot(db, order, booster_id, invited=False)
     elif own.status == OrderBoosterStatus.INVITED:
         own.status = OrderBoosterStatus.ACTIVE
-        own.accepted_at = _utc_now_naive()
+        own.invited_at = own.accepted_at = _utc_now_naive()  # an admin says it for them: it is no answer of theirs
         own.invitation_expires_at = None
     return was_pending
 

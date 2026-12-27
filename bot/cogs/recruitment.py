@@ -600,9 +600,9 @@ class RecruitmentCog(BaseCog):
 
     # -- the team as the API has it --------------------------------------------
 
-    def find_ticket(self, order_number: str) -> discord.TextChannel | None:
+    def find_ticket(self, order_number: str, kind: str = "order") -> discord.TextChannel | None:
         guild = self.bot.get_guild(Config.GUILD_ID)
-        return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}") if guild else None
+        return discord.utils.get(guild.text_channels, name=f"{kind}-{order_number.lower()}") if guild else None
 
     async def apply_web_change(self, number, action, data):
         """The web changed a team. The notice only says why: what Discord does comes from the team as it is now."""
@@ -663,6 +663,9 @@ class RecruitmentCog(BaseCog):
                     logger.warning("[Recruitment] Could not bring the ticket of %s up to date: %s", number, e)
                     if not isinstance(e, discord.Forbidden):  # that one would fail on every pass
                         memory.shown = ()
+            dispute = self.find_ticket(number, "dispute")
+            if dispute and not await self._let_in(guild, dispute, team):
+                memory.shown = ()
             await self._say(guild, channel, team, news, by)
             for place in team["boosters"]:
                 if place["expiry_untold"]:
@@ -770,11 +773,12 @@ class RecruitmentCog(BaseCog):
             logger.warning("[Recruitment] Could not open the ticket of %s: %s", number, e)
 
     def _signature(self, team: dict) -> tuple:
-        """What Discord shows of a team. The ticket counts: it can open after somebody accepted."""
-        channel = self.find_ticket(team["order_number"])
+        """What Discord shows of a team. The ticket and the channel of its dispute count: they can open after
+        somebody accepted."""
+        channel, dispute = self.find_ticket(team["order_number"]), self.find_ticket(team["order_number"], "dispute")
         return (
             team["status"], team["assembly_status"], team["assembly_timeout_at"], team["required_boosters"],
-            channel.id if channel else None,
+            channel.id if channel else None, dispute.id if dispute else None,
             tuple((place["id"], place["status"], place["role"]) for place in team["boosters"]),
         )
 
@@ -886,6 +890,26 @@ class RecruitmentCog(BaseCog):
                     await channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
                 else:
                     memory.outside.add(place["id"])
+
+    async def _let_in(self, guild: discord.Guild, dispute: discord.TextChannel, team: dict) -> bool:
+        """Whoever joins the team while its order has a dispute open reads that channel too, as on the web.
+
+        The channel opens with the team of that moment (webhook_handlers.py). Nobody is taken out of it here: an
+        admin may still want to hear whoever left. False if somebody is still out, and the next pass can let them in.
+        """
+        done = True
+        for place in team["boosters"]:
+            if place["status"] not in ("accepted", "active") or not (place["discord_id"] or "").isdigit():
+                continue
+            try:
+                if dispute.overwrites_for(discord.Object(int(place["discord_id"]))).read_messages is None:
+                    member = await self._find_member(guild, place["discord_id"])
+                    if member:
+                        await dispute.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
+            except discord.HTTPException as e:
+                logger.warning("[Recruitment] Could not let %s in %s: %s", place["discord_id"], dispute.name, e)
+                done = done and isinstance(e, discord.Forbidden)  # that one would fail on every pass
+        return done
 
     async def tell_leader(self, team: dict | None, text: str) -> None:
         """DM the leader of a team."""

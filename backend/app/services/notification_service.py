@@ -167,7 +167,8 @@ async def notify_order_status_change(
                 discord_id=customer.discord_id,
                 order_number=order.order_number,
                 service_name=service_name,
-                discord_channel_id=order.discord_channel_id
+                discord_channel_id=order.discord_channel_id,
+                team=order.required_boosters > 1,
             )
         else:
             await send_discord_notification(
@@ -372,9 +373,10 @@ async def send_order_complete_notification(
     discord_id: str,
     order_number: str,
     service_name: str = None,
-    discord_channel_id: str = None
+    discord_channel_id: str = None,
+    team: bool = False,
 ):
-    """Send order completion notification with feedback button."""
+    """Send order completion notification with feedback button. `team`: it asks about all of them."""
     try:
         async with httpx.AsyncClient() as client:
             await client.post(
@@ -384,6 +386,7 @@ async def send_order_complete_notification(
                     "order_number": order_number,
                     "service_name": service_name,
                     "discord_channel_id": discord_channel_id,
+                    "team": team,
                     "frontend_url": FRONTEND_URL
                 },
                 headers={"X-Bot-Key": get_settings().bot_api_key},

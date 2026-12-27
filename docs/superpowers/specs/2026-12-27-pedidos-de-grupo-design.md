@@ -46,6 +46,15 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 - **Quién se entera.** En la web, `announce_team` es la única función que lo dice, venga el cambio de la web, de Discord o de una tarea. En Discord, `sync_team` compara el equipo con la última vez que lo leyó y dice en el ticket lo que ha cambiado (`_news`). Por eso se dice una vez, con las mismas palabras, aunque el aviso se repita o se pierda. Si el repaso ve una salida antes que el aviso, le quita el ticket en el momento y espera una vuelta para decirla, porque el aviso trae quién lo hizo. Solo un cambio hecho con el bot apagado no se cuenta en el ticket: el mensaje del equipo sí lo enseña.
 - **Un pedido que termina** pasa siempre por `finish_order` y `announce_end` (`_settlement.py`), con cualquiera de los botones y también si es individual.
 
+## Cómo se paga, se valora y se reclama
+
+- **Lo que se debe está en un solo sitio.** `OWED` (`booster_payouts.py`) es la parte guardada de cada booster que terminó un pedido y todavía no ha confirmado su pago. La usan la cola de Booster Pays, cada pago que se abre y `/payout-export`. Las reservas se leen antes que las plazas: si alguien confirma un pago entre las dos lecturas, no aparece otra vez como pendiente.
+- **`/payout-export`** pide a la API lo que falta por enviar (`payouts_to_send`). Lo exportado, lo reservado y lo pagado suman siempre lo que se debe, y una prueba lo comprueba con transacciones reales. Lo que queda fuera se nombra con su motivo. El comando no reserva nada: después de enviar el oro, el administrador abre los pagos en Booster Pays, y el mensaje se lo recuerda.
+- **El pago de cada uno es privado.** En el ticket de un equipo no se escriben ni el importe ni el código, ni al empezar ni al confirmar. El ticket tiene el botón **Show My Payout**, que solo enseña el pago a quien lo recibe, también con los mensajes privados cerrados. El identificador del botón no lleva el código, porque lo recibe todo el que está en el canal. Si el oro ya se envió y el código ha caducado, el botón y `/my-earnings` dicen que hay que pedir otro. En un pedido de un solo booster el ticket sigue como antes: a esas alturas solo están él y los administradores.
+- **Una reseña es de quien terminó el pedido.** `review_credits` y `review_of_place` (`booster_stats.py`) dicen para quién cuenta cada una: la media, el perfil público, Performance, las tendencias, la clasificación y el aviso en Discord salen de ahí. `reviews.booster_id` sigue siendo el líder, que es a quien se nombra. La de un pedido de un solo booster es siempre de quien nombra: Discord dejaba su plaza a quien había sido sustituido. Dos reseñas a la vez se esperan, así que ninguna media olvida la otra. La migración `060_team_reviews` aplica la misma regla una vez a las reseñas de antes.
+- **Una disputa la lee quien tiene el pedido** (`takes_part`, `operations_service.py`): el cliente, el booster por el que se abrió (en un equipo, quien lo lideraba entonces) y todo el equipo, en la web y en su canal de Discord. Quien entra en el equipo con la disputa abierta también entra en el canal. A quien salió del equipo no se le abre, pero si ya estaba dentro nadie le echa: lo decide un administrador. Los administradores ven el equipo entero con sus roles, y quién salió, también si se le invitó otra vez y no aceptó (`had_left`, en la plaza nueva). Un aviso o una suspensión sigue siendo para una sola cuenta, y el panel dice cuál.
+- **Las cifras** cuentan a cada uno por lo suyo. La clasificación de `/admin summary` sale de las partes guardadas. La carga de trabajo cuenta también los equipos. El tiempo de respuesta (`minutes_to_answer`) solo cuenta respuestas: liderar un equipo, o que un administrador te dé un pedido, no es una, aunque después lo empieces tú. Quien nunca ha tenido que responder no tiene puesto en esa clasificación.
+
 ## Estado de los hallazgos
 
 ### Parte 1, preparar el equipo: hecha
@@ -97,6 +106,17 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 - **D2.** Hecho. Un pedido empezado que vuelve a Confirmed tiene un equipo que puede empezar otra vez. La migración libera los que ya se habían quedado parados.
 - **D9.** Hecho. Las etapas las mueven el líder y los administradores, en la web y en Discord. Un administrador lo hace en la página del pedido, con **Advance to**. El resto del equipo ve las etapas, sube capturas y escribe notas con `/booster progress`. `is_in_order` (`assignment_service.py`) es la única cuenta de quién está en un pedido.
 
+### Parte 4, pagar: hecha
+
+- **D4.** Hecho. `/payout-export` exporta lo que Booster Pays debe y nadie ha pagado ni reservado, con las partes guardadas. Nombra los pedidos y los boosters que deja fuera y dice por qué, también cuando a un booster le falta el personaje o no se ha podido leer. Un pedido escrito dos veces se paga una. La lista de un equipo grande cabe en el mensaje o va en un archivo.
+- **D7.** Hecho. La reseña cuenta para todos los que terminaron el pedido, y para nadie que saliera antes. A cada uno le llega el aviso. Al cliente se le pregunta por el equipo, en la web y en Discord. Las reseñas de antes se recalculan una vez en la migración `060_team_reviews`.
+- **D8.** Hecho. Los administradores ven el equipo entero, con nombres, roles y quién salió. Todo el equipo lee la disputa, responde y entra en su canal. En la disputa, el cliente y el equipo leen el nombre del líder y el de quien responde en ella. La lista del equipo y los motivos de lo que se guardó del pedido al abrirla, que nombran a quien salió, son para los administradores.
+- **D13.** Hecho. La clasificación da a cada uno su pedido y su parte.
+- **D14.** Hecho. La carga de trabajo cuenta los equipos en los que está cada uno, en el selector de booster, en su puntuación y en el límite de pedidos.
+- **D15.** Hecho. El ticket del equipo no dice ni el importe ni el código de nadie.
+- **D16.** Hecho. El tiempo de respuesta solo cuenta respuestas, en los ocho sitios que lo calculan.
+- **D17.** Hecho. La vista previa dice «65% split between 5».
+
 ### Hechos antes, en otros encargos
 
 - **A13:** pago con saldo.
@@ -107,7 +127,6 @@ Los hallazgos pendientes aparecen solo con su número, porque el repositorio es 
 
 ### Pendientes
 
-- **Parte 4, pagar:** D4, D7, D8, D13, D14, D15, D16, D17.
 - **Fuera de los pedidos de grupo:** C19.
 
 Los números que no aparecen repiten otro hallazgo.

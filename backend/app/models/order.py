@@ -431,6 +431,8 @@ class OrderBooster(Base):
     delivery: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Their time ran out, and the leader has not been told in Discord yet.
     expiry_untold: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # They were in the team before this invitation, which took the place of the one they had. A dispute names them.
+    had_left: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="order_boosters")

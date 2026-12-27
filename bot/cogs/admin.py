@@ -769,16 +769,8 @@ class AdminCog(BaseCog):
         total_gold = sum(o["total_gold"] for o in completed)
         gold_received = sum(o.get("gold_paid", 0) for o in orders)
 
-        # Get top boosters
-        booster_counts = {}
-        booster_gold = {}
-        for order in completed:
-            if order.get("booster_discord_id"):
-                bid = order["booster_discord_id"]
-                booster_counts[bid] = booster_counts.get(bid, 0) + 1
-                booster_gold[bid] = booster_gold.get(bid, 0) + order["total_gold"]
-
-        top_boosters = sorted(booster_counts.items(), key=lambda x: x[1], reverse=True)[:5]
+        # An order names only the leader of its team, with the gold of all of it: the API knows who earned what
+        top_boosters = await self.api.top_boosters()
 
         # Create embed
         from datetime import datetime, timezone
@@ -807,18 +799,16 @@ class AdminCog(BaseCog):
         if top_boosters:
             leaderboard = []
             medals = ["🥇", "🥈", "🥉"]
-            for i, (booster_id, count) in enumerate(top_boosters):
+            for i, row in enumerate(top_boosters):
                 medal = medals[i] if i < 3 else "▫️"
-                gold = booster_gold.get(booster_id, 0)
-                try:
-                    user = await self.bot.fetch_user(int(booster_id))
-                    leaderboard.append(f"{medal} **{user.display_name}** - {count} orders ({gold:,}g)")
-                except (ValueError, discord.NotFound, discord.HTTPException):
-                    leaderboard.append(f"{medal} Unknown - {count} orders ({gold:,}g)")
+                name = discord.utils.escape_markdown(row["discord_username"])
+                count = f"{row['orders']} order{'s' if row['orders'] != 1 else ''}"
+                leaderboard.append(f"{medal} **{name}** - {count} ({row['gold']:,}g)")
 
             embed.add_field(name="Top Boosters", value="\n".join(leaderboard), inline=False)
         else:
-            embed.add_field(name="Top Boosters", value="*No completed orders yet*", inline=False)
+            nobody = "*No completed orders yet*" if top_boosters is not None else "*Could not read it. Try again later*"
+            embed.add_field(name="Top Boosters", value=nobody, inline=False)
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 

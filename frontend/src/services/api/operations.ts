@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { GameRole } from '../../utils/wow-constants'
 
 // Shift types
 export interface BoosterShift {
@@ -15,6 +16,14 @@ export interface BoosterShift {
 }
 
 // Dispute types
+export interface DisputeTeamMember {
+  booster_id: string
+  name: string
+  /** What they play. Null for a leader from before the roll asked for it. */
+  plays: GameRole | null
+  state: 'leader' | 'member' | 'former'
+}
+
 export interface Dispute {
   id: string
   order_id: string
@@ -23,6 +32,8 @@ export interface Dispute {
   customer_name: string | null
   booster_id: string | null
   booster_name: string | null
+  /** Null if the order is for one booster. */
+  team: DisputeTeamMember[] | null
   category: string
   subject: string
   status: string

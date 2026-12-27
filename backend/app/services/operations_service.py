@@ -23,8 +23,11 @@ from app.models.operations import (
     ServiceCapacity, BoosterCapacity,
     SLAConfig, SLABreach, SLABreachStatus
 )
-from app.models.order import Order, OrderStatus, OrderTransitionHistory, TransitionType
+from app.models.order import (
+    BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, TransitionType,
+)
 from app.models.user import User, UserRole
+from app.services.assembly_service import IN_TEAM, booster_order_filter
 
 
 def when_paid():
@@ -51,6 +54,45 @@ def when_paid():
         .scalar_subquery()
     )
     return func.coalesce(paid, Order.created_at)
+
+
+async def current_orders_of(db: AsyncSession, booster_id: uuid.UUID) -> int:
+    """How busy a booster is: their own orders and the teams they are in."""
+    return await db.scalar(select(func.count(Order.id)).where(
+        booster_order_filter(booster_id), Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]),
+    ))
+
+
+def takes_part(user_id: uuid.UUID):
+    """Filter for a query on Dispute: who reads it and answers it, besides the admins.
+
+    Whoever opened it, the booster it was opened about, and everybody in the team that has the order. Whoever left
+    that team does not, unless they led it when the dispute was opened: it is about them.
+    """
+    teams = select(Order.id).where(Order.required_boosters > 1, booster_order_filter(user_id))
+    return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams))
+
+
+def team_of(order: Order) -> list[tuple[str, OrderBooster]]:
+    """Who took part in the order of a team, the leader first and whoever left it last: "leader", "member" or "former".
+
+    Not who was only invited. Whoever left and was invited again left all the same, until they accept. The order comes
+    with its places, and they with their boosters. Empty: one booster does it.
+    """
+    if order.required_boosters == 1:
+        return []
+    team = []
+    for place in order.order_boosters:
+        if place.status in (*IN_TEAM, OrderBoosterStatus.COMPLETED):
+            team.append(("leader" if place.role is BoosterRole.LEAD else "member", place))
+        elif place.had_left or place.status is OrderBoosterStatus.REASSIGNED and place.accepted_at:
+            team.append(("former", place))
+    states = ("leader", "member", "former")
+    return sorted(team, key=lambda one: (states.index(one[0]), one[1].booster.discord_username))
+
+
+# What team_of reads of an order.
+WITH_TEAM = selectinload(Order.order_boosters).selectinload(OrderBooster.booster)
 
 
 class OperationsService:
@@ -223,16 +265,7 @@ class OperationsService:
         """Calculate a booster's score for auto-assignment."""
         score = 0.0
 
-        # Get current workload
-        workload_result = await db.execute(
-            select(func.count(Order.id)).where(
-                and_(
-                    Order.booster_id == booster_id,
-                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
-                )
-            )
-        )
-        current_orders = workload_result.scalar() or 0
+        current_orders = await current_orders_of(db, booster_id)
 
         # Get booster's shift (if on shift)
         now = _utc_now_naive()
@@ -310,16 +343,7 @@ class OperationsService:
         # Score each booster
         recommendations = []
         for booster in boosters:
-            # Get workload
-            workload_result = await db.execute(
-                select(func.count(Order.id)).where(
-                    and_(
-                        Order.booster_id == booster.id,
-                        Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
-                    )
-                )
-            )
-            current_orders = workload_result.scalar() or 0
+            current_orders = await current_orders_of(db, booster.id)
 
             # Check if booster is on shift
             now = _utc_now_naive()
@@ -437,7 +461,6 @@ class OperationsService:
         """
         from app.services.state_machine import get_transition_history
         from app.models.audit import AuditLog, AuditAction
-        from app.models.order import Order, OrderBooster
 
         # 1. Order timeline (state transitions)
         transitions = await get_transition_history(db, order_id)
@@ -461,12 +484,13 @@ class OperationsService:
                 AuditLog.action == AuditAction.ORDER_REASSIGNED,
             ).order_by(AuditLog.created_at.asc())
         )
+        # A team keeps who led it before and who leads it now (roll_service.change_leader)
         reassignments = [
             {
                 "old_booster_id": (r.details or {}).get("old_booster_id"),
-                "old_booster_name": (r.details or {}).get("old_booster_name"),
+                "old_booster_name": (r.details or {}).get("old_booster_name") or (r.details or {}).get("old_leader"),
                 "new_booster_id": (r.details or {}).get("new_booster_id"),
-                "new_booster_name": (r.details or {}).get("new_booster_name"),
+                "new_booster_name": (r.details or {}).get("new_booster_name") or (r.details or {}).get("new_leader"),
                 "reason": (r.details or {}).get("reason"),
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
@@ -516,11 +540,13 @@ class OperationsService:
         mb_result = await db.execute(
             select(OrderBooster).where(
                 OrderBooster.order_id == order_id
-            ).order_by(OrderBooster.invited_at.asc())
+            ).options(selectinload(OrderBooster.booster)).order_by(OrderBooster.invited_at.asc())
         )
         multi_boosters = [
             {
                 "booster_id": str(ob.booster_id),
+                "booster_name": ob.booster_discord_username,
+                "plays": ob.plays,
                 "status": ob.status.value if hasattr(ob.status, "value") else str(ob.status),
                 "payment_status": ob.payment_status.value if hasattr(ob.payment_status, "value") else str(ob.payment_status),
                 "payout_amount": ob.payout_amount,
@@ -549,7 +575,7 @@ class OperationsService:
     ) -> list[Dispute]:
         """Get disputes with filters."""
         query = select(Dispute).options(
-            selectinload(Dispute.order),
+            selectinload(Dispute.order).options(WITH_TEAM),
             selectinload(Dispute.customer),
             selectinload(Dispute.booster),
             selectinload(Dispute.assigned_admin),
@@ -574,7 +600,7 @@ class OperationsService:
         """Get a single dispute with all relations."""
         result = await db.execute(
             select(Dispute).options(
-                selectinload(Dispute.order),
+                selectinload(Dispute.order).options(WITH_TEAM),
                 selectinload(Dispute.customer),
                 selectinload(Dispute.booster),
                 selectinload(Dispute.assigned_admin),
@@ -888,17 +914,7 @@ class OperationsService:
         """Check if a booster has capacity available."""
         capacity = await self.get_booster_capacity(db, booster_id)
 
-        # Count current orders
-        concurrent_result = await db.execute(
-            select(func.count(Order.id)).where(
-                and_(
-                    Order.booster_id == booster_id,
-                    Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS])
-                )
-            )
-        )
-        current = concurrent_result.scalar() or 0
-
+        current = await current_orders_of(db, booster_id)
         max_orders = capacity.max_concurrent_orders if capacity else 5  # Default 5
 
         return {

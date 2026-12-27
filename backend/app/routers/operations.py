@@ -6,6 +6,7 @@ import aiofiles
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field, model_validator
 
@@ -17,11 +18,11 @@ from app.middleware import rate_limit_strict, rate_limit_admin_mutations
 from app.upload_validation import validate_evidence_upload
 from app.models.user import User
 from app.models.operations import (
-    ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
+    Dispute, ShiftStatus, DisputeStatus, DisputeCategory, DisputeResolution, SLABreachStatus
 )
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
-from app.services.operations_service import operations_service
+from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
 from app.validation import MAX_NUMBER, UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
@@ -407,6 +408,25 @@ async def get_booster_recommendations(
 
 # ==================== DISPUTE ENDPOINTS ====================
 
+def _team(order) -> list[dict] | None:
+    """For the admins: who did the order of a dispute, and who left it before the end. None: one booster does it."""
+    team = team_of(order) if order else []
+    return [
+        {
+            "booster_id": str(place.booster_id), "name": place.booster.discord_username, "plays": place.plays,
+            "state": state,
+        }
+        for state, place in team
+    ] or None
+
+
+async def _refuse_unless_takes_part(db: AsyncSession, dispute: Dispute, user: User) -> None:
+    if has_role(user, "admin"):
+        return
+    if not await db.scalar(select(Dispute.id).where(Dispute.id == dispute.id, takes_part(user.id))):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+
 @router.get("/disputes")
 async def list_disputes(
     status: Optional[DisputeStatus] = None,
@@ -430,6 +450,7 @@ async def list_disputes(
                 "customer_name": d.customer.discord_username if d.customer else None,
                 "booster_id": str(d.booster_id) if d.booster_id else None,
                 "booster_name": d.booster.discord_username if d.booster else None,
+                "team": _team(d.order),
                 "category": d.category.value,
                 "subject": d.subject,
                 "status": d.status.value,
@@ -453,21 +474,13 @@ async def get_my_disputes(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Get current user's disputes (as customer or booster)."""
-    from sqlalchemy import select as sa_select, or_
-    from app.models.operations import Dispute
+    """Get current user's disputes (as customer, as booster or as a member of the team)."""
     from sqlalchemy.orm import selectinload
 
-    # Users see disputes they're involved in (as customer or booster)
-    query = sa_select(Dispute).options(
+    query = select(Dispute).options(
         selectinload(Dispute.order),
     )
-    query = query.where(
-        or_(
-            Dispute.customer_id == current_user.id,
-            Dispute.booster_id == current_user.id,
-        )
-    )
+    query = query.where(takes_part(current_user.id))
     if status:
         query = query.where(Dispute.status == status)
     query = query.order_by(Dispute.created_at.desc()).limit(20)
@@ -518,12 +531,8 @@ async def get_dispute(
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
 
-    # Check access
+    await _refuse_unless_takes_part(db, dispute, current_user)
     is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
 
     return {
         "id": str(dispute.id),
@@ -538,6 +547,7 @@ async def get_dispute(
             "id": str(dispute.booster_id),
             "name": dispute.booster.discord_username if dispute.booster else None
         } if dispute.booster else None,
+        "team": _team(dispute.order) if is_admin else None,
         "category": dispute.category.value,
         "subject": dispute.subject,
         "description": dispute.description,
@@ -619,7 +629,7 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
     if filtered.get("current_booster"):
         filtered["current_booster"] = {"booster_name": "Assigned Booster"}
 
-    # Redact actor names from timeline (keep actor_type)
+    # Redact actor names from timeline (keep actor_type), and the reasons, which name who left a team
     if filtered.get("timeline"):
         filtered["timeline"] = [
             {
@@ -627,7 +637,6 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
                 "from_value": t.get("from_value"),
                 "to_value": t.get("to_value"),
                 "actor_type": t.get("actor_type"),
-                "reason": t.get("reason"),
                 "created_at": t.get("created_at"),
             }
             for t in filtered["timeline"]
@@ -651,7 +660,8 @@ async def create_dispute(
     import httpx
 
     result = await db.execute(
-        select(Order).options(selectinload(Order.service)).where(Order.id == data.order_id)
+        select(Order).options(selectinload(Order.service), selectinload(Order.booster), WITH_TEAM)
+        .where(Order.id == data.order_id)
     )
     order = result.scalar_one_or_none()
 
@@ -688,15 +698,10 @@ async def create_dispute(
         BOT_WEBHOOK_URL = _s.bot_webhook_url
         BOT_API_KEY = _s.bot_api_key
 
-        # Get booster discord ID if assigned
-        booster_discord_id = None
-        if order.booster_id:
-            booster_result = await db.execute(
-                select(User).where(User.id == order.booster_id)
-            )
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_discord_id = booster.discord_id
+        # Who reads the channel besides the customer: the booster, or the whole team with its leader first
+        boosters = [place.booster for state, place in team_of(order) if state != "former"]
+        if not boosters and order.booster:
+            boosters = [order.booster]
 
         # Get service name
         service_name = order.sold_as(order.service) or "Custom Order"
@@ -708,7 +713,7 @@ async def create_dispute(
                     "dispute_id": str(dispute.id),
                     "customer_discord_id": current_user.discord_id,
                     "customer_name": current_user.discord_username,
-                    "booster_discord_id": booster_discord_id,
+                    "booster_discord_ids": [booster.discord_id for booster in boosters],
                     "order_number": order.order_number,
                     "service_name": service_name,
                     "category": data.category,
@@ -956,10 +961,7 @@ async def add_dispute_message(
     dispute = await operations_service.get_dispute(db, dispute_id)
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
+    await _refuse_unless_takes_part(db, dispute, current_user)
     # Internal notes only for admins
     if data.is_internal and not has_role(current_user, "admin"):
         raise HTTPException(status_code=403, detail="Only admins can add internal notes")
@@ -988,10 +990,7 @@ async def add_dispute_evidence(
     dispute = await operations_service.get_dispute(db, dispute_id)
     if not dispute:
         raise HTTPException(status_code=404, detail="Dispute not found")
-    is_admin = has_role(current_user, "admin")
-    is_participant = dispute.customer_id == current_user.id or dispute.booster_id == current_user.id
-    if not is_admin and not is_participant:
-        raise HTTPException(status_code=403, detail="Access denied")
+    await _refuse_unless_takes_part(db, dispute, current_user)
     # Block evidence uploads on resolved/closed disputes
     if dispute.status in (DisputeStatus.RESOLVED, DisputeStatus.CLOSED):
         raise HTTPException(status_code=400, detail="Cannot add evidence to a resolved or closed dispute")

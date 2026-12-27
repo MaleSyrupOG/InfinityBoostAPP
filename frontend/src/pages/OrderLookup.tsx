@@ -589,6 +589,7 @@ function OrderLookup() {
             <FeedbackSurvey
               orderId={order.id}
               orderStatus={order.status}
+              boosters={order.required_boosters}
               hasReview={hasReview}
               hasReviewLoaded={hasReviewFetched}
               onReviewSubmitted={() => refetchHasReview()}

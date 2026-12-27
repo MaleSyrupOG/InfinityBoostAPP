@@ -5,13 +5,12 @@ that collectors can import into the addon's Mail Sender.
 Supports multi-order bulk export with per-booster aggregation.
 """
 
-import asyncio
 import base64
 import json
 import logging
+from collections import Counter, defaultdict
 from io import BytesIO
 
-import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
@@ -20,10 +19,26 @@ from config import Config
 
 logger = logging.getLogger(__name__)
 
+FIELD = 1024  # what Discord takes in a field. With more, it refuses the whole message
+DETAILS = "ib_payouts_details.txt"
+
 
 def _encode(prefix: str, payload: dict) -> str:
     raw = json.dumps(payload, separators=(",", ":"))
     return f"[{prefix}:1]{base64.b64encode(raw.encode()).decode()}"
+
+
+def _fit(lines: list[str]) -> str:
+    """The lines that a field takes. If they do not all fit, the file with the details has them."""
+    if len("\n".join(lines)) <= FIELD:
+        return "\n".join(lines)
+    note = f"… all of it in {DETAILS}"
+    kept = []
+    for line in lines:
+        if len("\n".join([*kept, line, note])) > FIELD:
+            break
+        kept.append(line)
+    return "\n".join([*kept, note])
 
 
 class PayoutExportCog(BaseCog):
@@ -36,44 +51,18 @@ class PayoutExportCog(BaseCog):
     def _session(self):
         return self.bot.api_client.session
 
-    async def _fetch_order(self, order_number: str) -> dict | None:
-        try:
-            async with self._session.get(f"/bot/orders/{order_number.strip().upper()}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Fetch order %s API error: %s", order_number, e)
-            return None
-        except Exception as e:
-            logger.error("Fetch order %s error: %s", order_number, e)
-            return None
-
-    async def _fetch_boosters(self, order_number: str) -> list:
-        try:
-            async with self._session.get(f"/bot/orders/{order_number.strip().upper()}/boosters") as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data if isinstance(data, list) else data.get("boosters", [])
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Fetch boosters %s API error: %s", order_number, e)
-            return []
-        except Exception as e:
-            logger.error("Fetch boosters %s error: %s", order_number, e)
-            return []
-
     async def _get_payout_character(self, discord_id: str) -> dict | None:
-        """Get linked character with payout name/realm."""
+        """Get linked character with payout name/realm. {} if they have none, None if it could not be read."""
         try:
             async with self._session.get(f"/bot/characters/{discord_id}") as resp:
                 if resp.status == 200:
                     return await resp.json()
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError):
-            return None
-        except Exception:
-            return None
+                if resp.status == 404:
+                    return {}
+                logger.warning("[PayoutExport] The character of %s answered %s", discord_id, resp.status)
+        except Exception as e:
+            logger.warning("[PayoutExport] Could not read the character of %s: %s", discord_id, e)
+        return None
 
     @app_commands.command(
         name="payout-export",
@@ -110,128 +99,96 @@ class PayoutExportCog(BaseCog):
             await interaction.followup.send("Provide at least one order number.", ephemeral=True)
             return
 
-        # Aggregate payouts across all orders: {discord_id: {name, realm, total_amount}}
-        aggregated = {}  # key: "name-realm", value: {name, realm, amount, orders}
-        not_found = []
-        no_boosters = []
+        # Booster Pays knows who is owed what: the share that was saved, and not the ones paid or on their way
+        owed = await self.bot.shared_api.payouts_to_send(order_numbers)
+        if not owed or "error" in owed:
+            reason = owed["error"] if owed else "I could not read the payouts. Try again later."
+            await interaction.followup.send(f"Nothing was exported. {reason}", ephemeral=True)
+            return
+
+        gold, names, numbers = Counter(), {}, defaultdict(list)
+        for row in owed["payouts"]:
+            who = row["discord_id"]
+            gold[who] += row["amount"]
+            names[who] = discord.utils.escape_markdown(row["discord_username"])
+            numbers[who].append(row["order_number"])
+
+        # Aggregate per character: {"name-realm": {name, realm, amount, orders}}
+        aggregated = {}
         unlinked = []
-        total_gold_all = 0
-
-        for on in order_numbers:
-            order = await self._fetch_order(on)
-            if not order:
-                not_found.append(on)
+        for who, amount in gold.items():
+            ch = await self._get_payout_character(who)
+            if not ch:
+                why = "their character could not be read. Try again later" if ch is None \
+                    else "without a character. They need `/link-character`"
+                unlinked.append(f"{names[who]}: {amount:,}g ({', '.join(numbers[who])}), {why}")
                 continue
+            payout_name = ch.get("payout_name") or ch["character_name"]
+            payout_realm = ch.get("payout_realm") or ch["character_realm"]
+            entry = aggregated.setdefault(
+                f"{payout_name}-{payout_realm}", {"name": payout_name, "realm": payout_realm, "amount": 0, "orders": []},
+            )
+            entry["amount"] += amount
+            entry["orders"] += numbers[who]
 
-            boosters = await self._fetch_boosters(on)
-            if not boosters:
-                no_boosters.append(on)
-                continue
+        not_exported = [
+            f"**{discord.utils.escape_markdown(row['order_number'])}**: {row['reason']}"
+            + (f" ({', '.join(map(discord.utils.escape_markdown, row['boosters']))})" if row["boosters"] else "")
+            for row in owed["left_out"]
+        ] + unlinked
 
-            total_gold_all += order.get("total_gold", 0)
-            share = order["booster_earnings"]  # the settled share of each one, whatever the customer paid with
+        breakdown = []
+        for key, entry in aggregated.items():
+            orders_str = ", ".join(entry["orders"][:3]) + ("..." if len(entry["orders"]) > 3 else "")
+            breakdown.append(f"`{key}`: **{entry['amount']:,}g** ({orders_str})")
 
-            for b in boosters:
-                did = b.get("discord_id") or b.get("booster_discord_id")
-                if not did:
-                    uname = b.get("discord_username", "Unknown")
-                    if uname not in unlinked:
-                        unlinked.append(uname)
-                    continue
-
-                ch = await self._get_payout_character(did)
-                if not ch:
-                    uname = b.get("discord_username", did)
-                    if uname not in unlinked:
-                        unlinked.append(uname)
-                    continue
-
-                payout_name = ch.get("payout_name") or ch["character_name"]
-                payout_realm = ch.get("payout_realm") or ch["character_realm"]
-                key = f"{payout_name}-{payout_realm}"
-
-                if key in aggregated:
-                    aggregated[key]["amount"] += share
-                    aggregated[key]["orders"].append(on)
-                else:
-                    aggregated[key] = {
-                        "name": payout_name,
-                        "realm": payout_realm,
-                        "amount": share,
-                        "orders": [on],
-                    }
-
-        # Report issues
-        warnings = []
-        if not_found:
-            warnings.append(f"Orders not found: {', '.join(not_found)}")
-        if no_boosters:
-            warnings.append(f"No boosters assigned: {', '.join(no_boosters)}")
-        if unlinked:
-            warnings.append(f"Unlinked boosters (need `/link-character`): {', '.join(unlinked)}")
+        files = []
+        if any(len("\n".join(lines)) > FIELD for lines in (breakdown, not_exported)):
+            everything = "\n".join([*breakdown, "", "Not exported", *not_exported])
+            files.append(discord.File(BytesIO(everything.encode()), filename=DETAILS))
 
         if not aggregated:
-            msg = "No payouts to export."
-            if warnings:
-                msg += "\n" + "\n".join(warnings)
-            await interaction.followup.send(msg, ephemeral=True)
+            text = "\n".join(["No payouts to export.", *([_fit(not_exported)] if not_exported else [])])
+            await interaction.followup.send(text, files=files, ephemeral=True)
             return
 
         # Build payload
-        payouts = [
-            {"name": v["name"], "realm": v["realm"], "amount": v["amount"]}
-            for v in aggregated.values()
-        ]
-
-        payload = {
-            "version": 1,
-            "orders": order_numbers,
-            "payouts": payouts,
-        }
-        encoded = _encode("IBPayout", payload)
-
-        # Calculate totals
-        total_payout = sum(p["amount"] for p in payouts)
+        payouts = [{"name": v["name"], "realm": v["realm"], "amount": v["amount"]} for v in aggregated.values()]
+        sent = {number for entry in aggregated.values() for number in entry["orders"]}
+        exported = [order["order_number"] for order in owed["orders"] if order["order_number"] in sent]
+        encoded = _encode("IBPayout", {"version": 1, "orders": exported, "payouts": payouts})
 
         # Build embed
         embed = discord.Embed(title="Payout Export", color=discord.Color.green())
         embed.add_field(
             name="Orders",
-            value=f"{len(order_numbers)} order(s): {', '.join(order_numbers[:5])}{'...' if len(order_numbers) > 5 else ''}",
+            value=f"{len(exported)} order(s): {', '.join(exported[:5])}{'...' if len(exported) > 5 else ''}",
             inline=False,
         )
-        embed.add_field(name="Gold from Customers", value=f"{total_gold_all:,}g", inline=True)
-        embed.add_field(name="Booster Cut", value=f"{total_payout:,}g", inline=True)
+        customers = sum(order["total_gold"] for order in owed["orders"] if order["order_number"] in sent)
+        embed.add_field(name="Gold from Customers", value=f"{customers:,}g", inline=True)
+        embed.add_field(name="Booster Cut", value=f"{sum(p['amount'] for p in payouts):,}g", inline=True)
         embed.add_field(name="Recipients", value=str(len(payouts)), inline=True)
-
-        # Show breakdown per recipient
-        breakdown = []
-        for p in payouts:
-            orders_str = ", ".join(aggregated[f"{p['name']}-{p['realm']}"]["orders"][:3])
-            if len(aggregated[f"{p['name']}-{p['realm']}"]["orders"]) > 3:
-                orders_str += "..."
-            breakdown.append(f"`{p['name']}-{p['realm']}`: **{p['amount']:,}g** ({orders_str})")
-        embed.add_field(
-            name="Breakdown (per booster)",
-            value="\n".join(breakdown[:15]) + (f"\n... +{len(breakdown) - 15} more" if len(breakdown) > 15 else ""),
-            inline=False,
-        )
-
-        if warnings:
-            embed.add_field(name="Warnings", value="\n".join(warnings), inline=False)
-
+        embed.add_field(name="Breakdown (per booster)", value=_fit(breakdown), inline=False)
+        if not_exported:
+            embed.add_field(name="Not Exported", value=_fit(not_exported), inline=False)
         embed.add_field(
             name="Import",
             value="In WoW: `/ib payout` and paste the string below.",
             inline=False,
         )
+        embed.add_field(
+            name="After Sending It",
+            value="Open these payouts in Booster Pays. Until they are there, the next export lists them again.",
+            inline=False,
+        )
 
-        if len(encoded) <= 1900:
-            embed.add_field(name="String", value=f"```\n{encoded}\n```", inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
+        string = f"```\n{encoded}\n```"
+        if len(string) <= FIELD:
+            embed.add_field(name="String", value=string, inline=False)
         else:
-            file = discord.File(BytesIO(encoded.encode()), filename="ib_payouts.txt")
-            await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+            files.append(discord.File(BytesIO(encoded.encode()), filename="ib_payouts.txt"))
+        await interaction.followup.send(embed=embed, files=files, ephemeral=True)
 
 
 async def setup(bot):

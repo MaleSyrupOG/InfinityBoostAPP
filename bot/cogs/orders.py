@@ -716,7 +716,9 @@ class OrdersCog(BaseCog):
             )
 
             for p in pending[:5]:  # Show max 5 pending
-                status_emoji = "Enter Code" if p.get("status") == "awaiting_confirmation" else "Pending"
+                status_emoji = {
+                    "awaiting_confirmation": "Enter Code", "expired": "Code expired. Ask an admin for a new one",
+                }.get(p.get("status"), "Pending")
                 created = p.get("created_at", "")[:10]
                 embed.add_field(
                     name=f"{p.get('amount', 0):,}g",

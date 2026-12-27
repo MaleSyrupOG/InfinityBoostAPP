@@ -6,6 +6,8 @@ import InfinityLoader from './InfinityLoader'
 interface FeedbackSurveyProps {
   orderId: string
   orderStatus: string
+  /** How many boosters did the order. The review counts for all of them. */
+  boosters: number
   hasReview?: boolean
   hasReviewLoaded?: boolean
   onReviewSubmitted?: () => void
@@ -138,6 +140,7 @@ const Modal = ({
 export default function FeedbackSurvey({
   orderId,
   orderStatus,
+  boosters,
   hasReview,
   hasReviewLoaded = true,
   onReviewSubmitted,
@@ -402,6 +405,12 @@ export default function FeedbackSurvey({
           </button>
         </div>
 
+        {boosters > 1 && (
+          <p className="text-sm text-gray-300 -mt-3 mb-5">
+            A team of {boosters} did your order. Your review counts for all of them.
+          </p>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Overall Rating - Prominent */}
           <div className="bg-gradient-to-br from-wow-gold/5 to-transparent border border-wow-gold/20 rounded-xl p-5 text-center">
@@ -455,7 +464,7 @@ export default function FeedbackSurvey({
 
           {/* Would Recommend */}
           <div>
-            <p className="text-sm text-gray-400 mb-3">Would you recommend this booster?</p>
+            <p className="text-sm text-gray-400 mb-3">Would you recommend this {boosters > 1 ? 'team' : 'booster'}?</p>
             <div className="flex gap-3">
               <button
                 type="button"

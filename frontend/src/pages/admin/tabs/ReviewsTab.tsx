@@ -177,7 +177,7 @@ export default function ReviewsTab() {
                   <div className="flex items-center gap-2">
                     {review.booster_name && (
                       <>
-                        <span>Booster:</span>
+                        <span>{review.team_size > 1 ? `Team of ${review.team_size}, led by` : 'Booster'}:</span>
                         {review.booster_avatar && (
                           <img
                             src={review.booster_avatar}
@@ -289,7 +289,9 @@ export default function ReviewsTab() {
             {/* Booster Info */}
             {selectedReview.booster_name && (
               <div>
-                <div className="text-xs text-gray-500 uppercase mb-2">Booster</div>
+                <div className="text-xs text-gray-500 uppercase mb-2">
+                  {selectedReview.team_size > 1 ? `Team of ${selectedReview.team_size}, led by` : 'Booster'}
+                </div>
                 <div className="flex items-center gap-2">
                   {selectedReview.booster_avatar && (
                     <img

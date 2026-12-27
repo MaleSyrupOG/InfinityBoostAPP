@@ -74,6 +74,6 @@ All commands from every role above are available to admins, plus:
 | `/applications` | View pending booster applications | Review and approve/deny applications |
 | `/announce-prices` | Post macro export in a channel | Publishes current price list publicly. Tells only you when its sales end |
 | `/leader` | Choose another leader for the team of an order | Only in the order ticket, before or after the start. `/leader @user healer`. Somebody of the team keeps their role; anybody else takes the role of the old leader if you do not say one. The old leader is out and is not paid, the ticket changes hands and everybody is told. The new leader starts the order when the team is complete |
-| `/payout-export` | Export gold payout list for addon Mail Sender | Multi-order payout export for mass mail |
+| `/payout-export` | Export gold payout list for addon Mail Sender | Multi-order payout export for mass mail. It sends what Booster Pays owes with the shares that were saved, and says which orders or boosters it leaves out and why: not completed, already paid, or with a payout on its way. It reserves nothing: open the payouts in Booster Pays after sending them |
 | `/report` | Generate a performance report | Server-wide analytics and stats |
 | `/close-ticket` | Close a support ticket | Resolve a ticket channel |
