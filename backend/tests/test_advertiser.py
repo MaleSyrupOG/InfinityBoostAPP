@@ -27,7 +27,7 @@ async def test_advertiser_order_snapshots_bp(
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_ad_200001",
+            "customer_discord_id": "900000000000200001",
             "service_id": str(test_service.id),
             "character_name": "TestChar",
             "character_realm": "Silvermoon",
@@ -85,7 +85,7 @@ async def test_order_listing_commission_bp(
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_ad_200002",
+            "customer_discord_id": "900000000000200002",
             "service_id": str(test_service.id),
             "character_name": "BPTestChar",
             "character_realm": "Ravencrest",
@@ -112,7 +112,7 @@ async def test_commission_rate_display(
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_ad_200003",
+            "customer_discord_id": "900000000000200003",
             "service_id": str(test_service.id),
             "character_name": "DisplayChar",
             "character_realm": "Silvermoon",
@@ -199,7 +199,7 @@ async def test_commission_pipeline_pending(advertiser_client, test_service):
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_pipe_400001",
+            "customer_discord_id": "900000000000400001",
             "service_id": str(test_service.id),
             "character_name": "PipeChar",
             "character_realm": "Silvermoon",
@@ -237,7 +237,7 @@ async def test_commission_pipeline_completed(
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_pipe_400002",
+            "customer_discord_id": "900000000000400002",
             "service_id": str(test_service.id),
             "character_name": "CompChar",
             "character_realm": "Silvermoon",
@@ -280,7 +280,7 @@ async def test_commission_pipeline_display_fields(advertiser_client, test_servic
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_pipe_400003",
+            "customer_discord_id": "900000000000400003",
             "service_id": str(test_service.id),
             "character_name": "DispChar",
             "character_realm": "Silvermoon",
@@ -326,7 +326,7 @@ async def test_earnings_uses_bp_math(
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
-            "customer_discord_id": "test_customer_earn_300001",
+            "customer_discord_id": "900000000000300001",
             "service_id": str(test_service.id),
             "character_name": "EarnChar",
             "character_realm": "Silvermoon",
@@ -606,7 +606,7 @@ async def test_get_tier_progress_with_orders(
         resp = await advertiser_client.post(
             "/advertiser/orders",
             json={
-                "customer_discord_id": f"test_tier_progress_{i}",
+                "customer_discord_id": f"90000000000050000{i}",
                 "service_id": str(test_service.id),
                 "character_name": f"TierChar{i}",
                 "character_realm": "Silvermoon",

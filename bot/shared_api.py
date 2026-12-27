@@ -117,8 +117,12 @@ class SharedAPIClient:
             reason = (await resp.json()).get("detail", "Request failed")
             if isinstance(reason, dict):
                 reason = reason.get("message")
-            # The API also answers 422 to a malformed request, with a list of fields: nobody in Discord can use it.
-            if isinstance(reason, str):
+            elif isinstance(reason, list):
+                # One for each wrong field. Only our own rules are for people: the rest is a malformed request.
+                reason = "\n".join(
+                    field["msg"].removeprefix("Value error, ") for field in reason if field.get("type") == "value_error"
+                )
+            if isinstance(reason, str) and reason:
                 return {"error": reason}
         return None
 
@@ -135,6 +139,16 @@ class SharedAPIClient:
         except Exception as e:
             logger.error("API connection error (assign_booster): %s", e)
             return None
+
+    async def move_stage(self, order_number: str, discord_id: str, step: str) -> dict | None:
+        """PATCH /bot/orders/{order_number}/tracking. The API decides if they move the stages of this order."""
+        return await self._ask("patch", f"/bot/orders/{order_number}/tracking", {"step": step, "discord_id": discord_id})
+
+    async def post_progress(self, order_number: str, discord_id: str, message: str, percent: int | None) -> dict | None:
+        """POST /bot/orders/{order_number}/progress"""
+        return await self._ask("post", f"/bot/orders/{order_number}/progress", {
+            "booster_discord_id": discord_id, "message": message, "progress_percent": percent,
+        })
 
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
         """POST /bot/orders/{order_id}/mark-cancellation-dm-sent"""
@@ -430,7 +444,7 @@ class SharedAPIClient:
     # ======================== Assembly (Multi-Booster) ========================
 
     async def _ask(self, method: str, path: str, body: dict | None = None) -> dict | None:
-        """One request of a team: the answer, {"error": reason} if the API refuses, or None if it fails."""
+        """One request: the answer, {"error": reason} if the API refuses, or None if it fails."""
         try:
             async with getattr(self._session, method)(path, json=body) as resp:
                 if resp.status != 200:
@@ -482,36 +496,11 @@ class SharedAPIClient:
 
     async def leave_group(self, order_booster_id: str) -> dict | None:
         """POST /bot/assembly/leave/{order_booster_id}"""
-        try:
-            async with self._session.post(f"/bot/assembly/leave/{order_booster_id}") as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                logger.error("leave_group %s failed (%s): %s", order_booster_id, resp.status, await resp.text())
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (leave_group): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (leave_group): %s", e)
-            return None
+        return await self._ask("post", f"/bot/assembly/leave/{order_booster_id}")
 
     async def start_order(self, order_number: str, lead_discord_id: str) -> dict | None:
-        """POST /bot/orders/{order_number}/start"""
-        try:
-            async with self._session.post(
-                f"/bot/orders/{order_number}/start",
-                json={"lead_discord_id": lead_discord_id},
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                logger.error("start_order %s failed (%s): %s", order_number, resp.status, await resp.text())
-                return None
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (start_order): %s", e)
-            return None
-        except Exception as e:
-            logger.error("API connection error (start_order): %s", e)
-            return None
+        """POST /bot/orders/{order_number}/start. The API decides if they lead this team."""
+        return await self._ask("post", f"/bot/orders/{order_number}/start", {"lead_discord_id": lead_discord_id})
 
     async def get_group(self, order_number: str) -> dict | None:
         """GET /bot/orders/{order_number}/group"""

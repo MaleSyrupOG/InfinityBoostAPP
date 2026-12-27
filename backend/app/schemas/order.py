@@ -7,10 +7,13 @@ from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRol
 from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
 from app.schemas.team import TeamRoles, TeamSize, check_roles
-from app.validation import sanitize_string, validate_wow_name, validate_dict_size, validate_discord_id
+from app.validation import (
+    CharacterName, ClassName, DiscordId, OrderNotes, RealmName, sanitize_string, validate_dict_size, validate_discord_id,
+)
 
 
 class OrderBase(BaseModel):
+    """No rules here: an order saved before a rule existed must still be readable. They are in OrderInput."""
     service_id: UUID | None = None  # Optional for bundle orders
     bundle_id: UUID | None = None  # For bundle orders
     character_name: str
@@ -21,17 +24,13 @@ class OrderBase(BaseModel):
     selected_options: dict | None = None
     notes: str | None = None
 
-    @field_validator('character_name', 'character_realm')
-    @classmethod
-    def validate_names(cls, v):
-        return validate_wow_name(v)
 
-    @field_validator('character_class')
-    @classmethod
-    def validate_class(cls, v):
-        if v is None:
-            return v
-        return validate_wow_name(v)
+class OrderInput(OrderBase):
+    """What somebody sends to create an order."""
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName | None = None
+    notes: OrderNotes | None = None
 
     @field_validator('notes')
     @classmethod
@@ -48,7 +47,7 @@ class OrderBase(BaseModel):
         return v
 
 
-class OrderCreate(OrderBase):
+class OrderCreate(OrderInput):
     model_config = ConfigDict()  # strict=True removed: FastAPI uses validate_python on parsed JSON dicts, and strict mode rejects string-to-UUID/Enum coercion
 
     referral_code: str | None = None  # Optional referral code for affiliate tracking
@@ -67,25 +66,15 @@ class OrderCreate(OrderBase):
         return v.strip().upper()[:20]
 
 
-class AdminOrderCreate(OrderBase):
+class AdminOrderCreate(OrderInput):
     """Schema for admin-created orders. Admins set price directly and can configure multi-booster."""
     model_config = ConfigDict()
 
     service_id: UUID  # Required for admin orders (override Optional from OrderBase)
-    customer_discord_id: str = Field(..., description="Customer's Discord ID (snowflake)")
+    customer_discord_id: DiscordId = Field(..., description="Customer's Discord ID (snowflake)")
     total_gold: int = Field(..., ge=1, le=999_999_999, description="Total gold price set by admin")
     required_boosters: TeamSize | None = None  # without it, the number and the roles of the service
     role_template_override: TeamRoles | None = None
-
-    @field_validator('customer_discord_id')
-    @classmethod
-    def validate_customer_discord_id(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("Customer Discord ID is required")
-        if not v.isdigit():
-            raise ValueError("Customer Discord ID must contain only digits")
-        return v
 
     @model_validator(mode='after')
     def validate_team(self):
@@ -291,7 +280,7 @@ class OrderResponse(OrderBase):
     customer_discord_username: str | None = None
     customer_discord_avatar: str | None = None
     # Service and booster info for order history
-    service_name: str | None = None
+    service_name: str | None = None  # what was bought: Order.sold_as
     booster_discord_username: str | None = None
     booster_discord_avatar: str | None = None
 
@@ -366,6 +355,7 @@ class OrderDetailResponse(OrderResponse):
 
 class OrderListEntry(OrderResponse):
     order_boosters: list[OrderBoosterResponse] = []
+    bundle_on_sale: bool = False  # its bundle can be bought again now, in the region of the order
 
 
 class OrderListResponse(BaseModel):

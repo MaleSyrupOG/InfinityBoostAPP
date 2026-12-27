@@ -8,6 +8,7 @@ Covers:
 - Who can accept, what a refusal says, and which invitations count for the acceptance rate
 - An invitation ends at its time with the bot off
 - Boosters of the Discord server without an account can be invited
+- The same people build, start and leave a team and move its stages on both sides
 """
 
 from __future__ import annotations
@@ -24,15 +25,18 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import requests
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app import database, main
 from app.config import get_settings
-from app.models.notification import Notification, PushSubscription
+from app.models.customer import OrderProgress
+from app.models.notification import Notification, NotificationType, PushSubscription
 from app.models.order import (
-    ActorType, AssemblyStatus, BoosterRole, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
+    ActorType, AssemblyStatus, BoosterRole, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderRoll, OrderStatus,
+    OrderTransitionHistory,
 )
 from app.models.user import User, UserRole
+from app.routers import bot, customer_experience
 from app.services import push_service, roll_service, team_sync
 from app.services.analytics_service import analytics_service
 from app.services.badge_service import get_booster_ob_stats
@@ -47,7 +51,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 FIVE = {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1}
 SIDES = ("web", "discord")
-ADMIN = "test_admin_100003"
+ADMIN = "900000000000100003"
 
 
 async def _ok(request, status: int = 200) -> dict:
@@ -100,6 +104,9 @@ def as_user(client):
 
             def post(self, path, **kwargs):
                 return client.post(path, headers=headers, **kwargs)
+
+            def patch(self, path, **kwargs):
+                return client.patch(path, headers=headers, **kwargs)
         return Client()
     return signed
 
@@ -398,7 +405,7 @@ def push_services(db_session, monkeypatch):
 
     async def add(user: User, *answers):
         for answer in answers:
-            endpoint = f"https://push.test/{uuid.uuid4()}"
+            endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid.uuid4()}"
             browsers[endpoint] = answer
             db_session.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh_key="k", auth_key="a"))
         await db_session.commit()
@@ -567,7 +574,7 @@ async def test_discord_reads_the_whole_invitation(side, build, invite, bot_clien
         "invitation_expires_at": slot.invitation_expires_at.isoformat(), "expiry_untold": False,
     }
     assert next(b["plays"] for b in group["boosters"] if b["role"] == "lead") == "tank"
-    assert group["customer_discord_id"] == "test_customer_100001"
+    assert group["customer_discord_id"] == "900000000000100001"
     assert group["order"] == {
         "service_name": "Mythic+ 10 Carry", "total_gold": 100000, "needs_price": False, "paid_with_balance": False,
         "required_boosters": 5, "notes": None, "character_name": "ExpiryTest", "character_realm": "Silvermoon",
@@ -641,6 +648,196 @@ async def test_nobody_else_invites_or_removes(
     for answer in (refused, remove):
         assert _refusal(answer) == (403, reason)
     assert len(await _slots(db_session, order)) == (3 if who == "a member" else 2)
+
+
+@pytest.fixture
+def do(as_user, bot_client, invite, person):
+    """Somebody does something to a team on one of the two sides. Returns the answer."""
+    async def send(what: str, side: str, order: Order, by: User, place: OrderBooster | None = None):
+        web, bot = as_user(by), f"/bot/orders/{order.order_number}"
+        if what == "invite":
+            return await invite(side, order, await person("New"), "mdps", by=by)
+        if what == "start":
+            return await (web.post(f"/orders/{order.id}/team/start") if side == "web" else bot_client.post(
+                f"{bot}/start", json={"lead_discord_id": by.discord_id},
+            ))
+        if what == "leave":
+            return await (web.post(f"/orders/{order.id}/team/{place.id}/leave") if side == "web"
+                          else bot_client.post(f"/bot/assembly/leave/{place.id}"))
+        if what == "remove":
+            return await (web.post(f"/orders/{order.id}/team/{place.id}/remove") if side == "web" else bot_client.post(
+                f"{bot}/remove", json={"booster_discord_id": place.booster.discord_id, "removed_by_discord_id": by.discord_id},
+            ))
+        assert what == "stage"
+        body = {"step": "preparing"}
+        return await (web.patch(f"/orders/{order.id}/tracking", json=body) if side == "web" else bot_client.patch(
+            f"{bot}/tracking", json={**body, "discord_id": by.discord_id},
+        ))
+    return send
+
+
+NOT_ANY_MORE = {
+    "lost the role": ({"roles": ["customer"], "role": UserRole.CUSTOMER}, "Booster or admin access required"),
+    "suspended": ({"is_banned": True}, "Your account has been suspended"),
+}
+
+
+@pytest.mark.parametrize("why", NOT_ANY_MORE)
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("what", ["invite", "remove", "start", "leave", "stage"])
+async def test_whoever_cannot_boost_any_more_does_nothing_to_a_team(
+    what, side, why, do, build, invited, bot_client, db_session, person,
+):
+    """On both sides, and with the same words: Discord has no session that stops them first."""
+    leader, mate = await person("Leader"), await person("Mate")
+    order = await build(boosters=2, leader=leader)
+    slot = await _place(db_session, order, mate) if what == "invite" else await _ok(
+        bot_client.post(f"/bot/orders/{order.order_number}/invite", json={
+            "booster_discord_ids": [mate.discord_id], "invited_by_discord_id": leader.discord_id,
+        })
+    ) and await _place(db_session, order, mate)
+    if slot:
+        await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
+        slot = await _place(db_session, order, mate)
+        await db_session.refresh(slot, ["booster"])
+    if what == "stage":
+        await _ok(do("start", "discord", order, leader))
+    before = [(place.booster_id, place.status) for place in await _slots(db_session, order)], order.status, order.current_step
+    changes, reason = NOT_ANY_MORE[why]
+    who = mate if what == "leave" else leader
+    kept = {name: getattr(who, name) for name in changes}
+    for name, value in changes.items():
+        setattr(who, name, value)
+    await db_session.commit()
+
+    assert _refusal(await do(what, side, order, who, slot)) == (403, reason)
+
+    await db_session.refresh(order)
+    assert before == (
+        [(place.booster_id, place.status) for place in await _slots(db_session, order)], order.status, order.current_step,
+    )
+    for name, value in kept.items():
+        setattr(who, name, value)
+    await db_session.commit()
+    await _ok(do(what, side, order, who, slot))
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_only_the_leader_starts_the_team(side, do, build, invited, bot_client, booster_user, admin_user, db_session, person):
+    order, mate = await build(boosters=2), await person("Mate")
+    slot = await invited(order, mate)
+    assert (await do("start", side, order, booster_user)).status_code in (400, 409)  # somebody is missing
+    await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
+
+    for other in (mate, admin_user):
+        assert _refusal(await do("start", side, order, other)) == (403, "Only the group leader can do this")
+
+    await _ok(do("start", side, order, booster_user))
+
+
+async def test_nobody_starts_or_moves_an_order_without_an_account(build, bot_client):
+    order = await build(boosters=2)
+    for method, path, body in (
+        ("POST", "start", {"lead_discord_id": "nobody"}), ("PATCH", "tracking", {"step": "preparing", "discord_id": "nobody"}),
+    ):
+        answer = await bot_client.request(method, f"/bot/orders/{order.order_number}/{path}", json=body)
+        assert _refusal(answer) == (
+            403, "Your Discord account has no profile on the website. Sign in there once and try again",
+        )
+
+
+REFUSED_STAGES = {
+    "another booster": (403, "You are not assigned to this order"),
+    "whoever left it": (409, "This order has been reassigned to another booster. Your update cannot be applied."),
+}
+
+
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("who", ["the leader", "somebody of the team", "an admin", *REFUSED_STAGES])
+async def test_the_same_people_move_the_stages_on_both_sides(
+    who, side, do, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, monkeypatch,
+):
+    """And everybody is told who did it, with the name of whoever moved the stage."""
+    told = []
+
+    async def answer(_transport, request):
+        told.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={})
+
+    for module in (bot, customer_experience):
+        monkeypatch.setattr(module, "BOT_WEBHOOK_URL", "http://bot.test")
+    order, mate, gone = await build(boosters=2), await person("Mate"), await person("Gone")
+    slot = await invited(order, gone)
+    await _ok(bot_client.post(f"/bot/assembly/accept/{slot.id}"))
+    await _ok(as_user(gone).post(f"/orders/{order.id}/team/{slot.id}/leave"))
+    await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
+    await _ok(do("start", "web", order, booster_user))
+    by = {"the leader": booster_user, "somebody of the team": mate, "an admin": admin_user, "whoever left it": gone}.get(who) \
+        or await person("Other")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", answer)
+    moved = await do("stage", side, order, by)
+
+    await db_session.refresh(order)
+    if who in REFUSED_STAGES:
+        assert _refusal(moved) == REFUSED_STAGES[who]
+        assert order.current_step.value == "waiting" and told == []
+    else:
+        assert moved.status_code == 200, moved.text
+        assert order.current_step.value == "preparing"
+        assert [(path, body["booster_name"]) for path, body in told] == [("/webhook/tracking-update", by.discord_username)]
+        moved = await db_session.scalar(
+            select(OrderTransitionHistory).where(
+                OrderTransitionHistory.order_id == order.id, OrderTransitionHistory.to_value == "preparing",
+            )
+        )
+        assert (moved.actor_id, moved.actor_type.value) == (by.id, "admin" if who == "an admin" else "booster")
+
+
+@pytest.mark.parametrize("side", SIDES)
+async def test_the_admins_read_who_says_that_it_is_ready(
+    side, build, invited, as_user, bot_client, booster_user, admin_user, db_session, person, do,
+):
+    order, mate = await build(boosters=2), await person("Mate")
+    await _ok(bot_client.post(f"/bot/assembly/accept/{(await invited(order, mate)).id}"))
+    await _ok(do("start", "web", order, booster_user))
+    order.current_step = BoostStep.WRAPPING_UP
+    await db_session.commit()
+
+    body = {"step": "waiting_completion"}
+    await _ok(as_user(mate).patch(f"/orders/{order.id}/tracking", json=body) if side == "web" else bot_client.patch(
+        f"/bot/orders/{order.order_number}/tracking", json={**body, "discord_id": mate.discord_id},
+    ))
+
+    notice = await db_session.scalar(select(Notification.message).where(
+        Notification.order_id == order.id, Notification.user_id == admin_user.id,
+        Notification.type == NotificationType.ORDER_READY_FOR_COMPLETION,
+    ))
+    assert notice.endswith(f"Booster: {mate.discord_username}")
+
+
+@pytest.mark.parametrize("why", NOT_ANY_MORE)
+async def test_whoever_cannot_boost_any_more_posts_no_progress(why, build, bot_client, db_session, person):
+    """Only in Discord: /booster progress."""
+    booster = await person("Booster")
+    order = await build(boosters=1, leader=booster)
+
+    async def post():
+        return await bot_client.post(f"/bot/orders/{order.order_number}/progress", json={
+            "booster_discord_id": booster.discord_id, "message": "Half way", "progress_percent": 50,
+        })
+
+    async def posted() -> int:
+        return await db_session.scalar(select(func.count(OrderProgress.id)).where(OrderProgress.order_id == order.id))
+
+    await _ok(post())
+    changes, reason = NOT_ANY_MORE[why]
+    for name, value in changes.items():
+        setattr(booster, name, value)
+    await db_session.commit()
+
+    assert _refusal(await post()) == (403, reason)
+    assert await posted() == 1
 
 
 async def test_an_admin_sees_the_team_and_who_can_be_invited(build, admin_client, as_user, person):

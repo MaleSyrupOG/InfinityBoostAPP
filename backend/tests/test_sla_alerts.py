@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import main
 from app.models.audit import AuditAction, AuditLog
+from app.models.marketing import Bundle, BundleItem
 from app.models.notification import Notification
 from app.models.operations import SLABreach
 from app.models.order import ActorType, OrderRoll, OrderStatus, OrderTransitionHistory, TransitionType
@@ -184,6 +185,7 @@ class _Bot:
     def __init__(self):
         self.alerts: list[tuple] = []
         self.minutes_over: list[int | None] = []
+        self.sold: list[str] = []
         self.seen: set[str] = set()
         self.state = "up"
         self.sessions: list[AsyncSession] = []
@@ -212,6 +214,7 @@ class _Bot:
             return SimpleNamespace(status=500)
         self.alerts.append((json["order_number"], json["breach_type"], json["alert_status"]))
         self.minutes_over.append(json["minutes_over"])
+        self.sold.append(json["service_name"])
         if self.state == "slow":
             raise TimeoutError
         if self.state == "the backend stops":
@@ -298,6 +301,28 @@ async def test_an_alert_is_sent_once_in_four_hours(run, bot, admin_page, db_sess
     await _last_alert_was(db_session, 4 * 60 + 1)
     await run(main.sla_monitoring_task, rounds=2)
     assert bot.alerts == [alert, alert]
+
+
+async def test_an_alert_says_the_bundle_and_not_its_first_service(
+    run, bot, admin_page, db_session, make_order, test_service,
+):
+    """The bot writes it to the booster too: they have to know what is late. So does the one that is sent again."""
+    bundle = Bundle(
+        name="Weekly pack", description="Two runs", discount_type="percentage", discount_value=10,
+        items=[BundleItem(service_id=test_service.id, quantity=2)],
+    )
+    db_session.add(bundle)
+    await db_session.flush()
+    await make_order(*_paid(90), status=CONFIRMED, bundle_id=bundle.id)
+    bot.state = "failing"
+    await run(main.sla_monitoring_task)
+    assert bot.sold == []
+
+    bot.state = "up"
+    await run(main.retry_failed_sla_alerts)
+
+    assert bot.sold == ["[BUNDLE] Weekly pack"]
+    assert admin_page.sent[0]["data"]["service_name"] == "[BUNDLE] Weekly pack"
 
 
 async def test_a_worse_level_is_announced_at_once(run, bot, db_session, make_order):

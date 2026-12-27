@@ -17,8 +17,10 @@ from app.database import get_db
 from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_advertiser_or_admin
-from app.services.order_service import generate_order_number, sell_bundle, team_for
-from app.models.user import User, UserRole
+from app.services.order_service import (
+    bundle_contents, find_or_create_customer, generate_order_number, sell_bundle, team_for,
+)
+from app.models.user import User
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
@@ -29,6 +31,7 @@ from app.models.marketing import (
 )
 from app.services.tier_service import get_active_configs, get_advertiser_metrics
 from app.services.commission_service import format_rate_display
+from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -113,19 +116,19 @@ class CommissionPipelineResponse(BaseModel):
 class CreateOrderRequest(BaseModel):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-UUID/enum coercion in strict mode
 
-    customer_discord_id: str = Field(..., description="Customer's Discord ID")
+    customer_discord_id: DiscordId = Field(..., description="Customer's Discord ID")
     service_id: UUID | None = Field(None, description="Service ID (optional for custom orders)")
     service_name: str | None = Field(None, max_length=200, description="Custom service name if no service_id")
     bundle_id: UUID | None = Field(
         None, description="Bundle sold: its services decide the boosters needed, and it counts as a purchase"
     )
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
-    character_class: str | None = None
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName | None = None
     faction: Faction
     region: Region
     total_gold: int = Field(..., gt=0)
-    notes: str | None = None
+    notes: OrderNotes | None = None
 
 
 class CreateOrderResponse(BaseModel):
@@ -247,7 +250,7 @@ async def list_my_orders(
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
             order_number=o.order_number,
-            service_name=o.service.name if o.service else o.custom_name or "[Custom]",
+            service_name=o.sold_as(o.service) or "[Custom]",
             customer_name=o.customer.discord_username if o.customer else "Unknown",
             booster_name=o.booster.discord_username if o.booster else None,
             status=o.status.value,
@@ -326,7 +329,7 @@ async def get_commission_pipeline(
         return CommissionEntry(
             order_id=str(o.id),
             order_number=o.order_number,
-            service_name=o.service.name if o.service else o.custom_name,
+            service_name=o.sold_as(o.service),
             order_gold=gold_base,
             commission_rate_bp=rate_bp,
             commission_rate_display=format_rate_display(rate_bp),
@@ -631,44 +634,45 @@ async def create_order_for_customer(
     _rl=Depends(rate_limit_advertiser_orders)  # each one opens a payment ticket for the customer
 ):
     """Create an order on behalf of a customer (advertiser booking)."""
-    # Find or create customer by Discord ID
-    customer_result = await db.execute(
-        select(User).where(User.discord_id == data.customer_discord_id)
-    )
-    customer = customer_result.scalar_one_or_none()
-
-    if not customer:
-        # Create a basic customer record
-        customer = User(
-            discord_id=data.customer_discord_id,
-            discord_username=f"Customer_{data.customer_discord_id[-4:]}",
-            role=UserRole.CUSTOMER,
-            is_guild_member=False
-        )
-        db.add(customer)
-        await db.flush()
-
-    service = await db.get(Service, data.service_id) if data.service_id else None
-    team = team_for(service)
-    asked = " ".join((data.service_name or "").split())
-    bundle = None
-    if data.bundle_id:
+    service = bundle = None
+    # What is wrong is said before the customer gets an account.
+    if data.service_id and data.bundle_id:
+        raise HTTPException(status_code=400, detail="Choose a service or a bundle, not both")
+    if data.service_id:
+        service = await db.get(Service, data.service_id)
+        if not service:
+            raise HTTPException(status_code=404, detail="Service not found")
+        if not service.is_active:
+            raise HTTPException(status_code=400, detail="Service is not available")
+    elif data.bundle_id:
         bundle = await db.scalar(
             select(Bundle).where(Bundle.id == data.bundle_id)
             .options(selectinload(Bundle.items).selectinload(BundleItem.service))
         )
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
+    asked = " ".join((data.service_name or "").split())
+    if not bundle:  # the web names the bundle too, and that name is not read
+        try:
+            refuse_bundle_mark(asked, "name of the service")
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    customer = await find_or_create_customer(db, data.customer_discord_id)
+    team = team_for(service)
+    if bundle:
         try:
             # The price is the one that they agreed. The rest is as in the catalogue.
             await sell_bundle(db, bundle, data.region.value, customer_id=customer.id, by_advertiser=True)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        team = team_for(service, *(item.service for item in bundle.sorted_items))
-        asked = asked or f"[BUNDLE] {bundle.name}"
+        team = team_for(*(item.service for item in bundle.sorted_items))
     notes = f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}"
     if service:
         service_name = service.name
+    elif bundle:
+        service_name = f"[BUNDLE] {bundle.name}"
+        notes = f"{CUSTOM_REQUEST}{service_name}\n\n{bundle_contents(bundle)}\n\n{notes}"
     elif asked:
         # Nothing else in the order says what was sold: whoever does it reads it here.
         service_name, notes = asked, f"{CUSTOM_REQUEST}{asked}\n\n{notes}"

@@ -1,6 +1,7 @@
 import { orderStatus } from '../utils/status'
 import StatusBadge from '../components/ui/StatusBadge'
 import { formatGold, orderPrice } from '../utils/format'
+import { isBundleOrder } from '../utils/bundle'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
@@ -259,11 +260,14 @@ function Dashboard() {
                             >
                               View
                             </Link>
-                            {order.status === 'completed' && order.service_id && (
+                            {/* A bundle is bought whole, on its page. The window of a service would sell the first one of its services. */}
+                            {order.status === 'completed' && (isBundleOrder(order) ? order.bundle_on_sale : order.service_id) && (
                               <button
-                                onClick={() => navigate(`/service/${order.service_id}?reorder=${order.id}`)}
+                                onClick={() => navigate(isBundleOrder(order)
+                                  ? `/bundle/${order.bundle_id}?region=${order.region}`
+                                  : `/service/${order.service_id}?reorder=${order.id}`)}
                                 className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
-                                aria-label="Reorder this service"
+                                aria-label={isBundleOrder(order) ? 'Reorder this bundle' : 'Reorder this service'}
                               >
                                 Reorder
                               </button>

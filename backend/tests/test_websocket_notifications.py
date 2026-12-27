@@ -295,7 +295,7 @@ class TestBotStepUpdateWebSocketNotification:
                 mock_manager.notify_step_update = AsyncMock()
                 resp = await bot_client.patch(
                     f"/bot/orders/{order.order_number}/tracking",
-                    json={"step": "preparing"},
+                    json={"step": "preparing", "discord_id": booster_user.discord_id},
                     headers={"X-Bot-Key": bot_key},
                 )
 

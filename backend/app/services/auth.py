@@ -213,6 +213,14 @@ def has_role(user: User, role: str) -> bool:
     return role in (user.roles or [])
 
 
+def refuse_unless_booster(user: User) -> None:
+    """Who boosts, or manages who does. The routes of the bot call it too: no session stops the others in Discord."""
+    if user.is_banned:
+        raise HTTPException(status_code=403, detail="Your account has been suspended")
+    if not (has_role(user, "booster") or has_role(user, "admin")):
+        raise HTTPException(status_code=403, detail="Booster or admin access required")
+
+
 async def get_admin_user(user: User = Depends(get_current_user)) -> User:
     if not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -220,8 +228,7 @@ async def get_admin_user(user: User = Depends(get_current_user)) -> User:
 
 
 async def get_booster_or_admin(user: User = Depends(get_current_user)) -> User:
-    if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Booster or admin access required")
+    refuse_unless_booster(user)
     return user
 
 

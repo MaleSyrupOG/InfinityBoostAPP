@@ -189,8 +189,7 @@ async def test_the_other_forms_still_answer_when_there_is_no_order(
     answer, form, values, general, fake_bot, backend, interact, tickets_opened,
 ):
     backend.answers["/bot/orders"] = answer
-    # The advertiser's form keeps its own text for everything.
-    said = "Service not found" if answer and answer[0] == 400 and form is not BookOrderModal else general
+    said = "Service not found" if answer and answer[0] == 400 else general
     cog = SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot)
 
     assert await send_form(form(cog), interact(), **values) == [said]

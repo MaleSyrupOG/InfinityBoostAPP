@@ -1461,7 +1461,7 @@ class TestEnrichedInviteEndpoint:
             transport=transport, base_url="http://localhost",
             headers={"X-Bot-Key": settings.bot_api_key},
         ) as bot_client:
-            payload = {"booster_discord_ids": discord_ids, "invited_by_discord_id": "test_admin_100003"}
+            payload = {"booster_discord_ids": discord_ids, "invited_by_discord_id": "900000000000100003"}
             if roles is not None:
                 payload["roles"] = roles
             resp = await bot_client.post(
@@ -2140,6 +2140,7 @@ class TestWebSocketBroadcasts:
         order.assembly_status = AssemblyStatus.READY
 
         lead = await _create_test_booster(db_session, "ws_start_lead")
+        order.booster_id = lead.id  # as the end of its roll leaves it
         ob_lead = OrderBooster(
             id=uuid.uuid4(), order_id=order.id, booster_id=lead.id,
             role=BoosterRole.LEAD, status=OrderBoosterStatus.ACCEPTED,
@@ -2779,7 +2780,7 @@ class TestBoosterDropReinvite:
         ) as bot_client:
             resp = await bot_client.post(
                 f"/bot/orders/{refreshed.order_number}/invite",
-                json={"booster_discord_ids": [b2_discord_id], "invited_by_discord_id": "test_admin_100003"},
+                json={"booster_discord_ids": [b2_discord_id], "invited_by_discord_id": "900000000000100003"},
             )
             assert resp.status_code == 200
             invite_body = resp.json()

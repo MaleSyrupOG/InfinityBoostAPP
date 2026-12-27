@@ -17,7 +17,7 @@ from app.models.user import User
 
 BUYER = {"discord_id": "900000000000000555", "discord_username": "Secret\nBuyer"}  # a text can have two lines
 TOO_LARGE = 987654321987
-VALUES = (BUYER["discord_id"], "Secret", "Buyer", "test_customer_100001", str(TOO_LARGE))
+VALUES = (BUYER["discord_id"], "Secret", "Buyer", "900000000000100001", str(TOO_LARGE))
 
 
 @contextmanager
@@ -49,7 +49,7 @@ async def _error_of(**values) -> DBAPIError:
 
 @pytest.mark.parametrize("debug", [False, True], ids=["production", "debug"])
 @pytest.mark.parametrize("values, useful", [
-    ({"discord_id": "test_customer_100001"}, "ix_users_discord_id"),  # Key (discord_id)=(...) already exists
+    ({"discord_id": "900000000000100001"}, "ix_users_discord_id"),  # Key (discord_id)=(...) already exists
     ({"role": None}, '"role"'),  # Failing row contains (...)
     ({"warning_count": TOO_LARGE}, "invalid input for query argument"),  # the driver refuses it before it is sent
 ], ids=["somebody has it", "a value is missing", "it does not fit"])

@@ -311,7 +311,7 @@ class TestInviteEndpoint:
 
         resp = await bot_client.post(
             f"/bot/orders/{order.order_number}/invite",
-            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": "test_admin_100003"},
+            json={"booster_discord_ids": [extra.discord_id], "invited_by_discord_id": "900000000000100003"},
         )
         assert resp.status_code == 400
         assert "not assembling" in resp.json()["detail"].lower()
@@ -632,8 +632,8 @@ class TestStartEndpoint:
             f"/bot/orders/{order.order_number}/start",
             json={"lead_discord_id": extra.discord_id},
         )
-        assert resp.status_code == 400
-        assert "lead" in resp.json()["detail"].lower()
+        assert resp.status_code == 403  # as on the web
+        assert resp.json()["detail"] == "Only the group leader can do this"
 
     async def test_start_not_ready_rejected(
         self, bot_client, db_session, customer_user, booster_user, test_service

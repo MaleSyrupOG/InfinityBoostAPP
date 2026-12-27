@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import { parseDiscordRoles } from '../../utils/discord'
+import { apiReason } from '../../utils/apiError'
 import { hasRole } from '../../services/api/auth'
 import type { Service, Bundle } from '../../services/api'
 import { SEO } from '../../components/SEO'
@@ -85,7 +86,7 @@ function CreateOrderPage() {
       toast.success('Order created successfully!')
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.detail || 'Failed to create order')
+      toast.error(apiReason(error, 'Failed to create order'))
       // The bundle may have ended or been sold out since the page was opened.
       if (error.response?.status === 400) queryClient.invalidateQueries({ queryKey: ['bundles'] })
     },

@@ -7,6 +7,7 @@ import { marketingApi, ordersApi, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
+import { apiReason } from '../utils/apiError'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import TeamNotice from '../components/TeamNotice'
@@ -64,8 +65,7 @@ function BundleDetail() {
       navigate(`/dashboard?order=${response.data.order_number}`)
     },
     onError: (error: any) => {
-      const message = error.response?.data?.detail || error.message || 'Unknown error'
-      toast.error(`Failed to create order: ${message}`)
+      toast.error(`Failed to create order: ${apiReason(error, error.message || 'Unknown error')}`)
       // It may have ended, been sold out or changed its price since the page was opened.
       if ([400, 409].includes(error.response?.status)) refetch()
     },

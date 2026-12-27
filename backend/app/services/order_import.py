@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import partial
 from itertools import zip_longest
 from uuid import UUID
 
@@ -23,7 +24,7 @@ from app.services.order_service import (
     find_or_create_customer, generate_order_number, team_for, unique_verification_code,
 )
 from app.services.state_machine import record_transition
-from app.validation import validate_discord_id, validate_wow_name
+from app.validation import refuse_bundle_mark, validate_discord_id, validate_wow_name
 
 logger = logging.getLogger(__name__)
 
@@ -162,16 +163,6 @@ def _one_of(options: type[Enum]) -> Callable[[str], Enum]:
     return parse
 
 
-def _name(value: str) -> str:
-    try:
-        return validate_wow_name(value)
-    except ValueError:
-        raise ValueError(
-            "Use 2 to 50 letters, digits, spaces, apostrophes or hyphens. "
-            "A letter with an accent is accepted only in lower case"
-        ) from None
-
-
 def _discord_id(value: str) -> str:
     try:
         return validate_discord_id(value)
@@ -189,6 +180,10 @@ def _text(longest: int) -> Callable[[str], str]:
             raise ValueError("It has a character that cannot be saved: write it again")
         return value
     return parse
+
+
+def _notes(value: str) -> str:
+    return refuse_bundle_mark(_text(2000)(value))
 
 
 def _gold(value: str) -> int:
@@ -246,13 +241,13 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
 
     order = _NewOrder(
         service=read("service_name", find_service),
-        character_name=read("character_name", _name),
-        character_realm=read("character_realm", _name),
+        character_name=read("character_name", validate_wow_name),
+        character_realm=read("character_realm", partial(validate_wow_name, what="realm")),
         region=read("region", _one_of(Region)),
         faction=read("faction", _one_of(Faction)),
         customer_discord_id=read("customer_discord_id", customer_id),
         customer_name=read("customer_name", _text(100)),
-        notes=read("notes", _text(2000)),
+        notes=read("notes", _notes),
         total_gold=read("total_gold", _gold),
     )
     if not values.get("total_gold") and order.service and order.region:

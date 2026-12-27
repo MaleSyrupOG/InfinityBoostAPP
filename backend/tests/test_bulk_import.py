@@ -151,6 +151,14 @@ async def test_a_service_for_a_team_asks_for_its_team(admin_client, db_session):
     assert (order.required_boosters, order.role_template_override) == (4, team)
 
 
+async def test_a_real_name_of_the_game_can_be_imported(admin_client, db_session):
+    result = await _import(admin_client, _file({**GOOD, "character_name": "Élan", "character_realm": "Aggra (Português)"}))
+
+    assert result["errors"] == []
+    [order] = await _orders(db_session)
+    assert (order.character_name, order.character_realm) == ("Élan", "Aggra (Português)")
+
+
 async def test_an_imported_order_is_in_the_list_of_its_game(admin_client, db_session):
     game = Game(name="Another game", slug="another-game")
     db_session.add(_service("Its service", game=game))
@@ -227,10 +235,10 @@ async def test_a_bad_row_does_not_stop_the_others(admin_client, db_session):
     # The same number in a column that is not text: only its first 15 digits are left.
     *(("customer_discord_id", "123456789012345678901"[:15].ljust(digits, "0"), "zeros") for digits in (17, 18, 19, 20)),
     ("character_name", "Thr@ll", "letters"),
-    ("character_name", "Élan", "only in lower case"),
     ("character_name", "x" * 51, "2 to 50"),
     ("character_realm", "x", "2 to 50"),
     ("customer_name", "x" * 101, "too long"),
+    ("notes", "[BUNDLE ORDER: Weekly pack]", "cannot say that this is a bundle"),
     ("notes", "x" * 2001, "too long"),
     ("notes", "one\x00two", "cannot be saved"),
     *(("total_gold", price, "whole number") for price in (

@@ -86,28 +86,39 @@ class ServiceOptionResponse(ServiceOptionFields):
 
 
 class ServiceBase(BaseModel):
-    name: str = Field(..., max_length=100)  # what its column takes
+    """No limits here, they are in ServiceCreate: a service saved before one existed must still be readable."""
+    name: str
     category: ServiceCategory
-    description: str = Field(..., max_length=5000)
-    plain_description: str | None = Field(None, max_length=5000)
-    price_eu: int = Field(0, ge=0, le=999_999_999)
-    price_us: int = Field(0, ge=0, le=999_999_999)
-    price_kr: int = Field(0, ge=0, le=999_999_999)
-    price_tw: int = Field(0, ge=0, le=999_999_999)
+    description: str
+    plain_description: str | None = None
+    price_eu: int = 0
+    price_us: int = 0
+    price_kr: int = 0
+    price_tw: int = 0
     is_active: bool = True
-    image_url: str | None = Field(None, max_length=500)
-    sort_order: int = Field(0, ge=0, le=9999)
-    estimated_minutes: int | None = Field(None, ge=1, le=43200)
-    # The rule of a team is in ServiceCreate: a service saved before it existed must still be readable.
+    image_url: str | None = None
+    sort_order: int = 0
+    estimated_minutes: int | None = None
     default_boosters_required: int = 1
     role_template: dict | None = None
-    invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
+    invitation_timeout_minutes: int | None = None
     game_id: UUID | None = None
 
 
 class ServiceCreate(ServiceBase):
     model_config = ConfigDict()  # strict=True removed: inherits ServiceCategory enum from ServiceBase
 
+    name: str = Field(..., max_length=100)  # what its column takes
+    description: str = Field(..., max_length=5000)
+    plain_description: str | None = Field(None, max_length=5000)
+    price_eu: int = Field(0, ge=0, le=999_999_999)
+    price_us: int = Field(0, ge=0, le=999_999_999)
+    price_kr: int = Field(0, ge=0, le=999_999_999)
+    price_tw: int = Field(0, ge=0, le=999_999_999)
+    image_url: str | None = Field(None, max_length=500)
+    sort_order: int = Field(0, ge=0, le=9999)
+    estimated_minutes: int | None = Field(None, ge=1, le=43200)
+    invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     default_boosters_required: TeamSize = 1
     role_template: TeamRoles | None = None
     options: list[ServiceOptionCreate] | None = None

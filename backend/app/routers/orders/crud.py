@@ -31,7 +31,7 @@ from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
 from app.services.order_service import (
-    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, sell_bundle, team_for,
+    bundle_contents, charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, sell_bundle, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -162,6 +162,10 @@ async def list_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
+    # Whoever bought a bundle is only offered it again while they can buy it.
+    bundles = [o.bundle for o in orders if o.bundle]
+    for_sale = await marketing_service.bundles_for_sale(db, bundles) if bundles else set()
+
     # Build response with customer/service/booster info
     order_responses = []
     for o in orders:
@@ -173,7 +177,8 @@ async def list_orders(
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
-        resp.service_name = o.service.name if o.service else o.custom_name
+        resp.service_name = o.sold_as(o.service)
+        resp.bundle_on_sale = o.bundle_id in for_sale and o.bundle.get_price(o.region.value) > 0
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
@@ -225,7 +230,7 @@ async def get_order(
 
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
-    resp.service_name = order.service.name if order.service else order.custom_name
+    resp.service_name = order.sold_as(order.service)
     if order.customer:
         resp.customer_discord_username = order.customer.discord_username
         resp.customer_discord_avatar = order.customer.discord_avatar
@@ -314,12 +319,7 @@ async def create_order(
             data.service_id, service = item.service_id, item.service
         team = team_for(*(item.service for item in bundle.sorted_items))
 
-        # Build bundle notes
-        bundle_items_list = "\n".join([
-            f"- {item.quantity}x {item.service.name}" if item.service else f"- {item.quantity}x Service"
-            for item in bundle.sorted_items
-        ])
-        bundle_note = f"[BUNDLE ORDER: {bundle.name}]\n\nIncluded services:\n{bundle_items_list}"
+        bundle_note = f"[BUNDLE ORDER: {bundle.name}]\n\n{bundle_contents(bundle)}"
         if data.notes:
             data.notes = f"{bundle_note}\n\nCustomer notes: {data.notes}"
         else:

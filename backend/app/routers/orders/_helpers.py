@@ -487,8 +487,8 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
     order_id, number = state["order_id"], state["order_number"]
     await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
 
-    order, service_name = (await db.execute(
-        select(Order, Service.name)
+    order, service = (await db.execute(
+        select(Order, Service)
         .outerjoin(Service, Service.id == Order.service_id)
         .where(Order.id == UUID(order_id))
         .execution_options(populate_existing=True)
@@ -496,7 +496,7 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
     booster_id = str(order.booster_id) if order.booster_id else None
     if state["pending_acceptance"] and booster_id:
         await notify_web_pending_acceptance(
-            order_id, number, booster_id, service_name, order.total_gold, booster_share(order),
+            order_id, number, booster_id, order.sold_as(service), order.total_gold, booster_share(order),
             datetime.fromisoformat(state["invitation_expires_at"]),
         )
     elif state["winner"] and booster_id and order.required_boosters > 1:
@@ -633,7 +633,7 @@ def _build_queue_fields(order: Order) -> dict:
         "assembly_status": order.assembly_status,
         "roll_ends_at": order.roll_ends_at,
         "selected_options": order.selected_options,
-        "service_name": svc.name if svc else order.custom_name,
+        "service_name": order.sold_as(svc),
         "service_category": svc.category.value if svc else None,
         "estimated_minutes": svc.estimated_minutes if svc else None,
         "payout_gold": payout,

@@ -398,7 +398,7 @@ async def get_booster_recommendations(
     return {
         "order_id": str(order_id),
         "order_number": order.order_number,
-        "service_name": order.service.name if order.service else None,
+        "service_name": order.sold_as(order.service),
         "service_category": order.service.category.value if order.service and order.service.category else None,
         "recommendations": recommendations,
         "total_available": len([r for r in recommendations if r["is_eligible"]])
@@ -699,7 +699,7 @@ async def create_dispute(
                 booster_discord_id = booster.discord_id
 
         # Get service name
-        service_name = order.service.name if order.service else "Custom Order"
+        service_name = order.sold_as(order.service) or "Custom Order"
 
         async with httpx.AsyncClient() as client:
             response = await client.post(
@@ -1367,7 +1367,7 @@ async def get_active_sla_status(
         items.append({
             "order_id": str(order.id),
             "order_number": order.order_number,
-            "service_name": order.service.name if order.service else None,
+            "service_name": order.sold_as(order.service),
             "status": order.status.value,
             "booster_name": order.booster.discord_username if order.booster else None,
             "sla_status": overall,

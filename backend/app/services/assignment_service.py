@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditAction
 from app.models.order import (
-    ActorType, BoostStep, NOT_SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
+    ActorType, BoostStep, FORMER_BOOSTER_STATUSES, NOT_SENT, Order, OrderBooster, OrderBoosterStatus, OrderStatus,
+    _utc_now_naive,
 )
 from app.models.user import User
 from app.services.assembly_service import assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
-from app.services.auth import has_role
+from app.services.auth import has_role, refuse_unless_booster
 from app.services.state_machine import execute_status_transition, execute_step_transition
 
 
@@ -62,6 +63,22 @@ async def log_assignment(db: AsyncSession, order: Order, booster: User, admin: U
             "booster_name": booster.discord_username,
         },
     )
+
+
+async def refuse_unless_doing(db: AsyncSession, order: Order, user: User) -> None:
+    """Who moves the stages of an order, on the web and in Discord: its booster, whoever plays in its team, or an admin."""
+    if not (has_role(user, "admin") or order.booster_id == user.id):
+        place = await db.scalar(
+            select(OrderBooster.status).where(OrderBooster.order_id == order.id, OrderBooster.booster_id == user.id)
+        )
+        if place in FORMER_BOOSTER_STATUSES:
+            raise HTTPException(
+                status_code=409,
+                detail="This order has been reassigned to another booster. Your update cannot be applied.",
+            )
+        if place != OrderBoosterStatus.ACTIVE:  # it was never theirs: in Discord they type the number
+            raise HTTPException(status_code=403, detail="You are not assigned to this order")
+    refuse_unless_booster(user)
 
 
 # ------------------------------------------------ the winner of a solo roll answers

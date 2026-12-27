@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
-from app.validation import sanitize_string, validate_wow_name
+from app.validation import CharacterName, RealmName, sanitize_string, validate_wow_name
 from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.models.customer import Review, Referral, SavedCharacter, OrderProgress
@@ -128,17 +128,12 @@ class PaginatedReviewsResponse(BaseModel):
 class SavedCharacterCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str
-    realm: str
+    name: CharacterName
+    realm: RealmName
     region: str
     faction: str
     character_class: str | None = None
     is_default: bool = False
-
-    @field_validator('name', 'realm')
-    @classmethod
-    def validate_names(cls, v):
-        return validate_wow_name(v)
 
     @field_validator('region')
     @classmethod
@@ -181,8 +176,8 @@ class SavedCharacterResponse(BaseModel):
 class SavedCharacterUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str | None = None
-    realm: str | None = None
+    name: CharacterName | None = None
+    realm: RealmName | None = None
     region: str | None = None
     faction: str | None = None
     character_class: str | None = None
@@ -197,13 +192,6 @@ class SavedCharacterUpdate(BaseModel):
                 if field in data and data[field] is None:
                     raise ValueError(f"{field} cannot be set to null")
         return data
-
-    @field_validator('name', 'realm')
-    @classmethod
-    def validate_names(cls, v):
-        if v is None:
-            return v
-        return validate_wow_name(v)
 
     @field_validator('region')
     @classmethod
@@ -756,7 +744,7 @@ async def create_review(
     if order.service_id:
         service_result = await db.execute(select(Service).where(Service.id == order.service_id))
         service = service_result.scalar_one_or_none()
-    service_name = service.name if service else "[Deleted Service]"
+    service_name = order.sold_as(service) or "[Deleted Service]"
 
     # Send webhook to notify booster of new review
     if booster_discord_id:
@@ -767,7 +755,7 @@ async def create_review(
                     json={
                         "booster_discord_id": booster_discord_id,
                         "order_number": order.order_number,
-                        "service_name": service_name if service else "Unknown",
+                        "service_name": order.sold_as(service) or "Unknown",
                         "rating": review.rating,
                         "communication_rating": review.communication_rating,
                         "speed_rating": review.speed_rating,
@@ -876,7 +864,7 @@ async def get_order_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        service_name=service.name if service else "[Deleted Service]",
+        service_name=order.sold_as(service) or "[Deleted Service]",
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -984,7 +972,7 @@ async def update_review(
         customer_name=customer.discord_username,
         booster_id=review.booster_id,
         booster_name=booster_name,
-        service_name=service.name if service else "[Deleted Service]",
+        service_name=order.sold_as(service) or "[Deleted Service]",
         created_at=review.created_at,
         updated_at=review.updated_at,
         communication_rating=review.communication_rating,
@@ -1059,7 +1047,7 @@ async def get_public_reviews(
             customer_name=customer.discord_username,
             booster_id=review.booster_id,
             booster_name=booster.discord_username if booster else None,
-            service_name=service.name if service else "[Deleted Service]",
+            service_name=order.sold_as(service) or "[Deleted Service]",
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,
@@ -1510,7 +1498,7 @@ async def get_booster_reviews(
             customer_name=customer.discord_username,
             booster_id=booster.id,
             booster_name=booster.discord_username,
-            service_name=service.name if service else "[Deleted Service]",
+            service_name=order.sold_as(service) or "[Deleted Service]",
             created_at=review.created_at,
             updated_at=review.updated_at,
             communication_rating=review.communication_rating,

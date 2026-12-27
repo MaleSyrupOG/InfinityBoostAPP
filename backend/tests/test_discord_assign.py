@@ -316,7 +316,9 @@ async def test_the_new_booster_of_an_order_in_progress_starts_over(
         db_session, bot_client, customer_user, booster_user, booster2_user, test_service,
     )
     for step in ("preparing", "in_progress"):
-        resp = await bot_client.patch(f"/bot/orders/{order.order_number}/tracking", json={"step": step})
+        resp = await bot_client.patch(f"/bot/orders/{order.order_number}/tracking", json={
+            "step": step, "discord_id": booster2_user.discord_id,
+        })
         assert resp.status_code == 200, resp.text
     await db_session.refresh(order)
     long_ago = order.started_at = _now() - timedelta(hours=5)
@@ -343,16 +345,20 @@ async def test_a_step_of_the_replaced_booster_does_not_move_the_new_one(
     async with _saved(session_factory, order), session_factory() as naming, session_factory() as tracking:
         held = await naming.scalar(select(Order).where(Order.id == order_id).with_for_update())
         held.booster_id, held.current_step = booster2_user.id, BoostStep.WAITING
+        naming.add(OrderBooster(
+            order_id=order_id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=REASSIGNED,
+        ))
         await naming.flush()
 
-        step = asyncio.create_task(update_bot_order_tracking(number, BotTrackingUpdate(step="in_progress"), tracking, True))
+        moved = BotTrackingUpdate(step="in_progress", discord_id=booster_user.discord_id)
+        step = asyncio.create_task(update_bot_order_tracking(number, moved, tracking, True))
         done, _ = await asyncio.wait({step}, timeout=1)
         assert not done
         await naming.commit()
 
         with pytest.raises(HTTPException) as refused:
             await asyncio.wait_for(step, timeout=10)
-        assert refused.value.detail == "Invalid step transition: waiting → in_progress"
+        assert refused.value.detail.startswith("This order has been reassigned to another booster")
         assert await naming.scalar(select(Order.current_step).where(Order.id == order_id)) == BoostStep.WAITING
 
 
@@ -393,7 +399,9 @@ async def test_naming_the_booster_who_has_the_order_changes_nothing(
     else:
         order = await _order(db_session, customer_user, test_service, OrderStatus.CONFIRMED)
         assert (await _name(bot_client, order, booster_user)).status_code == 200
-        resp = await bot_client.patch(f"/bot/orders/{order.order_number}/tracking", json={"step": "preparing"})
+        resp = await bot_client.patch(f"/bot/orders/{order.order_number}/tracking", json={
+            "step": "preparing", "discord_id": booster_user.discord_id,
+        })
         assert resp.status_code == 200, resp.text
         if was == "completed":
             await _finish("discord", order, admin_client, bot_client)

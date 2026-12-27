@@ -7,6 +7,9 @@ import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import TeamFields from './TeamFields'
 import { SOLO, teamProblem, teamToSave } from '../../utils/team'
+import { apiReason } from '../../utils/apiError'
+
+const DISCORD_ID = /^\d{17,20}$/  // as the API checks it
 
 interface CreateOrderModalProps {
   isOpen: boolean
@@ -48,7 +51,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
 
   // Validation
   const isValid = useMemo(() => {
-    if (!customerDiscordId.trim() || !/^\d+$/.test(customerDiscordId.trim())) return false
+    if (!DISCORD_ID.test(customerDiscordId.trim())) return false
     if (!serviceId || !totalGold || goldNum < 1) return false
     if (!characterName.trim() || !characterRealm.trim()) return false
     return !teamProblem(team)
@@ -66,14 +69,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
       onClose()
     },
     onError: (error: unknown) => {
-      const axiosErr = error as { response?: { data?: { detail?: string | Array<{ msg: string }> } } }
-      const detail = axiosErr.response?.data?.detail
-      const message = Array.isArray(detail)
-        ? detail.map((d) => d.msg).join('; ')
-        : typeof detail === 'string'
-          ? detail
-          : (error as Error).message
-      addToast({ type: 'error', title: 'Failed to create order', message })
+      addToast({ type: 'error', title: 'Failed to create order', message: apiReason(error, (error as Error).message) })
     },
   })
 
@@ -155,8 +151,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             placeholder="e.g., 123456789012345678"
             required
           />
-          {customerDiscordId.trim() && !/^\d+$/.test(customerDiscordId.trim()) && (
-            <p className="text-xs text-red-400 mt-1">Discord ID must contain only digits</p>
+          {customerDiscordId.trim() && !DISCORD_ID.test(customerDiscordId.trim()) && (
+            <p className="text-xs text-red-400 mt-1">A Discord ID has 17 to 20 digits</p>
           )}
         </div>
 

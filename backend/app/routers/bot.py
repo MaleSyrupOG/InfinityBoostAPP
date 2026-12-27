@@ -37,7 +37,7 @@ from app.services.assembly_service import (
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID
 from app.models.user import User, UserRole
-from app.services.auth import has_role
+from app.services.auth import has_role, refuse_unless_booster
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
@@ -48,9 +48,12 @@ from app.services.order_service import (
     refuse_options_to_choose, required_options, service_price, team_for,
 )
 from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
+from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
-from app.services.team_sync import TEAM, refresh_team, refuse_unless_builder, team_state, tell_invited
-from app.services.assignment_service import refuse_unfit_booster
+from app.services.team_sync import (
+    TEAM, refresh_team, refuse_unless_builder, refuse_unless_leader, team_state, tell_invited,
+)
+from app.services.assignment_service import refuse_unfit_booster, refuse_unless_doing
 from app.services.roll_service import (
     add_roll, assign_over_roll, close_roll, hand_over, load_rolls, pending_invitation, refuse_if_assigned,
     reset_round, roll_state,
@@ -84,6 +87,16 @@ def verify_bot_key(request: Request):
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
     raise HTTPException(status_code=401, detail="Not authenticated")
+
+
+async def _account(db: AsyncSession, discord_id: str) -> User:
+    """Whoever uses a command. What they can do depends on their account, as on the web."""
+    user = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not user:
+        raise HTTPException(
+            403, "Your Discord account has no profile on the website. Sign in there once and try again"
+        )
+    return user
 
 
 @router.post("/orders/{order_number}/refund/confirm", response_model=RefundSummary,
@@ -177,19 +190,19 @@ async def list_bot_services(
 class BotOrderCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    discord_id: str = Field(..., max_length=50)
+    discord_id: DiscordId  # an advertiser writes the one of their customer
     discord_username: str = Field(..., max_length=100)
     discord_avatar: str | None = Field(None, max_length=500)
     service_id: str | None = Field(None, max_length=100)
     service_name: str = Field(..., max_length=600)  # a custom request brings its whole text here
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
+    character_name: CharacterName
+    character_realm: RealmName
     region: str = Field(..., max_length=10)
     faction: str = Field("horde", max_length=10)
-    notes: str | None = Field(None, max_length=2000)
+    notes: OrderNotes | None = Field(None, max_length=2000)
     # The price of the service, before the loyalty discount: the route works it out and refuses another one.
     total_gold: int = Field(..., le=999_999_999)
-    advertiser_discord_id: str | None = Field(None, max_length=50)
+    advertiser_discord_id: DiscordId | None = None
     scheduled_for: str | None = Field(None, max_length=50)
 
 
@@ -267,6 +280,12 @@ async def create_bot_order(
 
     # Check if this is a custom order (no service required)
     is_custom_order = data.service_name and (data.service_name.startswith("[CUSTOM]") or data.service_name.startswith("[ADVERTISER]"))
+
+    if is_custom_order:
+        try:
+            refuse_bundle_mark(data.service_name, "request")
+        except ValueError as e:
+            raise HTTPException(422, str(e))
 
     # Find service by ID or name (unless custom order)
     service = None
@@ -472,7 +491,7 @@ async def get_bot_order(
         if booster:
             booster_discord_id = booster.discord_id
 
-    service_name = service.name if service else order.custom_name or "[Deleted Service]"
+    service_name = order.sold_as(service) or "[Deleted Service]"
 
     return BotOrderResponse(
         id=str(order.id),
@@ -618,7 +637,7 @@ async def list_bot_orders(
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
 
-        service_name = service.name if service else order.custom_name or "[Deleted Service]"
+        service_name = order.sold_as(service) or "[Deleted Service]"
 
         response.append({
             "id": str(order.id),
@@ -913,6 +932,7 @@ async def create_order_progress(
     # Verify booster is assigned
     if order.booster_id != booster.id:
         raise HTTPException(status_code=403, detail="Not assigned to this order")
+    refuse_unless_booster(booster)
 
     # Create progress update
     progress = OrderProgress(
@@ -1221,6 +1241,7 @@ class BotTrackingUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     step: str
+    discord_id: str = Field(..., max_length=50)  # who moves it
 
 
 STEP_INFO = {
@@ -1256,6 +1277,9 @@ async def update_bot_order_tracking(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
+    user = await _account(db, data.discord_id)
+    await refuse_unless_doing(db, order, user)
+
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Order is not in progress")
 
@@ -1274,8 +1298,8 @@ async def update_bot_order_tracking(
         db=db,
         order=order,
         new_step=BoostStep(data.step),
-        actor_type=ActorType.BOOSTER,
-        actor_id=order.booster_id,
+        actor_type=ActorType.ADMIN if has_role(user, "admin") else ActorType.BOOSTER,
+        actor_id=user.id,
     )
 
     # Save IDs before commit to avoid MissingGreenlet on lazy-load
@@ -1307,21 +1331,9 @@ async def update_bot_order_tracking(
         customer_result = await db.execute(select(User).where(User.id == order.customer_id))
         customer = customer_result.scalar_one_or_none()
 
-        # Get booster info
-        booster_name = "Unknown"
-        if order.booster_id:
-            booster_result = await db.execute(select(User).where(User.id == order.booster_id))
-            booster = booster_result.scalar_one_or_none()
-            if booster:
-                booster_name = booster.discord_username
-
         # Get service name
-        service_name = "Unknown"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "Unknown"
 
         step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
 
@@ -1337,7 +1349,7 @@ async def update_bot_order_tracking(
                         "step_description": step_info["description"],
                         "step_order": step_info["order"],
                         "total_steps": 7,
-                        "booster_name": booster_name,
+                        "booster_name": user.discord_username,  # whoever moved it, as on the web
                     },
                     headers={"X-Bot-Key": get_settings().bot_api_key},
                     timeout=10.0
@@ -1351,7 +1363,7 @@ async def update_bot_order_tracking(
             await notify_admins_order_ready_for_completion(
                 db=db,
                 order=order,
-                booster_name=booster_name,
+                booster_name=user.discord_username or "Unknown",
                 service_name=service_name
             )
         except Exception as e:  # Intentionally broad: notification failures must not block order update
@@ -1501,12 +1513,8 @@ async def get_booster_orders(
     response = []
     for order in orders:
         # Get service name
-        service_name = order.custom_name or "[Unknown]"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "[Unknown]"
 
         # Get customer info
         customer_result = await db.execute(select(User).where(User.id == order.customer_id))
@@ -1570,12 +1578,8 @@ async def bot_start_roll(
         raise HTTPException(409, "A leader was already selected")
 
     # Get service name
-    service_name = "[Unknown]"
-    if order.service_id:
-        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-        service = service_result.scalar_one_or_none()
-        if service:
-            service_name = service.name
+    service = await db.get(Service, order.service_id) if order.service_id else None
+    service_name = order.sold_as(service) or "[Unknown]"
 
     await reset_round(db, order)
 
@@ -1770,10 +1774,7 @@ async def _answer_from_discord(
     user = await db.scalar(select(User).where(User.discord_id == discord_id))
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.is_banned:
-        raise HTTPException(status_code=403, detail="Your account has been suspended")
-    if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Booster or admin access required")
+    refuse_unless_booster(user)
 
     order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()).with_for_update())
     order = await answer_assignment(db, order, user, answer, background_tasks)
@@ -1846,12 +1847,8 @@ async def bot_get_rolling_orders(
     response = []
     for order in orders:
         # Get service name
-        service_name = "[Unknown]"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "[Unknown]"
 
         # Count rolls
         rolls_count_result = await db.execute(
@@ -1902,12 +1899,8 @@ async def bot_get_advertiser_orders(
     response = []
     for order in orders:
         # Get service name
-        service_name = order.custom_name or "[Unknown]"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "[Unknown]"
 
         response.append({
             "order_number": order.order_number,
@@ -2035,13 +2028,7 @@ async def _team_for_builder(db: AsyncSession, order_number: str, discord_id: str
     )
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    builder = await db.scalar(select(User).where(User.discord_id == discord_id))
-    if not builder:
-        raise HTTPException(
-            403, "Your Discord account has no profile on the website. Sign in there once and try again"
-        )
-    if builder.is_banned:
-        raise HTTPException(403, "Your account has been suspended")
+    builder = await _account(db, discord_id)
     refuse_unless_builder(order, builder)
     if order.status != OrderStatus.CONFIRMED:
         raise HTTPException(409, "Group assembly is closed")
@@ -2225,7 +2212,7 @@ async def bot_accept_invitation(
     order, ob = await _lock_invitation(db, order_booster_id)
 
     # Capture service name before refresh() invalidates the eagerly-loaded relationship
-    service_name = order.service.name if order.service else "N/A"
+    service_name = order.sold_as(order.service) or "N/A"
 
     try:
         await assembly_service.accept_invitation(db, ob, order=order)
@@ -2384,6 +2371,7 @@ async def bot_leave_group(
 ):
     """Allow a booster to leave a group before the order starts."""
     order, ob = await _lock_invitation(db, order_booster_id)
+    refuse_unless_booster(await db.get(User, ob.booster_id))  # each one leaves from their own account
 
     try:
         await assembly_service.leave_group(db, order, ob.booster_id)
@@ -2429,19 +2417,15 @@ async def bot_start_order(
     order_result = await db.execute(
         select(Order)
         .where(Order.order_number == order_number.upper())
+        .options(*TEAM)
         .with_for_update()
     )
     order = order_result.scalar_one_or_none()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Resolve lead by discord_id
-    lead_result = await db.execute(
-        select(User).where(User.discord_id == data.lead_discord_id)
-    )
-    lead_user = lead_result.scalar_one_or_none()
-    if not lead_user:
-        raise HTTPException(status_code=404, detail="Lead booster not found")
+    lead_user = await _account(db, data.lead_discord_id)
+    refuse_unless_leader(order, lead_user)
 
     try:
         await assembly_service.start_order(db, order, lead_user.id)
@@ -2578,7 +2562,7 @@ async def bot_get_timed_out_assemblies(
         timed_out.append({
             "order_id": str(order.id),
             "order_number": order.order_number,
-            "service_name": order.service.name if order.service else None,
+            "service_name": order.sold_as(order.service),
             "required_boosters": order.required_boosters,
             "filled_slots": filled,
             "role_breakdown": role_breakdown,

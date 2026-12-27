@@ -142,7 +142,7 @@ class FakeChannel:
         self.name = name
         self.category_id = category_id
         self.mention = f"<#{id}>"
-        self.me = None  # set by FakeGuild.add_channel: the author of what the bot sends here
+        self.guild = self.me = None  # set by FakeGuild.add_channel. `me` is the author of what the bot sends here
         self.sent: list[FakeMessage] = []
         self.deleted = False
         self.permissions: list[tuple[object, dict]] = []
@@ -171,15 +171,20 @@ class FakeChannel:
     async def delete(self, reason=None) -> None:
         self.deleted = True
 
-    async def set_permissions(self, target, **kwargs) -> None:
-        self.permissions.append((target, kwargs))
-        if kwargs.get("overwrite", True) is None:
-            self.overwrites.pop(target, None)
+    async def set_permissions(self, target, *, overwrite=..., reason=None, **permissions) -> None:
+        """As in discord.py 2.7 (test_ticket_access.py uses the real one): a bare id is refused, and somebody who
+        is not in the server is not."""
+        if not isinstance(target, (FakeMember, FakeRole)):
+            raise ValueError("target parameter must be either Member or Role")
+        self.permissions.append((target, permissions))
+        known = next((who for who in self.overwrites if who.id == target.id), target)
+        if overwrite is None:
+            self.overwrites.pop(known, None)
         else:
-            self.overwrites[target] = discord.PermissionOverwrite(**kwargs)
+            self.overwrites[known] = discord.PermissionOverwrite(**permissions) if overwrite is ... else overwrite
 
     def overwrites_for(self, target) -> discord.PermissionOverwrite:
-        return self.overwrites.get(target) or discord.PermissionOverwrite()
+        return next((perms for who, perms in self.overwrites.items() if who.id == target.id), discord.PermissionOverwrite())
 
 
 class FakeRole:
@@ -233,7 +238,7 @@ class FakeGuild:
             self.add_member(member)
 
     def add_channel(self, channel: FakeChannel) -> FakeChannel:
-        channel.me = self.me
+        channel.guild, channel.me = self, self.me
         self.channels[channel.id] = channel
         return channel
 

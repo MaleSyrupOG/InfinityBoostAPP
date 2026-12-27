@@ -178,6 +178,13 @@ async def sell_bundle(
         )
 
 
+def bundle_contents(bundle: Bundle) -> str:
+    """For the notes of its order: the bundle can change later, or be deleted. It comes with its items and services."""
+    return "Included services:\n" + "\n".join(
+        f"- {item.quantity}x {item.service.name if item.service else 'Service'}" for item in bundle.sorted_items
+    )
+
+
 def refuse_another_price(expected: int, total: int) -> None:
     """A sale can end, or a price change, while the customer has the order window or the menu of Discord open."""
     if expected != total:

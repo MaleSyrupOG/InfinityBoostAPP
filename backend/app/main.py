@@ -286,7 +286,7 @@ async def _send_sla_alert_to_bot(db, alert_id, details: dict, order, breach: dic
                     "order_number": order.order_number,
                     "booster_discord_id": order.booster.discord_id if order.booster else None,
                     "booster_name": order.booster.discord_username if order.booster else None,
-                    "service_name": order.service.name if order.service else "Custom Order",
+                    "service_name": order.sold_as(order.service) or "Custom Order",
                     "breach_type": breach["type"],
                     "alert_status": breach["status"],
                     "percentage": breach.get("percentage"),
@@ -355,7 +355,7 @@ async def sla_monitoring_task():
         if await _already_notified(db, order_id_str, breach_type, alert_status):
             return
 
-        service_name = order.service.name if order.service else "Custom Order"
+        service_name = order.sold_as(order.service) or "Custom Order"
         booster_name = order.booster.discord_username if order.booster else None
         details = {
             "breach_type": breach_type,
@@ -972,7 +972,7 @@ async def review_reminder_task():
                         # Save fields before potential session expiry
                         order_id = str(order.id)
                         order_number = order.order_number
-                        service_name = order.service.name if order.service else None
+                        service_name = order.sold_as(order.service)
 
                         await send_review_reminder(
                             discord_id=customer_discord_id,
@@ -1146,6 +1146,34 @@ async def sync_guild_roles(db, guild_members: dict[str, dict]) -> None:
         )
 
 
+async def fetch_guild_members(guild_id: str, bot_token: str) -> dict[str, dict] | None:
+    """Every member of the Discord server by their id, in pages of 1000. None if a page fails.
+
+    Half of a list looks like a whole one, and whoever is not in it loses their roles.
+    """
+    guild_members: dict[str, dict] = {}
+    after = "0"
+    async with httpx.AsyncClient() as client:
+        while True:
+            resp = await client.get(
+                f"https://discord.com/api/v10/guilds/{guild_id}/members",
+                params={"limit": 1000, "after": after},
+                headers={"Authorization": f"Bot {bot_token}"},
+                timeout=15.0,
+            )
+            if resp.status_code != 200:
+                logger.warning("[ROLE_SYNC] Discord API returned %d, skipping cycle", resp.status_code)
+                return None
+            batch = resp.json()
+            for member in batch:
+                uid = member.get("user", {}).get("id")
+                if uid:
+                    guild_members[uid] = member
+            if len(batch) < 1000:
+                return guild_members
+            after = batch[-1]["user"]["id"]
+
+
 async def discord_role_sync_task():
     """Background task that syncs Discord guild roles to DB every 5 minutes.
 
@@ -1167,31 +1195,7 @@ async def discord_role_sync_task():
                 await asyncio.sleep(300)
                 continue
 
-            # Bulk-fetch all guild members (paginated by 1000)
-            guild_members: dict[str, dict] = {}
-            after = "0"
-            async with httpx.AsyncClient() as client:
-                while True:
-                    resp = await client.get(
-                        f"https://discord.com/api/v10/guilds/{_settings.discord_guild_id}/members",
-                        params={"limit": 1000, "after": after},
-                        headers={"Authorization": f"Bot {_settings.discord_bot_token}"},
-                        timeout=15.0,
-                    )
-                    if resp.status_code != 200:
-                        logger.warning("[ROLE_SYNC] Discord API returned %d, skipping cycle", resp.status_code)
-                        break
-                    batch = resp.json()
-                    if not batch:
-                        break
-                    for member in batch:
-                        uid = member.get("user", {}).get("id")
-                        if uid:
-                            guild_members[uid] = member
-                    if len(batch) < 1000:
-                        break
-                    after = batch[-1]["user"]["id"]
-
+            guild_members = await fetch_guild_members(_settings.discord_guild_id, _settings.discord_bot_token)
             if not guild_members:
                 await asyncio.sleep(300)
                 continue

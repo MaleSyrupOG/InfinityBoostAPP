@@ -3,7 +3,6 @@ from contextlib import contextmanager
 import logging
 import random
 
-import aiohttp
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
@@ -1957,37 +1956,14 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Order not found.", ephemeral=True)
             return
 
-        # Verify booster is assigned to this order
-        if order.get("booster_discord_id") != str(interaction.user.id):
-            # Allow admins to update any order
-            member = interaction.guild.get_member(interaction.user.id)
-            is_admin = member.guild_permissions.administrator or (Config.ADMIN_ROLE_ID and any(role.id == Config.ADMIN_ROLE_ID for role in member.roles))
-            if not is_admin:
-                await interaction.followup.send("You are not assigned to this order.", ephemeral=True)
-                return
-
         if order["status"] != "in_progress":
             await interaction.followup.send("This order is not in progress.", ephemeral=True)
             return
 
-        # Update tracking via API
-        try:
-            async with self.bot.api_client.session.patch(
-                f"/bot/orders/{order_number}/tracking",
-                json={"step": step.value},
-            ) as resp:
-                if resp.status != 200:
-                    error_text = await resp.text()
-                    logger.error("Tracking update failed: %s", error_text)
-                    await interaction.followup.send("Failed to update tracking.", ephemeral=True)
-                    return
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Tracking API connection error: %s", e)
-            await interaction.followup.send("Failed to update tracking.", ephemeral=True)
-            return
-        except Exception as e:
-            logger.error("Error updating tracking: %s", e)
-            await interaction.followup.send("Failed to update tracking.", ephemeral=True)
+        # The API decides who moves it: the same people as on the web
+        result = await self.api.move_stage(order_number, str(interaction.user.id), step.value)
+        if not result or "error" in result:
+            await interaction.followup.send(result["error"] if result else "Failed to update tracking.", ephemeral=True)
             return
 
         # Get step info for display
@@ -2070,25 +2046,11 @@ class BoosterCog(BaseCog):
             return
 
         # Post progress via API
-        try:
-            async with self.bot.api_client.session.post(
-                f"/bot/orders/{order_number}/progress",
-                json={
-                    "booster_discord_id": str(interaction.user.id),
-                    "message": message,
-                    "progress_percent": percent
-                },
-            ) as resp:
-                if resp.status != 200:
-                    await interaction.followup.send("Failed to post progress update.", ephemeral=True)
-                    return
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Progress API connection error: %s", e)
-            await interaction.followup.send("Failed to post progress update.", ephemeral=True)
-            return
-        except Exception as e:
-            logger.error("Error posting progress: %s", e)
-            await interaction.followup.send("Failed to post progress update.", ephemeral=True)
+        result = await self.api.post_progress(order_number, str(interaction.user.id), message, percent)
+        if not result or "error" in result:
+            await interaction.followup.send(
+                result["error"] if result else "Failed to post progress update.", ephemeral=True,
+            )
             return
 
         # Send progress update to ticket channel

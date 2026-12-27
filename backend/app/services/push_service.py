@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 import json
+import re
 from datetime import datetime, timezone
 from uuid import UUID
 import requests
@@ -25,6 +26,31 @@ VAPID_CLAIMS_EMAIL = os.getenv("VAPID_CLAIMS_EMAIL", "admin@infinityboost.me")
 
 # How long the push service of a browser can take to answer.
 TIMEOUT_SECONDS = 10
+
+# Where the browsers get their pushes: Google (Chrome, Opera, Samsung), Mozilla, Windows (Edge) and Apple. The address
+# comes from whoever subscribes, and this server sends a request to it.
+# From https://github.com/pushpad/known-push-services and the documentation of Microsoft and Apple.
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "jmt17.google.com", "updates.push.services.mozilla.com")
+PUSH_DOMAINS = (".notify.windows.com", ".push.apple.com")
+# The whole text, and nothing that two libraries could read in two ways: no user, no backslash, no other port.
+_ENDPOINT = re.compile(r"https://([a-z0-9][a-z0-9.-]*)(?::443)?/[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]*", re.ASCII)
+
+
+def is_push_service(endpoint: str) -> bool:
+    address = _ENDPOINT.fullmatch(endpoint)
+    return bool(address) and (address[1] in PUSH_HOSTS or address[1].endswith(PUSH_DOMAINS))
+
+
+class _OneRequest(requests.Session):
+    """A push service answers by itself: a redirect would take the request somewhere that nobody checked."""
+
+    def request(self, *args, **kwargs):
+        return super().request(*args, **{**kwargs, "allow_redirects": False})
+
+
+def _send(**push) -> None:
+    with _OneRequest() as session:
+        webpush(requests_session=session, **push)
 
 
 async def send_push_notification(
@@ -90,6 +116,11 @@ async def send_push_notification(
     subscriptions_to_delete = []
 
     for subscription in subscriptions:
+        if not is_push_service(subscription.endpoint):  # saved before this was checked
+            subscriptions_to_delete.append(subscription)
+            logger.warning("Push subscription is not of a push service, deleting: %s", subscription.id)
+            continue
+
         subscription_info = {
             "endpoint": subscription.endpoint,
             "keys": {
@@ -101,7 +132,7 @@ async def send_push_notification(
         try:
             # In a thread: it waits for the answer, and the whole API would wait with it.
             await asyncio.to_thread(
-                webpush,
+                _send,
                 subscription_info=subscription_info,
                 data=json.dumps(payload),
                 vapid_private_key=VAPID_PRIVATE_KEY,
@@ -119,7 +150,8 @@ async def send_push_notification(
             errors.append(error_msg)
 
             # If subscription is expired/invalid (410 Gone, 404 Not Found), mark for deletion
-            if e.response and e.response.status_code in [404, 410]:
+            # `is not None`: a response with an error is false
+            if e.response is not None and e.response.status_code in [404, 410]:
                 subscriptions_to_delete.append(subscription)
                 logger.info("Push subscription expired/invalid, deleting: %s", subscription.id)
             else:

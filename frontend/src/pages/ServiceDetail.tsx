@@ -1,5 +1,5 @@
 import { formatGold } from '../utils/format'
-import { useParams, Link, useSearchParams } from 'react-router'
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
@@ -15,6 +15,7 @@ import TeamNotice from '../components/TeamNotice'
 import { Shield, Zap, MessageCircle, Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
+import { isBundleOrder } from '../utils/bundle'
 import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
 import { buildOAuthState } from '../utils/security'
 
@@ -44,6 +45,7 @@ function formatDuration(minutes: number | null): string | null {
 
 function ServiceDetail() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [region, setRegion] = useRegion()
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false)
@@ -62,14 +64,21 @@ function ServiceDetail() {
 
   const fetchedReorderOrder: Order | undefined = reorderOrderData?.data
 
+  // A bundle is ordered again on its own page: here it would be one of its services, with the notes of them all.
+  const reorderBundle = fetchedReorderOrder && isBundleOrder(fetchedReorderOrder) ? fetchedReorderOrder : undefined
+  useEffect(() => {
+    if (!reorderBundle) return
+    navigate(reorderBundle.bundle_id ? `/bundle/${reorderBundle.bundle_id}?region=${reorderBundle.region}` : '/bundles', { replace: true })
+  }, [reorderBundle, navigate])
+
   // Persist reorder order in state so it survives the search param being cleared
   useEffect(() => {
-    if (fetchedReorderOrder && !savedReorderOrder) {
+    if (fetchedReorderOrder && !reorderBundle && !savedReorderOrder) {
       setSavedReorderOrder(fetchedReorderOrder)
     }
-  }, [fetchedReorderOrder, savedReorderOrder])
+  }, [fetchedReorderOrder, reorderBundle, savedReorderOrder])
 
-  const reorderOrder = savedReorderOrder || fetchedReorderOrder
+  const reorderOrder = reorderBundle ? undefined : savedReorderOrder || fetchedReorderOrder
 
   // Auto-open order modal when returning from auth with ?order=true
   useEffect(() => {

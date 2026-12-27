@@ -107,8 +107,7 @@ async def list_transactions(
 
         # Get order details from eagerly loaded relations
         if t.order:
-            if t.order.service:
-                t_dict["service_name"] = t.order.service.name
+            t_dict["service_name"] = t.order.sold_as(t.order.service)
             if t.order.customer:
                 t_dict["customer_discord_id"] = t.order.customer.discord_id
 
@@ -254,7 +253,7 @@ async def create_transaction(
                             "gold_amount": data.gold_amount,
                             "character_received": data.character_received,
                             "realm_received": data.realm_received,
-                            "service_name": service.name if service else None
+                            "service_name": order.sold_as(service)
                         },
                         headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0

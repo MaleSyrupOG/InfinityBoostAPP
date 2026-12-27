@@ -19,6 +19,7 @@ from cogs.tickets import call_in_orders_channel
 
 from config import Config
 from roll_embed import ROLE_LABELS, countdown, order_price, seconds_left
+from ticket_access import take_out
 
 logger = logging.getLogger(__name__)
 
@@ -663,6 +664,7 @@ class RecruitmentCog(BaseCog):
 
         Not only whoever left: invited again, their new place does not say that they were removed. The leader,
         the customer, the admins and anybody without a place that an admin added by hand stay as they are.
+        A place is done (put_out) only when its permission is gone: until then every change of the team tries again.
         """
         for place in team["boosters"]:
             joined = place["status"] in ("accepted", "active")
@@ -671,16 +673,19 @@ class RecruitmentCog(BaseCog):
             if (
                 place["role"] == "lead" or place["discord_id"] == team["customer_discord_id"]
                 or place["status"] == "completed" or place["id"] in memory.put_out
+                or not (place["discord_id"] or "").isdigit()
             ):
                 continue
-            member = await self._find_member(guild, place["discord_id"])
-            can_read = channel.overwrites_for(member).read_messages if member else None
-            if joined and member and can_read is None:
-                await channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
-            elif not joined:
+            # By their id: Discord keeps the permission of whoever left the server.
+            can_read = channel.overwrites_for(discord.Object(int(place["discord_id"]))).read_messages
+            if not joined:
                 if can_read:
-                    await channel.set_permissions(member, overwrite=None)
+                    await take_out(self.bot, channel, place["discord_id"])
                 memory.put_out.add(place["id"])
+            elif can_read is None:
+                member = await self._find_member(guild, place["discord_id"])
+                if member:
+                    await channel.set_permissions(member, read_messages=True, send_messages=True, attach_files=True)
 
     async def tell_leader(self, team: dict | None, text: str) -> None:
         """DM the leader of a team."""
@@ -1182,11 +1187,8 @@ class RecruitmentCog(BaseCog):
             return
 
         result = await self.api.start_order(order_number, caller_id)
-        if not result:
-            await interaction.followup.send(
-                "Failed to start. The group may not be ready or the order is not in the correct state.",
-                ephemeral=True,
-            )
+        if not result or "error" in result:
+            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
             return
 
         await interaction.followup.send("Boost started!", ephemeral=True)
@@ -1235,18 +1237,12 @@ class RecruitmentCog(BaseCog):
 
         order_booster_id = caller_booster["id"]
         result = await self.api.leave_group(order_booster_id)
-        if not result:
-            await interaction.followup.send(
-                "Failed to leave group. You may not be allowed to leave at this time.",
-                ephemeral=True,
-            )
+        if not result or "error" in result:
+            await interaction.followup.send(result["error"] if result else UNREACHABLE, ephemeral=True)
             return
 
-        # Revoke channel permissions
-        guild = interaction.guild
-        member = guild.get_member(interaction.user.id)
-        if member:
-            await interaction.channel.set_permissions(member, overwrite=None)
+        # As when they leave on the web: the ticket closes for them, and it is tried again if Discord fails.
+        await self.sync_team(order_number, {order_booster_id: "leave"})
 
         await interaction.followup.send(
             "You have left the group.", ephemeral=True,
@@ -1263,8 +1259,6 @@ class RecruitmentCog(BaseCog):
             f"{interaction.user.display_name} has left the group for order **{order_number}**. "
             f"You can invite a replacement with `/invite`.",
         )
-
-        await self.update_group_embed(order_number)
 
 
 async def setup(bot: commands.Bot) -> None:

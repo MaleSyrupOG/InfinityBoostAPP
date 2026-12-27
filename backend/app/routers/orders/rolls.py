@@ -77,7 +77,7 @@ async def start_roll(
     saved_order_number = order.order_number
     saved_roll_ends_at = order.roll_ends_at
     saved_total_gold = order.total_gold
-    service_name = order.service.name if order.service else "[Unknown Service]"
+    service_name = order.sold_as(order.service) or "[Unknown Service]"
 
     await db.commit()
     await db.refresh(order)
@@ -257,7 +257,7 @@ async def get_active_rolls(
         response = OrderResponse.model_validate(order)
         response.roll_count = len(order.rolls)
         response.my_payout = booster_share(order)
-        response.service_name = order.service.name if order.service else order.custom_name
+        response.service_name = order.sold_as(order.service)
         responses.append(response)
 
     return responses

@@ -37,6 +37,8 @@ export interface Order {
   advertiser_id: string | null
   service_id: string | null
   bundle_id?: string | null
+  /** Its bundle can be bought again now, in the region of the order. Only the list of orders says it. */
+  bundle_on_sale?: boolean
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   needs_price: boolean

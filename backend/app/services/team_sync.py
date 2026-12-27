@@ -16,7 +16,7 @@ from app.permissions import MANAGE_ORDERS, has_permission
 from app.schemas.user import ROLE_LABELS
 from app.services import push_service
 from app.services.assembly_service import booster_share, filled_team_slots, free_roles
-from app.services.auth import has_role
+from app.services.auth import has_role, refuse_unless_booster
 from app.services.notification_service import create_notification
 from app.websocket import manager
 
@@ -44,9 +44,17 @@ def may_build(order: Order, user: User) -> bool:
 
 
 def refuse_unless_builder(order: Order, user: User) -> None:
+    refuse_unless_booster(user)
     if not may_build(order, user):
         raise HTTPException(403, "Your admin account has no permission to manage orders" if has_role(user, "admin")
                             else "Only the team leader or an admin can do this")
+
+
+def refuse_unless_leader(order: Order, user: User) -> None:
+    """Who starts the team. An admin builds it, but does not start it. The order has its places loaded."""
+    refuse_unless_booster(user)
+    if not is_leader(order, user):
+        raise HTTPException(403, "Only the group leader can do this")
 
 
 def team_state(order: Order) -> dict:
@@ -69,7 +77,7 @@ def team_state(order: Order) -> dict:
         "customer_discord_id": order.customer.discord_id,
         # What the message of an invitation says of the order, whoever sends it
         "order": {
-            "service_name": service.name if service else order.custom_name or "Unknown",
+            "service_name": order.sold_as(service) or "Unknown",
             "total_gold": order.total_gold,
             "needs_price": order.needs_price,
             "paid_with_balance": order.paid_with_balance,

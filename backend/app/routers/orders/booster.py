@@ -134,7 +134,7 @@ async def get_assigned_orders(
                 created_at=order.created_at,
                 required_boosters=order.required_boosters,
                 selected_options=order.selected_options,
-                service_name=svc.name if svc else order.custom_name,
+                service_name=order.sold_as(svc),
                 service_category=svc.category.value if svc else None,
                 estimated_minutes=svc.estimated_minutes if svc else None,
                 payout_amount=payout,
@@ -218,7 +218,7 @@ async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsRe
             EarningsEntryResponse(
                 order_id=str(order.id),
                 order_number=order.order_number,
-                service_name=service.name if service else "[Deleted Service]",
+                service_name=order.sold_as(service) or "[Deleted Service]",
                 gold_amount=amount,
                 status=status_label,
                 completed_at=order.completed_at,
@@ -319,7 +319,7 @@ async def get_my_performance(
             RecentCompletionEntry(
                 order_id=oid,
                 order_number=order.order_number,
-                service_name=service.name if service else "[Deleted Service]",
+                service_name=order.sold_as(service) or "[Deleted Service]",
                 completed_at=ob.completed_at,
                 rating=review.rating if review else None,
             )

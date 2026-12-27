@@ -5,15 +5,20 @@ from app.models.transaction import TransactionType, PaymentMethod
 
 
 class TransactionBase(BaseModel):
-    gold_amount: int = Field(..., gt=0, le=999_999_999)
-    character_received: str = Field(..., max_length=50)
-    realm_received: str = Field(..., max_length=100)
-    notes: str | None = Field(None, max_length=2000)
+    """No limits here, they are in TransactionCreate: what was saved before one existed must still be readable."""
+    gold_amount: int
+    character_received: str
+    realm_received: str
+    notes: str | None = None
 
 
 class TransactionCreate(TransactionBase):
     model_config = ConfigDict()  # strict=True removed: has UUID and Enum fields that fail FastAPI validate_python in strict mode
 
+    gold_amount: int = Field(..., gt=0, le=999_999_999)
+    character_received: str = Field(..., max_length=50)
+    realm_received: str = Field(..., max_length=100)
+    notes: str | None = Field(None, max_length=2000)
     order_id: UUID | None = None
     order_number: str | None = Field(None, max_length=20)
     type: TransactionType = TransactionType.PAYMENT

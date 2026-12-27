@@ -1,5 +1,6 @@
 import { formatGold } from '../utils/format'
 import { afterLoyalty } from '../utils/price'
+import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
@@ -232,9 +233,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         }
       }
     },
-    onError: (error: AxiosError<{ detail?: string }>) => {
-      const detail = error.response?.data?.detail
-      setApiError(detail || 'Failed to create order. Please try again.')
+    onError: (error: AxiosError) => {
+      setApiError(apiReason(error, 'Failed to create order. Please try again.'))
       if (error.response?.status === 409) refetchPrice()
     },
   })

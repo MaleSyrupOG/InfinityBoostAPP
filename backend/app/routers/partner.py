@@ -21,6 +21,7 @@ from app.permissions import require_permission, MANAGE_ORDERS
 from app.routers.orders._helpers import announce_new_order
 from app.services.marketing_service import marketing_service
 from app.services.order_service import charge_order_total, refuse_options_to_choose, service_price, team_for
+from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName
 
 logger = logging.getLogger(__name__)
 
@@ -146,13 +147,13 @@ async def partner_catalog_detail(
 
 class PartnerCreateOrder(BaseModel):
     service_id: UUID
-    customer_discord_id: str = Field(..., max_length=30, description="Discord ID of the customer placing the order")
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=50)
-    character_class: str | None = Field(None, max_length=50)
+    customer_discord_id: DiscordId = Field(..., description="Discord ID of the customer placing the order")
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName | None = None
     faction: str | None = Field(None, pattern=r"^(horde|alliance)$")
     region: str = Field("eu", pattern=r"^(eu|us|kr|tw)$")
-    notes: str | None = Field(None, max_length=1000)
+    notes: OrderNotes | None = Field(None, max_length=1000)
 
 
 class PartnerOrderResponse(BaseModel):
@@ -260,7 +261,7 @@ async def partner_order_status(
         id=order.id,
         order_number=order.order_number,
         status=order.status.value,
-        service_name=order.service.name if order.service else "Unknown",
+        service_name=order.sold_as(order.service) or "Unknown",
         total_gold=order.total_gold,
         verification_code=order.verification_code,
         created_at=order.created_at,

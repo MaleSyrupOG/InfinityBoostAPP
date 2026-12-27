@@ -24,12 +24,13 @@ from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, 
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
+from app.services.assignment_service import refuse_unless_doing
 from app.services.auth import get_current_user, has_role
 from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
-from app.validation import validate_dict_size, validate_wow_name
+from app.validation import CharacterName, ClassName, OrderNotes, RealmName, validate_dict_size, validate_wow_name
 from app.websocket import manager
 
 _settings = get_settings()
@@ -48,17 +49,12 @@ class OrderFavoriteCreate(BaseModel):
 
     name: str = Field(..., max_length=100)
     service_id: UUID
-    character_name: str
-    character_realm: str
-    character_class: str | None = None
+    character_name: CharacterName
+    character_realm: RealmName
+    character_class: ClassName | None = None
     faction: Faction
     region: Region
     selected_options: dict | None = None
-
-    @field_validator('character_name', 'character_realm', 'character_class')
-    @classmethod
-    def validate_names(cls, v):
-        return v if v is None else validate_wow_name(v)
 
     @field_validator('selected_options')
     @classmethod
@@ -293,7 +289,7 @@ async def delete_favorite(
 async def reorder_from_favorite(
     favorite_id: UUID,
     background_tasks: BackgroundTasks,
-    notes: str | None = None,
+    notes: OrderNotes | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _rl=Depends(rate_limit_orders)  # the one of the order window: both create orders
@@ -324,6 +320,11 @@ async def reorder_from_favorite(
     if not service or not service.is_active:
         raise HTTPException(status_code=400, detail="Service is no longer available")
 
+    try:
+        # A favorite saved before the rule existed can have any name.
+        name, realm = validate_wow_name(favorite.character_name, "character name"), validate_wow_name(favorite.character_realm, "realm")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"{e}. Please order it again from the page of the service.")
     try:
         check_options(service, favorite.selected_options)
     except ValueError as e:
@@ -372,8 +373,8 @@ async def reorder_from_favorite(
         loyalty_discount_percentage=loyalty.percentage if loyalty else None,
         loyalty_tier_at_creation=loyalty.tier if loyalty else None,
         loyalty_discount_gold=loyalty.gold if loyalty else None,
-        character_name=favorite.character_name,
-        character_realm=favorite.character_realm,
+        character_name=name,
+        character_realm=realm,
         character_class=favorite.character_class,
         faction=Faction(favorite.faction),
         region=Region(favorite.region),
@@ -435,12 +436,8 @@ async def get_order_tracking(
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Get service name
-    service_name = "[Deleted Service]"
-    if order.service_id:
-        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-        service = service_result.scalar_one_or_none()
-        if service:
-            service_name = service.name
+    service = await db.get(Service, order.service_id) if order.service_id else None
+    service_name = order.sold_as(service) or "[Deleted Service]"
 
     # Get step info
     current_step = order.current_step.value if order.current_step else "waiting"
@@ -477,36 +474,13 @@ async def update_order_tracking(
     db: AsyncSession = Depends(get_db)
 ):
     """Update the current step of an order (booster/admin only)."""
-    from app.models.order import OrderBooster, OrderBoosterStatus
-
     result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
     order = result.scalar_one_or_none()
 
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # Booster authorization: admin always allowed, otherwise check assignment
-    if not has_role(user, "admin"):
-        is_assigned = False
-        if order.booster_id == user.id:
-            # Single-booster order: direct match
-            is_assigned = True
-        else:
-            # Multi-booster order: check OrderBooster table for ACTIVE membership
-            ob_result = await db.execute(
-                select(OrderBooster).where(
-                    OrderBooster.order_id == order_id,
-                    OrderBooster.booster_id == user.id,
-                    OrderBooster.status == OrderBoosterStatus.ACTIVE,
-                )
-            )
-            is_assigned = ob_result.scalar_one_or_none() is not None
-
-        if not is_assigned:
-            raise HTTPException(
-                status_code=409,
-                detail="This order has been reassigned to another booster. Your update cannot be applied.",
-            )
+    await refuse_unless_doing(db, order, user)
 
     if order.status != OrderStatus.IN_PROGRESS:
         raise HTTPException(
@@ -565,12 +539,8 @@ async def update_order_tracking(
         customer = customer_result.scalar_one_or_none()
 
         # Get service name
-        service_name = "Unknown"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "Unknown"
 
         step_info = STEP_INFO.get(data.step, STEP_INFO["waiting"])
 
@@ -786,12 +756,8 @@ async def upload_order_screenshot(
         customer = customer_result.scalar_one_or_none()
 
         # Get service name
-        service_name = "Unknown"
-        if order.service_id:
-            service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-            service = service_result.scalar_one_or_none()
-            if service:
-                service_name = service.name
+        service = await db.get(Service, order.service_id) if order.service_id else None
+        service_name = order.sold_as(service) or "Unknown"
 
         # Get screenshot count
         screenshot_count = count + 1

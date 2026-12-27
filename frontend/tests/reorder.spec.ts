@@ -201,6 +201,69 @@ test.describe('One-Click Reorder', () => {
     expect(errors).toEqual([]);
   });
 
+  test('A bundle is ordered again on its own page, and only while it is on sale', async ({ page }) => {
+    const errors = collectErrors(page);
+    // As the API answers: the first service of the bundle, and in the notes everything that it has.
+    const bundle = {
+      service_name: '[BUNDLE] Weekly pack', bundle_id: 'bundle-1', selected_options: null,
+      notes: '[BUNDLE ORDER: Weekly pack]\n\nIncluded services:\n- 1x Mythic+ 10 Carry\n- 1x Heroic Raid',
+    };
+    const orders = [
+      makeMockOrder({ ...bundle, id: 'on-sale', order_number: 'WOW-0090', bundle_on_sale: true }),
+      makeMockOrder({ ...bundle, id: 'over', order_number: 'WOW-0091', bundle_on_sale: false }),
+      // Made before the orders kept their bundle, or the bundle was deleted later: only the notes say it.
+      makeMockOrder({ ...bundle, id: 'older', order_number: 'WOW-0092', bundle_id: null, bundle_on_sale: false }),
+      makeMockOrder({ ...bundle, id: 'unpaid', order_number: 'WOW-0093', status: 'pending', bundle_on_sale: true }),
+    ];
+    await setupDashboardMocks(page, orders);
+    await page.route('**/marketing/bundles/bundle-1*', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({ json: {
+        id: 'bundle-1', name: 'Weekly pack', description: 'Two runs.', image_url: null, discount_type: 'percentage',
+        discount_value: 10, price: 120000, starts_at: null, ends_at: null, max_purchases: null, times_purchased: 1,
+        is_available: true, game_id: null, required_boosters: 1, role_template: null, items: [],
+      } });
+    });
+
+    await page.goto('/dashboard');
+
+    const reorder = (number: string) => page.locator('tr').filter({ hasText: number }).getByRole('button', { name: 'Reorder' });
+    await expect(reorder('WOW-0090')).toBeVisible();
+    for (const number of ['WOW-0091', 'WOW-0092', 'WOW-0093']) await expect(reorder(number)).toHaveCount(0);
+
+    await reorder('WOW-0090').click();
+    await expect(page).toHaveURL(/\/bundle\/bundle-1\?region=eu$/);  // where the order says that it is sold
+    await expect(page.getByRole('button', { name: 'Order This Bundle' })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  for (const [name, bundle_id, url] of [
+    ['its own page', 'bundle-1', /\/bundle\/bundle-1\?region=eu$/], ['the list of bundles if it was deleted', null, /\/bundles$/],
+  ] as const) {
+    test(`An older link to order a bundle again goes to ${name}`, async ({ page }) => {
+      const order = makeMockOrder({ bundle_id, notes: '[BUNDLE ORDER: Weekly pack]\n\nIncluded services:\n- 1x Heroic Raid' });
+      await setupDashboardMocks(page, [order]);
+      await page.route('**/marketing/**', async (route) => {
+        if (!isApiRequest(route)) { await route.fallback(); return; }
+        await route.fulfill({ json: { bundles: [] } });
+      });
+      await page.route(`**/orders/${order.id}`, async (route) => {
+        if (!isApiRequest(route)) { await route.fallback(); return; }
+        await route.fulfill({ json: order });
+      });
+      await page.route(`**/services/${SERVICE_ID}`, async (route) => {
+        if (!isApiRequest(route)) { await route.fallback(); return; }
+        await route.fulfill({ json: makeMockService() });
+      });
+
+      await page.goto(`/service/${SERVICE_ID}?reorder=${order.id}`);
+
+      // Not the window of its first service, with the notes of the whole bundle in it.
+      await expect(page).toHaveURL(url);
+      await expect(page.getByTestId('reorder-banner')).toHaveCount(0);
+    });
+  }
+
   test('a favourite says that a team does it, because one click orders it', async ({ page }) => {
     await setupDashboardMocks(page, []);
     const favourite = {

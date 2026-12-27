@@ -5,7 +5,9 @@ All user-facing validators live here to avoid duplication across schema files.
 import html
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
+from functools import partial
 from typing import Annotated
 from urllib.parse import urlparse
 
@@ -28,28 +30,45 @@ def sanitize_string(value: str, max_length: int = 500) -> str:
     return sanitized[:max_length]
 
 
-def validate_wow_name(value: str) -> str:
-    """Validate WoW character/realm names (letters, digits, spaces, apostrophes, hyphens, underscores, accented chars)."""
-    if not value:
-        return value
-    sanitized = value.strip()
-    if len(sanitized) < 2:
-        raise ValueError("Name is too short (min 2 characters)")
-    if not re.match(r"^[a-zA-Z0-9\s'\-_àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ]+$", sanitized):
-        raise ValueError("Name contains invalid characters")
-    if len(sanitized) > 50:
-        raise ValueError("Name is too long (max 50 characters)")
-    return sanitized
+def validate_wow_name(value: str, what: str = "name") -> str:
+    """A name as the game writes it: the letters of any alphabet, because it sells in Europe, Korea and Taiwan too.
+
+    `what` is how whoever reads the refusal calls it. A realm can have parentheses: Aggra (Português).
+    """
+    # An accent can come as a character of its own, and the game counts it with its letter.
+    name = " ".join(unicodedata.normalize("NFC", value).split())
+    allowed = r"[\w '()\-]+" if what == "realm" else r"[\w '\-]+"
+    if not 2 <= len(name) <= 50 or not re.fullmatch(allowed, name):
+        raise ValueError(f"The {what} must have 2 to 50 letters, digits, spaces, apostrophes or hyphens")
+    return name
 
 
 def validate_discord_id(value: str) -> str:
     """Validate a Discord snowflake ID: digits only, 17-20 characters."""
-    if not value:
-        return value
     stripped = value.strip()
-    if not re.match(r"^\d{17,20}$", stripped):
-        raise ValueError("Invalid Discord ID format (must be 17-20 digits)")
+    if not re.fullmatch(r"[0-9]{17,20}", stripped):
+        raise ValueError("A Discord ID has 17 to 20 digits. In Discord, right-click the person and choose Copy User ID")
     return stripped
+
+
+def refuse_bundle_mark(value: str, what: str = "notes") -> str:
+    """Only the server writes [BUNDLE...] in the notes of an order, and the older ones are recognised by it.
+
+    What was bought is never read from there: Order.sold_as has it from bundle_id.
+    """
+    # As it is seen: without what has no width of its own, such as an accent or an invisible space.
+    seen = "".join(char for char in unicodedata.normalize("NFKD", value) if unicodedata.category(char) not in ("Mn", "Cf"))
+    if re.search(r"\[(?:[^\w\[]|_)*bundle", seen, re.IGNORECASE):
+        raise ValueError(f"The {what} cannot say that this is a bundle. A bundle is ordered on its own page")
+    return value
+
+
+# What every route that creates an order takes. With these types a new route has the same rules.
+CharacterName = Annotated[str, AfterValidator(partial(validate_wow_name, what="character name"))]
+RealmName = Annotated[str, AfterValidator(partial(validate_wow_name, what="realm"))]
+ClassName = Annotated[str, AfterValidator(lambda value: value and validate_wow_name(value, "class"))]  # a form sends ""
+DiscordId = Annotated[str, AfterValidator(validate_discord_id)]
+OrderNotes = Annotated[str, AfterValidator(refuse_bundle_mark)]
 
 
 def validate_url(value: str, allowed_domains: list[str] | None = None) -> str:

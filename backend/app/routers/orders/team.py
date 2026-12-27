@@ -14,7 +14,7 @@ from app.schemas.user import GameRole
 from app.services.assembly_service import NotEligibleError, assembly_service, free_roles, open_orders
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.team_sync import (
-    TEAM, is_leader, may_build, notify_team, refresh_team, refuse_unless_builder, tell_invited,
+    TEAM, is_leader, may_build, notify_team, refresh_team, refuse_unless_builder, refuse_unless_leader, tell_invited,
 )
 
 router = APIRouter()
@@ -33,11 +33,6 @@ async def _order(db, order_id, *, lock=False):
     if lock and order.status != OrderStatus.CONFIRMED:
         raise HTTPException(409, "Group assembly is closed")
     return order
-
-
-def _require_leader(order, user):
-    if not is_leader(order, user):
-        raise HTTPException(403, "Only the group leader can do this")
 
 
 @router.get("/{order_id}/team")
@@ -147,7 +142,7 @@ async def start_team(
     db: AsyncSession = Depends(get_db),
 ):
     order = await _order(db, order_id, lock=True)
-    _require_leader(order, user)
+    refuse_unless_leader(order, user)
     try:
         await assembly_service.start_order(db, order, user.id)
     except ValueError as exc:

@@ -38,7 +38,7 @@ async def list_all_reviews(
         customer = review.customer
         booster = review.booster
         order = review.order
-        service = order.service if order else None
+        service_name = order.sold_as(order.service) if order else None
 
         review_list.append({
             "id": str(review.id),
@@ -50,7 +50,7 @@ async def list_all_reviews(
             "booster_id": str(review.booster_id) if review.booster_id else None,
             "booster_name": booster.discord_username if booster else None,
             "booster_avatar": booster.discord_avatar if booster else None,
-            "service_name": service.name if service else "Unknown",
+            "service_name": service_name or "Unknown",
             "rating": review.rating,
             "communication_rating": review.communication_rating,
             "speed_rating": review.speed_rating,

@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp import web
 
 from config import Config
+from ticket_access import take_out
 from views import FeedbackView, PayoutConfirmView
 
 logger = logging.getLogger(__name__)
@@ -143,18 +144,24 @@ async def handle_order_complete(request):
                 if channel:
                     try:
                         # Remove customer access (payout details are admin + booster only)
+                        access = "Customer access has been removed."
                         if customer_discord_id and _validate_discord_id(customer_discord_id):
-                            member = guild.get_member(int(customer_discord_id))
-                            if member:
-                                await channel.set_permissions(member, overwrite=None, reason="Order completed \u2014 customer access removed for payout phase")
+                            try:
+                                await take_out(
+                                    _bot, channel, customer_discord_id,
+                                    reason="Order completed \u2014 customer access removed for payout phase",
+                                )
                                 logger.info("[Webhook] Removed customer %s from ticket %s", customer_discord_id, order_number)
+                            except discord.HTTPException as e:
+                                logger.error("[Webhook] Could not remove the customer from ticket %s: %s", order_number, e)
+                                access = "\u26a0\ufe0f The customer can still read this ticket: an admin has to remove them."
 
                         # Post phase transition embed
                         phase_embed = discord.Embed(
                             title="\u2705 Order Completed \u2014 Payout Phase",
                             description=(
                                 f"Order **{order_number}** has been completed.\n\n"
-                                "Customer access has been removed. This ticket will remain open "
+                                f"{access} This ticket will remain open "
                                 "for payout coordination between admin and booster(s).\n\n"
                                 "The ticket will be archived once all payouts are confirmed."
                             ),
@@ -1659,15 +1666,16 @@ async def handle_payment_confirmed(request):
                         )
                         await channel.send(embed=archive_embed)
 
-                        # Set channel to read-only (include discord.Object for stale-cache safety)
-                        overwrites = channel.overwrites
-                        for target, perms in overwrites.items():
-                            if isinstance(target, (discord.Member, discord.Role, discord.Object)):
-                                perms.send_messages = False
-                                try:
+                        # Set channel to read-only
+                        for target, perms in list(channel.overwrites.items()):
+                            try:
+                                if not isinstance(target, discord.Object):
+                                    perms.send_messages = False
                                     await channel.set_permissions(target, overwrite=perms)
-                                except discord.Forbidden:
-                                    logger.warning("[Ticket] Cannot set permissions for %s on %s", target, order_num)
+                                elif target.type is not discord.Role:  # only an id: somebody who left the server
+                                    await take_out(_bot, channel, target.id)
+                            except discord.Forbidden:
+                                logger.warning("[Ticket] Cannot set permissions for %s on %s", target, order_num)
 
                     logger.info("[Webhook] Updated ticket %s with payment confirmation", order_num)
                 except discord.HTTPException as e:

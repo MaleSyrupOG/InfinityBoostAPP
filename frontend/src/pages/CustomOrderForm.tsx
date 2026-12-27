@@ -2,11 +2,13 @@ import { loginWithDiscord } from '../utils/discordLogin'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi } from '../services/api'
 import RegionSelector from '../components/RegionSelector'
 import InfinityLoader from '../components/InfinityLoader'
 import type { Region } from '../types/region'
+import { apiReason } from '../utils/apiError'
 
 interface CustomOrderFormProps {
   selectedRegion: Region
@@ -54,6 +56,7 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
         navigate('/dashboard')
       }, 2000)
     },
+    onError: (error) => toast.error(apiReason(error, 'Failed to send your request. Please try again.')),
     onSettled: () => {
       setCustomOrderSubmitting(false)
     },

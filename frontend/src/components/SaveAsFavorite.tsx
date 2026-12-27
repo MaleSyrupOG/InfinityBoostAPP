@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { AxiosError } from 'axios'
 import { customerExperienceApi, CreateFavoriteData } from '../services/api'
+import { apiReason } from '../utils/apiError'
 
 interface SaveAsFavoriteProps {
   serviceId: string
@@ -54,7 +54,7 @@ export default function SaveAsFavorite({
   }
 
   // A limit, or an option that the service asks for since then: trying again does not help, so they read the reason.
-  const detail = (saveMutation.error as AxiosError<{ detail?: unknown }> | null)?.response?.data?.detail
+  const reason = apiReason(saveMutation.error, 'Failed to save. Please try again.')
 
   if (saved) {
     return (
@@ -126,7 +126,7 @@ export default function SaveAsFavorite({
 
             {saveMutation.isError && (
               <div className="text-red-400 text-sm mt-3" role="alert">
-                {typeof detail === 'string' ? detail : 'Failed to save. Please try again.'}
+                {reason}
               </div>
             )}
           </div>

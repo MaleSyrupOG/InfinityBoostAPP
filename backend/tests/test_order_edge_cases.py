@@ -197,6 +197,9 @@ class TestOptimisticConcurrency:
             booster_id=other_booster.id,  # Assigned to other booster, not test booster
             current_step=BoostStep.WAITING,
         )
+        db_session.add(OrderBooster(
+            order_id=order.id, booster_id=booster_user.id, role=BoosterRole.LEAD, status=OrderBoosterStatus.REASSIGNED,
+        ))
         await db_session.commit()
 
         # booster_client is authenticated as booster_user (not other_booster)

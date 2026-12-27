@@ -11,6 +11,12 @@ from config import Config
 
 logger = logging.getLogger(__name__)
 
+# "CharName - Realm (EU/Horde)". The region and the faction are in the last parentheses: a realm can have its own.
+_CHARACTER = re.compile(
+    r"(?P<name>.+?) - (?P<realm>[^/]+?)(?:\s*\(\s*(?P<region>EU|US|KR|TW)?\s*/?\s*(?P<faction>Alliance|Horde)?\s*\))?",
+    re.IGNORECASE,
+)
+
 
 class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     """Modal for advertisers to book orders for customers."""
@@ -59,12 +65,6 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        # Validate customer Discord ID (H8)
-        customer_id_str = self.customer_discord_id.value.strip()
-        if not customer_id_str.isdigit() or len(customer_id_str) > 20:
-            await interaction.followup.send("Invalid customer Discord ID. Must be a numeric ID.", ephemeral=True)
-            return
-
         try:
             # Parse gold amount
             gold_str = self.total_gold.value.replace(",", "").replace("g", "").replace("k", "000").strip()
@@ -81,45 +81,17 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             await interaction.followup.send("Gold amount exceeds maximum (999,999,999).", ephemeral=True)
             return
 
-        # Parse character info: "CharName - Realm (Region/Faction)"
-        char_info = self.character_info.value.strip()
-        character_name = char_info
-        character_realm = "Unknown"
-        region = "eu"
-        faction = "horde"
-
-        if " - " in char_info:
-            parts = char_info.split(" - ", 1)
-            character_name = parts[0].strip()
-            rest = parts[1].strip()
-
-            if "(" in rest and ")" in rest:
-                realm_part = rest.split("(")[0].strip()
-                extra = rest.split("(")[1].replace(")", "").strip().upper()
-                character_realm = realm_part
-
-                if "/" in extra:
-                    region_part, faction_part = extra.split("/", 1)
-                    region = region_part.strip().lower()
-                    faction = faction_part.strip().lower()
-                elif extra in ["EU", "US", "KR", "TW"]:
-                    region = extra.lower()
-            else:
-                character_realm = rest
-
-        # Character input validation (M13)
-        if not character_name or len(character_name) > 15 or not re.match(r'^[A-Za-z]+$', character_name):
-            await interaction.followup.send("Invalid character name.", ephemeral=True)
+        character = _CHARACTER.fullmatch(self.character_info.value.strip())
+        if not character:
+            await interaction.followup.send(
+                "Write the character as `CharName - Realm (EU/Horde)`. The region is EU, US, KR or TW.", ephemeral=True,
+            )
             return
-        if not character_realm or len(character_realm) > 50:
-            await interaction.followup.send("Invalid realm name.", ephemeral=True)
-            return
-        if region not in ("eu", "us"):
-            region = "eu"
-        if faction not in ("alliance", "horde"):
-            faction = "alliance"
+        character_name, character_realm = character["name"], character["realm"]
+        region = (character["region"] or "eu").lower()
+        faction = (character["faction"] or "horde").lower()
 
-        # Create order via API with advertiser_discord_id
+        # Create order via API with advertiser_discord_id. It checks the customer, the character and the realm.
         order_data = {
             "discord_id": self.customer_discord_id.value.strip(),
             "discord_username": f"Customer_{self.customer_discord_id.value.strip()[-4:]}",
@@ -193,7 +165,8 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             await interaction.followup.send(embed=embed, ephemeral=True)
         else:
             await interaction.followup.send(
-                "Failed to create order. Please try again or contact an admin.",
+                result["error"] if result and "error" in result
+                else "Failed to create order. Please try again or contact an admin.",
                 ephemeral=True
             )
 

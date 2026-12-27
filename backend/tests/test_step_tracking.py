@@ -216,28 +216,28 @@ class TestTrackingAuthorization:
     async def test_wrong_booster_cannot_update_tracking(
         self, admin_client, booster_client, booster2_client, test_service
     ):
-        """A different booster (not assigned) gets 409."""
+        """A different booster gets 403: the order was never theirs."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
         resp = await booster2_client.patch(
             f"/orders/{order_id}/tracking",
             json={"step": "preparing"},
         )
-        assert resp.status_code == 409
-        assert "reassigned" in resp.json()["detail"].lower()
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "You are not assigned to this order"
 
     async def test_customer_cannot_update_tracking(
         self, admin_client, booster_client, customer_client, test_service
     ):
-        """Customer role gets 409 (not the assigned booster)."""
+        """The customer gets 403: they are not the assigned booster."""
         order_id = await _create_in_progress_order(admin_client, booster_client, test_service)
 
         resp = await customer_client.patch(
             f"/orders/{order_id}/tracking",
             json={"step": "preparing"},
         )
-        assert resp.status_code == 409
-        assert "reassigned" in resp.json()["detail"].lower()
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "You are not assigned to this order"
 
 
 class TestTrackingOrderStatusGuard:

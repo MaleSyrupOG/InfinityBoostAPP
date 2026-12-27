@@ -65,7 +65,8 @@ class Backend:
     def _answer(self, method, path, body):
         self.asked.append((method, path, body))
         if path in self.answers:
-            return self.answers[path]
+            answer = self.answers[path]
+            return answer() if callable(answer) else answer
         if path == "/bot/assembly/teams":
             return 200, {"teams": [self.state()]}
         if path == f"/bot/orders/{NUMBER}/group":
@@ -463,6 +464,67 @@ async def test_a_ticket_that_could_not_be_changed_is_tried_again(
 
     assert len(tries) == (2 if again else 1)
     assert bool(ticket.overwrites_for(guest).read_messages) is again
+
+
+# ------------------------------------------------------------------- somebody who is not in the server
+
+
+@pytest.fixture
+def gone(fake_bot, ticket):
+    """They were in the team and left the server. Discord keeps their permission, and shows it with only their id."""
+    fake_bot.users[444] = FakeMember(444, "Gone")
+    ticket.overwrites[discord.Object(444, type=discord.User)] = discord.PermissionOverwrite(read_messages=True)
+
+    def reads() -> bool:
+        return bool(ticket.overwrites_for(discord.Object(444)).read_messages)
+    return reads
+
+
+@pytest.mark.parametrize("status", ["reassigned", "declined", "invited"])
+async def test_whoever_left_the_server_loses_the_ticket_too(status, cog, backend, ticket, gone, fake_guild):
+    """They would read it again if they came back."""
+    backend.places.append(invited(MATE, "444", status=status))
+
+    await follow(cog)
+
+    assert not gone()
+    # An admin lets them in again by hand when they are back: the bot does not argue.
+    back = fake_guild.add_member(FakeMember(444, "Gone"))
+    await ticket.set_permissions(back, read_messages=True)
+    backend.places[0]["status"] = "accepted"
+    await follow(cog)
+    assert gone()
+
+
+@pytest.mark.parametrize("where", ["looking for them", "taking it away"])
+@pytest.mark.parametrize("error", [discord_down, forbidden], ids=["it can pass", "not allowed"])
+async def test_it_is_only_done_when_the_permission_is_gone(error, where, cog, backend, ticket, gone, fake_bot, monkeypatch):
+    backend.places.append(place(MATE, "444", "rdps", "reassigned"))
+    what, name = (fake_bot, "fetch_user") if where == "looking for them" else (ticket, "set_permissions")
+
+    async def fail(*args, **kwargs):
+        raise error()
+
+    with monkeypatch.context() as broken:
+        broken.setattr(what, name, fail)
+        await follow(cog)
+        assert gone()
+
+    if error is forbidden:  # it would fail on every pass: the next change of the team tries again
+        backend.places[0]["status"] = "accepted"
+    await follow(cog)
+
+    assert not gone()
+
+
+async def test_an_account_that_no_longer_exists_does_not_stop_the_others(cog, backend, ticket, gone, guest, fake_bot):
+    fake_bot.users.clear()
+    await ticket.set_permissions(guest, read_messages=True)
+    backend.places += [place(MATE, "444", "rdps", "reassigned"), place(GUEST, "333", "healer", "reassigned")]
+
+    await follow(cog)
+
+    assert guest not in ticket.overwrites
 
 
 # ------------------------------------------------------------------- the message says how it ended
@@ -942,3 +1004,66 @@ async def test_the_roll_offers_the_roles_of_the_team(roles, offered, fake_bot, m
     view = OrderRollView(fake_bot, make_order(required_boosters=3, role_template_override=roles))
 
     assert [child.label for child in view.children] == offered
+
+
+# ------------------------------------------------------------------- /start and /leave
+
+
+ROLE = "Booster or admin access required"
+
+
+async def test_the_leader_starts_the_team(command, backend, booster_member, ticket):
+    backend.answers[f"/bot/orders/{NUMBER}/start"] = (200, {"status": "in_progress"})
+
+    assert await command("start", booster_member) == ["Boost started!"]
+
+    assert ("post", f"/bot/orders/{NUMBER}/start", {"lead_discord_id": "111"}) in backend.asked
+    assert "Boost Started" in [m.embed.title for m in ticket.sent if m.embed]
+
+
+@pytest.mark.parametrize("answer, reason", [
+    ((403, {"detail": ROLE}), ROLE), ((400, {"detail": "Order must be in READY state"}), "Order must be in READY state"),
+    (DOWN, "Could not reach the server. Try again or use the website."),
+])
+async def test_start_says_the_reason_of_the_api(answer, reason, command, backend, booster_member, ticket):
+    backend.answers[f"/bot/orders/{NUMBER}/start"] = answer
+
+    assert await command("start", booster_member) == [reason]
+    assert ticket.sent == []
+
+
+async def test_only_the_leader_is_asked_about(command, backend, guest):
+    backend.places.append(place(GUEST, "333", "healer", "accepted"))
+
+    assert await command("start", guest) == ["Only the group leader can start the boost."]
+
+
+async def test_whoever_leaves_loses_the_ticket(command, web, backend, guest, booster_member, ticket):
+    backend.places.append(place(GUEST, "333", "healer", "accepted"))
+    await web("accept")
+    assert guest in ticket.overwrites
+
+    def left():
+        backend.places[1]["status"] = "reassigned"
+        return 200, {"order_number": NUMBER}
+
+    backend.answers[f"/bot/assembly/leave/{GUEST}"] = left
+
+    assert await command("leave", guest) == ["You have left the group."]
+
+    assert guest not in ticket.overwrites
+    assert "Bea has left the group." in [m.content for m in ticket.sent]
+    assert "Bea has left the group for order **WOW-0001**" in booster_member.dms[0]["content"]
+
+
+@pytest.mark.parametrize("answer, reason", [
+    ((403, {"detail": ROLE}), ROLE), ((400, {"detail": "Cannot leave after order started"}), "Cannot leave after order started"),
+    (DOWN, "Could not reach the server. Try again or use the website."),
+])
+async def test_leave_says_the_reason_of_the_api(answer, reason, command, web, backend, guest, ticket):
+    backend.places.append(place(GUEST, "333", "healer", "accepted"))
+    await web("accept")
+    backend.answers[f"/bot/assembly/leave/{GUEST}"] = answer
+
+    assert await command("leave", guest) == [reason]
+    assert guest in ticket.overwrites

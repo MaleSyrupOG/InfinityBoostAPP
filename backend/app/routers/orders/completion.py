@@ -77,12 +77,8 @@ async def complete_order(
     await settle_completion(db, order)
 
     # Get service name for notification
-    service_name = "[Deleted Service]"
-    if order.service_id:
-        service_result = await db.execute(select(Service).where(Service.id == order.service_id))
-        service = service_result.scalar_one_or_none()
-        if service:
-            service_name = service.name
+    service = await db.get(Service, order.service_id) if order.service_id else None
+    service_name = order.sold_as(service) or "[Deleted Service]"
 
     # Create notification record + send Discord DM / push / email
     await notify_order_status_change(db, order, OrderStatus.IN_PROGRESS, OrderStatus.COMPLETED, service_name)

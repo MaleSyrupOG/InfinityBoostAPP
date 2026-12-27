@@ -13,6 +13,7 @@ from app.database import get_db
 from app.models.marketing import Affiliate, Bundle, FlashSale
 from app.upload_validation import validate_image_upload
 from app.models.audit import AuditLog, AuditAction
+from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
@@ -629,10 +630,23 @@ async def delete_bundle(
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Delete a bundle (admin only)."""
+    # Locked: an order that is being created takes the bundle first, so it is either seen here or refused there.
+    await db.execute(select(Bundle.id).where(Bundle.id == uuid.UUID(bundle_id)).with_for_update())
     # Fetch bundle name before deletion for audit log
     bundle = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
+
+    # Whoever delivers an order knows what was bought from its bundle.
+    unfinished = await db.scalar(
+        select(Order.order_number).where(
+            Order.bundle_id == bundle.id, Order.status.notin_((OrderStatus.COMPLETED, OrderStatus.CANCELLED)),
+        ).limit(1)
+    )
+    if unfinished:
+        raise HTTPException(
+            status_code=409, detail=f"The order {unfinished} of this bundle is not finished. Disable the bundle instead",
+        )
 
     bundle_name = bundle.name
     service_count = len(bundle.items)

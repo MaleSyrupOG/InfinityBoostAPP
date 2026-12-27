@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customerApi, SavedCharacter, CreateCharacterData, UpdateCharacterData } from '../services/api'
 import { WOW_CLASSES } from '../utils/wow-constants'
-import { AxiosError } from 'axios'
+import { apiReason } from '../utils/apiError'
 
 const factionColors = {
   alliance: 'bg-blue-600',
@@ -79,10 +79,7 @@ function SavedCharacters() {
       setEditErrors({})
       setEditApiError(null)
     },
-    onError: (error: AxiosError<{ detail?: string }>) => {
-      const detail = error.response?.data?.detail
-      setEditApiError(detail || 'Failed to update character. Please try again.')
-    },
+    onError: (error) => setEditApiError(apiReason(error, 'Failed to update character. Please try again.')),
   })
 
   const deleteMutation = useMutation({
@@ -166,7 +163,7 @@ function SavedCharacters() {
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-xl font-bold">Saved Characters</h2>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={() => { createMutation.reset(); setShowForm(!showForm) }}
           className="text-sm text-wow-gold hover:underline"
         >
           {showForm ? 'Cancel' : '+ Add Character'}
@@ -251,6 +248,11 @@ function SavedCharacters() {
               </label>
             </div>
           </div>
+          {createMutation.isError && (
+            <div className="mt-4 bg-red-500/20 border border-red-500 rounded p-2 text-red-400 text-xs" role="alert">
+              {apiReason(createMutation.error, 'Failed to save character. Please try again.')}
+            </div>
+          )}
           <button
             type="submit"
             disabled={createMutation.isPending}

@@ -190,7 +190,7 @@ async def _seed_data(session_factory):
 
     customer = User(
         id=uuid.uuid4(),
-        discord_id="test_customer_100001",
+        discord_id="900000000000100001",
         discord_username="TestCustomer",
         role=UserRole.CUSTOMER,
         roles=["customer"],
@@ -200,7 +200,7 @@ async def _seed_data(session_factory):
     )
     booster = User(
         id=uuid.uuid4(),
-        discord_id="test_booster_100002",
+        discord_id="900000000000100002",
         discord_username="TestBooster",
         role=UserRole.BOOSTER,
         roles=["customer", "booster"],
@@ -212,7 +212,7 @@ async def _seed_data(session_factory):
 
     booster2 = User(
         id=uuid.uuid4(),
-        discord_id="test_booster2_100004",
+        discord_id="900000000000100004",
         discord_username="TestBooster2",
         role=UserRole.BOOSTER,
         roles=["customer", "booster"],
@@ -223,7 +223,7 @@ async def _seed_data(session_factory):
     )
     admin = User(
         id=uuid.uuid4(),
-        discord_id="test_admin_100003",
+        discord_id="900000000000100003",
         discord_username="TestAdmin",
         role=UserRole.ADMIN,
         roles=["customer", "admin"],
@@ -234,7 +234,7 @@ async def _seed_data(session_factory):
     )
     advertiser = User(
         id=uuid.uuid4(),
-        discord_id="test_advertiser_100005",
+        discord_id="900000000000100005",
         discord_username="TestAdvertiser",
         role=UserRole.ADVERTISER,
         roles=["customer", "advertiser"],

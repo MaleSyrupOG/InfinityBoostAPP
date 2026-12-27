@@ -301,6 +301,8 @@ class Order(Base):
         "User", back_populates="advertiser_orders", foreign_keys=[advertiser_id]
     )
     service: Mapped["Service | None"] = relationship("Service", back_populates="orders")
+    # Comes with every order of a bundle: whatever shows an order names it with sold_as.
+    bundle: Mapped["Bundle | None"] = relationship("Bundle", lazy="selectin")
     transactions: Mapped[list["Transaction"]] = relationship(
         "Transaction", back_populates="order", cascade="all, delete-orphan"
     )
@@ -328,6 +330,16 @@ class Order(Base):
     reorder_from: Mapped["Order | None"] = relationship(
         "Order", remote_side="Order.id", foreign_keys="Order.reorder_from_id",
     )
+
+    def sold_as(self, service: "Service | None") -> str | None:
+        """What was bought, for whoever delivers the order and whoever paid it. `service` is the one of the order.
+
+        A bundle comes first: its order has the first of its services too. It is never read from the notes, where
+        anybody can write.
+        """
+        if self.bundle:
+            return f"[BUNDLE] {self.bundle.name}"
+        return service.name if service else self.custom_name
 
     @property
     def custom_name(self) -> str | None:

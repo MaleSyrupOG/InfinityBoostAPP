@@ -7,7 +7,7 @@ Handles push subscription management and VAPID public key retrieval.
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 
 from app.config import get_settings
@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models.user import User
 from app.models.notification import PushSubscription
 from app.services.auth import get_current_user
+from app.services.push_service import is_push_service
 
 router = APIRouter(prefix="/push", tags=["Push Notifications"])
 
@@ -28,6 +29,13 @@ class PushSubscriptionCreate(BaseModel):
     auth_key: str = Field(..., max_length=500)
     user_agent: str | None = Field(None, max_length=500)
     device_name: str | None = Field(None, max_length=100)
+
+    @field_validator('endpoint')
+    @classmethod
+    def validate_endpoint(cls, v):
+        if not is_push_service(v):
+            raise ValueError("This address is not of the push service of a browser")
+        return v
 
 
 class PushSubscriptionUpdate(BaseModel):

@@ -91,7 +91,7 @@ async def test_refresh_token_rotation_works(
     """Existing refresh token rotation issues new pair (AC #3 verification)."""
     from app.services.auth import create_refresh_token
 
-    refresh = await create_refresh_token("test_customer_100001")
+    refresh = await create_refresh_token("900000000000100001")
 
     resp = await customer_client.post(
         "/auth/refresh",
