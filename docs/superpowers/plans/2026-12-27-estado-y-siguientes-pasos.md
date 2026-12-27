@@ -14,15 +14,23 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Datos privados**: cada persona recibe solo los suyos en el detalle del pedido.
 - **Ofertas**: el precio que se ve en la web es el que se cobra.
 - **Pago con saldo**: los boosters cobran sobre el precio completo, y un pedido cubierto entero se confirma solo.
+- **Protecciones de precios**: cantidades, opciones y límites de las ofertas se comprueban en el servidor, y cancelar devuelve el uso de la oferta.
+- **Importación de pedidos por CSV**: crea los pedidos, acepta los archivos de Excel y dice qué corregir en cada fila.
+- **Ofertas en todas partes**: se crean y editan desde el panel en hora local, y Discord y los colaboradores enseñan y cobran el precio rebajado. El backend calcula siempre el precio.
+- **Descuento de fidelidad sobre el precio entero**, antes del saldo.
+- **Packs**: solo se venden como los enseña el catálogo, y se lee dónde no están disponibles.
+- **Grupos, parte 1 de 4**: cada servicio decide cuántos boosters necesita (hasta 40) y qué roles, y todos los pedidos lo respetan, vengan de donde vengan. Un administrador puede corregirlo antes del roll.
 
-La demo local tiene la versión de los botones de rol (`7e32771`). **Falta actualizarla** con los datos privados, las ofertas y el pago con saldo.
+La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Tres protecciones de precios y ofertas que señaló la revisión de seguridad (encargo `price-guards`).
-2. Importación de pedidos por CSV (`csv-import`).
-3. Pedidos de grupo, en cuatro partes (`team-1-setup` a `team-4-money`). La revisión confirmó 54 fallos; el camino normal funciona.
+1. Cuatro puntos ya decididos (`small-answers`): rechazar un CSV con columnas desconocidas, packs limitados con las reglas de las ofertas, descuento de fidelidad en Discord igual que en la web y arreglar «Save as Favorite».
+2. Grupos, partes 2 a 4: invitar, recuperarse y pagar (`team-2-invite`, `team-3-alive`, `team-4-money`). El estado de cada hallazgo está en `docs/superpowers/specs/2026-12-27-pedidos-de-grupo-design.md`.
+3. Pagar con saldo desde Discord, con el mismo saldo de la web (`discord-balance`).
 4. Diseño de las runs de raid. Se enseña antes de construir nada.
+5. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
+6. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
 
@@ -37,11 +45,8 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 
 ## Pendiente de decidir
 
-1. **Crear o editar una oferta desde el panel falla** por el formato de las fechas. Recomendado: arreglarlo.
-2. **Discord, los colaboradores y `/macro-export` no aplican las ofertas.** Recomendado: que las apliquen.
-3. **Descuento por fidelidad con saldo:** hoy se aplica sobre lo que queda después del saldo, así que el pago al booster cambia un poco según el saldo usado (con un 5 % y un precio de 100.000: 95.000 sin saldo, 97.000 con 40.000 de saldo). Recomendado: aplicarlo sobre el precio entero.
-4. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
-5. Sin respuesta desde antes: rangos de `/profile`, si `/admin complete` borra el ticket, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
+1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
+2. Sin respuesta desde antes: rangos de `/profile`, si `/admin complete` borra el ticket, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
 
 ## Preguntas para diseñar las raids
 
