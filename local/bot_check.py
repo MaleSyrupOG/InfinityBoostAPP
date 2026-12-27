@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import aiohttp
+import discord
 
 from config import Config
 from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, forbidden
@@ -31,6 +32,11 @@ def interaction():
         guild=SimpleNamespace(get_member=lambda _: customer), user=customer,
         response=AsyncMock(), followup=AsyncMock(), data={},
     )
+
+
+def new_channel_id():
+    """As Discord makes it: the id says when. The API takes no channel older than the order for its ticket."""
+    return discord.utils.time_snowflake(datetime.now(timezone.utc))
 
 
 async def invoke(name, role=None):
@@ -381,7 +387,7 @@ async def check_team_invitations():
             "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
         }
-        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+        ticket = guild.add_channel(FakeChannel(new_channel_id(), f"order-{number.lower()}"))
         try:
             assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
             await live_message(lead_page, order_id, "rolling_update")  # offline_bot.py opens the round
@@ -515,7 +521,7 @@ async def check_team_money():
             "order_number": number, "gold_amount": order["total_gold"], "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": str(admin.id),
         }
-        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+        ticket = guild.add_channel(FakeChannel(new_channel_id(), f"order-{number.lower()}"))
 
         async def exported():
             """What /payout-export sends for this order, and what it says of the rest."""
@@ -807,7 +813,7 @@ async def check_screenshots():
             "order_number": number, "gold_amount": order["total_gold"], "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
         }
-        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+        ticket = guild.add_channel(FakeChannel(new_channel_id(), f"order-{number.lower()}"))
         await ticket.set_permissions(customer, read_messages=True)
 
         async def listed(session, status=200):
