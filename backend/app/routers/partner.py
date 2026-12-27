@@ -151,7 +151,7 @@ class PartnerCreateOrder(BaseModel):
     character_name: CharacterName
     character_realm: RealmName
     character_class: ClassName | None = None
-    faction: str | None = Field(None, pattern=r"^(horde|alliance)$")
+    faction: str = Field(..., pattern=r"^(horde|alliance)$")
     region: str = Field("eu", pattern=r"^(eu|us|kr|tw)$")
     notes: OrderNotes | None = Field(None, max_length=1000)
 

@@ -759,27 +759,6 @@ class TestDualWriteAPI:
                 # INVITED -> DECLINED: completed_at should NOT be set
                 assert fetched.completed_at is None
 
-    async def test_assembly_approve_rejects_when_group_not_full(
-        self, admin_client, db_session, customer_user, booster_user, test_service
-    ):
-        """Assembly approval rejected when check_group_ready returns False."""
-        order = await _create_test_order(
-            db_session, customer_user.id, test_service.id,
-            status=OrderStatus.CONFIRMED,
-            required_boosters=4,
-            assembly_status=AssemblyStatus.READY,
-        )
-        # Only 1 booster out of 4 required
-        await _create_test_order_booster(
-            db_session, order.id, booster_user.id,
-            role=BoosterRole.LEAD, status=OrderBoosterStatus.ACTIVE
-        )
-        await db_session.commit()
-
-        resp = await admin_client.post(f"/admin/orders/{order.id}/assembly/approve")
-        assert resp.status_code == 400
-        assert "not all required booster slots are filled" in resp.json()["detail"]
-
 
 # ---------------------------------------------------------------------------
 # Class 4: TestAdminOrderCreation

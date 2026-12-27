@@ -657,7 +657,7 @@ class AdvertiserApplicationModal(ui.Modal, title="Advertiser Application"):
         embed.add_field(name="Why Join?", value=self.why_join.value[:500] + ("..." if len(self.why_join.value) > 500 else ""), inline=False)
 
         try:
-            view = AdvertiserApplicationReviewView(application["id"], self.api)
+            view = AdvertiserApplicationReviewView(application["id"])
             message = await channel.send(embed=embed, view=view)
             logger.info("[AdvertiserApplications] Successfully posted application to %s", channel.name)
 

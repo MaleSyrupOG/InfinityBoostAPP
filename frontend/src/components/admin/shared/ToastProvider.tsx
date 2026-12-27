@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckCircle, AlertCircle, AlertTriangle, X } from 'lucide-react'
 import { ToastContext, type Toast } from './useToast'
+import { fieldReasons } from '../../../utils/apiError'
 
 const MAX_TOASTS = 3
 const SUCCESS_DURATION_MS = 3000
@@ -93,7 +94,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (input.message != null && typeof input.message !== 'string') {
         try {
           if (Array.isArray(input.message)) {
-            input = { ...input, message: (input.message as Array<{ msg?: string }>).map(e => e.msg || JSON.stringify(e)).join('; ') }
+            input = { ...input, message: fieldReasons(input.message) }
           } else {
             input = { ...input, message: JSON.stringify(input.message) }
           }

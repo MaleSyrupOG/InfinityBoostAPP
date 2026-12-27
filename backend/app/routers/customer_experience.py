@@ -676,7 +676,7 @@ async def list_order_screenshots(
 async def upload_order_screenshot(
     order_id: UUID,
     file: UploadFile = File(...),
-    caption: str | None = Query(None, max_length=500),
+    caption: str | None = Query(None, max_length=255),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):

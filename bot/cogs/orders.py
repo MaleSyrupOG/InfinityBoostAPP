@@ -1159,7 +1159,7 @@ class OrderModalWithService(discord.ui.Modal):
 
     region = discord.ui.TextInput(
         label="Region",
-        placeholder="EU or US",
+        placeholder="EU, US, KR, or TW",
         required=True,
         max_length=2
     )

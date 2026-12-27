@@ -8,8 +8,8 @@ import discord
 
 from config import Config
 
-REGIONS = ("eu", "us")  # KR and TW have never been listed in Discord
-NOT_SOLD = "Not sold in EU or US"
+REGIONS = ("eu", "us", "kr", "tw")  # the ones of the web
+NOT_SOLD = "Not sold in any region"
 WHOLE_TEAM = "Team prices are for the whole team"
 TIER_DISCOUNT = "If your loyalty tier has a discount, it comes off when you order"
 
@@ -68,7 +68,10 @@ def menu_price(service: dict) -> str:
     text = " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
     if service["sale"]:
         before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
-        text += f", was {before} until {_sale_ends(service):%d %b %H:%M} UTC"
+        until = f"until {_sale_ends(service):%d %b %H:%M} UTC"
+        whole = f"{text}, was {before} {until}"
+        # An option of a menu takes 100 characters. With more regions, the old prices are the ones that do not fit.
+        return whole if len(whole) <= 100 else f"{text}, sale {until}"
     return text
 
 

@@ -1,16 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { servicesApi, marketingApi, CreateServiceData, FlashSale } from '../../../services/api'
 import type { Toast } from '../../../components/admin/shared'
+import { apiReason } from '../../../utils/apiError'
 
-/** Why the API refuses a sale: a text, the sale that it overlaps, or a list of fields with a wrong value. */
+/** Why the API refuses a sale: also the other sale that it overlaps. */
 export function flashSaleError(err: any): string {
   const detail = err.response?.data?.detail
-  if (Array.isArray(detail)) {
-    return detail.map(({ loc, msg }: { loc: string[]; msg: string }) =>
-      (loc[1] ? `${loc[1]}: ` : '') + msg.replace(/^Value error, /, '')).join('. ')
-  }
   if (detail?.conflicting_sale) return `${detail.message}: ${detail.conflicting_sale.name}`
-  return detail || err.message
+  return apiReason(err, err.message)
 }
 
 interface UseServicesTabMutationsParams {

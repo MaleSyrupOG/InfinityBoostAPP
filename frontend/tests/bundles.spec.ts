@@ -346,7 +346,7 @@ test.describe('Admin Bundles (Story 1.6)', () => {
     await expect(panel.getByText('Included Services')).toBeVisible({ timeout: 5000 });
 
     // Service checkboxes should be present
-    const checkboxes = page.locator('input[name="service_ids"]');
+    const checkboxes = page.getByRole('dialog').getByRole('checkbox');
     await expect(checkboxes).toHaveCount(2, { timeout: 5000 }); // Only active services (Mythic+10, Raid)
 
     // Price validation hint should be visible

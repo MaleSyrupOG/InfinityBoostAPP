@@ -817,7 +817,7 @@ class BoosterCog(BaseCog):
                                 await payment_channel.send(embed=confirm_embed)
                                 await asyncio.sleep(30)
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
-                                await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                                await self._forget_ticket(order["order_number"], payment_channel.id)
                         except (discord.NotFound, discord.Forbidden) as e:
                             logger.warning("[OrderCheck] Cannot delete payment ticket for pre-assigned order: %s", e)
                         except discord.HTTPException as e:
@@ -930,8 +930,7 @@ class BoosterCog(BaseCog):
                                 await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
                                 logger.info("[OrderCheck] Deleted payment ticket for %s", order["order_number"])
 
-                                # Clear the channel ID so the new ticket can be set
-                                await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                                await self._forget_ticket(order["order_number"], payment_channel.id)
                     except (discord.NotFound, discord.Forbidden) as e:
                         logger.warning("[OrderCheck] Cannot delete payment ticket for roll: %s", e)
                     except discord.HTTPException as e:
@@ -1089,6 +1088,8 @@ class BoosterCog(BaseCog):
             if not guild:
                 logger.warning("[PayoutCleanup] Guild not found")
                 return
+            if guild.unavailable:
+                return  # Discord shows none of its channels now, and their tickets are still there
 
             checked = 0
             for order in orders:
@@ -1099,7 +1100,7 @@ class BoosterCog(BaseCog):
                 channel = guild.get_channel(int(channel_id))
                 if not channel:
                     # Channel already deleted — clear the ID
-                    await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                    await self._forget_ticket(order["order_number"], channel_id)
                     continue
 
                 checked += 1
@@ -1116,8 +1117,7 @@ class BoosterCog(BaseCog):
                         await channel.send(embed=close_embed)
                         await asyncio.sleep(30)
                         await channel.delete(reason=f"All payouts confirmed for {order['order_number']}")
-                        # Clear channel ID on the order
-                        await self.api.update_order(order["order_number"], {"discord_channel_id": None})
+                        await self._forget_ticket(order["order_number"], channel_id)
                         logger.info("[PayoutCleanup] Auto-deleted ticket for %s — all payouts confirmed", order["order_number"])
                     except (discord.NotFound, discord.Forbidden) as e:
                         logger.warning("[PayoutCleanup] Cannot delete ticket for %s: %s", order["order_number"], e)
@@ -1345,6 +1345,10 @@ class BoosterCog(BaseCog):
             self._pending_winners.pop(number, None)
             self._left_waiting.pop(number, None)
         self._pending_winners.update(waiting)
+
+    async def _forget_ticket(self, order_number: str, channel_id: int | str) -> None:
+        """The order no longer has this ticket. If it got another one while this one was closing, it keeps it."""
+        await self.api.update_order(order_number, {"discord_channel_id": None, "deleted_channel_id": str(channel_id)})
 
     def _find_ticket(self, guild: discord.Guild, order_number: str) -> discord.TextChannel | None:
         return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
@@ -2035,7 +2039,7 @@ class BoosterCog(BaseCog):
         self,
         interaction: discord.Interaction,
         order_number: str,
-        message: str,
+        message: app_commands.Range[str, 1, 500],
         percent: int = None
     ):
         """Post a progress update for an order."""

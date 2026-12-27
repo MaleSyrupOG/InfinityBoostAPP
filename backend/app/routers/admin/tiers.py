@@ -23,6 +23,7 @@ from app.services import customer_tier_service
 from app.services.commission_service import format_rate_display
 from app.services.audit_service import log_audit_event
 from app.permissions import require_permission, MANAGE_TIERS
+from app.validation import MAX_NUMBER
 
 logger = logging.getLogger(__name__)
 
@@ -47,11 +48,11 @@ class TierConfigResponse(BaseModel):
 
 
 class TierConfigUpdateRequest(BaseModel):
-    min_orders_30d: int = Field(..., ge=0)
+    min_orders_30d: int = Field(..., ge=0, le=MAX_NUMBER)
     min_completion_rate: float = Field(..., ge=0.0, le=1.0)
-    commission_rate_bp: int = Field(..., gt=0)
-    display_name: str | None = None
-    color: str | None = None
+    commission_rate_bp: int = Field(..., gt=0, le=MAX_NUMBER)
+    display_name: str | None = Field(None, max_length=50)
+    color: str | None = Field(None, max_length=10)
 
 
 class TierHistoryResponse(BaseModel):
@@ -94,10 +95,10 @@ class LoyaltyTierConfigResponse(BaseModel):
 
 
 class LoyaltyTierConfigUpdateRequest(BaseModel):
-    min_completed_orders: int = Field(..., ge=0)
+    min_completed_orders: int = Field(..., ge=0, le=MAX_NUMBER)
     discount_percentage: int = Field(..., ge=0, le=100)
-    display_name: str | None = None
-    color: str | None = None
+    display_name: str | None = Field(None, max_length=50)
+    color: str | None = Field(None, max_length=10)
 
 
 class LoyaltyTierOverrideRequest(BaseModel):

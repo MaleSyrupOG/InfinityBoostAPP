@@ -16,12 +16,14 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.order import ActorType, Faction, Order, OrderStatus, Region, TransitionType
 from app.models.service import Service
 from app.models.user import User
 from app.services.order_service import (
-    find_or_create_customer, generate_order_number, team_for, unique_verification_code,
+    charge_order_total, find_or_create_customer, generate_order_number, required_options, team_for,
+    unique_verification_code,
 )
 from app.services.state_machine import record_transition
 from app.validation import refuse_bundle_mark, validate_discord_id, validate_wow_name
@@ -42,7 +44,7 @@ COLUMNS = [
     {"name": "customer_name", "required": False, "description": "Name for a customer who is new here"},
     {"name": "notes", "required": False, "description": "Additional order notes"},
     {"name": "total_gold", "required": False,
-     "description": "Price in gold, digits only (uses the service price of the region if empty)"},
+     "description": "Price in gold, digits only (if empty, what the service costs now in the region, with its sale)"},
 ]
 NAMES = [column["name"] for column in COLUMNS]
 REQUIRED = [column["name"] for column in COLUMNS if column["required"]]
@@ -54,6 +56,10 @@ EXAMPLE = (
 
 class ImportFileError(Exception):
     """The file cannot be imported. The text is for whoever chose it."""
+
+
+class _NoPriceNow(Exception):
+    """This customer cannot have the price of now. The text is for whoever chose the file."""
 
 
 @dataclass
@@ -203,7 +209,7 @@ class _NewOrder:
     customer_discord_id: str
     customer_name: str | None
     notes: str | None
-    total_gold: int
+    total_gold: int | None  # none: what the service costs when the order is created
 
 
 def _check_row(values: dict[str, str], services: dict[str, list[Service]], known_round_ids: set[str]) -> _NewOrder:
@@ -251,11 +257,13 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
         total_gold=read("total_gold", _gold),
     )
     if not values.get("total_gold") and order.service and order.region:
-        order.total_gold = order.service.get_price(order.region.value)
-        if order.total_gold <= 0:
-            problems.append(
-                f"service_name: '{order.service.name}' has no price in {order.region.value}. Write one in total_gold"
-            )
+        why = None
+        if order.service.get_price(order.region.value) <= 0:
+            why = f"has no price in {order.region.value}"
+        elif to_choose := required_options(order.service):
+            why = f"has options to choose ({', '.join(to_choose)}), and its price depends on them"
+        if why:
+            problems.append(f"service_name: '{order.service.name}' {why}. Write one in total_gold")
     if problems:
         raise ValueError(". ".join(problems))
     return order
@@ -265,9 +273,21 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
 
 
 async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> None:
-    """An order that waits for its payment, like one bought on the web. Its deadline is a default of the column."""
+    """An order that waits for its payment, like one bought on the web. Its deadline is a default of the column.
+
+    Raises _NoPriceNow if the row has no price and the customer cannot have the one of now.
+    """
     customer = await find_or_create_customer(db, new.customer_discord_id, new.customer_name)
     team = team_for(new.service)
+    total_gold, sale = new.total_gold, None
+    if total_gold is None:
+        try:
+            price = await charge_order_total(
+                db, new.service, new.region.value, None, customer_id=customer.id, by_import=True,
+            )
+        except ValueError as problem:
+            raise _NoPriceNow(str(problem)) from None
+        total_gold, sale = price.total, price.sale
     order = Order(
         order_number=await generate_order_number(db),
         verification_code=await unique_verification_code(db),
@@ -275,7 +295,8 @@ async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> Non
         service_id=new.service.id,
         game_id=new.service.game_id,
         status=OrderStatus.PENDING,
-        total_gold=new.total_gold,
+        total_gold=total_gold,
+        flash_sale_id=sale.id if sale else None,
         character_name=new.character_name,
         character_realm=new.character_realm,
         faction=new.faction,
@@ -302,7 +323,9 @@ async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) ->
     admin_id = admin.id
     # Two games can sell a service with the same name.
     services: dict[str, list[Service]] = defaultdict(list)
-    for service in await db.scalars(select(Service).where(Service.is_active.is_(True))):
+    for service in await db.scalars(
+        select(Service).options(selectinload(Service.options)).where(Service.is_active.is_(True))
+    ):
         services[service.name.strip().lower()].append(service)
     known_round_ids = set(await db.scalars(select(User.discord_id).where(User.discord_id.endswith("00"))))
 
@@ -318,6 +341,8 @@ async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) ->
         try:
             async with db.begin_nested():
                 await _create_order(db, new, admin_id)
+        except _NoPriceNow as problem:
+            errors.append({"row": row.number, "error": str(problem)})
         except Exception as error:  # Intentionally broad: whatever happened to this row, the others go on
             # Without its text: an error of the database carries the character and the Discord ID.
             logger.warning("Row %d of an import could not be saved: %s", row.number, type(error).__name__)

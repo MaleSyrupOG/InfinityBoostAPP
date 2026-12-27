@@ -595,6 +595,13 @@ async def check_solo_discord():
                 saved = await api.get_order(number)
                 assert saved["discord_channel_id"] == str(ticket["channel"].id)
                 assert "Order Assigned: " + number in offer.embed.title
+                # The bot deletes the ticket of a payment, and the one of the order when everybody is paid. The order
+                # forgets the one that was deleted, and only that one.
+                forget_ticket = bot.get_cog("BoosterCog")._forget_ticket
+                await forget_ticket(number, 1)
+                assert (await api.get_order(number))["discord_channel_id"] == str(ticket["channel"].id)
+                await forget_ticket(number, ticket["channel"].id)
+                assert (await api.get_order(number))["discord_channel_id"] is None
 
             # The backend sent all of it by itself: the round after each roll and when it closed, and the answer.
             async with asyncio.timeout(10):
@@ -611,6 +618,62 @@ async def check_solo_discord():
     print("OK Solo roll from Discord and the web, closed by the backend, accepted in Discord, one ticket")
 
 
+async def check_advertiser_application():
+    """/apply-advertiser reaches the channel of the staff, who answer it there. Nothing of it is left after."""
+    channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
+    guild, path = FakeGuild([channel], [admin]), "/admin/advertiser-applications"
+
+    def applicant():
+        """Somebody without a profile: whoever uses the demo can have applied with one of those."""
+        event = interaction()
+        event.user.id, event.user.name, event.guild = 900000000000000090, "Local Applicant", guild
+        return event
+
+    async with web_client() as web:
+        session, _ = await sign_in(web, "admin")
+
+        async def applications():
+            async with web.get(path, params={"page_size": 100}, headers=session) as response:
+                response.raise_for_status()
+                return [one for one in await response.json() if one["discord_id"] == str(applicant().user.id)]
+
+        async def delete_them():
+            for one in await applications():
+                async with web.delete(f"{path}/{one['id']}", headers=session) as response:
+                    response.raise_for_status()
+
+        await delete_them()  # a check that was stopped left it waiting, and nobody can apply twice
+        try:
+            command, event = bot.tree.get_command("apply-advertiser"), applicant()
+            await command.callback(command.binding, event)
+            form = event.response.send_message.call_args.kwargs["view"]
+            await form.children[-1].callback(event)
+            modal = event.response.send_modal.call_args.args[0]
+            for field, value in (
+                ("character_name", "Localcheck"), ("character_realm", "Silvermoon"), ("previous_communities", ""),
+                ("languages", "English, Spanish"), ("why_join", "I know a lot of people who buy"),
+            ):
+                getattr(modal, field)._value = value
+            event = applicant()
+            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id):
+                await modal.on_submit(event)
+            assert "Submitted" in event.followup.send.call_args.kwargs["embed"].title, event.followup.send.call_args
+            assert len(channel.sent) == 1, "The application did not reach the channel of the staff"
+            message = channel.sent[0]
+            (saved,) = await applications()
+            assert (saved["status"], saved["discord_message_id"]) == ("pending", str(message.id)), saved
+            click = interaction()
+            click.user, click.guild, click.message, click.client = admin, guild, message, bot
+            reject = message.view.children[1]
+            await reject.callback(click)
+            await click.response.send_modal.call_args.args[0].on_submit(click)
+            assert "REJECTED" in click.followup.send.call_args.args[0] and message.deleted
+            assert [one["status"] for one in await applications()] == ["rejected"]
+        finally:
+            await delete_them()
+    print("OK /apply-advertiser, and its answer in the channel of the staff")
+
+
 async def main():
     if Config.BOT_TOKEN or Config.GUILD_ID or Config.API_URL != "http://backend:8000" or not Config.BOT_API_KEY:
         raise RuntimeError("The offline local bot is required")
@@ -619,6 +682,7 @@ async def main():
         await check_team_discord()
         await check_team_invitations()
         await check_solo_discord()
+        await check_advertiser_application()
         await check_status_embed()
         ping = await invoke("ping")
         assert ping.response.send_message.call_args.kwargs.get("ephemeral")

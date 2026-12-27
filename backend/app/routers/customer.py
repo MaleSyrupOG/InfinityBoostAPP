@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, update
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timezone
 import httpx
@@ -133,7 +133,7 @@ class SavedCharacterCreate(BaseModel):
     realm: RealmName
     region: str
     faction: str
-    character_class: str | None = None
+    character_class: str | None = Field(None, max_length=30)
     is_default: bool = False
 
     @field_validator('region')
@@ -177,28 +177,17 @@ class SavedCharacterResponse(BaseModel):
 class SavedCharacterUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: CharacterName | None = None
-    realm: RealmName | None = None
-    region: str | None = None
-    faction: str | None = None
-    character_class: str | None = None
-    is_default: bool | None = None
-
-    @model_validator(mode='before')
-    @classmethod
-    def reject_null_for_required_fields(cls, data):
-        """Reject explicit null for name and realm — these are NOT NULL in the DB."""
-        if isinstance(data, dict):
-            for field in ('name', 'realm'):
-                if field in data and data[field] is None:
-                    raise ValueError(f"{field} cannot be set to null")
-        return data
+    # What is not sent stays as it was. A null is only for the class: a character always has the others.
+    name: CharacterName = None
+    realm: RealmName = None
+    region: str = None
+    faction: str = None
+    character_class: str | None = Field(None, max_length=30)
+    is_default: bool = None
 
     @field_validator('region')
     @classmethod
     def validate_region(cls, v):
-        if v is None:
-            return v
         valid_regions = ['eu', 'us', 'kr', 'tw']
         if v.lower() not in valid_regions:
             raise ValueError(f"Invalid region. Must be one of: {', '.join(valid_regions)}")
@@ -207,8 +196,6 @@ class SavedCharacterUpdate(BaseModel):
     @field_validator('faction')
     @classmethod
     def validate_faction(cls, v):
-        if v is None:
-            return v
         valid_factions = ['horde', 'alliance']
         if v.lower() not in valid_factions:
             raise ValueError(f"Invalid faction. Must be one of: {', '.join(valid_factions)}")

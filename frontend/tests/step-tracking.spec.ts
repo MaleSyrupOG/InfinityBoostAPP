@@ -323,6 +323,25 @@ test.describe('Step Tracking — Progress Timeline & Advance', () => {
     expect(errors).toEqual([]);
   });
 
+  for (const [status, detail, said] of [
+    [400, 'Invalid step transition: WAITING -> FINAL_STAGE', 'Invalid step transition: WAITING -> FINAL_STAGE'],
+    [409, 'Expected version 1, current version is 2', 'This order has been reassigned'],
+  ] as const) {
+    test(`the page of the rolls says why a stage is refused with a ${status} too`, async ({ page }) => {
+      await setupMyOrdersMocks(page, { trackingPatchStatus: status, trackingPatchBody: { detail } });
+      await page.route('**/orders/rolling/active', (route) => route.fulfill({ json: [makeMockOrder()] }));
+      let reads = 0;
+      page.on('request', (request) => { if (request.method() === 'GET' && request.url().endsWith('/tracking')) reads += 1; });
+
+      await page.goto('/booster/rolling');
+      await page.getByText('Mythic+ 10 Carry').click();
+      await page.getByRole('button', { name: 'Advance to: Preparing' }).first().click();
+
+      await expect(page.getByText(said).first()).toBeVisible();
+      await expect.poll(() => reads).toBeGreaterThan(1); // it shows the stage that the order has now
+    });
+  }
+
   test('timeline renders all six booster-visible steps', async ({ page }) => {
     await setupMyOrdersMocks(page, { tracking: makeMockTracking('waiting') });
     const errors = collectErrors(page);

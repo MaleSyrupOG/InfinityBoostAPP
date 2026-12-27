@@ -41,6 +41,8 @@ interface OrderFormFieldsProps {
   formatGold: (amount: number) => string
   submitLabel: string
   canSubmit: boolean
+  /** Required choices that the customer has not made yet. */
+  missingOptions: string[]
   apiError: string | null
   onSubmit: (e: React.FormEvent) => void
   onClose: () => void
@@ -63,6 +65,7 @@ export default function OrderFormFields({
   formatGold,
   submitLabel,
   canSubmit,
+  missingOptions,
   apiError,
   onSubmit,
   onClose,
@@ -239,6 +242,7 @@ export default function OrderFormFields({
               .map((option) => {
                 const optionError = errors[`option_${option.name}`]
                 const optionId = `order-option-${option.name}`
+                const errorId = `error-option-${option.id}` // a name can have spaces, and aria-describedby is split by them
 
                 if (option.option_type === 'select') {
                   const choices = getSelectChoices(option.choices)
@@ -251,7 +255,7 @@ export default function OrderFormFields({
                         id={optionId}
                         aria-required={option.is_required}
                         aria-invalid={!!optionError}
-                        aria-describedby={optionError ? `error-option-${option.name}` : undefined}
+                        aria-describedby={optionError ? errorId : undefined}
                         className={`select w-full min-h-[44px] ${optionError ? 'border-red-500' : ''}`}
                         value={(formData.selected_options[option.name] as string) || ''}
                         onChange={(e) => onOptionChange(option.name, e.target.value)}
@@ -265,7 +269,7 @@ export default function OrderFormFields({
                         ))}
                       </select>
                       {optionError && (
-                        <span id={`error-option-${option.name}`} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
+                        <span id={errorId} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
                           <span aria-hidden="true">⚠</span> {optionError}
                         </span>
                       )}
@@ -287,7 +291,7 @@ export default function OrderFormFields({
                         type="number"
                         aria-required={option.is_required}
                         aria-invalid={!!optionError}
-                        aria-describedby={optionError ? `error-option-${option.name}` : undefined}
+                        aria-describedby={optionError ? errorId : undefined}
                         className={`input w-full min-h-[44px] ${optionError ? 'border-red-500' : ''}`}
                         value={(formData.selected_options[option.name] as number) || ''}
                         onChange={(e) => onOptionChange(option.name, e.target.value ? Number(e.target.value) : undefined)}
@@ -300,7 +304,7 @@ export default function OrderFormFields({
                         }
                       />
                       {optionError && (
-                        <span id={`error-option-${option.name}`} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
+                        <span id={errorId} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
                           <span aria-hidden="true">⚠</span> {optionError}
                         </span>
                       )}
@@ -313,18 +317,27 @@ export default function OrderFormFields({
                     <div key={option.id}>
                       <label className="flex items-center space-x-3 cursor-pointer min-h-[44px]">
                         <input
+                          id={optionId}
                           type="checkbox"
+                          aria-required={option.is_required}
+                          aria-invalid={!!optionError}
+                          aria-describedby={optionError ? errorId : undefined}
                           className="w-5 h-5 accent-wow-gold"
                           checked={!!formData.selected_options[option.name]}
                           onChange={(e) => onOptionChange(option.name, e.target.checked)}
                         />
                         <span className="text-sm font-medium">
-                          {option.name}
+                          {option.name} {option.is_required && <span className="text-red-400">*</span>}
                           {option.boolean_price !== null && (
                             <span className="text-wow-gold ml-1">(+{formatGold(option.boolean_price)})</span>
                           )}
                         </span>
                       </label>
+                      {optionError && (
+                        <span id={errorId} className="text-red-400 text-xs mt-1 flex items-center gap-1" role="alert">
+                          <span aria-hidden="true">⚠</span> {optionError}
+                        </span>
+                      )}
                     </div>
                   )
                 }
@@ -375,6 +388,10 @@ export default function OrderFormFields({
           </div>
         )}
 
+        {missingOptions.length > 0 && (
+          <p id="order-missing-options" className="text-sm text-yellow-400">Still to choose: {missingOptions.join(', ')}</p>
+        )}
+
         {/* Submit Buttons */}
         <div className="flex flex-col sm:flex-row gap-3 pt-4">
           <button
@@ -387,6 +404,7 @@ export default function OrderFormFields({
           <button
             type="submit"
             disabled={isSubmitting || !canSubmit}
+            aria-describedby={missingOptions.length > 0 ? 'order-missing-options' : undefined}
             className="btn-primary flex-1 min-h-[44px]"
           >
             {isSubmitting ? 'Creating...' : submitLabel}

@@ -1,11 +1,11 @@
-"""An application to be a booster, sent from the web or with /apply-booster, reaches the channel of the staff."""
+"""An application to be a booster or an advertiser, sent from the web or with its command, reaches the staff."""
 import json
 from types import SimpleNamespace
 
 import pytest
 
 import webhook_handlers
-from cogs.applications import ApplicationsCog, BoosterApplicationModal
+from cogs.applications import AdvertiserApplicationModal, ApplicationsCog, BoosterApplicationModal
 from config import Config
 from shared_api import ApplicationsAPIClient
 from tests.fakes import FakeChannel, FakeReply, embed_fields
@@ -21,7 +21,7 @@ def saved(fake_bot):
     messages = []
 
     def post(url, **kwargs):
-        assert url == "/bot/booster-applications"
+        assert url in ("/bot/booster-applications", "/bot/advertiser-applications")
         return FakeReply(200, {"id": APPLICATION})
 
     def patch(url, **kwargs):
@@ -38,6 +38,7 @@ def saved(fake_bot):
 def staff_channel(fake_guild, monkeypatch):
     channel = fake_guild.add_channel(FakeChannel(id=60, name="applications"))
     monkeypatch.setattr(Config, "BOOSTER_APPLICATIONS_CHANNEL_ID", channel.id)
+    monkeypatch.setattr(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id)
     return channel
 
 
@@ -92,3 +93,25 @@ async def test_the_staff_gets_the_application_with_its_buttons(entrance, request
     ]
     # The API needs it to delete the message when somebody reviews the application on the web.
     assert saved == [(MESSAGE_PATH, {"discord_message_id": str(message.id)})]
+
+
+async def test_the_staff_gets_the_application_of_an_advertiser_with_its_buttons(fake_bot, interact, saved, staff_channel):  # noqa: F811
+    form = AdvertiserApplicationModal(fake_bot.applications_api, "EU", "some", "10-20")
+    for name, value in {
+        "character_name": "Thrall", "character_realm": "Illidan", "previous_communities": "", "languages": "English",
+        "why_join": "I know a lot of people who buy",
+    }.items():
+        getattr(form, name)._value = value
+    event = interact()
+    event.user.display_avatar = SimpleNamespace(url="https://cdn.test/avatar.png")
+
+    await form.on_submit(event)
+
+    assert [message["embed"].title for message in event.said] == ["Application Submitted!"]
+    (message,) = staff_channel.sent
+    assert message.embed.title == "New Advertiser Application"
+    assert embed_fields(message.embed)["Character"] == "Thrall-Illidan"
+    assert [(button.item.label, button.custom_id) for button in message.view.children] == [
+        ("Approve", f"advapp:review:approve:{APPLICATION}"), ("Reject", f"advapp:review:deny:{APPLICATION}"),
+    ]
+    assert saved == [(f"/bot/advertiser-applications/{APPLICATION}/message", {"discord_message_id": str(message.id)})]

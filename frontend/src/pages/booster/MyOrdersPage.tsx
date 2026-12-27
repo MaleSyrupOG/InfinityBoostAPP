@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { toast } from 'sonner'
-import { BOOST_STEPS } from './shared/boosterHelpers'
+import { useUpdateStage } from './shared/useUpdateStage'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -68,28 +68,7 @@ export default function MyOrdersPage() {
     enabled: !!selectedOrder,
   })
 
-  // Update tracking mutation
-  const updateTrackingMutation = useMutation({
-    mutationFn: ({ orderId, step }: { orderId: string; step: string }) =>
-      customerExperienceApi.updateTracking(orderId, step),
-    onSuccess: (_data, variables) => {
-      const stepInfo = BOOST_STEPS.find((s) => s.value === variables.step)
-      toast.success(`Stage updated: ${stepInfo?.label || variables.step}`)
-      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
-      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-    },
-    onError: (err: any) => {
-      const status = err.response?.status
-      const detail = err.response?.data?.detail || 'Failed to update progress'
-      if (status === 409) {
-        toast.error('This order has been reassigned')
-      } else {
-        toast.error(detail)
-      }
-      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
-      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-    },
-  })
+  const updateTrackingMutation = useUpdateStage()
 
   // Upload screenshot mutation
   const uploadScreenshotMutation = useMutation({

@@ -6,6 +6,7 @@ import { advertiserApplicationsApi, CreateAdvertiserApplication } from '../servi
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
 
@@ -511,7 +512,7 @@ function BecomeAdvertiser() {
                 </div>
                 {submitMutation.isError && (
                   <p className="text-red-400 text-sm">
-                    {(submitMutation.error as { response?: { data?: { detail?: string } } })?.response?.data?.detail || 'Failed to submit application. Please try again.'}
+                    {apiReason(submitMutation.error, 'Failed to submit application. Please try again.')}
                   </p>
                 )}
               </form>

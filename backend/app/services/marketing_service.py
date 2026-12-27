@@ -134,7 +134,7 @@ class MarketingService:
         for idx, item in enumerate(service_items):
             bundle_item = BundleItem(
                 bundle_id=bundle.id,
-                service_id=uuid.UUID(item["service_id"]),
+                service_id=item["service_id"],
                 quantity=item.get("quantity", 1),
                 preset_options=item.get("preset_options"),
                 sort_order=idx
@@ -221,7 +221,7 @@ class MarketingService:
         if max_purchases != "UNSET":
             bundle.max_purchases = max_purchases
         if game_id != "UNSET":
-            bundle.game_id = uuid.UUID(game_id) if isinstance(game_id, str) and game_id else game_id
+            bundle.game_id = game_id
         if region_prices:
             if "eu" in region_prices:
                 bundle.price_eu = region_prices["eu"]
@@ -242,7 +242,7 @@ class MarketingService:
             for idx, item in enumerate(service_items):
                 bundle_item = BundleItem(
                     bundle_id=bundle.id,
-                    service_id=uuid.UUID(item["service_id"]),
+                    service_id=item["service_id"],
                     quantity=item.get("quantity", 1),
                     preset_options=item.get("preset_options"),
                     sort_order=idx
@@ -391,8 +391,8 @@ class MarketingService:
 
     async def update_flash_sale(
         self, db: AsyncSession, sale_id: uuid.UUID,
-        name: str | None = None, description: str | None = None,
-        banner_image_url: str | None = None,
+        name: str | None = None, description: str | None = "UNSET",
+        banner_image_url: str | None = "UNSET",
         discount_type: str | None = None, discount_value: int | None = None,
         applies_to: str | None = None, category: str | None = None,
         service_ids: list[str] | None = "UNSET",
@@ -406,6 +406,7 @@ class MarketingService:
         """Update an existing flash sale.
 
         Args:
+            description, banner_image_url: None or an empty text takes them off the sale.
             commit: When False, flushes but does not commit — caller is
                     responsible for committing (e.g. to include audit logs
                     in the same transaction).
@@ -417,10 +418,10 @@ class MarketingService:
 
         if name is not None:
             sale.name = name
-        if description is not None:
-            sale.description = description
-        if banner_image_url is not None:
-            sale.banner_image_url = banner_image_url
+        if description != "UNSET":
+            sale.description = description or None
+        if banner_image_url != "UNSET":
+            sale.banner_image_url = banner_image_url or None
         if discount_type is not None:
             sale.discount_type = discount_type
         if discount_value is not None:

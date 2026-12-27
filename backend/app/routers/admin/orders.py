@@ -24,7 +24,7 @@ from app.models.service import Service
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.team import OrderTeam
 from app.schemas.order import (
-    OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse,
+    OrderBoosterResponse, AssemblyStateResponse,
     RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse,
     RejectPaymentRequest, OverrideStatusRequest, ReassignBoosterRequest,
     PartialCompletionReviewRequest, AdminOrderCreate, AdminOrderResponse,
@@ -42,8 +42,9 @@ from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
-from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, estimate_payout_per_booster
+from app.services.assembly_service import assembly_service as _assembly_svc, estimate_payout_per_booster
 from app.services.team_sync import announce_status, announce_team, notify_team
+from app.validation import OrderVersion
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
 from app.routers.orders._helpers import ORDER_DETAIL, announce_assigned_over_roll, announce_new_order
@@ -212,7 +213,7 @@ async def assign_booster(
     order_id: UUID,
     booster_id: UUID,
     background_tasks: BackgroundTasks,
-    version: int | None = Query(None, description="Order version for optimistic concurrency control"),
+    version: OrderVersion | None = Query(None, description="Order version for optimistic concurrency control"),
     admin: User = require_permission(MANAGE_ORDERS),
     db: AsyncSession = Depends(get_db),
 ):
@@ -909,79 +910,6 @@ async def review_partial_completion(
     )
     refreshed_order = result.scalar_one()
     return OrderDetailResponse.model_validate(refreshed_order)
-
-
-@router.post("/orders/{order_id}/assembly/approve")
-async def approve_assembly(
-    order_id: UUID,
-    admin: User = require_permission(MANAGE_ORDERS),
-    db: AsyncSession = Depends(get_db),
-):
-    """Approve an assembled group and start the multi-booster order."""
-    result = await db.execute(select(Order).where(Order.id == order_id).with_for_update())
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if order.roll_winner_id:
-        raise HTTPException(409, "The roll winner must start the team")
-    if order.assembly_status != AssemblyStatus.READY:
-        raise HTTPException(
-            status_code=400,
-            detail="Order assembly_status is not READY",
-        )
-
-    service = AssemblyService()
-    if not await service.check_group_ready(db, order):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Group is not full: not all required booster slots are filled. "
-                f"Check /admin/orders/{order_id}/boosters for current status."
-            ),
-        )
-
-    order.assembly_status = AssemblyStatus.IN_PROGRESS
-    await execute_status_transition(
-        db=db,
-        order=order,
-        new_status=OrderStatus.IN_PROGRESS,
-        actor_type=ActorType.ADMIN,
-        actor_id=admin.id,
-    )
-    # Initialize tracking step to WAITING
-    if order.current_step is None:
-        await execute_step_transition(
-            db=db,
-            order=order,
-            new_step=BoostStep.WAITING,
-            actor_type=ActorType.SYSTEM,
-            actor_id=None,
-        )
-
-    # Save IDs before commit to avoid MissingGreenlet on lazy-load
-    ws_order_id = str(order.id)
-    ws_order_number = order.order_number
-    ws_customer_id = str(order.customer_id)
-    ws_booster_id = str(order.booster_id) if order.booster_id else None
-
-    await db.commit()
-
-    # Fire-and-forget WebSocket notification
-    try:
-        await manager.notify_order_update(
-            {"order_id": ws_order_id, "order_number": ws_order_number},
-            ws_customer_id,
-            ws_booster_id,
-        )
-    except Exception:
-        logger.warning("WebSocket notification failed for order %s", ws_order_id, exc_info=True)
-
-    return {
-        "message": "Order assembly approved, order now in progress",
-        "order_number": order.order_number,
-    }
 
 
 @router.get("/orders/{order_id}/boosters", response_model=AssemblyStateResponse)

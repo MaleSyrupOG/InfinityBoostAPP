@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { AxiosError } from 'axios'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { boosterApplicationsApi, CreateBoosterApplication } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
 import InfinityLoader from '../components/InfinityLoader'
+import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
 
@@ -84,12 +84,6 @@ function JoinTeam() {
       setSubmitted(true)
     },
   })
-
-  // A text, or a list with one reason for each field with a wrong value.
-  const refusal = (submitMutation.error as AxiosError<{ detail?: string | { msg: string }[] }> | null)?.response?.data?.detail
-  const reason = Array.isArray(refusal)
-    ? refusal.map(({ msg }) => msg.replace(/^Value error, /, '')).join('. ')
-    : refusal
 
   const handleSpecialtyChange = (specialty: string) => {
     setFormData(prev => ({
@@ -697,7 +691,7 @@ function JoinTeam() {
                 </button>
                 {submitMutation.isError && (
                   <p className="text-red-400 mt-2">
-                    {reason || 'Failed to submit application. Please try again.'}
+                    {apiReason(submitMutation.error, 'Failed to submit application. Please try again.')}
                   </p>
                 )}
               </div>

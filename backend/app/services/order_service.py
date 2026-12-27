@@ -125,7 +125,8 @@ async def _unpaid_order(db: AsyncSession, customer_id: UUID | None, bought) -> s
 
 
 async def charge_order_total(
-    db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID | None
+    db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID | None,
+    by_import: bool = False,
 ) -> OrderPrice:
     """The price of an order that is being created. Counts the use of the sale in its transaction.
 
@@ -145,6 +146,11 @@ async def charge_order_total(
             continue  # somebody took the last use just now, so the sale no longer applies
         if price.sale.max_uses is not None:
             unpaid = await _unpaid_order(db, customer_id, Order.flash_sale_id == price.sale.id)
+            if unpaid and by_import:
+                raise ValueError(
+                    f"The order {unpaid} of this customer already has the price of this sale and its payment is not "
+                    "confirmed yet. Write a price in total_gold, or import this row when it is"
+                )
             if unpaid:
                 raise ValueError(
                     f"Your order {unpaid} already has the price of this sale and its payment is not confirmed yet. "

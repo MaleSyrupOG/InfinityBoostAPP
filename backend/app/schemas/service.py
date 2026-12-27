@@ -7,7 +7,7 @@ from app.models.order import Region
 from app.models.service import MAX_QUANTITY, ServiceCategory, OptionType
 from app.schemas.game import GameResponse
 from app.schemas.team import TeamRoles, TeamSize, check_roles
-from app.validation import validate_dict_size
+from app.validation import Name, validate_dict_size
 
 
 class CategoryResponse(BaseModel):
@@ -51,7 +51,7 @@ class ServiceOptionFields(BaseModel):
 class ServiceOptionCreate(ServiceOptionFields):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
-    name: str = Field(..., max_length=100)  # what its column takes
+    name: Name
     min_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
     max_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
     price_per_unit: int | None = Field(None, ge=0, le=999_999_999)
@@ -108,7 +108,7 @@ class ServiceBase(BaseModel):
 class ServiceCreate(ServiceBase):
     model_config = ConfigDict()  # strict=True removed: inherits ServiceCategory enum from ServiceBase
 
-    name: str = Field(..., max_length=100)  # what its column takes
+    name: Name
     description: str = Field(..., max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
     price_eu: int = Field(0, ge=0, le=999_999_999)
@@ -132,17 +132,18 @@ class ServiceCreate(ServiceBase):
 class ServiceUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: has ServiceCategory enum
 
-    name: str | None = Field(None, max_length=100)
-    category: ServiceCategory | None = None
-    description: str | None = Field(None, max_length=5000)
+    # What is not sent stays as it was. A null is only for what a service can be without.
+    name: Name = None
+    category: ServiceCategory = None
+    description: str = Field(None, max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
-    price_eu: int | None = Field(None, ge=0, le=999_999_999)
-    price_us: int | None = Field(None, ge=0, le=999_999_999)
-    price_kr: int | None = Field(None, ge=0, le=999_999_999)
-    price_tw: int | None = Field(None, ge=0, le=999_999_999)
-    is_active: bool | None = None
+    price_eu: int = Field(None, ge=0, le=999_999_999)
+    price_us: int = Field(None, ge=0, le=999_999_999)
+    price_kr: int = Field(None, ge=0, le=999_999_999)
+    price_tw: int = Field(None, ge=0, le=999_999_999)
+    is_active: bool = None
     image_url: str | None = Field(None, max_length=500)
-    sort_order: int | None = Field(None, ge=0, le=9999)
+    sort_order: int = Field(None, ge=0, le=9999)
     estimated_minutes: int | None = Field(None, ge=1, le=43200)
     # Without it the service keeps its number. The route checks the roles against what was saved.
     default_boosters_required: TeamSize = 1

@@ -203,7 +203,7 @@ async def test_the_order_of_a_service_gives_no_bundle_back(clients, db_session, 
 
 async def test_the_page_of_an_order_knows_if_it_is_of_a_bundle(clients, db_session, on_sale, test_service):  # noqa: F811
     """OrderLookup.tsx reads it here to offer "Save as Favorite" or not. In the older orders, and in those of a
-    bundle that was deleted, only the notes say it."""
+    bundle that was deleted before the route refused it, only the notes say it."""
     bundle = await on_sale()
     bought = await _bought(clients["customer"], db_session, bundle)
     of_a_service = (await _order(clients["customer"], test_service)).json()["order_number"]
@@ -217,9 +217,8 @@ async def test_the_page_of_an_order_knows_if_it_is_of_a_bundle(clients, db_sessi
     assert await read(bought.order_number) == (str(bundle.id), True)
     assert await read(of_a_service) == (None, False)
 
-    bought.status = OrderStatus.COMPLETED
+    await db_session.execute(delete(Bundle).where(Bundle.id == bundle.id))
     await db_session.commit()
-    assert (await clients["admin"].delete(f"/marketing/bundles/{bundle.id}")).status_code == 200
     await db_session.refresh(bought)
     assert await read(bought.order_number) == (None, True)
 
@@ -247,30 +246,38 @@ async def test_an_order_whose_bundle_was_deleted_can_be_cancelled(clients, db_se
     assert (await _by_the_customer(clients, db_session, order)).status_code == 200
 
 
-@pytest.mark.parametrize("status", [
-    OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS,
-], ids=lambda status: status.value)
-async def test_a_bundle_stays_while_somebody_has_to_deliver_it(status, clients, db_session, on_sale):  # noqa: F811
-    """Without it, its orders would be named after their first service."""
-    bundle = await on_sale()
-    bundle_id, path = bundle.id, f"/marketing/bundles/{bundle.id}"
-    order, done = [await _bought(clients["customer"], db_session, bundle) for _ in range(2)]
-    order.status, done.status = status, OrderStatus.COMPLETED
+async def test_the_catalogue_says_the_price_of_each_region(client, on_sale):
+    """/services in Discord lists them all, and the web sells in Korea and Taiwan too."""
+    bundle = await on_sale(price_us=0, price_kr=700, price_tw=800)
+
+    shown = await _shown(client, bundle)
+
+    assert {region: shown[f"price_{region}"] for region in ("eu", "us", "kr", "tw")} == {"eu": 500, "us": 0, "kr": 700, "tw": 800}
+
+
+@pytest.mark.parametrize("status", OrderStatus, ids=lambda status: status.value)
+async def test_a_bundle_that_was_sold_is_disabled_and_not_deleted(status, clients, db_session, on_sale):  # noqa: F811
+    """Without it, its orders would be named after their first service, also the ones that are finished."""
+    bundle, never_sold = await on_sale(name="Weekly pack"), await on_sale()
+    path = f"/marketing/bundles/{bundle.id}"
+    order = await _bought(clients["customer"], db_session, bundle)
+    order.status = status
     await db_session.commit()
 
     refused = await clients["admin"].delete(path)
 
     assert (refused.status_code, refused.json()["detail"]) == (
-        409, f"The order {order.order_number} of this bundle is not finished. Disable the bundle instead",
+        409, "This bundle was sold, and its orders take their name from it. Disable the bundle instead",
     )
     await db_session.refresh(order)
-    assert order.bundle_id == bundle_id
+    assert order.bundle_id == bundle.id
+    listed = (await clients["customer"].get("/orders/", params={"my_orders": True})).json()["orders"]
+    assert [row["service_name"] for row in listed if row["id"] == str(order.id)] == ["[BUNDLE] Weekly pack"]
     assert (await clients["admin"].put(path, json={"is_active": False})).status_code == 200
+    assert await _shown(clients["customer"], bundle) is None
 
-    order.status = OrderStatus.CANCELLED
-    await db_session.commit()
-    assert (await clients["admin"].delete(path)).status_code == 200
-    assert await db_session.scalar(select(func.count(Bundle.id)).where(Bundle.id == bundle_id)) == 0
+    assert (await clients["admin"].delete(f"/marketing/bundles/{never_sold.id}")).status_code == 200
+    assert await db_session.scalar(select(func.count(Bundle.id)).where(Bundle.id == never_sold.id)) == 0
 
 
 # ------------------------------------------------------- one unpaid order of a limited bundle per customer

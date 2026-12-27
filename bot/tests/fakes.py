@@ -232,6 +232,7 @@ class FakeGuild:
         self.members: dict[int, FakeMember] = {}
         self.roles: dict[int, FakeRole] = {role.id: role for role in roles}
         self.created: list[dict] = []
+        self.unavailable = False
         for channel in channels:
             self.add_channel(channel)
         for member in members:

@@ -115,6 +115,30 @@ class TestFlashSaleCRUD:
         assert update_resp.json()["flash_sale"]["name"] == "After Update"
         assert update_resp.json()["flash_sale"]["discount_value"] == 30
 
+    async def test_the_description_and_the_banner_can_be_taken_off(self, admin_client, db_session):
+        """The form sends them empty. The button that disables a sale does not send them."""
+        texts = {"description": "Two days only", "banner_image_url": "https://example.com/banner.jpg"}
+        created = await admin_client.post("/marketing/flash-sales", json=_flash_sale_payload(**texts))
+        path = f"/marketing/flash-sales/{created.json()['flash_sale']['id']}"
+
+        async def saved(change: dict) -> dict:
+            answer = await admin_client.put(path, json=change)
+            assert answer.status_code == 200, answer.text
+            return {name: answer.json()["flash_sale"][name] for name in texts}
+
+        assert await saved({"is_active": True}) == texts
+        assert await saved({"description": None}) == {**texts, "description": None}
+        assert await saved(dict.fromkeys(texts)) == dict.fromkeys(texts)
+        assert await saved(texts) == texts
+        assert await saved(dict.fromkeys(texts, "")) == dict.fromkeys(texts)
+
+        # Saving it again changes nothing, and the audit log says nothing.
+        await saved({**dict.fromkeys(texts, ""), "name": "Renamed"})
+        logs = (await db_session.scalars(select(AuditLog).where(
+            AuditLog.resource_id == path.rsplit("/", 1)[1], AuditLog.action == AuditAction.FLASH_SALE_UPDATED,
+        ).order_by(AuditLog.created_at))).all()
+        assert set(logs[-1].details["changes"]) == {"name"}
+
     async def test_delete_flash_sale(self, admin_client):
         """DELETE /marketing/flash-sales/{id} removes the sale."""
         payload = _flash_sale_payload(name="To Delete")

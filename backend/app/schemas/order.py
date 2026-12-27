@@ -8,7 +8,8 @@ from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
 from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import (
-    CharacterName, ClassName, DiscordId, OrderNotes, RealmName, sanitize_string, validate_dict_size, validate_discord_id,
+    CharacterName, ClassName, DiscordId, OrderNotes, OrderVersion, RealmName, sanitize_string, validate_dict_size,
+    validate_discord_id,
 )
 
 
@@ -92,7 +93,7 @@ class OrderUpdate(BaseModel):
     booster_id: UUID | None = None
     advertiser_id: UUID | None = None
     notes: str | None = None
-    discord_channel_id: str | None = None
+    discord_channel_id: str | None = Field(None, max_length=50)
 
     @field_validator('notes')
     @classmethod
@@ -125,7 +126,7 @@ class OverrideStatusRequest(BaseModel):
 
     status: OrderStatus
     reason: str
-    version: int | None = None
+    version: OrderVersion | None = None
 
     @field_validator('reason')
     @classmethod
@@ -144,7 +145,7 @@ class ReassignBoosterRequest(BaseModel):
 
     new_booster_id: UUID
     reason: str
-    version: int | None = None
+    version: OrderVersion | None = None
 
     @field_validator('reason')
     @classmethod
@@ -163,7 +164,7 @@ class PartialCompletionReviewRequest(BaseModel):
 
     decision: Literal["complete", "reassign", "continue"]
     reason: str = Field(..., min_length=1, max_length=500)
-    version: int | None = None
+    version: OrderVersion | None = None
 
     @field_validator('reason')
     @classmethod
@@ -385,7 +386,7 @@ class StartRollRequest(BaseModel):
     """Request to start rolling for an order (admin only)."""
     model_config = ConfigDict(strict=True)
 
-    roll_duration_minutes: int = 5  # Default 5 minutes
+    roll_duration_minutes: int = Field(5, ge=1, le=1440)  # as from Discord
 
 
 class RollWinnerResponse(BaseModel):
@@ -403,11 +404,6 @@ class ExtendTimeoutRequest(BaseModel):
     model_config = ConfigDict()
 
     minutes: int = Field(..., ge=15, le=1440, description="Minutes to extend timeout by (15-1440)")
-
-
-class AssemblyApproveRequest(BaseModel):
-    """Request to approve assembled group and start the order."""
-    model_config = ConfigDict(strict=True)
 
 
 class OrderBoosterListResponse(BaseModel):

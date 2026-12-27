@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, ConfigDict, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from typing import Optional
 from datetime import datetime, timezone
 from uuid import UUID
@@ -105,10 +105,10 @@ def _validate_webhook_url(url: str) -> str:
 class WebhookCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: str
-    url: str
+    name: str = Field(..., max_length=100)
+    url: str = Field(..., max_length=500)
     events: list[str]
-    secret: Optional[str] = None
+    secret: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = None
 
     @field_validator("url")
@@ -120,18 +120,17 @@ class WebhookCreate(BaseModel):
 class WebhookUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    name: Optional[str] = None
-    url: Optional[str] = None
+    # What is not sent stays as it was. A null is only for what a webhook can be without.
+    name: str = Field(None, max_length=100)
+    url: str = Field(None, max_length=500)
     events: Optional[list[str]] = None
-    secret: Optional[str] = None
+    secret: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = None
-    is_active: Optional[bool] = None
+    is_active: bool = None
 
     @field_validator("url")
     @classmethod
-    def validate_url_not_internal(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
+    def validate_url_not_internal(cls, v: str) -> str:
         return _validate_webhook_url(v)
 
 

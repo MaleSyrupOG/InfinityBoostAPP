@@ -22,7 +22,7 @@ from app.models.operations import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.operations_service import operations_service
-from app.validation import UtcDateTime
+from app.validation import MAX_NUMBER, UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
 
@@ -54,7 +54,7 @@ class AutoAssignConfigUpdate(BaseModel):
     weight_availability: Optional[int] = Field(None, ge=0, le=100)
     weight_response_time: Optional[int] = Field(None, ge=0, le=100)
     min_rating: Optional[float] = Field(None, ge=1.0, le=5.0)
-    max_concurrent_orders: Optional[int] = Field(None, ge=1)
+    max_concurrent_orders: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
     fallback_to_roll: Optional[bool] = None
 
 
@@ -74,7 +74,7 @@ class DisputeStatusUpdate(BaseModel):
 class DisputeResolve(BaseModel):
     resolution_type: DisputeResolution
     resolution_notes: str = Field(..., min_length=10, max_length=5000)
-    refund_amount: Optional[int] = Field(None, ge=0)
+    refund_amount: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class DisputeMessageCreate(BaseModel):
@@ -83,22 +83,22 @@ class DisputeMessageCreate(BaseModel):
 
 
 class ServiceCapacityUpdate(BaseModel):
-    max_daily_orders: Optional[int] = Field(None, ge=0)
-    max_weekly_orders: Optional[int] = Field(None, ge=0)
-    max_concurrent_orders: Optional[int] = Field(None, ge=0)
+    max_daily_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    max_weekly_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    max_concurrent_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class BoosterCapacityUpdate(BaseModel):
     max_concurrent_orders: int = Field(5, ge=1, le=20)
-    max_daily_orders: Optional[int] = Field(None, ge=0)
+    max_daily_orders: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class SLAConfigCreate(BaseModel):
     service_id: Optional[uuid.UUID] = None
-    category: Optional[str] = None
-    max_assignment_time: int = Field(60, ge=5)
-    max_start_time: int = Field(120, ge=5)
-    max_completion_time: Optional[int] = Field(None, ge=30)
+    category: Optional[str] = Field(None, max_length=50)
+    max_assignment_time: int = Field(60, ge=5, le=MAX_NUMBER)
+    max_start_time: int = Field(120, ge=5, le=MAX_NUMBER)
+    max_completion_time: Optional[int] = Field(None, ge=30, le=MAX_NUMBER)
     warning_threshold: int = Field(75, ge=50, le=95)
     critical_threshold: int = Field(90, ge=50, le=99)
     auto_reassign_on_breach: bool = False
@@ -113,9 +113,9 @@ class SLAConfigCreate(BaseModel):
 
 
 class SLAConfigUpdate(BaseModel):
-    max_assignment_time: Optional[int] = Field(None, ge=5)
-    max_start_time: Optional[int] = Field(None, ge=5)
-    max_completion_time: Optional[int] = Field(None, ge=30)
+    max_assignment_time: Optional[int] = Field(None, ge=5, le=MAX_NUMBER)
+    max_start_time: Optional[int] = Field(None, ge=5, le=MAX_NUMBER)
+    max_completion_time: Optional[int] = Field(None, ge=30, le=MAX_NUMBER)
     warning_threshold: Optional[int] = Field(None, ge=50, le=95)
     critical_threshold: Optional[int] = Field(None, ge=50, le=99)
     auto_reassign_on_breach: Optional[bool] = None

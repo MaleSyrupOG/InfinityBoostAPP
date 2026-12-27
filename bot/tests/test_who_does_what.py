@@ -173,3 +173,10 @@ async def test_a_malformed_request_is_not_shown_to_anybody(book, backend):
     ]})
 
     assert await book() == ["Failed to create order. Please try again or contact an admin."]
+
+
+def test_a_note_of_progress_is_as_long_as_the_order_can_keep():
+    """Discord stops whoever writes more. The API refused it, and the booster only read that it failed."""
+    command = BoosterCog.booster_group.get_command("progress")
+
+    assert command.get_parameter("message").max_value == 500

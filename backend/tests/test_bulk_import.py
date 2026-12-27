@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import io
 import threading
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, update
@@ -22,11 +23,12 @@ from sqlalchemy import func, select, update
 from app.models.audit import AuditAction, AuditLog
 from app.models.game import Game
 from app.models.order import ActorType, Order, OrderStatus, OrderTransitionHistory
-from app.models.service import Service, ServiceCategory
+from app.models.service import OptionType, Service, ServiceCategory, ServiceOption
 from app.models.user import User
 from app.services import order_import
 from app.websocket import manager
 from tests.test_new_order_notice import sockets  # noqa: F401  a fixture
+from tests.test_order_price import _now, _sale, _uses
 from tests.test_payment_deadline import _is_a_full_period
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -138,6 +140,80 @@ async def test_the_row_can_bring_its_own_price(admin_client, db_session):
     await _import(admin_client, _file({**GOOD, "total_gold": "70000"}, {**GOOD, "region": "kr", "total_gold": "80000"}))
 
     assert [order.total_gold for order in await _orders(db_session)] == [70000, 80000]
+
+
+@pytest.fixture
+async def on_sale(db_session, test_service):
+    """Puts a sale of 20 % on the service of GOOD, which costs 45,000 in US."""
+    async def add(**changes):
+        sale = _sale(applies_to="services", service_ids=[str(test_service.id)], **changes)
+        db_session.add(sale)
+        await db_session.commit()
+        return sale
+    return add
+
+
+@pytest.mark.parametrize("sale, price, uses", [
+    ({}, 36000, 1),
+    ({"discount_type": "flat", "discount_value": 5000}, 40000, 1),
+    ({"discount_value": 100}, 0, 1),
+    ({"max_uses": 2, "times_used": 2}, 45000, 2),  # used up
+    ({"ends_at": _now() - timedelta(minutes=1)}, 45000, 0),
+], ids=["percentage", "flat", "the whole price", "used up", "ended"])
+async def test_without_a_price_the_order_has_the_one_of_now(sale, price, uses, admin_client, db_session, on_sale):
+    sale = await on_sale(**sale)
+    used = sale.times_used
+
+    assert (await _import(admin_client, _file(GOOD)))["errors"] == []
+
+    [order] = await _orders(db_session)
+    assert (order.total_gold, order.flash_sale_id) == (price, sale.id if uses > used else None)
+    assert await _uses(db_session, sale) == uses  # cancelling the order gives it back
+
+
+async def test_a_price_in_the_row_is_the_one_that_was_agreed(admin_client, db_session, on_sale):
+    sale = await on_sale()
+
+    await _import(admin_client, _file({**GOOD, "total_gold": "44000"}))
+
+    [order] = await _orders(db_session)
+    assert (order.total_gold, order.flash_sale_id, await _uses(db_session, sale)) == (44000, None, 0)
+
+
+async def test_a_limited_sale_is_for_one_unpaid_order_of_each_customer(admin_client, db_session, on_sale):
+    """As in every other place where it is sold. The staff can still agree a price."""
+    sale = await on_sale(max_uses=2)
+    others = [{**GOOD, "character_name": name, "customer_discord_id": f"90000000000000088{n}"} for n, name in enumerate(("Anduin", "Baine"))]
+
+    result = await _import(admin_client, _file(
+        GOOD, {**GOOD, "character_name": "Jaina"}, *others, {**GOOD, "character_name": "Sylvanas", "total_gold": "45000"},
+    ))
+
+    first, agreed = await _orders(db_session)
+    assert _names([first, agreed]) == ["Thrall", "Sylvanas"]
+    assert result["errors"] == [{"row": 3, "error": (
+        f"The order {first.order_number} of this customer already has the price of this sale and its payment is not "
+        "confirmed yet. Write a price in total_gold, or import this row when it is"
+    )}]
+    prices = dict((await db_session.execute(
+        select(Order.character_name, Order.total_gold).where(Order.character_name.in_(("Anduin", "Baine")))
+    )).all())
+    assert prices == {"Anduin": 36000, "Baine": 45000}  # the last use is gone, so the sale no longer applies
+    assert await _uses(db_session, sale) == 2
+
+
+async def test_a_service_with_options_to_choose_needs_its_price(admin_client, db_session):
+    """The price depends on them, and the file cannot say them: nobody else sells it at its base price."""
+    db_session.add(_service("Custom key", options=[ServiceOption(name="Key Level", option_type=OptionType.NUMBER, is_required=True)]))
+    await db_session.commit()
+    row = {**GOOD, "service_name": "Custom key"}
+
+    result = await _import(admin_client, _file(row, {**row, "character_name": "Jaina", "total_gold": "60000"}))
+
+    assert result["errors"] == [{"row": 2, "error": (
+        "service_name: 'Custom key' has options to choose (Key Level), and its price depends on them. Write one in total_gold"
+    )}]
+    assert [order.total_gold for order in await _orders(db_session)] == [60000]
 
 
 async def test_a_service_for_a_team_asks_for_its_team(admin_client, db_session):

@@ -239,6 +239,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     },
   })
 
+  // As the API asks for them: a choice, at least one unit or a ticked box.
+  const missingOptions = service.options.filter(
+    (option) => option.is_required && !formData.selected_options[option.name],
+  )
+
   const validateForm = (): boolean => {
     const newErrors: FormErrors = {}
 
@@ -262,11 +267,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       newErrors.faction = 'Faction is required'
     }
 
-    // Validate required service options
-    for (const option of service.options) {
-      if (option.is_required && !formData.selected_options[option.name]) {
-        newErrors[`option_${option.name}`] = `${option.name} is required`
-      }
+    for (const option of missingOptions) {
+      newErrors[`option_${option.name}`] = `${option.name} is required`
     }
 
     setErrors(newErrors)
@@ -508,6 +510,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 formatGold={formatGold}
                 submitLabel={isCheckingPrice ? 'Checking price...' : price ? `Order for ${formatGold(finalPrice)}` : 'Price unavailable'}
                 canSubmit={!!price && !isCheckingPrice}
+                missingOptions={missingOptions.map((option) => option.name)}
                 apiError={apiError}
                 onSubmit={handleSubmit}
                 onClose={onClose}

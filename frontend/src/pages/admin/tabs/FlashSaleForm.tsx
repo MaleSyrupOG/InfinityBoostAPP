@@ -102,8 +102,9 @@ export default function FlashSaleForm({
               id: editingFlashSale.id,
               data: {
                 name: formData.get('name') as string,
-                description: (formData.get('description') as string) || undefined,
-                banner_image_url: (formData.get('banner_image_url') as string) || undefined,
+                // Empty is sent too: it takes off the one that the sale had.
+                description: (formData.get('description') as string) || null,
+                banner_image_url: (formData.get('banner_image_url') as string) || null,
                 discount_type: formData.get('discount_type') as string,
                 discount_value: discountValue,
                 applies_to: appliesTo,

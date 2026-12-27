@@ -390,6 +390,27 @@ async def test_a_name_of_a_service_that_does_not_fit_is_refused(admin_client):
     assert (await admin_client.put(f"/services/{service_id}", json={"name": "x" * 100})).status_code == 200
 
 
+@pytest.mark.parametrize("name", ["", "   "])
+async def test_a_service_and_its_options_need_a_name(admin_client, db_session, name):
+    """Nobody could find it in the catalogue, nor say which option they chose."""
+    saved = _payload({})
+    service_id = (await admin_client.post("/services", json=saved)).json()["id"]
+    without = {**_payload({}), "name": name}
+    services = await db_session.scalar(select(func.count(Service.id)))
+
+    for answer in (
+        await admin_client.post("/services", json=without),
+        await admin_client.put(f"/services/{service_id}", json={"name": name}),
+        await admin_client.post("/services", json=_payload({"name": name})),
+        await admin_client.post(f"/services/{service_id}/options", json=_payload({"name": name})["options"][0]),
+    ):
+        assert (answer.status_code, answer.json()["detail"][0]["msg"]) == (422, "Value error, It needs a name")
+    imported = await _import(admin_client, without, {**_payload({"name": name}), "name": "Mythic+ 20"})
+
+    assert [row["error"].rpartition("name: ")[2] for row in imported["errors"]] == ["It needs a name"] * 2
+    assert await db_session.scalar(select(func.count(Service.id))) == services
+
+
 async def test_a_service_can_have_limits_over_the_general_maximum(admin_client):
     wide = _payload({"min_value": 2_000_000, "max_value": 5_000_000})
 

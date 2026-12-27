@@ -31,7 +31,7 @@ from app.models.marketing import (
 )
 from app.services.tier_service import get_active_configs, get_advertiser_metrics
 from app.services.commission_service import format_rate_display
-from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
+from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 
 _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
@@ -127,7 +127,7 @@ class CreateOrderRequest(BaseModel):
     character_class: ClassName | None = None
     faction: Faction
     region: Region
-    total_gold: int = Field(..., gt=0)
+    total_gold: int = Field(..., gt=0, le=MAX_NUMBER)
     notes: OrderNotes | None = None
 
 

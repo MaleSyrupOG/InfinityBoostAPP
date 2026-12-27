@@ -33,6 +33,16 @@ def _encode_payload(payload: dict) -> str:
     return f"[IBDiscord:1]{encoded}"
 
 
+def _add_import_string(embed: discord.Embed, encoded: str) -> dict:
+    """The text to import, in the message or in a file: a field takes 1,024 characters. Returns what to send with it."""
+    text = f"```\n{encoded}\n```"
+    fits = len(text) <= 1024
+    embed.add_field(
+        name="Import String", value=text if fits else "String too long for message — see attached file.", inline=False,
+    )
+    return {} if fits else {"file": discord.File(BytesIO(encoded.encode()), filename="ib_macros.txt")}
+
+
 # Default localvars for macro templates
 _DEFAULT_LOCALVARS = "local pname = UnitName('player')\nlocal realm = GetRealmName()"
 
@@ -136,26 +146,8 @@ class MacroExportCog(BaseCog):
         if notice:
             embed.add_field(name="Sales in These Prices", value=notice, inline=False)
 
-        if len(encoded) <= 1900:
-            embed.add_field(
-                name="Import String",
-                value=f"```\n{encoded}\n```",
-                inline=False,
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            # Send as file attachment
-            file = discord.File(
-                BytesIO(encoded.encode()), filename="ib_macros.txt"
-            )
-            embed.add_field(
-                name="Import String",
-                value="String too long for message — see attached file.",
-                inline=False,
-            )
-            await interaction.followup.send(
-                embed=embed, file=file, ephemeral=True
-            )
+        attached = _add_import_string(embed, encoded)
+        await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     @app_commands.command(
         name="announce-prices",
@@ -197,18 +189,8 @@ class MacroExportCog(BaseCog):
         )
 
         # Post in the current channel (non-ephemeral)
-        if len(encoded) <= 1900:
-            embed.add_field(
-                name="Import String",
-                value=f"```\n{encoded}\n```",
-                inline=False,
-            )
-            await interaction.channel.send(embed=embed)
-        else:
-            file = discord.File(
-                BytesIO(encoded.encode()), filename="ib_macros.txt"
-            )
-            await interaction.channel.send(embed=embed, file=file)
+        attached = _add_import_string(embed, encoded)
+        await interaction.channel.send(embed=embed, **attached)
 
         notice = sale_ends_notice(services)
         await interaction.followup.send(

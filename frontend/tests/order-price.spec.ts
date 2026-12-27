@@ -154,6 +154,37 @@ test('when the sale ends with the window open the customer sees the new price be
   await expect(buy(page)).toBeEnabled();
 });
 
+test('the window says which choices are missing, before and after trying to order', async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  await mockApi(page, { price: priced, order: (order) => { sent.push(order); return { status: 400, body: { detail: 'Not today' } }; } });
+  const required = { ...SERVICE, options: SERVICE.options.map((option) => ({ ...option, is_required: true })) };
+  await page.route(`http://localhost:8000/services/${SERVICE.id}`, (route) => route.fulfill({ status: 200, headers: cors, json: required }));
+  await openWindow(page);
+  await fillCharacter(page);
+  await expect(window_(page).getByText('Still to choose: Key Level, Stream, Extra Runs')).toBeVisible();
+
+  await buy(page).click();
+  for (const name of ['Key Level', 'Stream', 'Extra Runs']) {
+    await expect(window_(page).getByRole('alert').filter({ hasText: `${name} is required` })).toBeVisible();
+    await expect(page.getByLabel(name)).toHaveAccessibleDescription(`${name} is required`);
+  }
+  await expect(page.getByLabel('Key Level')).toBeFocused();
+  expect(sent).toEqual([]);
+
+  await page.getByLabel('Key Level').selectOption('10');
+  await page.getByLabel('Extra Runs').fill('10');
+  await expect(window_(page).getByText('Still to choose: Stream')).toBeVisible();
+  await buy(page).click();
+  await expect(page.getByLabel('Stream')).toBeFocused();
+  await page.getByLabel('Stream').check();
+  await expect(window_(page).getByText('Stream is required')).toHaveCount(0);
+  await expect(window_(page).getByText('Still to choose')).toHaveCount(0);
+
+  await buy(page).click();
+  await expect(window_(page).getByText('Not today')).toBeVisible();
+  expect(sent[0]).toMatchObject({ selected_options: { 'Key Level': '10', 'Extra Runs': 10, Stream: true } });
+});
+
 test('nothing can be bought without a price', async ({ page }) => {
   let broken = true;
   await mockApi(page, { price: (asked) => (broken ? { status: 400, body: { detail: 'Value 9 exceeds maximum 5' } } : priced(asked)) });

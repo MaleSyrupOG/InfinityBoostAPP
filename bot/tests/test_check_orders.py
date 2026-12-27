@@ -2,7 +2,7 @@
 import pytest
 
 from roll_embed import empty_roll_state
-from tests.fakes import embed_fields, iso_in
+from tests.fakes import FakeChannel, embed_fields, iso_in
 
 ANA = {"discord_id": "111", "username": "Ana", "roll_value": 87}
 
@@ -82,6 +82,47 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
     assert message.view is view
     assert "WOW-0001" in booster_cog.posted_orders
     assert fake_api.called("update_order") == []
+
+
+@pytest.mark.parametrize("booster", [{}, {"booster_id": "b-1", "booster_discord_id": "111"}], ids=["for a roll", "assigned"])
+async def test_a_confirmed_order_forgets_its_payment_ticket_and_no_other(
+    booster_cog, fake_api, fake_guild, make_order, no_sleep, booster,
+):
+    """An admin can assign a booster while the ticket waits to be deleted, and then the order has another one."""
+    payment = fake_guild.add_channel(FakeChannel(id=77, name="payment-1", category_id=30))
+    fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed", discord_channel_id="77", **booster)])
+
+    await booster_cog.check_orders_task.coro(booster_cog)
+
+    assert payment.sent[0].embed.title == "✅ Payment Confirmed!" and payment.deleted and 30 in no_sleep
+    # The API leaves the ticket of the order as it is when it is not the one that was deleted.
+    assert fake_api.called("update_order")[0] == (("WOW-0001", {"discord_channel_id": None, "deleted_channel_id": "77"}), {})
+
+
+@pytest.mark.parametrize("paid", [True, False])
+async def test_a_finished_order_forgets_its_ticket_when_everybody_is_paid(booster_cog, fake_api, fake_guild, make_order, paid):
+    ticket = fake_guild.add_channel(FakeChannel(id=77, name="order-wow-0001", category_id=20))
+    fake_api.responses["list_orders"] = listing(completed=[make_order(status="completed", discord_channel_id="77")])
+    fake_api.responses["check_all_paid"] = paid
+
+    await booster_cog.check_stale_payout_tickets_task.coro(booster_cog)
+
+    assert ticket.deleted == paid
+    forgets = (("WOW-0001", {"discord_channel_id": None, "deleted_channel_id": "77"}), {})
+    assert fake_api.called("update_order") == ([forgets] if paid else [])
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+async def test_a_ticket_is_only_missing_when_discord_shows_the_server(
+    booster_cog, fake_api, fake_guild, make_order, unavailable,
+):
+    """While a server is unavailable the bot sees none of its channels, and they are still there."""
+    fake_guild.unavailable = unavailable
+    fake_api.responses["list_orders"] = listing(completed=[make_order(status="completed", discord_channel_id="77")])
+
+    await booster_cog.check_stale_payout_tickets_task.coro(booster_cog)
+
+    assert len(fake_api.called("update_order")) == (0 if unavailable else 1)
 
 
 async def test_an_order_is_posted_only_once_per_bot_session(booster_cog, fake_api, orders_channel, make_order):

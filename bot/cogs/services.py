@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Callable
 
 import aiohttp
 import discord
@@ -18,9 +19,23 @@ def _footer(text: str, listed: list[dict]) -> str:
     return " · ".join([text, *notes, TIER_DISCOUNT])
 
 
-# Discord refuses an embed with more than 25 fields or 6,000 characters. The footer and the line that says how many
-# are left out are written after the list.
-MAX_FIELDS, MAX_LISTED = 25, 5600
+# Discord refuses an embed with more than 25 fields or 6,000 characters. The line that says how many are left out is
+# written after the list, and takes less than 80.
+MAX_FIELDS, MAX_LISTED = 25, 6000 - 80
+
+
+def _add_all(embed: discord.Embed, sold: list[dict], written: Callable[[dict], tuple[str, str]]) -> None:
+    """The services, bundles or games that fit, and how many are left out. `written` gives the name and the text of one.
+
+    The footer has to be there already: it counts too.
+    """
+    for one in sold:
+        name, value = written(one)
+        if len(embed.fields) == MAX_FIELDS or len(embed) + len(name) + len(value) > MAX_LISTED:
+            rest = f"These are the first {len(embed.fields)} of {len(sold)}. The others are on the website."
+            embed.description = "\n".join(filter(None, (embed.description, rest)))
+            return
+        embed.add_field(name=name, value=value, inline=False)
 
 
 class ServicesCog(BaseCog):
@@ -84,6 +99,12 @@ class ServicesCog(BaseCog):
             return f"{amount / 1000:.0f}K"
         return str(amount)
 
+    @staticmethod
+    def _written_game(game: dict) -> tuple[str, str]:
+        subtitle = game.get("subtitle")
+        name = f"{game['name']} - {subtitle}" if subtitle else game["name"]
+        return name, (game.get("description") or "")[:80] or "Browse services"
+
     @app_commands.command(name="services", description="Browse available boosting services")
     @app_commands.checks.cooldown(2, 15.0)
     async def services(self, interaction: discord.Interaction):
@@ -123,14 +144,7 @@ class ServicesCog(BaseCog):
             description="Choose the game you want to browse services for.",
             color=discord.Color.gold(),
         )
-        for game in games:
-            subtitle = game.get("subtitle", "")
-            desc = game.get("description", "")[:80] or "Browse services"
-            embed.add_field(
-                name=f"{game['name']}{f' - {subtitle}' if subtitle else ''}",
-                value=desc,
-                inline=False,
-            )
+        _add_all(embed, games, self._written_game)
 
         view = GameSelectView(self, games)
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
@@ -195,6 +209,25 @@ class ServiceCategoryView(discord.ui.View):
         select.callback = self.category_select
         self.add_item(select)
 
+    def _written_bundle(self, bundle: dict) -> tuple[str, str]:
+        price = " / ".join(
+            f"**{self.cog.format_gold(bundle[f'price_{region}'])}g** {region.upper()}"
+            for region in REGIONS if bundle.get(f"price_{region}")
+        ) or NOT_SOLD
+        discount = ""
+        if bundle.get("discount_type") == "percentage":
+            discount = f" (-{bundle.get('discount_value', 0)}%)"
+        elif bundle.get("discount_type") == "flat":
+            discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
+        return with_team(f"{bundle['name']}{discount}", bundle), f"{price}\n_{bundle.get('description', '')[:60]}_"
+
+    @staticmethod
+    def _written_service(service: dict) -> tuple[str, str]:
+        description = service.get("description", "")
+        if len(description) > 60:
+            description = description[:60] + "..."
+        return with_team(service["name"], service), f"{embed_price(service)}\n_{description}_"
+
     async def category_select(self, interaction: discord.Interaction):
         category = interaction.data["values"][0]
 
@@ -206,29 +239,11 @@ class ServiceCategoryView(discord.ui.View):
                 description="Save gold with our special bundle packages!",
                 color=discord.Color.purple()
             )
+            embed.set_footer(text=_footer("Visit infinityboost.me/bundles to order", bundles))
             if bundles:
-                for bundle in bundles:
-                    price = " / ".join(
-                        f"**{self.cog.format_gold(bundle[f'price_{region}'])}g** {region.upper()}"
-                        for region in REGIONS if bundle.get(f"price_{region}")
-                    ) or NOT_SOLD
-                    discount = ""
-                    if bundle.get("discount_type") == "percentage":
-                        discount = f" (-{bundle.get('discount_value', 0)}%)"
-                    elif bundle.get("discount_type") == "flat":
-                        discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
-                    name = with_team(f"{bundle['name']}{discount}", bundle)
-                    value = f"{price}\n_{bundle.get('description', '')[:60]}_"
-                    if len(embed.fields) == MAX_FIELDS or len(embed) + len(name) + len(value) > MAX_LISTED:
-                        embed.description += (
-                            f"\nThese are the first {len(embed.fields)} of {len(bundles)}. "
-                            "The others are on the website."
-                        )
-                        break
-                    embed.add_field(name=name, value=value, inline=False)
+                _add_all(embed, bundles, self._written_bundle)
             else:
                 embed.description = "No bundles available at the moment."
-            embed.set_footer(text=_footer("Visit infinityboost.me/bundles to order", bundles))
             await interaction.response.edit_message(embed=embed, view=self)
             return
 
@@ -242,20 +257,11 @@ class ServiceCategoryView(discord.ui.View):
             color=discord.Color.gold()
         )
 
+        embed.set_footer(text=_footer("Use /order to place an order", services))
         if services:
-            for service in services:
-                description = service.get("description", "")
-                if len(description) > 60:
-                    description = description[:60] + "..."
-                embed.add_field(
-                    name=with_team(service["name"], service),
-                    value=f"{embed_price(service)}\n_{description}_",
-                    inline=False
-                )
+            _add_all(embed, services, self._written_service)
         else:
             embed.description = "No services available in this category."
-
-        embed.set_footer(text=_footer("Use /order to place an order", services))
 
         await interaction.response.edit_message(embed=embed, view=self)
 

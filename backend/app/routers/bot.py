@@ -19,7 +19,7 @@ from app.schemas.order import RefundSummary
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import announce_end, finish_order, settle_cancellation
 from app.errors import validate_enum
-from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
+from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region, BoostStep, ActorType
 from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition, execute_status_transition
@@ -193,7 +193,7 @@ class BotOrderCreate(BaseModel):
 
     discord_id: DiscordId  # an advertiser writes the one of their customer
     discord_username: str = Field(..., max_length=100)
-    discord_avatar: str | None = Field(None, max_length=500)
+    discord_avatar: str | None = Field(None, max_length=255)
     service_id: str | None = Field(None, max_length=100)
     service_name: str = Field(..., max_length=600)  # a custom request brings its whole text here
     character_name: CharacterName
@@ -244,10 +244,11 @@ class BotOrderUpdate(BaseModel):
     status: str | None = Field(None, max_length=50)
     booster_discord_id: str | None = Field(None, max_length=50)
     booster_discord_username: str | None = Field(None, max_length=100)
-    booster_discord_avatar: str | None = Field(None, max_length=500)
+    booster_discord_avatar: str | None = Field(None, max_length=255)
     gold_paid: int | None = Field(None, ge=0, le=999_999_999)
     total_gold: int | None = Field(None, gt=0, le=999_999_999)
     discord_channel_id: str | None = Field(None, max_length=50)
+    deleted_channel_id: str | None = Field(None, max_length=50)  # the ticket that a null takes off, and no other
     notes: str | None = Field(None, max_length=2000)
 
 
@@ -822,7 +823,8 @@ async def update_bot_order(
                 },
             )
 
-    if data.discord_channel_id is not None:
+    # Null: the bot deleted the ticket. It waits before it does, and meanwhile the order can get the one of its booster.
+    if "discord_channel_id" in data.model_fields_set and data.deleted_channel_id in (None, order.discord_channel_id):
         order.discord_channel_id = data.discord_channel_id
 
     if data.notes is not None:
@@ -870,9 +872,9 @@ async def update_bot_order(
 
 @router.post("/users/get-or-create")
 async def get_or_create_user(
-    discord_id: str,
-    discord_username: str,
-    discord_avatar: str | None = None,
+    discord_id: str = Query(..., max_length=50),
+    discord_username: str = Query(..., max_length=100),
+    discord_avatar: str | None = Query(None, max_length=255),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key)
 ):
@@ -906,7 +908,7 @@ class BotProgressCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     booster_discord_id: str = Field(..., max_length=50)
-    message: str = Field(..., max_length=2000)
+    message: str = Field(..., max_length=500)
     progress_percent: int | None = Field(None, ge=0, le=100)
 
 
@@ -1837,45 +1839,6 @@ async def bot_mark_cancellation_dm_sent(
     await db.commit()
 
     return {"success": True, "order_id": order_id}
-
-
-@router.get("/orders/rolling")
-async def bot_get_rolling_orders(
-    db: AsyncSession = Depends(get_db),
-    _: bool = Depends(verify_bot_key)
-):
-    """Get all orders currently open for rolling."""
-    result = await db.execute(
-        select(Order)
-        .where(Order.status == OrderStatus.ROLLING)
-        .order_by(Order.roll_ends_at.asc())
-        .limit(100)
-    )
-    orders = result.scalars().all()
-
-    response = []
-    for order in orders:
-        # Get service name
-        service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "[Unknown]"
-
-        # Count rolls
-        rolls_count_result = await db.execute(
-            select(func.count(OrderRoll.id)).where(OrderRoll.order_id == order.id)
-        )
-        roll_count = rolls_count_result.scalar() or 0
-
-        response.append({
-            "order_number": order.order_number,
-            "service_name": service_name,
-            "total_gold": order.total_gold,
-            "booster_earnings": booster_share(order),
-            "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
-            "roll_count": roll_count,
-            "region": order.region.value
-        })
-
-    return {"rolling_orders": response}
 
 
 # ==================== ADVERTISER BOT ENDPOINTS ====================

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { formatGold } from '../../../utils/format'
 import { Service, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { deadline } from '../../booster/shared/RollCountdown'
+import BundleServices, { readIncludedServices } from './BundleServices'
 import { fieldTime, readFieldTime } from './fieldTime'
 
 interface BundleFormProps {
@@ -60,10 +60,11 @@ export default function BundleForm({
           e.preventDefault()
           const form = e.target as HTMLFormElement
           const formData = new FormData(form)
-          const selectedServices = (formData.getAll('service_ids') as string[]).map(id => ({
-            service_id: id,
-            quantity: 1
-          }))
+          const selectedServices = readIncludedServices(formData)
+          if (selectedServices.length === 0) {
+            setError('Select at least one service')
+            return
+          }
           // An empty date or a limit of 0 is sent too: it takes off the one that the bundle had.
           const readDate = (field: 'starts_at' | 'ends_at') => {
             const value = formData.get(field) as string
@@ -257,75 +258,7 @@ export default function BundleForm({
         </div>
         <div>
           <label className="block text-sm mb-1">Included Services</label>
-          <div className="bg-wow-accent rounded p-3 max-h-64 overflow-y-auto">
-            {(() => {
-              const activeServices = allServices.filter(s => s.is_active)
-              const filteredServices = bundleFormGameId
-                ? activeServices.filter(s => s.game_id === bundleFormGameId)
-                : activeServices
-              if (filteredServices.length === 0) {
-                return <p className="text-gray-400 text-sm">No services available{bundleFormGameId ? ' for this game' : ''}</p>
-              }
-              const gameGroups = new Map<string, Service[]>()
-              for (const s of filteredServices) {
-                const gameLabel = s.game
-                  ? `${s.game.name}${s.game.subtitle ? ` - ${s.game.subtitle}` : ''}`
-                  : 'Unassigned'
-                if (!gameGroups.has(gameLabel)) gameGroups.set(gameLabel, [])
-                gameGroups.get(gameLabel)!.push(s)
-              }
-              const groups = Array.from(gameGroups.entries())
-              if (groups.length === 1) {
-                return groups[0][1].map(service => (
-                  <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
-                    <input
-                      type="checkbox"
-                      name="service_ids"
-                      value={service.id}
-                      defaultChecked={editingBundle?.items?.some((item: any) => item.service_id === service.id)}
-                      className="rounded"
-                    />
-                    <span>{service.name}</span>
-                    <span className="text-wow-gold text-sm">
-                      {[
-                        service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
-                        service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
-                        service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
-                        service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
-                      ].filter(Boolean).join(' | ')}
-                    </span>
-                  </label>
-                ))
-              }
-              return groups.map(([gameLabel, gameServices]) => (
-                <div key={gameLabel} className="mb-2">
-                  <div className="text-xs font-semibold text-purple-400 uppercase tracking-wider px-2 py-1 border-b border-gray-700 mb-1">
-                    {gameLabel}
-                  </div>
-                  {gameServices.map(service => (
-                    <label key={service.id} className="flex items-center gap-2 py-1 cursor-pointer hover:bg-wow-card/50 px-2 rounded">
-                      <input
-                        type="checkbox"
-                        name="service_ids"
-                        value={service.id}
-                        defaultChecked={editingBundle?.items?.some((item: any) => item.service_id === service.id)}
-                        className="rounded"
-                      />
-                      <span>{service.name}</span>
-                      <span className="text-wow-gold text-sm">
-                        {[
-                          service.price_eu > 0 && `EU: ${formatGold(service.price_eu)}`,
-                          service.price_us > 0 && `US: ${formatGold(service.price_us)}`,
-                          service.price_kr > 0 && `KR: ${formatGold(service.price_kr)}`,
-                          service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
-                        ].filter(Boolean).join(' | ')}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              ))
-            })()}
-          </div>
+          <BundleServices items={editingBundle?.items ?? []} allServices={allServices} gameId={bundleFormGameId} />
         </div>
         {error && (
           <div role="alert" className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded p-2">

@@ -19,6 +19,7 @@ ENDS = "2099-12-28T10:00:00"
 ENDS_AT = int(datetime(2099, 12, 28, 10, tzinfo=timezone.utc).timestamp())
 WEEKEND = {"name": "Weekend", "ends_at": ENDS}
 ON_SALE = {"price_eu": 80000, "price_us": 72000, "sale": WEEKEND}
+IN_ASIA = {"price_kr": 70000, "full_price_kr": 70000, "price_tw": 60000, "full_price_tw": 60000}
 RAID = {"id": "s-2", "name": "Heroic Raid", "category": "RAID"}
 LONG_NAME = ("The longest weekend of the whole season, with everything in it " * 2)[:100]  # as many as the API takes
 
@@ -49,9 +50,11 @@ def open_menu(fake_bot, interact):  # noqa: F811
     # Not "0g": it is not sold there.
     ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until 28 Dec 10:00 UTC | Mythic Plus"),
     ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus"),
-    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in EU or US | Mythic Plus"),
+    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in any region | Mythic Plus"),
     ({"price_eu": 1234567, "full_price_eu": 1234567}, "1,234,567g EU / 90,000g US | Mythic Plus"),  # it is what they pay
-], ids=["no sale", "sale", "one region", "the whole price off", "nowhere", "over a million"])
+    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0, **IN_ASIA}, "70,000g KR / 60,000g TW | Mythic Plus"),
+    (IN_ASIA, "100,000g EU / 90,000g US / 70,000g KR / 60,000g TW | Mythic Plus"),
+], ids=["no sale", "sale", "one region", "the whole price off", "nowhere", "over a million", "only in Asia", "everywhere"])
 @pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
 async def test_the_menu_says_the_old_price_the_new_one_and_until_when(sells, open_menu, command, service, shown):
     sells(listed_service(**service))
@@ -61,14 +64,30 @@ async def test_the_menu_says_the_old_price_the_new_one_and_until_when(sells, ope
     assert menu.children[0].options[0].description == shown
 
 
-async def test_the_longest_prices_fit_in_the_menu(sells, open_menu):
-    most = {f"{full}price_{region}": 999_999_999 for full in ("", "full_") for region in ("eu", "us")}
+@pytest.mark.parametrize("regions", [("eu", "us"), ("eu", "us", "kr", "tw")], ids=["two regions", "everywhere"])
+async def test_the_longest_prices_fit_in_the_menu(sells, open_menu, regions):
+    """What does not fit is what it cost before the sale, never what they pay."""
+    most = {f"{full}price_{region}": 999_999_999 for full in ("", "full_") for region in regions}
     sells(listed_service(**most, sale=WEEKEND))
 
     menu, _ = await open_menu()
 
     description = menu.children[0].options[0].description
     assert len(description) <= 100 and "until 28 Dec 10:00 UTC" in description
+    assert description.startswith(" / ".join(f"999,999,999g {region.upper()}" for region in regions) + ", ")
+
+
+async def test_somebody_in_asia_orders_what_the_web_sells_there(sells, open_form, backend, interact, tickets_opened):  # noqa: F811
+    sells(listed_service(**IN_ASIA))
+    form = await open_form(OrdersCog.create_order)
+    assert form.region.placeholder == "EU, US, KR, or TW"
+    backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": 70000})
+
+    await send_form(form, interact(), **{**THRALL, "region": "KR"})
+
+    _, order = backend.asked[-1]
+    assert (order["region"], order["total_gold"]) == ("kr", 70000)
+    assert tickets_opened == ["WOW-0001"]
 
 
 async def test_the_button_of_the_channel_shows_the_sales_too(sells, fake_bot, interact):  # noqa: F811
@@ -204,8 +223,10 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
         "required_boosters": 1,
     }
     backend.answers["/marketing/bundles"] = (200, {"bundles": [
-        {**pack, "name": name, "price_eu": eu, "price_us": us}
-        for name, eu, us in (("Both", 80000, 1200000), ("One", 0, 72000), ("Neither", 0, 0))
+        {**pack, "name": name, "price_eu": eu, "price_us": us, "price_kr": kr, "price_tw": tw}
+        for name, eu, us, kr, tw in (
+            ("Both", 80000, 1200000, 0, 0), ("One", 0, 72000, 0, 0), ("Neither", 0, 0, 0, 0), ("Asia", 0, 0, 70000, 60000),
+        )
     ]})
     fake_bot.api_client = SimpleNamespace(session=fake_bot.shared_api._session)
     shown = []
@@ -220,7 +241,8 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
     assert embed_fields(shown[0]) == {
         "Both (-10%)": "**80Kg** EU / **1.2Mg** US\n_Two keys_",
         "One (-10%)": "**72Kg** US\n_Two keys_",
-        "Neither (-10%)": "Not sold in EU or US\n_Two keys_",
+        "Neither (-10%)": "Not sold in any region\n_Two keys_",
+        "Asia (-10%)": "**70Kg** KR / **60Kg** TW\n_Two keys_",
     }
 
 
@@ -271,20 +293,72 @@ async def test_the_bundles_that_do_not_fit_are_on_the_web(bundles_page, sold, bu
     assert (rest in page.description) == (len(page.fields) < sold)
 
 
-async def test_a_full_page_of_the_catalogue_fits_in_its_message(fake_bot, sells):
+@pytest.fixture
+def services_page(fake_bot, sells):
+    """What /services shows of a category with these services."""
+    async def show(*services: dict):
+        sells(*services)
+        shown = []
+
+        async def edit_message(*, embed, view):
+            shown.append(embed)
+
+        await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+            SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
+        )
+        return shown[0]
+    return show
+
+
+async def test_a_full_page_of_the_catalogue_fits_in_its_message(services_page):
     sale = {**ON_SALE, "sale": {**WEEKEND, "name": LONG_NAME}}
-    sells(*(listed_service(name=f"Service number {n:02} of a raid", description="Long " * 30, **sale) for n in range(25)))
-    shown = []
 
-    async def edit_message(*, embed, view):
-        shown.append(embed)
+    page = await services_page(*(
+        listed_service(name=f"Service number {n:02} of a raid", description="Long " * 30, **sale) for n in range(25)
+    ))
 
-    await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
-        SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
-    )
+    assert len(page) <= 6000  # the limit of Discord for an embed
+    assert "🔥 The longest weekend of the whole season…, until" in page.fields[0].value
 
-    assert len(shown[0]) <= 6000  # the limit of Discord for an embed
-    assert "🔥 The longest weekend of the whole season…, until" in shown[0].fields[0].value
+
+MOST = {f"{full}price_{region}": 999_999_999 for full in ("", "full_") for region in ("eu", "us", "kr", "tw")}
+
+
+@pytest.mark.parametrize("sold, service, shown", [
+    (25, {}, 25), (26, {}, 25), (60, {}, 25),
+    # The longest that the API lets anybody write.
+    (30, {"name": "W" * 100, "description": "Long " * 30, "required_boosters": 40, **MOST,
+          "sale": {"name": LONG_NAME, "ends_at": ENDS}}, None),
+], ids=["as many as fit", "one more", "many", "long ones"])
+async def test_the_services_that_do_not_fit_are_on_the_web(services_page, sold, service, shown):
+    """As the bundles: with one more than Discord takes, nobody could see any of the category."""
+    page = await services_page(*(
+        listed_service(**{**service, "name": f"{n:02} {service.get('name', 'Key')}"[:100]}) for n in range(sold)
+    ))
+
+    assert len(page.fields) == (shown or len(page.fields)) <= 25 and len(page) <= 6000
+    assert [field.name[:2] for field in page.fields] == [f"{n:02}" for n in range(len(page.fields))]
+    assert len(page.fields) > 10
+    rest = f"These are the first {len(page.fields)} of {sold}. The others are on the website."
+    assert (page.description == rest) == (len(page.fields) < sold)
+
+
+@pytest.mark.parametrize("games", [2, 25, 26])
+async def test_the_games_are_shown_with_and_without_a_description(fake_bot, backend, interact, games):  # noqa: F811
+    """The API sends null for the one that has none, and nobody could see any service."""
+    backend.answers["/games"] = (200, [
+        {"id": f"g-{n}", "name": f"Game {n}", "subtitle": None, "description": "Dungeons and raids" if n == 0 else None}
+        for n in range(games)
+    ])
+    fake_bot.api_client = SimpleNamespace(session=fake_bot.shared_api._session)
+    event = interact()
+
+    await ServicesCog.services.callback(ServicesCog(fake_bot), event)
+
+    page = event.said[-1]["embed"]
+    texts = list(embed_fields(page).items())
+    assert texts[:2] == [("Game 0", "Dungeons and raids"), ("Game 1", "Browse services")] and len(texts) == min(games, 25)
+    assert ("These are the first 25 of 26. The others are on the website." in page.description) == (games == 26)
 
 
 # ------------------------------------------------------------------ /macro-export and /announce-prices
@@ -346,6 +420,36 @@ async def test_the_export_names_the_first_sales_to_end_and_counts_the_rest(fake_
     assert [line[2] for line in notice.split("\n")[:5]] == ["0", "1", "2", "3", "4"]
     assert "\nAnd 2 more that end later.\n" in notice
     assert len(notice) <= 1024  # the limit of Discord for a field
+
+
+@pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
+@pytest.mark.parametrize("services, in_a_file", [(1, False), (2, False), (3, True), (5, True), (60, True)])
+async def test_the_text_to_import_goes_in_a_file_when_it_does_not_fit(fake_bot, sells, fake_guild, command, services, in_a_file):
+    """A field takes 1,024 characters. Discord refused the message, and whoever asked for it saw nothing."""
+    sells(*(listed_service(id=f"s-{n}", name=f"Mythic+ {n}") for n in range(services)))
+    private, channel = [], FakeChannel(id=77, name="advertisers")
+
+    async def defer(**kwargs):
+        return None
+
+    async def send(content=None, **kwargs):
+        private.append(kwargs)
+
+    await command.callback(MacroExportCog(fake_bot), SimpleNamespace(
+        guild=fake_guild, channel=channel, user=FakeMember(1, "Admin", role_ids=(Config.ADMIN_ROLE_ID,)),
+        response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
+    ))
+
+    message = channel.sent[0].sent_with if channel.sent else private[0]
+    assert all(len(field.value) <= 1024 for field in message["embed"].fields)
+    assert ("file" in message) == in_a_file
+    if in_a_file:
+        assert embed_fields(message["embed"])["Import String"] == "String too long for message — see attached file."
+        text = message["file"].fp.read().decode().removeprefix("[IBDiscord:1]")
+        macros = [macro["macrotext"] for macro in json.loads(base64.b64decode(text))["macros"]]
+    else:
+        macros = _macros(message["embed"])
+    assert [macro.split("!")[0] for macro in macros] == [f"WTS [M+] Mythic+ {n}" for n in range(services)]
 
 
 async def test_the_announcement_says_it_only_to_who_posts_it(fake_bot, sells, staff):

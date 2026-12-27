@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
 import RollCountdown from './shared/RollCountdown'
+import { useUpdateStage } from './shared/useUpdateStage'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -41,15 +42,7 @@ export default function RollingPage() {
     enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
   })
 
-  // Update tracking mutation
-  const updateTrackingMutation = useMutation({
-    mutationFn: ({ orderId, step }: { orderId: string; step: string }) =>
-      customerExperienceApi.updateTracking(orderId, step),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
-      queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
-    },
-  })
+  const updateTrackingMutation = useUpdateStage()
 
   // Upload screenshot mutation
   const uploadScreenshotMutation = useMutation({

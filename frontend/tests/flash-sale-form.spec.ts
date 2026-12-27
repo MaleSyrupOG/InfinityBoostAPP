@@ -129,6 +129,22 @@ test('saving a sale keeps its limit and its place on the homepage', async ({ pag
   expect(sent[1]).toMatchObject({ max_uses: 0, show_on_homepage: true, homepage_priority: 7 });
 });
 
+test('the description and the banner of a sale can be taken off', async ({ page }) => {
+  const texts = { description: 'Two days only', banner_image_url: 'https://example.com/banner.jpg' };
+  const sent = await openCatalogue(page, { ...SALE, ...texts });
+  await openEdit(page);
+  await save(page);
+  await expect(form(page)).toHaveCount(0);
+  expect(sent[0]).toMatchObject(texts);
+
+  await openEdit(page);
+  await form(page).getByLabel('Description (optional)').fill('');
+  await form(page).getByLabel('Banner Image URL (optional)').fill('');
+  await save(page);
+  await expect(form(page)).toHaveCount(0);
+  expect(sent[1]).toMatchObject({ description: null, banner_image_url: null });
+});
+
 for (const { name, reply, said } of [
   { name: 'a bad discount', said: 'Percentage discount cannot exceed 100',
     reply: { status: 422, body: { detail: [{ type: 'value_error', loc: ['body'], msg: 'Value error, Percentage discount cannot exceed 100' }] } } },

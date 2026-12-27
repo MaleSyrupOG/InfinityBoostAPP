@@ -11,7 +11,7 @@ from functools import partial
 from typing import Annotated
 from urllib.parse import urlparse
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, Field
 
 
 def _to_utc(value: datetime) -> datetime:
@@ -20,6 +20,23 @@ def _to_utc(value: datetime) -> datetime:
 
 # A time that somebody sends to be stored: it can have a zone, and the database only takes UTC without one.
 UtcDateTime = Annotated[datetime, AfterValidator(_to_utc)]
+
+
+# The largest price. It is also the limit of every other number that is saved without one of its own: a column of
+# 32 bits holds little more than twice this.
+MAX_NUMBER = 999_999_999
+
+
+def _needs_text(value: str) -> str:
+    if not value.strip():
+        raise ValueError("It needs a name")
+    return value
+
+
+# What the catalogue calls a service or an option: as long as its column.
+Name = Annotated[str, Field(max_length=100), AfterValidator(_needs_text)]
+# The version of an order that somebody has on their screen. It is compared in the database.
+OrderVersion = Annotated[int, Field(ge=0, le=MAX_NUMBER)]
 
 
 def sanitize_string(value: str, max_length: int = 500) -> str:

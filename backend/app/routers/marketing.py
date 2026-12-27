@@ -13,7 +13,8 @@ from app.database import get_db
 from app.models.marketing import Affiliate, Bundle, FlashSale
 from app.upload_validation import validate_image_upload
 from app.models.audit import AuditLog, AuditAction
-from app.models.order import Order, OrderStatus
+from app.models.game import Game
+from app.models.order import Order
 from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
@@ -21,7 +22,7 @@ from app.services.marketing_service import marketing_service
 from app.services.order_service import team_for
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
-from app.validation import UtcDateTime
+from app.validation import MAX_NUMBER, UtcDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -30,54 +31,51 @@ router = APIRouter(prefix="/marketing", tags=["Marketing"])
 
 # ==================== SCHEMAS ====================
 
-_MAX_NUMBER = 999_999_999  # as the prices: a larger one does not fit in its column
-
-
 # Bundle schemas
 # 0 or none: without a limit, as the form says.
-PurchaseLimit = Annotated[Optional[int], Field(ge=0, le=_MAX_NUMBER), AfterValidator(lambda limit: limit or None)]
+PurchaseLimit = Annotated[Optional[int], Field(ge=0, le=MAX_NUMBER), AfterValidator(lambda limit: limit or None)]
 
 
 class BundleItemCreate(BaseModel):
-    service_id: str
-    quantity: int = 1
+    service_id: uuid.UUID
+    quantity: int = Field(1, ge=1, le=MAX_NUMBER)
     preset_options: Optional[dict] = None
 
 
 class BundleCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: str = Field(..., max_length=2000)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=0)
+    discount_value: int = Field(..., ge=0, le=MAX_NUMBER)
     service_items: list[BundleItemCreate]
-    price_eu: int = Field(0, ge=0)
-    price_us: int = Field(0, ge=0)
-    price_kr: int = Field(0, ge=0)
-    price_tw: int = Field(0, ge=0)
+    price_eu: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_us: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_kr: int = Field(0, ge=0, le=MAX_NUMBER)
+    price_tw: int = Field(0, ge=0, le=MAX_NUMBER)
     image_url: Optional[str] = Field(None, max_length=500)
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
     max_purchases: PurchaseLimit = None
-    game_id: Optional[str] = Field(None, max_length=100)
+    game_id: Optional[uuid.UUID] = None
 
 
 class BundleUpdate(BaseModel):
     """What is not sent stays as it was. A date, a limit or a game that is sent empty is taken off."""
-    name: Optional[str] = Field(None, max_length=200)
+    name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = Field(None, ge=0)
+    discount_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     service_items: Optional[list[BundleItemCreate]] = None
-    price_eu: Optional[int] = Field(None, ge=0)
-    price_us: Optional[int] = Field(None, ge=0)
-    price_kr: Optional[int] = Field(None, ge=0)
-    price_tw: Optional[int] = Field(None, ge=0)
+    price_eu: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_us: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_kr: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    price_tw: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     image_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
     max_purchases: PurchaseLimit = None
-    game_id: Optional[str] = Field(None, max_length=100)
+    game_id: Optional[uuid.UUID] = None
 
 
 class BundleItemResponse(BaseModel):
@@ -122,15 +120,15 @@ class FlashSaleCreate(BaseModel):
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=1, le=_MAX_NUMBER)
+    discount_value: int = Field(..., ge=1, le=MAX_NUMBER)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=100)
+    category: Optional[str] = Field(None, max_length=50)
     service_ids: Optional[list[str]] = None
     starts_at: UtcDateTime
     ends_at: UtcDateTime
-    max_uses: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)  # 0 or none: without a limit
+    max_uses: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)  # 0 or none: without a limit
     show_on_homepage: bool = True
-    homepage_priority: int = Field(0, ge=0, le=_MAX_NUMBER)
+    homepage_priority: int = Field(0, ge=0, le=MAX_NUMBER)
 
     @model_validator(mode="after")
     def validate_sale(self):
@@ -160,25 +158,26 @@ class FlashSaleResponse(BaseModel):
 
 
 class FlashSaleUpdate(BaseModel):
+    """What is not sent stays as it was. A description or a banner that is sent empty is taken off."""
     name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = Field(None, ge=1, le=_MAX_NUMBER)
+    discount_value: Optional[int] = Field(None, ge=1, le=MAX_NUMBER)
     applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
-    category: Optional[str] = Field(None, max_length=100)
+    category: Optional[str] = Field(None, max_length=50)
     service_ids: Optional[list[str]] = None
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
     is_active: Optional[bool] = None
-    max_uses: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)  # 0: without a limit. None: as it was
+    max_uses: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)  # 0: without a limit. None: as it was
     show_on_homepage: Optional[bool] = None
-    homepage_priority: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)
+    homepage_priority: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 # Affiliate schemas
 class AffiliateCreate(BaseModel):
-    website_url: Optional[str] = None
+    website_url: Optional[str] = Field(None, max_length=500)
     social_media: Optional[dict] = None
 
 
@@ -211,27 +210,27 @@ class TrackReferralRequest(BaseModel):
 
 # Seasonal Event schemas
 class EventCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: str = Field(..., max_length=2000)
-    theme: str = Field(..., max_length=100)
+    theme: str = Field(..., max_length=50)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     theme_colors: Optional[dict] = None
     starts_at: UtcDateTime
     ends_at: UtcDateTime
     global_discount_type: Optional[str] = Field(None, max_length=20)
-    global_discount_value: Optional[int] = Field(None, ge=0)
+    global_discount_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class EventRewardCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: str = Field(..., max_length=2000)
-    icon: Optional[str] = Field(None, max_length=100)
+    icon: Optional[str] = Field(None, max_length=10)
     trigger_type: str = Field(..., max_length=50)
-    trigger_value: Optional[int] = Field(None, ge=0)
+    trigger_value: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
     reward_type: str = Field(..., max_length=50)
-    reward_value: int = Field(..., ge=0)
-    max_claims: Optional[int] = Field(None, ge=0)
-    total_max_claims: Optional[int] = Field(None, ge=0)
+    reward_value: int = Field(..., ge=0, le=MAX_NUMBER)
+    max_claims: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
+    total_max_claims: Optional[int] = Field(None, ge=0, le=MAX_NUMBER)
 
 
 class EventRewardResponse(BaseModel):
@@ -264,6 +263,15 @@ class SeasonalEventResponse(BaseModel):
 
 
 # ==================== BUNDLE HELPERS ====================
+
+
+async def _refuse_what_is_gone(db: AsyncSession, data: BundleCreate | BundleUpdate) -> None:
+    """Somebody can delete a service or the game of a bundle while its form is open."""
+    services = {item.service_id for item in data.service_items or ()}
+    if len((await db.scalars(select(Service.id).where(Service.id.in_(services)))).all()) < len(services):
+        raise HTTPException(400, "A service of this bundle no longer exists. Load the page again to see the ones that do")
+    if data.game_id and not await db.get(Game, data.game_id):
+        raise HTTPException(400, "The game of this bundle no longer exists. Load the page again to see the ones that do")
 
 
 async def _check_bundle_price_vs_services(
@@ -360,6 +368,8 @@ async def get_bundles(
                 "price": b.get_price(region),
                 "price_eu": b.price_eu,
                 "price_us": b.price_us,
+                "price_kr": b.price_kr,
+                "price_tw": b.price_tw,
                 "is_active": b.is_active,
                 "starts_at": b.starts_at,
                 "ends_at": b.ends_at,
@@ -481,6 +491,7 @@ async def create_bundle(
     current_user: User = require_permission(MANAGE_CATALOG)
 ):
     """Create a new bundle (admin only)."""
+    await _refuse_what_is_gone(db, data)
     # Check price validation (warning, not blocking)
     service_items_for_check = [{"service_id": item.service_id, "quantity": item.quantity} for item in data.service_items]
     bundle_prices = {"eu": data.price_eu, "us": data.price_us, "kr": data.price_kr, "tw": data.price_tw}
@@ -498,7 +509,7 @@ async def create_bundle(
         starts_at=data.starts_at,
         ends_at=data.ends_at,
         max_purchases=data.max_purchases,
-        game_id=uuid.UUID(data.game_id) if data.game_id else None,
+        game_id=data.game_id,
         commit=False,
     )
 
@@ -534,6 +545,7 @@ async def update_bundle(
     existing = await marketing_service.get_bundle_by_id(db, uuid.UUID(bundle_id))
     if not existing:
         raise HTTPException(status_code=404, detail="Bundle not found")
+    await _refuse_what_is_gone(db, data)
 
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
@@ -637,15 +649,11 @@ async def delete_bundle(
     if not bundle:
         raise HTTPException(status_code=404, detail="Bundle not found")
 
-    # Whoever delivers an order knows what was bought from its bundle.
-    unfinished = await db.scalar(
-        select(Order.order_number).where(
-            Order.bundle_id == bundle.id, Order.status.notin_((OrderStatus.COMPLETED, OrderStatus.CANCELLED)),
-        ).limit(1)
-    )
-    if unfinished:
+    # Without it they would have the name of their first service: in the history of who bought it too.
+    if await db.scalar(select(Order.id).where(Order.bundle_id == bundle.id).limit(1)):
         raise HTTPException(
-            status_code=409, detail=f"The order {unfinished} of this bundle is not finished. Disable the bundle instead",
+            status_code=409,
+            detail="This bundle was sold, and its orders take their name from it. Disable the bundle instead",
         )
 
     bundle_name = bundle.name
@@ -1013,7 +1021,7 @@ async def update_flash_sale(
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
     for field, new_value in update_data.items():
-        if field == "max_uses":
+        if field in ("max_uses", "description", "banner_image_url"):
             new_value = new_value or None
         old_value = getattr(existing, field, None)
         if old_value != new_value:
@@ -1023,8 +1031,7 @@ async def update_flash_sale(
         db=db,
         sale_id=uuid.UUID(sale_id),
         name=data.name,
-        description=data.description,
-        banner_image_url=data.banner_image_url,
+        **{field: update_data[field] for field in ("description", "banner_image_url") if field in update_data},
         discount_type=data.discount_type,
         discount_value=data.discount_value,
         applies_to=data.applies_to,

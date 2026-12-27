@@ -60,16 +60,17 @@ class AdminUserUpdate(BaseModel):
     """Fields an admin can update on any user via PATCH /admin/users/{id}."""
     model_config = ConfigDict()  # strict=True removed: has UserRole enum that fails FastAPI validate_python in strict mode
 
+    # What is not sent stays as it was. A null is only for what a user can be without.
     battle_tag: str | None = Field(None, max_length=50)
     email: str | None = Field(None, max_length=254)
-    role: UserRole | None = None
+    role: UserRole = None
     roles: list[str] | None = None
-    is_available: bool | None = None
-    is_banned: bool | None = None
+    is_available: bool = None
+    is_banned: bool = None
     ban_reason: str | None = Field(None, max_length=500)
-    advertiser_tier: AdvertiserTier | None = None
-    email_order_updates: bool | None = None
-    email_marketing: bool | None = None
+    advertiser_tier: AdvertiserTier = None
+    email_order_updates: bool = None
+    email_marketing: bool = None
     wow_roles: list[str] | None = None
 
     @field_validator('roles')

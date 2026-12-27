@@ -20,6 +20,8 @@ export interface Bundle {
   price: number
   price_eu: number
   price_us: number
+  price_kr: number
+  price_tw: number
   is_active: boolean
   starts_at: string | null
   ends_at: string | null
@@ -151,7 +153,7 @@ export const marketingApi = {
     description: string
     discount_type: string
     discount_value: number
-    service_items: Array<{ service_id: string; quantity?: number; preset_options?: Record<string, unknown> }>
+    service_items: Array<{ service_id: string; quantity?: number; preset_options?: Record<string, unknown> | null }>
     price_eu: number
     price_us: number
     price_kr?: number
@@ -169,7 +171,7 @@ export const marketingApi = {
     description?: string
     discount_type?: string
     discount_value?: number
-    service_items?: Array<{ service_id: string; quantity?: number; preset_options?: Record<string, unknown> }>
+    service_items?: Array<{ service_id: string; quantity?: number; preset_options?: Record<string, unknown> | null }>
     price_eu?: number
     price_us?: number
     price_kr?: number
@@ -215,8 +217,8 @@ export const marketingApi = {
     api.get<{ flash_sales: FlashSale[] }>('/marketing/flash-sales/all'),
   updateFlashSale: (id: string, data: {
     name?: string
-    description?: string
-    banner_image_url?: string
+    description?: string | null
+    banner_image_url?: string | null
     discount_type?: string
     discount_value?: number
     applies_to?: string

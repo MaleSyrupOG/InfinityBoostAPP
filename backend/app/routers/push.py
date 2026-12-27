@@ -25,8 +25,8 @@ class PushSubscriptionCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     endpoint: str = Field(..., max_length=2048)
-    p256dh_key: str = Field(..., max_length=500)
-    auth_key: str = Field(..., max_length=500)
+    p256dh_key: str = Field(..., max_length=200)
+    auth_key: str = Field(..., max_length=50)
     user_agent: str | None = Field(None, max_length=500)
     device_name: str | None = Field(None, max_length=100)
 
@@ -45,7 +45,7 @@ class PushSubscriptionUpdate(BaseModel):
     notify_orders: bool | None = None
     notify_messages: bool | None = None
     notify_promotions: bool | None = None
-    device_name: str | None = None
+    device_name: str | None = Field(None, max_length=100)
 
 
 class PushSubscriptionResponse(BaseModel):

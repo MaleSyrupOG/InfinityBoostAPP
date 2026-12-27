@@ -93,7 +93,6 @@ async def test_roll_invites_start_and_four_receipts(
     last = await post(client, team + "/invite", invite, headers=auth(lead))
     await post(bot_client, "/bot/assembly/accept/" + last["id"])
     await post(client, team + "/start", expected=403, headers=auth(players[1]))
-    await post(admin_client, "/admin" + path + "/assembly/approve", expected=409)
     for player in [lead, *players]:
         assert (await client.get("/orders/my-earnings", headers=auth(player))).json()["pending_earnings"] == 0
     await post(client, team + "/start", headers=auth(lead))

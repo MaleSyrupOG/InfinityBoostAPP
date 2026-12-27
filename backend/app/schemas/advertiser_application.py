@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import datetime
 from uuid import UUID
 from app.models.advertiser_application import AdvertiserApplicationStatus
@@ -126,7 +126,7 @@ class AdvertiserApplicationResponse(BaseModel):
 class AdvertiserApplicationMessageUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    discord_message_id: str
+    discord_message_id: str = Field(..., max_length=50)
 
 
 class AdvertiserApplicationStatusCheck(BaseModel):

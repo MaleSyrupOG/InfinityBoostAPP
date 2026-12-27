@@ -21,6 +21,7 @@ from app.models.marketing import (
 from app.services import customer_milestone_service
 from app.services.audit_service import log_audit_event
 from app.permissions import require_permission, MANAGE_TIERS
+from app.validation import MAX_NUMBER
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +47,12 @@ class MilestoneConfigResponse(BaseModel):
 
 
 class MilestoneConfigUpdateRequest(BaseModel):
-    label: str | None = None
-    order_threshold: int | None = Field(None, ge=1)
-    reward_type: str | None = None
-    reward_value: int | None = Field(None, ge=0)
+    label: str | None = Field(None, max_length=50)
+    order_threshold: int | None = Field(None, ge=1, le=MAX_NUMBER)
+    reward_type: str | None = Field(None, max_length=20)
+    reward_value: int | None = Field(None, ge=0, le=MAX_NUMBER)
     description: str | None = None
-    icon: str | None = None
+    icon: str | None = Field(None, max_length=10)
     is_active: bool | None = None
     retroactive: bool | None = None
 
