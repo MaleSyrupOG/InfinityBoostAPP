@@ -627,10 +627,11 @@ class TestRecommendedEndpoint:
     ):
         """Queue response includes required_roles and filled_roles for group orders."""
         svc = await _make_service(db_session, category=ServiceCategory.MYTHIC_PLUS)
-        svc.role_template = {"tank": 1, "healer": 1, "dps": 3}
         booster = await _make_booster(db_session, total_completed=5, is_available=True)
 
         queue_order = await _create_queue_order(db_session, customer_user.id, svc.id)
+        queue_order.required_boosters = 5
+        queue_order.role_template_override = {"tank": 1, "healer": 1, "mdps": 3}
         await db_session.commit()
 
         client = await _make_client(test_app, booster)
@@ -641,7 +642,7 @@ class TestRecommendedEndpoint:
         matching = [o for o in data if o["id"] == str(queue_order.id)]
         assert len(matching) == 1
         order_data = matching[0]
-        assert order_data["required_roles"] == {"tank": 1, "healer": 1, "dps": 3}
+        assert order_data["required_roles"] == {"tank": 1, "healer": 1, "mdps": 3}
         assert order_data["filled_roles"] == {}
         await client.aclose()
 

@@ -241,6 +241,7 @@ class AssemblyService:
         order.assembly_timeout_at = _utc_now_naive() + timedelta(
             minutes=ASSEMBLY_TIMEOUT_MINUTES
         )
+        order.timeout_notified_at = None  # a warning of an earlier clock would hide the one of this
         return order
 
     async def remove_booster(

@@ -188,6 +188,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         paid_with_balance: response.data.paid_with_balance,
         loyalty_discount_display: response.data.loyalty_discount_display,
         payment_due_at: response.data.payment_due_at,
+        required_boosters: response.data.required_boosters,
       })
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })

@@ -19,10 +19,11 @@ from app.models.user import User
 from app.models.order import (
     Order, OrderStatus, ActorType, BoostStep,
     OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus,
-    TransitionType, _utc_now_naive,
+    FORMER_BOOSTER_STATUSES, TransitionType, _utc_now_naive,
 )
 from app.models.service import Service
 from app.models.audit import AuditLog, AuditAction
+from app.schemas.team import OrderTeam
 from app.schemas.order import (
     OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse,
     RoleSlotInfo, SlotBoosterInfo, OrderResponse, OrderDetailResponse,
@@ -33,7 +34,7 @@ from app.schemas.order import (
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
 from app.services.order_service import (
-    check_choices, find_or_create_customer, generate_order_number, unique_verification_code,
+    Team, check_choices, find_or_create_customer, generate_order_number, team_for, unique_verification_code,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -42,7 +43,7 @@ from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
 from app.services.notification_service import notify_order_status_change, notify_booster_assigned
 from app.services.audit_service import log_order_event
-from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, ASSEMBLY_TIMEOUT_MINUTES, estimate_payout_per_booster
+from app.services.assembly_service import AssemblyService, assembly_service as _assembly_svc, estimate_payout_per_booster
 from app.websocket import manager
 from app.routers.admin._helpers import notify_bot_payment_confirmed, notify_bot_payment_rejected
 from app.routers.orders._helpers import announce_assigned_over_roll, announce_new_order
@@ -78,6 +79,9 @@ async def create_admin_order(
     order_number = await generate_order_number(db)
     verification_code = await unique_verification_code(db)
     customer = await find_or_create_customer(db, data.customer_discord_id)
+    team = team_for(service)
+    if data.required_boosters is not None:
+        team = Team(data.required_boosters, data.role_template_override)
 
     # Build order — admin-created orders start CONFIRMED (payment pre-confirmed)
     order = Order(
@@ -95,16 +99,9 @@ async def create_admin_order(
         region=data.region,
         selected_options=data.selected_options,
         notes=data.notes,
-        required_boosters=data.required_boosters,
-        role_template_override=data.role_template_override,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
     )
-
-    # Multi-booster: set assembly_status and timeout
-    if data.required_boosters > 1:
-        order.assembly_status = AssemblyStatus.ASSEMBLING
-        order.assembly_timeout_at = _utc_now_naive() + timedelta(
-            minutes=ASSEMBLY_TIMEOUT_MINUTES
-        )
 
     db.add(order)
     await db.flush()
@@ -135,7 +132,7 @@ async def create_admin_order(
             "character_name": data.character_name,
             "region": data.region.value,
             "total_gold": data.total_gold,
-            "required_boosters": data.required_boosters,
+            "required_boosters": team.boosters,
             "admin_created": True,
         },
         ip_address=client_ip,
@@ -148,11 +145,66 @@ async def create_admin_order(
     await announce_new_order(order)
 
     # Calculate payout preview
-    payout = estimate_payout_per_booster(data.total_gold, data.required_boosters, get_settings().booster_earnings_rate_bp)
+    payout = estimate_payout_per_booster(data.total_gold, team.boosters, get_settings().booster_earnings_rate_bp)
 
     response_data = AdminOrderResponse.model_validate(order)
     response_data.payout_per_booster = payout
     return response_data
+
+
+@router.put("/orders/{order_id}/team", response_model=OrderResponse)
+async def set_order_team(
+    order_id: UUID,
+    data: OrderTeam,
+    request: Request,
+    admin: User = require_permission(MANAGE_ORDERS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Correct how many boosters an order needs, and which roles, while nobody has it.
+
+    An order without a service of the catalogue starts with one booster: only a person knows what it needs.
+    """
+    # Locked: the roll that opens at the same time waits for the new team, or this one finds it open.
+    order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status not in (OrderStatus.PENDING, OrderStatus.CONFIRMED):
+        raise HTTPException(409, "The boosters needed can only change before the roll")
+    in_the_order = await db.scalar(select(OrderBooster.id).where(
+        OrderBooster.order_id == order.id, OrderBooster.status.notin_(FORMER_BOOSTER_STATUSES),
+    ).limit(1))
+    if order.booster_id or order.roll_winner_id or in_the_order:
+        raise HTTPException(409, "This order already has a booster, so the boosters needed cannot change")
+
+    old = {"required_boosters": order.required_boosters, "roles": order.role_template_override}
+    order.required_boosters = data.required_boosters
+    order.role_template_override = data.role_template_override
+    # The hour to build the team starts with its leader. An order from before this rule can have one running.
+    order.assembly_status = order.assembly_timeout_at = order.timeout_notified_at = None
+
+    await log_order_event(
+        db=db,
+        action=AuditAction.ORDER_TEAM_CHANGED,
+        order=order,
+        user=admin,
+        details={
+            "old": old,
+            "new": {"required_boosters": data.required_boosters, "roles": data.role_template_override},
+            "admin_username": admin.discord_username,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    await db.commit()
+    await db.refresh(order)
+
+    try:
+        await manager.notify_order_update(
+            {"order_id": str(order.id), "order_number": order.order_number}, str(order.customer_id),
+        )
+    except Exception:
+        logger.warning("WebSocket notification failed for order %s", order.id, exc_info=True)
+
+    return OrderResponse.model_validate(order)
 
 
 @router.post("/orders/{order_id}/assign", response_model=dict)

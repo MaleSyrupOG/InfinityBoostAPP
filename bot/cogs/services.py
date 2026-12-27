@@ -7,9 +7,14 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
-from service_prices import NOT_SOLD, REGIONS, embed_price
+from service_prices import NOT_SOLD, REGIONS, WHOLE_TEAM, embed_price, with_team
 
 logger = logging.getLogger(__name__)
+
+
+def _footer(text: str, listed: list[dict]) -> str:
+    """Once for the page: in each service it would not fit."""
+    return f"{text} · {WHOLE_TEAM}" if any(sold["required_boosters"] > 1 for sold in listed) else text
 
 
 class ServicesCog(BaseCog):
@@ -207,13 +212,13 @@ class ServiceCategoryView(discord.ui.View):
                     elif bundle.get("discount_type") == "fixed":
                         discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
                     embed.add_field(
-                        name=f"{bundle['name']}{discount}",
+                        name=with_team(f"{bundle['name']}{discount}", bundle),
                         value=f"{price}\n_{bundle.get('description', '')[:60]}_",
                         inline=False
                     )
             else:
                 embed.description = "No bundles available at the moment."
-            embed.set_footer(text="Visit infinityboost.me/bundles to order")
+            embed.set_footer(text=_footer("Visit infinityboost.me/bundles to order", bundles))
             await interaction.response.edit_message(embed=embed, view=self)
             return
 
@@ -233,14 +238,14 @@ class ServiceCategoryView(discord.ui.View):
                 if len(description) > 60:
                     description = description[:60] + "..."
                 embed.add_field(
-                    name=service["name"],
+                    name=with_team(service["name"], service),
                     value=f"{embed_price(service)}\n_{description}_",
                     inline=False
                 )
         else:
             embed.description = "No services available in this category."
 
-        embed.set_footer(text="Use /order to place an order")
+        embed.set_footer(text=_footer("Use /order to place an order", services))
 
         await interaction.response.edit_message(embed=embed, view=self)
 

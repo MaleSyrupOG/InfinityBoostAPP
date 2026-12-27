@@ -19,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.order import ActorType, Faction, Order, OrderStatus, Region, TransitionType
 from app.models.service import Service
 from app.models.user import User
-from app.services.order_service import find_or_create_customer, generate_order_number, unique_verification_code
+from app.services.order_service import (
+    find_or_create_customer, generate_order_number, team_for, unique_verification_code,
+)
 from app.services.state_machine import record_transition
 from app.validation import validate_discord_id, validate_wow_name
 
@@ -257,7 +259,7 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
 async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> None:
     """An order that waits for its payment, like one bought on the web. Its deadline is a default of the column."""
     customer = await find_or_create_customer(db, new.customer_discord_id, new.customer_name)
-    team = new.service.default_boosters_required
+    team = team_for(new.service)
     order = Order(
         order_number=await generate_order_number(db),
         verification_code=await unique_verification_code(db),
@@ -271,8 +273,8 @@ async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> Non
         faction=new.faction,
         region=new.region,
         notes=new.notes,
-        required_boosters=team,
-        role_template_override=new.service.role_template if team > 1 else None,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
     )
     db.add(order)
     await db.flush()

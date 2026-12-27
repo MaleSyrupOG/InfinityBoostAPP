@@ -1,11 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ordersApi, adminApi } from '../../services/api'
+import type { OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
+import type { Team } from '../../utils/team'
 
 interface UseOrderDetailMutationsParams {
   orderId: string | undefined
   addToast: (toast: Omit<Toast, 'id'>) => void
   setShowPaymentForm: (v: boolean) => void
+  setShowTeamForm: (v: boolean) => void
   setCancelTarget: (v: any) => void
   setConfirmPaymentTarget: (v: any) => void
   setShowRejectForm: (v: boolean) => void
@@ -29,6 +32,7 @@ export function useOrderDetailMutations({
   orderId,
   addToast,
   setShowPaymentForm,
+  setShowTeamForm,
   setCancelTarget,
   setConfirmPaymentTarget,
   setShowRejectForm,
@@ -69,15 +73,28 @@ export function useOrderDetailMutations({
   })
 
   const recordPaymentMutation = useMutation({
-    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number }) =>
-      adminApi.recordTransaction({ ...data, type: 'payment' }),
+    mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
     onSuccess: () => {
       invalidateAll()
       setShowPaymentForm(false)
       addToast({ type: 'success', title: 'Payment recorded' })
     },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment failed', message: error.message })
+    onError: (error: any) => {
+      invalidateAll()  // the team goes first and can be saved already
+      addToast({ type: 'error', title: 'Payment failed', message: error.response?.data?.detail || error.message })
+    },
+  })
+
+  const changeTeamMutation = useMutation({
+    mutationFn: ({ orderId, team }: { orderId: string; team: Team }) => adminApi.setOrderTeam(orderId, team),
+    onSuccess: () => {
+      invalidateAll()
+      setShowTeamForm(false)
+      addToast({ type: 'success', title: 'Boosters needed updated' })
+    },
+    onError: (error: any) => {
+      invalidateAll()  // the order may have gone on meanwhile
+      addToast({ type: 'error', title: 'Update failed', message: error.response?.data?.detail || error.message })
     },
   })
 
@@ -254,6 +271,7 @@ export function useOrderDetailMutations({
     invalidateAll,
     completeOrderMutation,
     recordPaymentMutation,
+    changeTeamMutation,
     assignBoosterMutation,
     cancelOrderMutation,
     confirmPaymentMutation,

@@ -20,7 +20,7 @@ from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.routers.orders._helpers import announce_new_order
 from app.services.marketing_service import marketing_service
-from app.services.order_service import charge_order_total, refuse_options_to_choose, service_price
+from app.services.order_service import charge_order_total, refuse_options_to_choose, service_price, team_for
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,7 @@ class CatalogServiceResponse(BaseModel):
     image_url: str | None
     estimated_minutes: int | None
     game_id: UUID | None
+    required_boosters: int = Field(..., description="How many boosters do it. The price is for the whole team.")
 
 
 def _catalog_entry(service: Service, sale: FlashSale | None) -> CatalogServiceResponse:
@@ -93,7 +94,7 @@ def _catalog_entry(service: Service, sale: FlashSale | None) -> CatalogServiceRe
         description=service.description, plain_description=service.plain_description,
         price_eu=service_price(service, "eu", sale), price_us=service_price(service, "us", sale),
         image_url=service.image_url, estimated_minutes=service.estimated_minutes,
-        game_id=service.game_id,
+        game_id=service.game_id, required_boosters=team_for(service).boosters,
     )
 
 
@@ -198,6 +199,7 @@ async def partner_create_order(
     except ValueError as e:
         raise HTTPException(400, str(e))
 
+    team = team_for(service)
     # Generate order number + verification code
     order_number = f"PTR-{secrets.token_hex(5).upper()}"
     verification_code = f"PAY-{secrets.token_hex(3).upper()}"
@@ -217,7 +219,8 @@ async def partner_create_order(
         faction=data.faction,
         region=data.region,
         notes=data.notes,
-        required_boosters=service.default_boosters_required,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
     )
     db.add(order)
     await db.flush()

@@ -31,7 +31,7 @@ from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
 from app.services.order_service import (
-    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price,
+    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -173,8 +173,7 @@ async def list_orders(
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
-        if o.service:
-            resp.service_name = o.service.name
+        resp.service_name = o.service.name if o.service else o.custom_name
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar
@@ -226,8 +225,7 @@ async def get_order(
 
     resp = view.model_validate(order)
     resp.my_payout = my_share(order, user.id)
-    if order.service:
-        resp.service_name = order.service.name
+    resp.service_name = order.service.name if order.service else order.custom_name
     if order.customer:
         resp.customer_discord_username = order.customer.discord_username
         resp.customer_discord_avatar = order.customer.discord_avatar
@@ -313,16 +311,17 @@ async def create_order(
         # A bundle is sold as it is: the booster would read anything else in the order, which nobody paid.
         if data.selected_options:
             raise HTTPException(status_code=400, detail="A bundle has no options to choose")
-        item = next((item for item in bundle.items if data.service_id in (None, item.service_id)), None)
+        item = next((item for item in bundle.sorted_items if data.service_id in (None, item.service_id)), None)
         if data.service_id and not item:
             raise HTTPException(status_code=400, detail="This bundle does not include that service")
         if item:
             data.service_id, service = item.service_id, item.service
+        team = team_for(*(item.service for item in bundle.sorted_items))
 
         # Build bundle notes
         bundle_items_list = "\n".join([
             f"- {item.quantity}x {item.service.name}" if item.service else f"- {item.quantity}x Service"
-            for item in bundle.items
+            for item in bundle.sorted_items
         ])
         bundle_note = f"[BUNDLE ORDER: {bundle.name}]\n\nIncluded services:\n{bundle_items_list}"
         if data.notes:
@@ -359,6 +358,7 @@ async def create_order(
             raise HTTPException(status_code=400, detail=str(e))
         total_gold, sale = price.total, price.sale
         service_name = service.name
+        team = team_for(service)
     else:
         # Custom order -- price TBD by admin
         if data.selected_options:
@@ -367,6 +367,7 @@ async def create_order(
             )
         total_gold = 0
         service_name = "[Custom Order]"
+        team = team_for()
 
     # Validate reorder_from_id if provided (one-click reorder)
     if data.reorder_from_id:
@@ -449,11 +450,6 @@ async def create_order(
     else:
         raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
-    # Determine required boosters from service configuration
-    required_boosters = 1
-    if service and service.default_boosters_required > 1:
-        required_boosters = service.default_boosters_required
-
     order = Order(
         order_number=order_number,
         verification_code=verification_code,
@@ -473,8 +469,8 @@ async def create_order(
         region=data.region,
         selected_options=data.selected_options,
         notes=data.notes,
-        required_boosters=required_boosters,
-        role_template_override=service.role_template if service and required_boosters > 1 else None,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
         reorder_from_id=data.reorder_from_id,
         flash_sale_id=sale.id if sale else None,
     )

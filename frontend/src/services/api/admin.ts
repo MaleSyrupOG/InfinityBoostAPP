@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { Team } from '../../utils/team'
 
 export interface CreateTransactionData {
   order_id: string
@@ -8,6 +9,11 @@ export interface CreateTransactionData {
   realm_received: string
   notes?: string
   total_gold?: number  // Override order total (for price negotiations)
+}
+
+export interface OrderPayment extends Omit<CreateTransactionData, 'type'> {
+  /** Only if it changes. */
+  team?: Team
 }
 
 export interface AdminReview {
@@ -115,6 +121,13 @@ export const adminApi = {
     api.post(`/admin/orders/${orderId}/assign`, null, { params: { booster_id: boosterId, version } }),
   recordTransaction: (data: CreateTransactionData) =>
     api.post('/transactions', data),
+  setOrderTeam: (orderId: string, { boosters, roles }: Team) =>
+    api.put(`/admin/orders/${orderId}/team`, { required_boosters: boosters, role_template_override: roles }),
+  /** The team goes first: the payment can confirm the order, and its roll opens at once. */
+  recordPayment: async ({ team, ...payment }: OrderPayment) => {
+    if (team) await adminApi.setOrderTeam(payment.order_id, team)
+    return adminApi.recordTransaction({ ...payment, type: 'payment' })
+  },
   listTransactions: (params?: { order_id?: string; page?: number; page_size?: number }) =>
     api.get('/transactions', { params }),
   getTransactionStats: () =>

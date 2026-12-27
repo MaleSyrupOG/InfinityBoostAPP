@@ -11,7 +11,8 @@ import InfinityLoader from '../components/InfinityLoader'
 import OrderModal from '../components/OrderModal'
 import RegionSelector from '../components/RegionSelector'
 import CountdownTimer from '../components/CountdownTimer'
-import { Shield, Zap, MessageCircle, Clock, Users } from 'lucide-react'
+import TeamNotice from '../components/TeamNotice'
+import { Shield, Zap, MessageCircle, Clock } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { getRegionPrice } from '../types/region'
 import { afterLoyalty, modifierLabel, salePrice } from '../utils/price'
@@ -314,13 +315,12 @@ function ServiceDetail() {
                     <span className="text-sm text-blue-400 font-medium">{duration}</span>
                   </div>
                 )}
-                {service.default_boosters_required > 1 && (
-                  <div className="flex items-center gap-2 bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2">
-                    <Users className="w-4 h-4 text-purple-400" />
-                    <span className="text-sm text-purple-400 font-medium">
-                      Requires {service.default_boosters_required} boosters
-                    </span>
-                  </div>
+                {originalPrice > 0 && (
+                  <TeamNotice
+                    boosters={service.default_boosters_required}
+                    roles={service.role_template}
+                    className="text-sm bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2"
+                  />
                 )}
               </div>
             </section>

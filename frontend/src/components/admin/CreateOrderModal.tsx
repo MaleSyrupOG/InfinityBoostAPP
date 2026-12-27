@@ -5,7 +5,8 @@ import { servicesApi, adminApi } from '../../services/api'
 import type { Service, AdminCreateOrderData } from '../../services/api'
 import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
-import { GAME_ROLES } from '../../utils/wow-constants'
+import TeamFields from './TeamFields'
+import { SOLO, teamProblem, teamToSave } from '../../utils/team'
 
 interface CreateOrderModalProps {
   isOpen: boolean
@@ -27,13 +28,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   const [faction, setFaction] = useState<'horde' | 'alliance'>('horde')
   const [region, setRegion] = useState<'eu' | 'us' | 'kr' | 'tw'>('eu')
   const [notes, setNotes] = useState('')
-  const [isMultiBooster, setIsMultiBooster] = useState(false)
-  const [roleSlots, setRoleSlots] = useState<Record<string, number>>({
-    tank: 0,
-    healer: 0,
-    mdps: 0,
-    rdps: 0,
-  })
+  const [team, setTeam] = useState(SOLO)
 
   // Services query
   const { data: servicesData } = useQuery({
@@ -45,35 +40,19 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
   const activeServices = services.filter((s) => s.is_active)
 
   // Computed values
-  const totalSlots = useMemo(
-    () => Object.values(roleSlots).reduce((sum, n) => sum + n, 0),
-    [roleSlots],
-  )
-
   const goldNum = parseInt(totalGold) || 0
-  const requiredBoosters = isMultiBooster ? totalSlots : 1
+  const requiredBoosters = team.boosters
   const payoutPerBooster = requiredBoosters > 0
     ? calculatePayout(goldNum, earningsRate, requiredBoosters)
     : 0
-
-  // Build role template (only non-zero roles)
-  const roleTemplate = useMemo(() => {
-    if (!isMultiBooster) return null
-    const template: Record<string, number> = {}
-    for (const [role, count] of Object.entries(roleSlots)) {
-      if (count > 0) template[role] = count
-    }
-    return Object.keys(template).length > 0 ? template : null
-  }, [isMultiBooster, roleSlots])
 
   // Validation
   const isValid = useMemo(() => {
     if (!customerDiscordId.trim() || !/^\d+$/.test(customerDiscordId.trim())) return false
     if (!serviceId || !totalGold || goldNum < 1) return false
     if (!characterName.trim() || !characterRealm.trim()) return false
-    if (isMultiBooster && totalSlots < 2) return false
-    return true
-  }, [customerDiscordId, serviceId, totalGold, goldNum, characterName, characterRealm, isMultiBooster, totalSlots])
+    return !teamProblem(team)
+  }, [customerDiscordId, serviceId, totalGold, goldNum, characterName, characterRealm, team])
 
   // Mutation
   const createMutation = useMutation({
@@ -108,14 +87,20 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
     setFaction('horde')
     setRegion('eu')
     setNotes('')
-    setIsMultiBooster(false)
-    setRoleSlots({ tank: 0, healer: 0, mdps: 0, rdps: 0 })
+    setTeam(SOLO)
+  }
+
+  function chooseService(id: string) {
+    setServiceId(id)
+    const service = activeServices.find((s) => s.id === id)
+    setTeam(service ? { boosters: service.default_boosters_required, roles: service.role_template } : SOLO)
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!isValid) return
 
+    const { boosters, roles } = teamToSave(team)
     const payload: AdminCreateOrderData = {
       service_id: serviceId,
       customer_discord_id: customerDiscordId.trim(),
@@ -126,14 +111,10 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
       faction,
       region,
       notes: notes.trim() || null,
-      required_boosters: requiredBoosters,
-      role_template_override: roleTemplate,
+      required_boosters: boosters,
+      role_template_override: roles,
     }
     createMutation.mutate(payload)
-  }
-
-  function updateRoleSlot(role: string, value: number) {
-    setRoleSlots((prev) => ({ ...prev, [role]: Math.max(0, Math.min(20, value)) }))
   }
 
   return (
@@ -184,7 +165,7 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
           <label className="block text-xs text-gray-400 mb-1 uppercase tracking-wider font-semibold">Service *</label>
           <select
             value={serviceId}
-            onChange={(e) => setServiceId(e.target.value)}
+            onChange={(e) => chooseService(e.target.value)}
             className="select w-full"
             required
           >
@@ -274,57 +255,8 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
           </div>
         </div>
 
-        {/* Multi-Booster Toggle */}
-        <div className="border border-gray-700 rounded-lg p-4">
-          <label className="flex items-center gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isMultiBooster}
-              onChange={(e) => setIsMultiBooster(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-600 bg-gray-800 text-wow-gold focus:ring-wow-gold"
-            />
-            <span className="text-sm font-medium">Multi-Booster Order</span>
-          </label>
-
-          {isMultiBooster && (
-            <div className="mt-4 space-y-3">
-              <h4 className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Role Configuration</h4>
-              <div className="grid grid-cols-2 gap-3">
-                {GAME_ROLES.map(({ value: role, label }) => (
-                  <div key={role} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
-                    <span className="text-sm">{label}</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => updateRoleSlot(role, roleSlots[role] - 1)}
-                        className="w-6 h-6 rounded bg-gray-700 hover:bg-gray-600 text-gray-300 flex items-center justify-center text-xs transition-colors"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center text-sm font-mono">{roleSlots[role]}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateRoleSlot(role, roleSlots[role] + 1)}
-                        className="w-6 h-6 rounded bg-gray-700 hover:bg-gray-600 text-gray-300 flex items-center justify-center text-xs transition-colors"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="flex items-center justify-between text-sm pt-1">
-                <span className="text-gray-400">Total Slots:</span>
-                <span className={`font-medium ${totalSlots < 2 ? 'text-red-400' : 'text-green-400'}`}>
-                  {totalSlots}
-                </span>
-              </div>
-              {totalSlots < 2 && (
-                <p className="text-xs text-red-400">Multi-booster orders require at least 2 slots</p>
-              )}
-            </div>
-          )}
-        </div>
+        {/* Boosters needed: the ones of the service until somebody changes them */}
+        <TeamFields value={team} onChange={setTeam} />
 
         {/* Payout Calculator */}
         {goldNum > 0 && (

@@ -17,6 +17,7 @@ from app.models.service import Service
 from app.services.auth import get_current_user, get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
+from app.services.order_service import team_for
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
 from app.validation import UtcDateTime
@@ -325,6 +326,12 @@ async def _check_bundle_price_vs_services(
 
 # ==================== BUNDLE ENDPOINTS ====================
 
+def _team_of(bundle: Bundle) -> dict:
+    """The team that its order will have: one for all the services, the largest of them."""
+    team = team_for(*(item.service for item in bundle.sorted_items))
+    return {"required_boosters": team.boosters, "role_template": team.roles}
+
+
 @router.get("/bundles", response_model=dict)
 async def get_bundles(
     region: str = Query(default="eu"),
@@ -353,6 +360,7 @@ async def get_bundles(
                 "max_purchases": b.max_purchases,
                 "times_purchased": b.times_purchased,
                 "is_available": True,  # only these are listed
+                **_team_of(b),
                 "game_id": str(b.game_id) if b.game_id else None,
                 "items": [
                     {
@@ -362,7 +370,7 @@ async def get_bundles(
                         "quantity": item.quantity,
                         "preset_options": item.preset_options
                     }
-                    for item in b.items
+                    for item in b.sorted_items
                 ]
             }
             for b in bundles
@@ -407,9 +415,10 @@ async def get_all_bundles(
                         "quantity": item.quantity,
                         "preset_options": item.preset_options
                     }
-                    for item in b.items
+                    for item in b.sorted_items
                 ],
                 "is_available": b.id in for_sale,
+                **_team_of(b),
                 "game_id": str(b.game_id) if b.game_id else None,
                 "created_at": b.created_at.isoformat() if b.created_at else None
             }
@@ -439,6 +448,7 @@ async def get_bundle(
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
         "is_available": bundle.id in for_sale,
+        **_team_of(bundle),
         "game_id": str(bundle.game_id) if bundle.game_id else None,
         "items": [
             {
@@ -449,7 +459,7 @@ async def get_bundle(
                 "quantity": item.quantity,
                 "preset_options": item.preset_options
             }
-            for item in bundle.items
+            for item in bundle.sorted_items
         ]
     }
 

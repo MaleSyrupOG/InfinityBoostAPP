@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, ForeignKey, Index
+from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Boolean, CheckConstraint, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -25,6 +25,9 @@ class OptionType(str, enum.Enum):
 
 # The most units of an option in one order, if the service does not set its own maximum.
 MAX_QUANTITY = 1_000_000
+
+# The most boosters one order can ask for, the leader included.
+MAX_BOOSTERS = 40
 
 
 class Service(Base):
@@ -74,6 +77,7 @@ class Service(Base):
 
     __table_args__ = (
         Index("idx_services_game_id", "game_id"),
+        CheckConstraint(f"default_boosters_required BETWEEN 1 AND {MAX_BOOSTERS}", name="ck_services_boosters_range"),
     )
 
     def get_price(self, region: str) -> int:

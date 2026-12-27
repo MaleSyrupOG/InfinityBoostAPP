@@ -351,7 +351,7 @@ async def test_a_partner_reads_the_same_fields_and_no_order_for_a_region_without
     page = (await clients.bot.get(f"/partner/catalog/{service.id}", headers=PARTNER)).json()
     assert set(page) == {
         "id", "name", "category", "description", "plain_description", "price_eu", "price_us", "image_url",
-        "estimated_minutes", "game_id",
+        "estimated_minutes", "game_id", "required_boosters",
     }
     assert (page["price_eu"], page["price_us"]) == (0, 0)
     bought = await _from_a_partner(clients, service)  # the sale takes the whole price off, as on the web

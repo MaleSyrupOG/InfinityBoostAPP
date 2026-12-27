@@ -252,6 +252,25 @@ async def test_a_team_leader_gets_the_ticket_once(
     assert customer_dm["embed"].description == "**Ana** has been assigned to your order **WOW-0001**"
 
 
+@pytest.mark.parametrize("listed, now", [(1, 4), (4, 1)], ids=["a team now", "one booster now"])
+async def test_the_boosters_corrected_before_the_roll_are_the_ones_that_count(
+    listed, now, booster_cog, fake_api, fake_guild, orders_channel, booster_member, make_order,
+):
+    """The bot closes the payment ticket for half a minute between reading the order and opening its roll."""
+    list_orders(fake_api, confirmed=[make_order(status="confirmed", required_boosters=listed)])
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 16250, "required_boosters": now}
+
+    await check_orders(booster_cog)
+    offer = orders_channel.sent[0].embed.description
+    await tell(booster_cog, won(required_boosters=4) if now > 1 else pending())
+
+    assert ("leads a team of **4**" in offer) is (now > 1)
+    # A leader gets the ticket to build the team. One booster has to accept first.
+    assert [created["name"] for created in fake_guild.created] == (["order-wow-0001"] if now > 1 else [])
+    dm, = booster_member.dms
+    assert ("Group Order" in embed_fields(dm["embed"])) is (now > 1) and bool(dm.get("view")) is (now == 1)
+
+
 async def test_the_group_is_presented_in_the_leader_ticket(booster_cog, fake_bot, fake_guild, offered):
     shown = []
 
@@ -307,7 +326,7 @@ async def test_a_round_without_a_booster_is_offered_again(
     assert message.deleted is True
 
     list_orders(fake_api, confirmed=[make_order(status="confirmed")])
-    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
     await check_orders(booster_cog)
     assert orders_channel.sent[-1].embed.title == "Order Available: WOW-0001"
     assert len(orders_channel.sent) == 2
@@ -320,7 +339,7 @@ async def test_a_closure_told_late_does_not_end_the_next_round(
     booster_cog.posted_orders.add(NUMBER)
     deadline = iso_in(3600)
     fake_api.responses["get_order_rolls"] = closed()
-    fake_api.responses["start_roll"] = {"roll_ends_at": deadline, "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": deadline, "booster_earnings": 65000, "required_boosters": 1}
 
     # The order check ends the round nobody rolled on, and opens the next one, before the notice comes.
     list_orders(fake_api, confirmed=[make_order(status="confirmed")])
@@ -364,7 +383,7 @@ async def test_a_round_opened_while_a_late_closure_is_read_stays_open(
     booster_cog, fake_api, orders_channel, make_order,
 ):
     list_orders(fake_api, confirmed=[make_order(status="confirmed")])
-    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
     asked, answered = asyncio.Event(), asyncio.Event()
 
     async def still_closed(number):
@@ -554,7 +573,7 @@ async def test_an_order_is_not_offered_twice_while_its_last_round_cannot_be_read
 ):
     await offered(with_view=False)
     list_orders(fake_api, confirmed=[make_order(status="confirmed")])
-    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
     await check_orders(booster_cog)
     assert len(orders_channel.sent) == 1
 
@@ -657,7 +676,7 @@ async def test_a_channel_that_cannot_be_read_does_not_stop_the_order_check(
 
     monkeypatch.setattr(orders_channel, "history", fail)
     list_orders(fake_api, confirmed=[make_order(order_number="WOW-0002", status="confirmed")])
-    fake_api.responses["start_roll"] = {"roll_ends_at": deadline, "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": deadline, "booster_earnings": 65000, "required_boosters": 1}
     fake_api.responses["get_order_rolls"] = assigned_by_hand()
     fake_api.responses["get_order"] = make_order(status="in_progress")
     await check_orders(booster_cog)

@@ -1,6 +1,7 @@
 import { formatGold } from '../utils/format'
 import { Link } from 'react-router'
 import { Service, FlashSale } from '../services/api'
+import TeamNotice from './TeamNotice'
 
 interface ServiceCardProps {
   service: Service
@@ -108,6 +109,8 @@ export default function ServiceCard({
           {service.plain_description || service.description}
         </p>
       </Link>
+
+      <TeamNotice boosters={service.default_boosters_required} className="text-xs mb-2" />
 
       {flashSale && (
         <div className="mb-2 inline-flex items-center gap-1.5 bg-red-600/90 text-white text-xs font-bold px-2 py-1 rounded-full animate-pulse">

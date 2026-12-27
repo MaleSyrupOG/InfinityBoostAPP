@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { servicesApi } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import { MAX_BOOSTERS } from '../../../utils/team'
 
 interface ServiceImportPanelProps {
   isOpen: boolean
@@ -45,6 +46,9 @@ export default function ServiceImportPanel({
             <li><span className="text-white">category</span> - MYTHIC_PLUS, RAID, PVP, LEVELING, ACHIEVEMENT</li>
             <li><span className="text-white">description</span> - Service description</li>
             <li><span className="text-white">price_eu, price_us, price_kr, price_tw</span> - Prices in gold</li>
+            <li><span className="text-white">default_boosters_required</span> - Boosters needed, 1 to {MAX_BOOSTERS} (1 if missing)</li>
+            <li><span className="text-white">role_template</span> - How many tank, healer, mdps and rdps, adding up to the boosters needed (optional)</li>
+            <li><span className="text-white">game</span> - Slug of its game (optional)</li>
             <li><span className="text-white">options</span> - Array of service options (optional)</li>
           </ul>
           <button

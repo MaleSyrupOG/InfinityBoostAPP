@@ -39,6 +39,7 @@ export interface CreateAdvertiserOrderData {
   customer_discord_id: string
   service_id?: string
   service_name?: string
+  bundle_id?: string
   character_name: string
   character_realm: string
   character_class?: string

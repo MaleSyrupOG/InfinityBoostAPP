@@ -1,10 +1,13 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, UniqueConstraint
+from sqlalchemy import (
+    String, Text, Enum, DateTime, BigInteger, Integer, Float, ForeignKey, Boolean, CheckConstraint, UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
+from app.models.service import MAX_BOOSTERS
 
 
 def _utc_now_naive() -> datetime:
@@ -108,8 +111,15 @@ def _first_payment_deadline(context) -> datetime | None:
     )
 
 
+# How the notes of an order start when it has no service of the catalogue: what was asked for goes on that line.
+CUSTOM_REQUEST = "Custom Request: "
+
+
 class Order(Base):
     __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint(f"required_boosters BETWEEN 1 AND {MAX_BOOSTERS}", name="ck_orders_boosters_range"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -304,6 +314,14 @@ class Order(Base):
     reorder_from: Mapped["Order | None"] = relationship(
         "Order", remote_side="Order.id", foreign_keys="Order.reorder_from_id",
     )
+
+    @property
+    def custom_name(self) -> str | None:
+        """What to call an order without a service of the catalogue, as Discord does. None: nobody wrote it."""
+        if self.service_id or not (self.notes or "").startswith(CUSTOM_REQUEST):
+            return None
+        asked = self.notes.removeprefix(CUSTOM_REQUEST).split("\n")[0]
+        return f"[Custom] {asked[:50]}"
 
     @property
     def needs_price(self) -> bool:

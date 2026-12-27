@@ -19,7 +19,7 @@ from app.schemas.order import RefundSummary
 from app.schemas.user import GameRole
 from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.errors import validate_enum
-from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
+from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
 from app.models.order import OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_step_transition, execute_status_transition
@@ -45,7 +45,7 @@ from app.services.notification_service import notify_order_status_change, notify
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     charge_order_total, generate_order_number, refuse_another_price, refuse_options_to_choose, required_options,
-    service_price,
+    service_price, team_for,
 )
 from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
 from app.websocket import manager
@@ -116,6 +116,7 @@ class BotService(BaseModel):
     full_price_tw: int
     sale: BotSale | None
     required_options: list[str]
+    required_boosters: int  # the price is for all of them
 
 
 @router.get("/services", response_model=list[BotService])
@@ -140,6 +141,7 @@ async def list_bot_services(
             **{f"full_price_{region.value}": service.get_price(region.value) for region in Region},
             sale=sales[service.id],
             required_options=required_options(service),
+            required_boosters=team_for(service).boosters,
         )
         for service in services
     ]
@@ -331,10 +333,7 @@ async def create_bot_order(
     notes = data.notes
     if is_custom_order:
         custom_desc = data.service_name.replace("[CUSTOM] ", "")
-        if notes:
-            notes = f"Custom Request: {custom_desc}\n\n{notes}"
-        else:
-            notes = f"Custom Request: {custom_desc}"
+        notes = CUSTOM_REQUEST + custom_desc + (f"\n\n{notes}" if notes else "")
 
     # Snapshot advertiser commission rate at creation time (basis points)
     commission_rate_bp = None
@@ -344,14 +343,15 @@ async def create_bot_order(
         commission_rate_bp = int(rate * 10000)
 
     # Create order
+    team = team_for(service)
     from app.utils.code_generation import generate_payment_code as _gen_code
     order = Order(
         order_number=order_number,
         verification_code=_gen_code(),
         customer_id=user.id,
         service_id=service.id if service else None,
-        required_boosters=service.default_boosters_required if service else 1,
-        role_template_override=service.role_template if service else None,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
         advertiser_id=advertiser.id if advertiser else None,
         advertiser_commission_rate_bp=commission_rate_bp,
         total_gold=total_gold,
@@ -433,15 +433,7 @@ async def get_bot_order(
         if booster:
             booster_discord_id = booster.discord_id
 
-    # Determine service name - check if it's a custom order
-    if service:
-        service_name = service.name
-    elif order.notes and order.notes.startswith("Custom Request:"):
-        # Extract custom order description
-        custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
-        service_name = f"[Custom] {custom_desc[:50]}"
-    else:
-        service_name = "[Deleted Service]"
+    service_name = service.name if service else order.custom_name or "[Deleted Service]"
 
     return BotOrderResponse(
         id=str(order.id),
@@ -584,14 +576,7 @@ async def list_bot_orders(
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
 
-        # Determine service name - check if it's a custom order
-        if service:
-            service_name = service.name
-        elif order.notes and order.notes.startswith("Custom Request:"):
-            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
-            service_name = f"[Custom] {custom_desc[:50]}"
-        else:
-            service_name = "[Deleted Service]"
+        service_name = service.name if service else order.custom_name or "[Deleted Service]"
 
         response.append({
             "id": str(order.id),
@@ -1473,15 +1458,12 @@ async def get_booster_orders(
     response = []
     for order in orders:
         # Get service name
-        service_name = "[Unknown]"
+        service_name = order.custom_name or "[Unknown]"
         if order.service_id:
             service_result = await db.execute(select(Service).where(Service.id == order.service_id))
             service = service_result.scalar_one_or_none()
             if service:
                 service_name = service.name
-        elif order.notes and order.notes.startswith("Custom Request:"):
-            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
-            service_name = f"[Custom] {custom_desc[:50]}"
 
         # Get customer info
         customer_result = await db.execute(select(User).where(User.id == order.customer_id))
@@ -1578,6 +1560,7 @@ async def bot_start_roll(
         "service_name": service_name,
         "total_gold": order.total_gold,
         "booster_earnings": booster_share(order),
+        "required_boosters": order.required_boosters,  # an admin can change it until this moment
     }
 
 
@@ -1875,15 +1858,12 @@ async def bot_get_advertiser_orders(
     response = []
     for order in orders:
         # Get service name
-        service_name = "[Unknown]"
+        service_name = order.custom_name or "[Unknown]"
         if order.service_id:
             service_result = await db.execute(select(Service).where(Service.id == order.service_id))
             service = service_result.scalar_one_or_none()
             if service:
                 service_name = service.name
-        elif order.notes and "Custom Request:" in order.notes:
-            custom_desc = order.notes.split("\n")[0].replace("Custom Request: ", "")
-            service_name = f"[Custom] {custom_desc[:50]}"
 
         response.append({
             "order_number": order.order_number,

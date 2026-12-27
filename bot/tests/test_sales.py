@@ -199,7 +199,10 @@ async def test_the_catalogue_crosses_out_the_old_price(fake_bot, sells, backend)
 
 
 async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend):  # noqa: F811
-    pack = {"description": "Two keys", "discount_type": "percentage", "discount_value": 10, "is_active": True}
+    pack = {
+        "description": "Two keys", "discount_type": "percentage", "discount_value": 10, "is_active": True,
+        "required_boosters": 1,
+    }
     backend.answers["/marketing/bundles"] = (200, {"bundles": [
         {**pack, "name": name, "price_eu": eu, "price_us": us}
         for name, eu, us in (("Both", 80000, 1200000), ("One", 0, 72000), ("Neither", 0, 0))

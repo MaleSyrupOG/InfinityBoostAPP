@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext'
 import { useRegion } from '../hooks/useRegion'
 import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
+import TeamNotice from '../components/TeamNotice'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { deadline } from './booster/shared/RollCountdown'
@@ -275,6 +276,9 @@ function BundleDetail() {
                   </li>
                 ))}
               </ul>
+              {isSoldHere && (
+                <TeamNotice boosters={bundle.required_boosters} roles={bundle.role_template} className="text-sm mt-4" />
+              )}
             </div>
 
             {/* Pricing */}

@@ -14,6 +14,7 @@ interface OrderDetails {
   paid_with_balance?: boolean
   loyalty_discount_display?: string | null
   payment_due_at?: string | null
+  required_boosters?: number
 }
 
 interface OrderConfirmationProps {
@@ -128,6 +129,12 @@ export default function OrderConfirmation({
             <dt className="text-gray-400">Region:</dt>
             <dd className="text-white">{region.toUpperCase()}</dd>
           </div>
+          {(orderDetails.required_boosters ?? 1) > 1 && (
+            <div className="flex justify-between">
+              <dt className="text-gray-400">Team:</dt>
+              <dd className="text-white">{orderDetails.required_boosters} boosters, one price for all</dd>
+            </div>
+          )}
           <div className="flex justify-between font-bold mt-2 pt-2 border-t border-gray-700">
             <dt className="text-gray-400">Total Gold:</dt>
             <dd className="text-wow-gold">{orderPrice(orderDetails)}</dd>

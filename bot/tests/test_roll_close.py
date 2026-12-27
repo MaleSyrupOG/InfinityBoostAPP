@@ -508,7 +508,7 @@ async def test_an_acceptance_is_not_forgotten_while_it_cannot_be_attended(
         raise discord_down()
 
     # The API does not answer, and then Discord does not. Neither stops the other orders.
-    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1}
     list_confirmed(fake_api, make_order(order_number="WOW-0002", status="confirmed"))
     await check_orders(booster_cog)
     monkeypatch.setattr(fake_guild, "create_text_channel", fail)

@@ -15,6 +15,8 @@ export interface OrderFavorite {
   times_used: number
   last_used_at: string | null
   created_at: string
+  /** Those of the next order. */
+  required_boosters: number
 }
 
 export interface CreateFavoriteData {

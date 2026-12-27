@@ -257,7 +257,7 @@ async def get_active_rolls(
         response = OrderResponse.model_validate(order)
         response.roll_count = len(order.rolls)
         response.my_payout = booster_share(order)
-        response.service_name = order.service.name if order.service else None
+        response.service_name = order.service.name if order.service else order.custom_name
         responses.append(response)
 
     return responses

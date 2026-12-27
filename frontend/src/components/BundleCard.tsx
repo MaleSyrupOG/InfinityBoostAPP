@@ -1,5 +1,6 @@
 import { formatGold } from '../utils/format'
 import { Bundle, API_URL } from '../services/api'
+import TeamNotice from './TeamNotice'
 import { Link } from 'react-router'
 import { REGION_LABELS, type Region } from '../types/region'
 
@@ -95,6 +96,7 @@ function BundleCard({ bundle, region }: BundleCardProps) {
 
       {/* Pricing */}
       <div className="border-t border-gray-700 pt-3 mt-auto">
+        {bundle.price > 0 && <TeamNotice boosters={bundle.required_boosters} className="text-xs mb-2" />}
         {bundle.price > 0 ? (
           <div className="flex items-center justify-between mb-2">
             <div>

@@ -606,14 +606,12 @@ def _build_queue_fields(order: Order) -> dict:
     svc = order.service
     payout = booster_share(order)
 
-    # Effective role template: override takes precedence over service default
-    effective_template = order.role_template_override or (
-        svc.role_template if svc else None
-    )
+    # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
+    required_roles = order.role_template_override
 
     # Compute filled roles from eagerly loaded order_boosters
     obs = order.order_boosters or []
-    filled_roles = _compute_filled_roles(obs) if effective_template else None
+    filled_roles = _compute_filled_roles(obs) if required_roles else None
 
     return {
         "id": order.id,
@@ -631,11 +629,11 @@ def _build_queue_fields(order: Order) -> dict:
         "assembly_status": order.assembly_status,
         "roll_ends_at": order.roll_ends_at,
         "selected_options": order.selected_options,
-        "service_name": svc.name if svc else None,
+        "service_name": svc.name if svc else order.custom_name,
         "service_category": svc.category.value if svc else None,
         "estimated_minutes": svc.estimated_minutes if svc else None,
         "payout_gold": payout,
-        "required_roles": effective_template,
+        "required_roles": required_roles,
         "filled_roles": filled_roles,
     }
 

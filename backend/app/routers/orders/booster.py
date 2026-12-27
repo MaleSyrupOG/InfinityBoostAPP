@@ -132,7 +132,7 @@ async def get_assigned_orders(
                 created_at=order.created_at,
                 required_boosters=order.required_boosters,
                 selected_options=order.selected_options,
-                service_name=svc.name if svc else None,
+                service_name=svc.name if svc else order.custom_name,
                 service_category=svc.category.value if svc else None,
                 estimated_minutes=svc.estimated_minutes if svc else None,
                 payout_amount=payout,

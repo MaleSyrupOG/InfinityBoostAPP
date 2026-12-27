@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { useAuth } from '../../../context/AuthContext'
-import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../../services/api'
+import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../../services/api'
 import CurrentStage from '../../../components/admin/CurrentStage'
 import OrderRefund, { RefundBadge } from '../../../components/OrderRefund'
 import type { SLAActiveOrder } from '../../../services/api'
@@ -12,7 +12,9 @@ import GroupComposition from '../../../components/GroupComposition'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast, SLABadge } from '../../../components/admin/shared'
 import { cancellationMessage } from '../../../utils/admin'
 import { formatUtcTime } from '../../../utils/orderTime'
-import { canReassignBooster, isCurrentBooster } from '../../../utils/orderBoosters'
+import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../../utils/orderBoosters'
+import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/team'
+import TeamFields from '../../../components/admin/TeamFields'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 
@@ -138,6 +140,7 @@ export default function OrdersTab() {
   const [panelOrder, setPanelOrder] = useState<Order | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
+  const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
   const [showAssignForm, setShowAssignForm] = useState(false)
   const [showCreateModal, setShowCreateModal] = useState(false)
 
@@ -224,18 +227,15 @@ export default function OrdersTab() {
   })
 
   const recordPaymentMutation = useMutation({
-    mutationFn: (data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number }) =>
-      adminApi.recordTransaction({
-        ...data,
-        type: 'payment',
-      }),
+    mutationFn: (data: OrderPayment) => adminApi.recordPayment(data),
     onSuccess: () => {
       invalidateAll()
       setShowPaymentForm(false)
       addToast({ type: 'success', title: 'Payment recorded' })
     },
-    onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment failed', message: error.message })
+    onError: (error: any) => {
+      invalidateAll()  // the team goes first and can be saved already
+      addToast({ type: 'error', title: 'Payment failed', message: error.response?.data?.detail || error.message })
     },
   })
 
@@ -402,7 +402,11 @@ export default function OrdersTab() {
         {canConfirmPayment && (
           <button
             // A balance covers it: there is no gold to record
-            onClick={() => (isPaidWithBalance(order) ? confirmPaymentMutation.mutate(order.id) : setShowPaymentForm(true))}
+            onClick={() => {
+              if (isPaidWithBalance(order)) return confirmPaymentMutation.mutate(order.id)
+              setPaymentTeam(null)
+              setShowPaymentForm(true)
+            }}
             disabled={confirmPaymentMutation.isPending}
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
           >
@@ -460,6 +464,11 @@ export default function OrdersTab() {
       </div>
     )
   }
+
+  // A service says what it needs. Without one, whoever sets the price knows it.
+  const teamWithPayment = panelOrder && canChangeTeam(panelOrder) && !panelOrder.service_id
+    ? paymentTeam ?? orderTeam(panelOrder)
+    : null
 
   // -------------------------------------------------------------------------
   // Render
@@ -668,7 +677,7 @@ export default function OrdersTab() {
                     const form = e.target as HTMLFormElement
                     const formData = new FormData(form)
                     const totalGoldValue = formData.get('total_gold') as string
-                    const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
+                    const data: OrderPayment = {
                       order_id: panelOrder.id,
                       gold_amount: parseInt(formData.get('amount') as string),
                       character_received: formData.get('character') as string,
@@ -676,6 +685,9 @@ export default function OrdersTab() {
                     }
                     if (totalGoldValue && parseInt(totalGoldValue) !== panelOrder.total_gold) {
                       data.total_gold = parseInt(totalGoldValue)
+                    }
+                    if (teamWithPayment && !sameTeam(teamToSave(teamWithPayment), orderTeam(panelOrder))) {
+                      data.team = teamToSave(teamWithPayment)
                     }
                     recordPaymentMutation.mutate(data)
                   }}
@@ -708,6 +720,7 @@ export default function OrdersTab() {
                     <label className="block text-xs text-gray-400 mb-1">Realm</label>
                     <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
                   </div>
+                  {teamWithPayment && <TeamFields value={teamWithPayment} onChange={setPaymentTeam} />}
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -718,7 +731,7 @@ export default function OrdersTab() {
                     </button>
                     <button
                       type="submit"
-                      disabled={recordPaymentMutation.isPending}
+                      disabled={recordPaymentMutation.isPending || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                       className="flex-1 text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                     >
                       {recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}

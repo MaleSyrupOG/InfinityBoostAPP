@@ -88,7 +88,7 @@ def announced(booster_cog, orders_channel, booster_member, pending):
 @pytest.fixture
 def reopens(fake_api):
     """The API lets the bot open the next round."""
-    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
 
 
 # ------------------------------------------------------------------ the buttons

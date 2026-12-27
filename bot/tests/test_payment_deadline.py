@@ -62,6 +62,12 @@ async def test_the_ticket_says_until_when_the_order_can_be_paid(open_ticket):
     assert embed.footer.text is None
 
 
+@pytest.mark.parametrize("boosters, team", [(5, "5 boosters · the total is for the whole team"), (1, None)])
+async def test_the_ticket_says_that_a_team_does_it(boosters, team, open_ticket):
+    """For an order made on the web, this is what the customer reads in Discord before paying."""
+    assert embed_fields(await open_ticket(required_boosters=boosters)).get("Team") == team
+
+
 @pytest.mark.parametrize("order", [
     {"payment_due_at": None},
     {"payment_due_at": None, "total_gold": 0, "needs_price": True},  # a custom order: it waits for a price
@@ -93,8 +99,11 @@ def set_price(fake_bot, fake_api, fake_guild, make_order):
     """/admin setprice on an order that has a ticket. Tells what the ticket says."""
     ticket = fake_guild.add_channel(FakeChannel(id=77, name="payment-wow-0001"))
 
-    async def run(**saved):
-        order = make_order(status="pending", gold_paid=0, total_gold=0, discord_channel_id="77", payment_due_at=None)
+    async def run(boosters=1, **saved):
+        order = make_order(
+            status="pending", gold_paid=0, total_gold=0, discord_channel_id="77", payment_due_at=None,
+            required_boosters=boosters,
+        )
         fake_api.responses["get_order"] = lambda number: order
 
         def update_order(number, changes):
@@ -129,6 +138,15 @@ async def test_a_price_promises_nothing_to_who_is_not_cancelled(saved, set_price
     fields = await set_price(**saved)
 
     assert "Payment Instructions" in fields and "Pay Before" not in fields
+
+
+@pytest.mark.parametrize("boosters, team", [(5, "5 boosters · the total is for the whole team"), (1, None)])
+async def test_a_price_says_that_a_team_does_it(boosters, team, set_price, customer_member):
+    """An admin says how many boosters a custom order needs when they set its price, not before."""
+    fields = await set_price(boosters)
+
+    dm, = customer_member.dms
+    assert (fields.get("Team"), embed_fields(dm["embed"]).get("Team")) == (team, team)
 
 
 # ------------------------------------------------------- one direct message, with the reason

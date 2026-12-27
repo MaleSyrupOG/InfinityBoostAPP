@@ -17,13 +17,14 @@ from app.database import get_db
 from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_advertiser_or_admin
+from app.services.order_service import generate_order_number, team_for
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, Faction, Region
+from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
 from app.models.marketing import (
-    AdvertiserTier, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
+    AdvertiserTier, Bundle, BundleItem, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
     TierConfig, TierHistory, TierChangeTrigger,
 )
 from app.services.tier_service import get_active_configs, get_advertiser_metrics
@@ -114,7 +115,8 @@ class CreateOrderRequest(BaseModel):
 
     customer_discord_id: str = Field(..., description="Customer's Discord ID")
     service_id: UUID | None = Field(None, description="Service ID (optional for custom orders)")
-    service_name: str | None = Field(None, description="Custom service name if no service_id")
+    service_name: str | None = Field(None, max_length=200, description="Custom service name if no service_id")
+    bundle_id: UUID | None = Field(None, description="Bundle sold: its services decide the boosters needed")
     character_name: str = Field(..., max_length=50)
     character_realm: str = Field(..., max_length=100)
     character_class: str | None = None
@@ -243,7 +245,7 @@ async def list_my_orders(
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
             order_number=o.order_number,
-            service_name=o.service.name if o.service else "[Custom]",
+            service_name=o.service.name if o.service else o.custom_name or "[Custom]",
             customer_name=o.customer.discord_username if o.customer else "Unknown",
             booster_name=o.booster.discord_username if o.booster else None,
             status=o.status.value,
@@ -322,7 +324,7 @@ async def get_commission_pipeline(
         return CommissionEntry(
             order_id=str(o.id),
             order_number=o.order_number,
-            service_name=o.service.name if o.service else None,
+            service_name=o.service.name if o.service else o.custom_name,
             order_gold=gold_base,
             commission_rate_bp=rate_bp,
             commission_rate_display=format_rate_display(rate_bp),
@@ -644,21 +646,28 @@ async def create_order_for_customer(
         db.add(customer)
         await db.flush()
 
-    # Get service name
-    service_name = data.service_name
-    if data.service_id:
-        service_result = await db.execute(
-            select(Service).where(Service.id == data.service_id)
+    service = await db.get(Service, data.service_id) if data.service_id else None
+    team = team_for(service)
+    asked = " ".join((data.service_name or "").split())
+    if data.bundle_id:
+        bundle = await db.scalar(
+            select(Bundle).where(Bundle.id == data.bundle_id)
+            .options(selectinload(Bundle.items).selectinload(BundleItem.service))
         )
-        service = service_result.scalar_one_or_none()
-        if service:
-            service_name = service.name
-
-    if not service_name:
+        if not bundle:
+            raise HTTPException(status_code=404, detail="Bundle not found")
+        team = team_for(service, *(item.service for item in bundle.sorted_items))
+        asked = asked or f"[BUNDLE] {bundle.name}"
+    notes = f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}"
+    if service:
+        service_name = service.name
+    elif asked:
+        # Nothing else in the order says what was sold: whoever does it reads it here.
+        service_name, notes = asked, f"{CUSTOM_REQUEST}{asked}\n\n{notes}"
+    else:
         service_name = "[Custom Order]"
 
     # Generate order number (centralised helper, uses MAX to avoid race conditions)
-    from app.services.order_service import generate_order_number
     order_number = await generate_order_number(db)
 
     # Snapshot advertiser's current commission rate as basis points at creation time
@@ -680,7 +689,9 @@ async def create_order_for_customer(
         character_class=data.character_class,
         faction=data.faction,
         region=data.region,
-        notes=f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}",
+        notes=notes,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
         advertiser_commission_rate_bp=commission_rate_bp,
     )
 

@@ -8,6 +8,7 @@ from config import Config
 
 REGIONS = ("eu", "us")  # KR and TW have never been listed in Discord
 NOT_SOLD = "Not sold in EU or US"
+WHOLE_TEAM = "Team prices are for the whole team"
 
 
 def _sale_ends(service: dict) -> datetime:
@@ -22,6 +23,20 @@ def _sale_name(service: dict) -> str:
 
 def _sold_in(service: dict) -> list[str]:
     return [region for region in REGIONS if service[f"full_price_{region}"] > 0]
+
+
+def with_team(name: str, sold: dict, limit: int = 256) -> str:
+    """The name of a service or a bundle, saying how many boosters do it. A long name is cut, never the team."""
+    team = f" · Team of {sold['required_boosters']}" if sold["required_boosters"] > 1 else ""
+    return name[:limit - len(team)] + team
+
+
+def add_team(embed: discord.Embed, order: dict | None) -> None:
+    """Say, next to the total of an order, that a team does it. One booster needs no explanation."""
+    if order and order.get("required_boosters", 1) > 1:
+        embed.add_field(
+            name="Team", value=f"{order['required_boosters']} boosters · the total is for the whole team", inline=False,
+        )
 
 
 def menu_price(service: dict) -> str:

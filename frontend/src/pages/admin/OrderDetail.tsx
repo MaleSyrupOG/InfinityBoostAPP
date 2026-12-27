@@ -3,10 +3,11 @@ import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
 import { formatGold, isPaidWithBalance, orderPrice } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router'
-import { canReassignBooster, isCurrentBooster } from '../../utils/orderBoosters'
+import { canChangeTeam, canReassignBooster, isCurrentBooster, orderTeam } from '../../utils/orderBoosters'
+import { rolesText, sameTeam, teamProblem, teamToSave, type Team } from '../../utils/team'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
-import { ordersApi, adminApi, operationsApi, Order, OrderTransitionHistory, User } from '../../services/api'
+import { ordersApi, adminApi, operationsApi, Order, OrderPayment, OrderTransitionHistory, User } from '../../services/api'
 import GroupComposition from '../../components/GroupComposition'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
@@ -18,6 +19,8 @@ import { ArrowLeft } from 'lucide-react'
 import { useOrderDetailMutations } from './useOrderDetailMutations'
 import OrderActionButtons from './OrderActionButtons'
 import AssignBoosterForm from './AssignBoosterForm'
+import BoostersNeededForm from './BoostersNeededForm'
+import TeamFields from '../../components/admin/TeamFields'
 import ReassignBoosterForm from './ReassignBoosterForm'
 import PartialCompletionReview from './PartialCompletionReview'
 import { deadline } from '../booster/shared/RollCountdown'
@@ -74,6 +77,8 @@ export default function OrderDetail() {
   // UI state
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [showPaymentForm, setShowPaymentForm] = useState(false)
+  const [paymentTeam, setPaymentTeam] = useState<Team | null>(null)
+  const [showTeamForm, setShowTeamForm] = useState(false)
   const [showAssignForm, setShowAssignForm] = useState(false)
   const [confirmPaymentTarget, setConfirmPaymentTarget] = useState<Order | null>(null)
   const [showRejectForm, setShowRejectForm] = useState(false)
@@ -146,6 +151,7 @@ export default function OrderDetail() {
     orderId: id,
     addToast,
     setShowPaymentForm,
+    setShowTeamForm,
     setCancelTarget,
     setConfirmPaymentTarget,
     setShowRejectForm,
@@ -211,6 +217,13 @@ export default function OrderDetail() {
   const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at && !isWaitingWithBalance
   const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
+  const canSetTeam = canChangeTeam(order)
+  // A service says what it needs. Without one, whoever sets the price knows it.
+  const teamWithPayment = canSetTeam && !order.service_id ? paymentTeam ?? orderTeam(order) : null
+  // The customer can say that they paid before anybody has looked at the team.
+  const teamToCheck = teamWithPayment
+    ? ` Its roll opens at once, for ${order.required_boosters} booster${order.required_boosters > 1 ? 's' : ''}. If that is wrong, change Boosters Needed first.`
+    : ''
   const canComplete = order.status === 'in_progress'
   const canCancel = order.status !== 'cancelled' && order.status !== 'completed'
 
@@ -245,6 +258,7 @@ export default function OrderDetail() {
             hasPaymentSubmission={hasPaymentSubmission}
             isWaitingWithBalance={isWaitingWithBalance}
             canRecordManualPayment={canRecordManualPayment}
+            canChangeTeam={canSetTeam}
             canAssign={canAssign}
             canReassign={canReassign}
             canComplete={canComplete}
@@ -255,7 +269,11 @@ export default function OrderDetail() {
               setShowRejectForm(!showRejectForm)
               if (showRejectForm) setRejectReason('')
             }}
-            onRecordPayment={() => setShowPaymentForm(!showPaymentForm)}
+            onRecordPayment={() => {
+              setPaymentTeam(null)
+              setShowPaymentForm(!showPaymentForm)
+            }}
+            onChangeTeam={() => setShowTeamForm(!showTeamForm)}
             onAssignBooster={() => setShowAssignForm(!showAssignForm)}
             onReassignBooster={() => setShowReassignForm(!showReassignForm)}
             onComplete={() => mutations.completeOrderMutation.mutate(order.id)}
@@ -283,6 +301,16 @@ export default function OrderDetail() {
           />
         )}
 
+        {/* Inline Boosters Needed Form */}
+        {showTeamForm && canSetTeam && (
+          <BoostersNeededForm
+            order={order}
+            isPending={mutations.changeTeamMutation.isPending}
+            onSave={(team) => mutations.changeTeamMutation.mutate({ orderId: order.id, team })}
+            onClose={() => setShowTeamForm(false)}
+          />
+        )}
+
         {/* Main content grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left column: Progress Tracker */}
@@ -298,6 +326,9 @@ export default function OrderDetail() {
               <div className="space-y-3">
                 <DetailRow label="Verification Code" value={order.verification_code} mono gold />
                 <DetailRow label="Service" value={order.service_name ?? 'Unknown'} />
+                <DetailRow label="Boosters needed" value={order.required_boosters > 1 && order.role_template_override
+                  ? `${order.required_boosters} (${rolesText(order.role_template_override)})`
+                  : String(order.required_boosters || 1)} />
                 <DetailRow label="Character" value={`${order.character_name}-${order.character_realm}`} />
                 <DetailRow label="Faction" value={order.faction.toUpperCase()} />
                 <DetailRow label="Region" value={order.region.toUpperCase()} />
@@ -468,7 +499,7 @@ export default function OrderDetail() {
                 const form = e.target as HTMLFormElement
                 const formData = new FormData(form)
                 const totalGoldValue = formData.get('total_gold') as string
-                const data: { order_id: string; gold_amount: number; character_received: string; realm_received: string; total_gold?: number } = {
+                const data: OrderPayment = {
                   order_id: order.id,
                   gold_amount: parseInt(formData.get('amount') as string),
                   character_received: formData.get('character') as string,
@@ -476,6 +507,9 @@ export default function OrderDetail() {
                 }
                 if (totalGoldValue && parseInt(totalGoldValue) !== order.total_gold) {
                   data.total_gold = parseInt(totalGoldValue)
+                }
+                if (teamWithPayment && !sameTeam(teamToSave(teamWithPayment), orderTeam(order))) {
+                  data.team = teamToSave(teamWithPayment)
                 }
                 mutations.recordPaymentMutation.mutate(data)
               }}
@@ -498,6 +532,11 @@ export default function OrderDetail() {
                 <label className="block text-xs text-gray-400 mb-1">Realm</label>
                 <input type="text" name="realm" className="input w-full" required placeholder="Realm" />
               </div>
+              {teamWithPayment && (
+                <div className="sm:col-span-2">
+                  <TeamFields value={teamWithPayment} onChange={setPaymentTeam} />
+                </div>
+              )}
               <div className="sm:col-span-2 flex gap-2">
                 <button
                   type="button"
@@ -508,7 +547,7 @@ export default function OrderDetail() {
                 </button>
                 <button
                   type="submit"
-                  disabled={mutations.recordPaymentMutation.isPending}
+                  disabled={mutations.recordPaymentMutation.isPending || (!!teamWithPayment && !!teamProblem(teamWithPayment))}
                   className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium disabled:opacity-50 transition-colors"
                 >
                   {mutations.recordPaymentMutation.isPending ? 'Saving...' : 'Confirm Payment'}
@@ -710,7 +749,7 @@ export default function OrderDetail() {
         }}
         onCancel={() => setConfirmPaymentTarget(null)}
         title="Confirm Payment"
-        message={`${isWaitingWithBalance ? 'The balance of the customer covers' : 'Confirm that gold was received for'} order ${confirmPaymentTarget?.order_number ?? ''}${isWaitingWithBalance ? '. There is no gold to receive.' : '?'} This will advance the order to Confirmed.`}
+        message={`${isWaitingWithBalance ? 'The balance of the customer covers' : 'Confirm that gold was received for'} order ${confirmPaymentTarget?.order_number ?? ''}${isWaitingWithBalance ? '. There is no gold to receive.' : '?'} This will advance the order to Confirmed.${teamToCheck}`}
         confirmLabel="Confirm Payment"
         variant="warning"
         isPending={mutations.confirmPaymentMutation.isPending}

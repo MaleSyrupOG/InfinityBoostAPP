@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, ValidationError
 from uuid import UUID
@@ -23,8 +24,9 @@ from app.upload_validation import validate_image_upload
 # Ensure uploads directory exists
 UPLOAD_DIR = Path("/app/uploads/services")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-from app.models.service import Service, ServiceOption, ServiceCategory, OptionType
+from app.models.service import MAX_BOOSTERS, Service, ServiceOption, ServiceCategory, OptionType
 from app.models.audit import AuditLog, AuditAction
+from app.models.game import Game
 from app.services.marketing_service import marketing_service
 from app.services.order_service import calculate_order_total
 from app.schemas.service import (
@@ -32,6 +34,7 @@ from app.schemas.service import (
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse
 )
+from app.schemas.team import check_roles
 from app.services.auth import get_admin_user
 from app.permissions import require_permission, MANAGE_CATALOG
 from app.models.user import User
@@ -256,6 +259,8 @@ async def create_service(
         sort_order=data.sort_order,
         estimated_minutes=data.estimated_minutes,
         default_boosters_required=data.default_boosters_required,
+        role_template=data.role_template,
+        invitation_timeout_minutes=data.invitation_timeout_minutes,
         game_id=data.game_id,
     )
     db.add(service)
@@ -318,10 +323,12 @@ async def update_service(
     db: AsyncSession = Depends(get_db)
 ):
     """Update a service (admin only)."""
+    # Locked: the roles and the number are checked together, and another edit could change one of them meanwhile.
     result = await db.execute(
         select(Service)
         .options(selectinload(Service.options), selectinload(Service.game))
         .where(Service.id == service_id)
+        .with_for_update(key_share=True)
     )
     service = result.scalar_one_or_none()
 
@@ -330,6 +337,15 @@ async def update_service(
 
     # Capture changes for audit log before applying updates
     update_data = data.model_dump(exclude_unset=True)
+    # Only if one of them changes: a service with roles from before the rule can still be edited or retired.
+    if {"default_boosters_required", "role_template"} & update_data.keys():
+        try:
+            check_roles(
+                update_data.get("default_boosters_required", service.default_boosters_required),
+                update_data.get("role_template", service.role_template),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
     changes: dict[str, dict] = {}
     for field, new_value in update_data.items():
         old_value = getattr(service, field)
@@ -421,9 +437,9 @@ async def delete_service(
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
 
-    # Only check for ACTIVE orders (pending, confirmed, in_progress)
+    # Only check for ACTIVE orders: the rest would lose their name, duration and category
     # Completed and cancelled orders should NOT block deletion
-    active_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS]
+    active_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS]
     active_order_count_result = await db.execute(
         select(func.count()).where(
             Order.service_id == service_id,
@@ -626,7 +642,7 @@ async def export_services(
     Returns a JSON file with all services and their options.
     Can be filtered by category.
     """
-    query = select(Service).options(selectinload(Service.options))
+    query = select(Service).options(selectinload(Service.options), selectinload(Service.game))
 
     if category:
         query = query.where(Service.category == category)
@@ -658,6 +674,9 @@ async def export_services(
             "sort_order": service.sort_order,
             "estimated_minutes": service.estimated_minutes,
             "default_boosters_required": service.default_boosters_required,
+            "role_template": service.role_template,
+            "invitation_timeout_minutes": service.invitation_timeout_minutes,
+            "game": service.game.slug if service.game else None,
             "options": []
         }
 
@@ -685,21 +704,29 @@ async def export_services(
     )
 
 
-# What the import takes from the file, besides the options.
+# What the import takes from the file, besides the game and the options.
 _IMPORTED_FIELDS = (
     "name", "category", "description", "plain_description", "price_eu", "price_us", "price_kr", "price_tw",
-    "is_active", "sort_order", "estimated_minutes", "default_boosters_required",
+    "is_active", "sort_order", "estimated_minutes", "default_boosters_required", "role_template",
+    "invitation_timeout_minutes",
 )
 
 
-def _imported_service(row: dict, saved: Service | None = None) -> ServiceCreate:
+def _imported_service(row: dict, games: dict[str, UUID], saved: Service | None = None) -> ServiceCreate:
     """An imported service with the rules of the API: one that breaks them would take the catalogue down.
 
-    What the file does not say stays as it was saved. Raises ValidationError.
+    What the file does not say stays as it was saved. Raises ValueError with what to correct.
     """
-    values = {field: getattr(saved, field) for field in _IMPORTED_FIELDS} if saved else {}
+    values = {field: getattr(saved, field) for field in (*_IMPORTED_FIELDS, "game_id")} if saved else {}
     values.update({field: row[field] for field in _IMPORTED_FIELDS if field in row})
+    if "game" in row:
+        # By its short name: its id is another one in each installation.
+        if row["game"] is not None and str(row["game"]) not in games:
+            raise ValueError(f"game: No game is called '{str(row['game'])[:50]}'")
+        values["game_id"] = None if row["game"] is None else games[str(row["game"])]
     if "options" in row:
+        if not isinstance(row["options"], list) or not all(isinstance(option, dict) for option in row["options"]):
+            raise ValueError("options: It has to be a list of options")
         values["options"] = [{"option_type": OptionType.SELECT.value, **option} for option in row["options"]]
         if saved is None:
             for option in values["options"]:
@@ -708,15 +735,17 @@ def _imported_service(row: dict, saved: Service | None = None) -> ServiceCreate:
     return ServiceCreate.model_validate(values)
 
 
-def _why_refused(error: ValidationError, row: dict) -> str:
+def _why_refused(error: ValueError, row: dict) -> str:
     """The first rule an imported service breaks, for whoever corrects the file."""
+    if not isinstance(error, ValidationError):
+        return str(error)
     first = error.errors()[0]
-    where, reason = list(first["loc"]), first["msg"].removeprefix("Value error, ")
-    if where[0] == "options":
+    where, reason = [part for part in first["loc"] if part != "[key]"], first["msg"].removeprefix("Value error, ")
+    if where and where[0] == "options" and len(where) > 1:
         number = where[1]
         name = row["options"][number].get("name")
         where = [f"Option '{name}'" if name else f"Option {number + 1}", *where[2:]]
-    return f"{', '.join(map(str, where))}: {reason}"
+    return f"{', '.join(map(str, where))}: {reason}" if where else reason
 
 
 @router.post("/import/json", response_model=ServiceImportResult)
@@ -743,6 +772,8 @@ async def import_services(
                 "is_active": true,
                 "sort_order": 0,
                 "estimated_minutes": 60,
+                "default_boosters_required": 5,
+                "role_template": {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1},
                 "options": [
                     {
                         "name": "Option Name",
@@ -768,7 +799,7 @@ async def import_services(
         raise HTTPException(status_code=400, detail="Invalid data format")
 
     # Validate structure
-    if "services" not in data:
+    if not isinstance(data, dict) or "services" not in data:
         raise HTTPException(status_code=400, detail="JSON must contain a 'services' array")
 
     services_data = data["services"]
@@ -783,80 +814,50 @@ async def import_services(
         "errors": []
     }
 
-    # Get existing services by name for duplicate checking (with options for update mode)
-    existing_result = await db.execute(
-        select(Service).options(selectinload(Service.options))
-    )
-    existing_services = {s.name.lower(): s for s in existing_result.scalars().all()}
+    # Get existing services by name for duplicate checking
+    known = {name.lower(): service_id for service_id, name in await db.execute(select(Service.id, Service.name))}
+    games = {slug: game_id for game_id, slug in await db.execute(select(Game.id, Game.slug))}
 
-    for idx, service_data in enumerate(services_data):
+    for idx, row in enumerate(services_data):
+        name = str(row["name"]) if isinstance(row, dict) and row.get("name") is not None else "Unknown"
+        # Only what the row says: a service can be called as this report calls a row without a name.
+        known_id = known.get(name.lower()) if isinstance(row, dict) and isinstance(row.get("name"), str) else None
+        problem = None
         try:
-            # Validate required fields
-            required_fields = ["name", "category", "description"]
-            for field in required_fields:
-                if field not in service_data:
-                    raise ValueError(f"Missing required field: {field}")
-
-            # Validate category
-            try:
-                ServiceCategory(service_data["category"])
-            except ValueError:
-                valid_categories = [c.value for c in ServiceCategory]
-                raise ValueError(f"Invalid category '{service_data['category']}'. Must be one of: {valid_categories}")
-
-            service_name_lower = service_data["name"].lower()
-
-            # Check if service exists
-            if service_name_lower in existing_services:
-                if update_existing:
-                    # Update existing service
-                    existing = existing_services[service_name_lower]
-                    # Read before anything changes: what a refused row changed would be saved with the others.
-                    imported = _imported_service(service_data, existing)
-                    for field in _IMPORTED_FIELDS:
-                        if field != "name":  # it can only differ in capital letters
-                            setattr(existing, field, getattr(imported, field))
-
-                    # Update options if provided
-                    if imported.options is not None:
-                        # Delete existing options
-                        for opt in list(existing.options):
-                            await db.delete(opt)
-
-                        # Add new options
-                        for option in imported.options:
-                            db.add(ServiceOption(service_id=existing.id, **option.model_dump()))
-
-                    results["updated"] += 1
-                else:
-                    results["skipped"] += 1
-                    results["errors"].append({
-                        "index": idx,
-                        "name": service_data["name"],
-                        "error": "Service already exists (use update_existing=true to update)"
-                    })
+            if not isinstance(row, dict):
+                raise ValueError("Each service has to be an object with its fields")
+            if known_id and not update_existing:
+                results["skipped"] += 1
+                problem = "Service already exists (use update_existing=true to update)"
             else:
-                # Create new service
-                imported = _imported_service(service_data)
-                service = Service(**imported.model_dump(include=set(_IMPORTED_FIELDS)))
-                db.add(service)
-                await db.flush()
-
-                # Add options
-                for option in imported.options or []:
-                    db.add(ServiceOption(service_id=service.id, **option.model_dump()))
-
-                # Track the new service for duplicate detection
-                existing_services[service_name_lower] = service
-                results["created"] += 1
-
-        except (ValueError, KeyError, TypeError) as e:
-            logger.warning("Service import row %d failed: %s", idx, e)
-            results["errors"].append({
-                "index": idx,
-                "name": service_data.get("name", "Unknown"),
-                "error": _why_refused(e, service_data) if isinstance(e, ValidationError) else "Invalid data format"
-            })
+                # On its own: whatever happens to this row, the others go on and nothing of it is saved with them.
+                async with db.begin_nested():
+                    saved = None
+                    if known_id:
+                        # Read again: another row of the file can have changed it. Locked as in update_service.
+                        saved = await db.scalar(
+                            select(Service).where(Service.id == known_id).with_for_update(key_share=True)
+                            .options(selectinload(Service.options)).execution_options(populate_existing=True)
+                        )
+                    imported = _imported_service(row, games, saved)
+                    values = imported.model_dump(include={*_IMPORTED_FIELDS, "game_id"})
+                    service = saved or Service()
+                    for field, value in values.items():
+                        if not (saved and field == "name"):  # it can only differ in capital letters
+                            setattr(service, field, value)
+                    if imported.options is not None:
+                        service.options = [ServiceOption(**option.model_dump()) for option in imported.options]
+                    db.add(service)
+                known[name.lower()] = service.id
+                results["updated" if saved else "created"] += 1
+        except ValueError as e:
+            problem = _why_refused(e, row)
+        except SQLAlchemyError as e:
+            # Without its text: an error of the database carries the values of the row.
+            logger.warning("Row %d of an import of services could not be saved: %s", idx, type(e).__name__)
+            problem = "It could not be saved. Check its texts, or create this service by hand"
+        if problem:
+            results["errors"].append({"index": idx, "name": name, "error": problem})
 
     # Commit all changes
     if results["created"] > 0 or results["updated"] > 0:
@@ -904,12 +905,34 @@ async def get_import_template(
                         "sort_order": 1
                     }
                 ]
+            },
+            {
+                "name": "Example Team Service",
+                "category": "RAID",
+                "description": "A service that five boosters do together",
+                "price_eu": 500000,
+                "price_us": 500000,
+                "price_kr": 500000,
+                "price_tw": 500000,
+                "is_active": True,
+                "sort_order": 1,
+                "estimated_minutes": 90,
+                "default_boosters_required": 5,
+                "role_template": {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1},
+                "invitation_timeout_minutes": None,
+                "game": None,
+                "options": []
             }
         ],
         "_documentation": {
             "categories": ["MYTHIC_PLUS", "RAID", "PVP", "LEVELING", "ACHIEVEMENT", "GIFT_CARD"],
             "option_types": ["select", "number", "boolean"],
             "prices": "All prices are in gold (integer values)",
+            "default_boosters_required": f"How many boosters do it, from 1 to {MAX_BOOSTERS}, the leader included (1 if missing)",
+            "role_template": "Optional: how many of each role (tank, healer, mdps, rdps). They have to add up to "
+                             "default_boosters_required. Without it any combination is valid",
+            "invitation_timeout_minutes": "Optional: minutes that an invited booster has to answer (30 if missing)",
+            "game": "Optional: slug of a game of this installation",
             "select_options": "For 'select' type, provide a 'choices' array with value, label, and price_modifier",
             "number_options": "For 'number' type, provide min_value, max_value, and price_per_unit",
             "boolean_options": "For 'boolean' type, provide boolean_price (additional gold if true)"

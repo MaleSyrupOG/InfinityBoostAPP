@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react'
 import { Service, CreateServiceData, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import TeamFields from '../../../components/admin/TeamFields'
+import { SOLO, teamProblem, teamToSave } from '../../../utils/team'
 import type { Toast } from '../../../components/admin/shared'
 
 const DEFAULT_CATEGORIES = [
@@ -51,6 +54,14 @@ export default function ServiceForm({
   updateServiceMutation,
   addToast,
 }: ServiceFormProps) {
+  const [team, setTeam] = useState(SOLO)
+  useEffect(() => {
+    if (!isOpen) return
+    setTeam(editingService
+      ? { boosters: editingService.default_boosters_required, roles: editingService.role_template }
+      : SOLO)
+  }, [isOpen, editingService])
+
   return (
     <SlidePanel
       isOpen={isOpen}
@@ -78,6 +89,12 @@ export default function ServiceForm({
             addToast({ type: 'error', title: 'Expected duration must be greater than 0' })
             return
           }
+          const problem = teamProblem(team)
+          if (problem) {
+            addToast({ type: 'error', title: problem })
+            return
+          }
+          const { boosters, roles } = teamToSave(team)
           const serviceData = {
             name: formData.get('name') as string,
             category: formData.get('category') as string,
@@ -90,7 +107,8 @@ export default function ServiceForm({
             is_active: (formData.get('is_active') as string) === 'true',
             sort_order: parseInt(formData.get('sort_order') as string) || 0,
             estimated_minutes: estMinutes,
-            default_boosters_required: parseInt(formData.get('default_boosters_required') as string) || 1,
+            default_boosters_required: boosters,
+            role_template: roles,
             game_id: gameIdValue && gameIdValue !== '' ? gameIdValue : null,
           }
           if (editingService) {
@@ -236,11 +254,7 @@ export default function ServiceForm({
             <input type="number" name="sort_order" className="input" defaultValue={editingService?.sort_order ?? 0} />
           </div>
         </div>
-        <div>
-          <label className="block text-sm mb-1">Required Boosters</label>
-          <input type="number" name="default_boosters_required" className="input" defaultValue={editingService?.default_boosters_required ?? 1} min="1" max="40" />
-          <p className="text-xs text-gray-500 mt-1">Number of boosters needed for this service (1 = solo, 5 = full party)</p>
-        </div>
+        <TeamFields value={team} onChange={setTeam} />
         <div className="flex space-x-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel

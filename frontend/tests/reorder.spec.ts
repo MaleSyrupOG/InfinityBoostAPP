@@ -201,6 +201,26 @@ test.describe('One-Click Reorder', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a favourite says that a team does it, because one click orders it', async ({ page }) => {
+    await setupDashboardMocks(page, []);
+    const favourite = {
+      service_id: SERVICE_ID, character_name: 'Thrall', character_realm: 'Ragnaros', character_class: null, faction: 'horde',
+      region: 'eu', selected_options: null, times_used: 3, last_used_at: null, created_at: '2026-03-01T12:00:00',
+    };
+    await page.route('**/customer/favorites', async (route) => {
+      if (!isApiRequest(route)) { await route.fallback(); return; }
+      await route.fulfill({ json: [
+        { ...favourite, id: 'favorite-1', name: 'Weekly', service_name: 'Heroic Raid', required_boosters: 5 },
+        { ...favourite, id: 'favorite-2', name: 'Key', service_name: 'Mythic+ 10 Carry', required_boosters: 1 },
+      ] });
+    });
+
+    await page.goto('/dashboard');
+
+    await expect(page.getByText('Mythic+ 10 Carry')).toBeVisible();
+    await expect(page.getByText('Team of')).toHaveText(['Team of 5 · price for the whole team']);
+  });
+
   test('a favourite that can no longer be ordered says why', async ({ page }) => {
     const reason = "Value 9 for option 'Extra Runs' exceeds maximum 5";
     let answer = { status: 400, body: JSON.stringify({ detail: reason }) };

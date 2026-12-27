@@ -1782,6 +1782,8 @@ class BoosterCog(BaseCog):
             return None
 
         order["booster_earnings"] = roll_result["booster_earnings"]
+        # The order was read before its payment ticket closed: an admin can have corrected its boosters since.
+        order["required_boosters"] = roll_result["required_boosters"]
         order["roll_ends_at"] = roll_result.get("roll_ends_at")
 
         view = OrderRollView(self.bot, order, state)

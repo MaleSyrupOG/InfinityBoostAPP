@@ -1,11 +1,12 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
 from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
+from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import sanitize_string, validate_wow_name, validate_dict_size, validate_discord_id
 
 
@@ -73,8 +74,8 @@ class AdminOrderCreate(OrderBase):
     service_id: UUID  # Required for admin orders (override Optional from OrderBase)
     customer_discord_id: str = Field(..., description="Customer's Discord ID (snowflake)")
     total_gold: int = Field(..., ge=1, le=999_999_999, description="Total gold price set by admin")
-    required_boosters: int = Field(default=1, ge=1, le=20)
-    role_template_override: dict[str, int] | None = None
+    required_boosters: TeamSize | None = None  # without it, the number and the roles of the service
+    role_template_override: TeamRoles | None = None
 
     @field_validator('customer_discord_id')
     @classmethod
@@ -86,24 +87,13 @@ class AdminOrderCreate(OrderBase):
             raise ValueError("Customer Discord ID must contain only digits")
         return v
 
-    @field_validator('role_template_override')
-    @classmethod
-    def validate_role_template(cls, v, info):
-        if v is None:
-            return v
-        valid_roles = {r.value for r in BoosterRole if r != BoosterRole.LEAD}
-        for key, count in v.items():
-            if key not in valid_roles:
-                raise ValueError(f"Invalid role '{key}'. Valid roles: {', '.join(sorted(valid_roles))}")
-            if not isinstance(count, int) or count < 1:
-                raise ValueError(f"Role '{key}' count must be a positive integer")
-        role_sum = sum(v.values())
-        required = info.data.get('required_boosters', 1)
-        if role_sum != required:
-            raise ValueError(
-                f"Role template sum ({role_sum}) must equal required_boosters ({required})"
-            )
-        return v
+    @model_validator(mode='after')
+    def validate_team(self):
+        if self.required_boosters is not None:
+            check_roles(self.required_boosters, self.role_template_override)
+        elif self.role_template_override is not None:
+            raise ValueError("Say how many boosters the roles are for")
+        return self
 
 
 class OrderUpdate(BaseModel):

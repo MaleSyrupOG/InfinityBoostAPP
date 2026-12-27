@@ -14,6 +14,7 @@ export interface Service {
   image_url: string | null
   sort_order: number
   default_boosters_required: number
+  role_template: Record<string, number> | null
   game_id: string | null
   created_at: string
   estimated_minutes: number | null
@@ -76,6 +77,7 @@ export interface CreateServiceData {
   sort_order?: number
   estimated_minutes?: number | null
   default_boosters_required?: number
+  role_template?: Record<string, number> | null
   game_id?: string | null
 }
 

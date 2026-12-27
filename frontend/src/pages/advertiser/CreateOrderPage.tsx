@@ -22,6 +22,7 @@ function CreateOrderPage() {
     customer_discord_id: '',
     service_id: '',
     service_name: '',
+    bundle_id: '',
     character_name: '',
     character_realm: '',
     character_class: '',
@@ -62,6 +63,7 @@ function CreateOrderPage() {
         customer_discord_id: '',
         service_id: '',
         service_name: '',
+        bundle_id: '',
         character_name: '',
         character_realm: '',
         character_class: '',
@@ -87,6 +89,7 @@ function CreateOrderPage() {
       customer_discord_id: createForm.customer_discord_id,
       service_id: createForm.service_id || undefined,
       service_name: createForm.service_name || undefined,
+      bundle_id: createForm.bundle_id || undefined,
       character_name: createForm.character_name,
       character_realm: createForm.character_realm,
       character_class: createForm.character_class || undefined,
@@ -119,7 +122,7 @@ function CreateOrderPage() {
           <div>
             <label className="block text-sm text-gray-400 mb-1">Service or Bundle (optional)</label>
             <select
-              value={createForm.service_id}
+              value={createForm.bundle_id ? `bundle:${createForm.bundle_id}` : createForm.service_id}
               onChange={(e) => {
                 const value = e.target.value
                 if (value.startsWith('bundle:')) {
@@ -130,11 +133,12 @@ function CreateOrderPage() {
                       ...createForm,
                       service_id: '',
                       service_name: `[BUNDLE] ${bundle.name}`,
+                      bundle_id: bundle.id,
                       total_gold: bundle.price,
                     })
                   }
                 } else {
-                  setCreateForm({ ...createForm, service_id: value, service_name: '' })
+                  setCreateForm({ ...createForm, service_id: value, service_name: '', bundle_id: '' })
                 }
               }}
               className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
@@ -165,8 +169,9 @@ function CreateOrderPage() {
               value={createForm.service_name}
               onChange={(e) => setCreateForm({ ...createForm, service_name: e.target.value })}
               placeholder="e.g., Heroic Raid Clear"
+              maxLength={200}
               className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2"
-              disabled={!!createForm.service_id || createForm.service_name.startsWith('[BUNDLE]')}
+              disabled={!!createForm.service_id || !!createForm.bundle_id}
             />
           </div>
         </div>

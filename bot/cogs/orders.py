@@ -9,7 +9,7 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
-from service_prices import menu_price, options_notice
+from service_prices import add_team, menu_price, options_notice, with_team
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -236,6 +236,7 @@ class OrdersCog(BaseCog):
                 embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=False)
+                add_team(embed, order)
                 if total_gold:
                     embed.add_field(
                         name="📋 Payment Instructions",
@@ -1097,7 +1098,7 @@ class ServiceSelectView(discord.ui.View):
         for service in services[:25]:
             options.append(
                 discord.SelectOption(
-                    label=service["name"][:100],
+                    label=with_team(service["name"], service, limit=100),
                     value=service["id"],
                     description=f"{menu_price(service)} | {service['category'].replace('_', ' ').title()}"[:100]
                 )
@@ -1254,6 +1255,7 @@ class OrderModalWithService(discord.ui.Modal):
         embed.add_field(name="Service", value=self.service["name"], inline=True)
         embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
         embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
+        add_team(embed, result)
 
         if result.get("scheduled_for"):
             embed.add_field(name="Requested time (UTC)", value=result["scheduled_for"][:16].replace("T", " "))

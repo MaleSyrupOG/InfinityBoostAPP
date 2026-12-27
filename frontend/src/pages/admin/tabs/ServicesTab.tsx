@@ -11,6 +11,7 @@ import ServiceForm from './ServiceForm'
 import BundleForm from './BundleForm'
 import FlashSaleForm from './FlashSaleForm'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { rolesText } from '../../../utils/team'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -307,6 +308,9 @@ export default function ServicesTab() {
                         service.price_tw > 0 && `TW: ${formatGold(service.price_tw)}`,
                       ].filter(Boolean).join(' | ')}
                     </p>
+                    {service.default_boosters_required > 1 && service.role_template && (
+                      <p className="text-xs text-gray-400 mt-1">{rolesText(service.role_template)}</p>
+                    )}
                   </div>
                   <div className="flex flex-col gap-1">
                     <span className={`text-xs px-2 py-1 rounded ${service.is_active ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
@@ -409,6 +413,7 @@ export default function ServicesTab() {
                       </p>
                       <p className="text-xs text-gray-500">
                         {bundle.items?.length || 0} services included
+                        {bundle.required_boosters > 1 && ` · Team of ${bundle.required_boosters}`}
                       </p>
                     </div>
                     <div className="flex flex-col gap-1">

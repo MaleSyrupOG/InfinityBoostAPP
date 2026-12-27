@@ -326,13 +326,10 @@ async def get_recommended_orders(
 
         specialty = _specialty_score(category_counts, total_completions, order_category)
 
-        # Compute effective role template and filled roles for this order
-        effective_template = order.role_template_override or (
-            svc.role_template if svc else None
-        )
+        # The roles of the order, not the ones that its service has today: whoever invites only looks at the order
         obs = order.order_boosters or []
         filled_roles = _compute_filled_roles(obs)
-        role_match = _role_match_score(booster_wow_roles, effective_template, filled_roles)
+        role_match = _role_match_score(booster_wow_roles, order.role_template_override, filled_roles)
 
         factor_scores = {
             "specialty": specialty,

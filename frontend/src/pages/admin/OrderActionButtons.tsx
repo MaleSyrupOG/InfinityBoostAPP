@@ -1,11 +1,12 @@
 import { Order } from '../../services/api'
-import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield } from 'lucide-react'
+import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield, Users } from 'lucide-react'
 
 interface OrderActionButtonsProps {
   order: Order
   hasPaymentSubmission: boolean
   isWaitingWithBalance: boolean
   canRecordManualPayment: boolean
+  canChangeTeam: boolean
   canAssign: boolean
   canReassign: boolean
   canComplete: boolean
@@ -14,6 +15,7 @@ interface OrderActionButtonsProps {
   onConfirmPayment: () => void
   onRejectPayment: () => void
   onRecordPayment: () => void
+  onChangeTeam: () => void
   onAssignBooster: () => void
   onReassignBooster: () => void
   onComplete: () => void
@@ -27,6 +29,7 @@ export default function OrderActionButtons({
   hasPaymentSubmission,
   isWaitingWithBalance,
   canRecordManualPayment,
+  canChangeTeam,
   canAssign,
   canReassign,
   canComplete,
@@ -35,6 +38,7 @@ export default function OrderActionButtons({
   onConfirmPayment,
   onRejectPayment,
   onRecordPayment,
+  onChangeTeam,
   onAssignBooster,
   onReassignBooster,
   onComplete,
@@ -69,6 +73,15 @@ export default function OrderActionButtons({
         >
           <CreditCard size={14} />
           Record Payment
+        </button>
+      )}
+      {canChangeTeam && (
+        <button
+          onClick={onChangeTeam}
+          className="text-sm bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <Users size={14} />
+          Boosters Needed
         </button>
       )}
       {canAssign && (

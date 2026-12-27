@@ -66,6 +66,7 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
         "service_name": "Mythic+ 10",
         "total_gold": 100000,
         "booster_earnings": 65000,
+        "required_boosters": 1,
     }
 
     await booster_cog.check_orders_task.coro(booster_cog)
@@ -86,7 +87,7 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
 async def test_an_order_is_posted_only_once_per_bot_session(booster_cog, fake_api, orders_channel, make_order):
     order = make_order(status="confirmed")
     fake_api.responses["list_orders"] = listing(confirmed=[order])
-    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1}
 
     await booster_cog.check_orders_task.coro(booster_cog)
     await booster_cog.check_orders_task.coro(booster_cog)
@@ -136,7 +137,7 @@ async def test_a_round_that_fails_does_not_stop_the_others(booster_cog, fake_api
         rolling=[make_order(order_number="WOW-0001"), make_order(order_number="WOW-0002")],
         confirmed=[make_order(order_number="WOW-0003", status="confirmed")],
     )
-    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1}
     synced = []
 
     async def fail_the_first(number, order=None):
@@ -157,7 +158,7 @@ async def test_an_expired_solo_round_nobody_rolled_on_is_posted_again(
 ):
     """The backend closed the round while the bot was showing it, and its notice was lost."""
     fake_api.responses["list_orders"] = listing(confirmed=[make_order(status="confirmed")])
-    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": iso_in(3600), "booster_earnings": 65000, "required_boosters": 1}
     await booster_cog.check_orders_task.coro(booster_cog)
     fake_api.responses["get_order_rolls"] = open_round(status="confirmed", closed=True, roll_ends_at=None)
 
@@ -194,7 +195,7 @@ async def test_sync_roll_does_not_publish_an_order_that_is_not_rolling(
     fake_api.responses["get_order"] = make_order(status="confirmed")
     fake_api.responses["get_order_rolls"] = open_round(status="confirmed", closed=True, roll_ends_at=None)
     # Publishing a confirmed order opens a round: let it work, so that it would show.
-    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000}
+    fake_api.responses["start_roll"] = {"roll_ends_at": "2030-01-01T01:00:00", "booster_earnings": 65000, "required_boosters": 1}
 
     await booster_cog.sync_roll("WOW-0001")
 

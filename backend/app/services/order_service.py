@@ -59,6 +59,25 @@ async def find_or_create_customer(db: AsyncSession, discord_id: str, username: s
 
 
 @dataclass(frozen=True)
+class Team:
+    """Who an order needs: how many boosters, the leader included, and which roles. None: any combination."""
+    boosters: int
+    roles: dict[str, int] | None
+
+
+def team_for(*services: Service | None) -> Team:
+    """The team of a new order: the one of its service, or the largest among the services of a bundle.
+
+    Give the services of a bundle in its order: the first of the largest says the roles. One booster without
+    a service of the catalogue: an administrator corrects it in the order. Once created, only the order says it.
+    """
+    largest = max(filter(None, services), key=lambda service: service.default_boosters_required, default=None)
+    if largest is None or largest.default_boosters_required == 1:
+        return Team(1, None)
+    return Team(largest.default_boosters_required, largest.role_template)
+
+
+@dataclass(frozen=True)
 class OrderPrice:
     """What a service costs before the loyalty discount and the balances, in this order."""
     total: int

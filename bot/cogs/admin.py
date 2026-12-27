@@ -6,6 +6,7 @@ import discord
 from discord.ext import commands
 from cogs.base import BaseCog
 from cogs.orders import add_custom_request, add_payment_deadline
+from service_prices import add_team
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
@@ -726,6 +727,7 @@ class AdminCog(BaseCog):
                         color=discord.Color.gold()
                     )
                     price_embed.add_field(name="Service", value=order["service_name"], inline=False)
+                    add_team(price_embed, order)
                     price_embed.add_field(
                         name="Payment Instructions",
                         value=(
@@ -762,6 +764,7 @@ class AdminCog(BaseCog):
                 )
                 customer_embed.add_field(name="Service", value=order["service_name"], inline=True)
                 customer_embed.add_field(name="Total", value=f"{gold_amount:,}g", inline=True)
+                add_team(customer_embed, order)
                 customer_embed.add_field(
                     name="Next Steps",
                     value="Please proceed with payment in your ticket channel.",

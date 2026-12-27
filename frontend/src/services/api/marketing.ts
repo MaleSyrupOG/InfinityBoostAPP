@@ -27,6 +27,9 @@ export interface Bundle {
   times_purchased: number
   is_available: boolean
   game_id: string | null
+  /** The largest team among its services does the whole bundle. */
+  required_boosters: number
+  role_template: Record<string, number> | null
   items: BundleItem[]
 }
 

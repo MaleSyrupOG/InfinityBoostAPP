@@ -1,9 +1,12 @@
+import math
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
 from app.models.service import MAX_QUANTITY, ServiceCategory, OptionType
 from app.schemas.game import GameResponse
+from app.schemas.team import TeamRoles, TeamSize, check_roles
 from app.validation import validate_dict_size
 
 
@@ -16,6 +19,14 @@ class CategoryResponse(BaseModel):
 
 
 MAX_INTEGER = 2_147_483_647  # what the column of a limit can hold
+
+
+def _is_choice(item: object) -> bool:
+    """What the order window and the price can read. Without price_modifier the price stays as it is."""
+    if not isinstance(item, dict) or type(item.get("value")) not in (str, int, float) or item["value"] == "":
+        return False
+    modifier = item.get("price_modifier", 1.0)
+    return type(modifier) in (int, float) and 0 < modifier < math.inf
 
 
 class ServiceOptionFields(BaseModel):
@@ -40,7 +51,7 @@ class ServiceOptionFields(BaseModel):
 class ServiceOptionCreate(ServiceOptionFields):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)  # what its column takes
     min_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
     max_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
     price_per_unit: int | None = Field(None, ge=0, le=999_999_999)
@@ -51,9 +62,12 @@ class ServiceOptionCreate(ServiceOptionFields):
     @field_validator('choices')
     @classmethod
     def validate_choices(cls, v):
-        if v is not None:
-            return validate_dict_size(v, max_bytes=10240)
-        return v
+        if v is None:
+            return v
+        items = v.get("items", [])
+        if not isinstance(items, list) or not all(map(_is_choice, items)):
+            raise ValueError("Each choice needs a value and, if it changes the price, a price_modifier above 0")
+        return validate_dict_size(v, max_bytes=10240)
 
     @model_validator(mode='after')
     def validate_limits(self):
@@ -72,7 +86,7 @@ class ServiceOptionResponse(ServiceOptionFields):
 
 
 class ServiceBase(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)  # what its column takes
     category: ServiceCategory
     description: str = Field(..., max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
@@ -84,29 +98,30 @@ class ServiceBase(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     sort_order: int = Field(0, ge=0, le=9999)
     estimated_minutes: int | None = Field(None, ge=1, le=43200)
-    default_boosters_required: int = Field(1, ge=1, le=20)
+    # The rule of a team is in ServiceCreate: a service saved before it existed must still be readable.
+    default_boosters_required: int = 1
     role_template: dict | None = None
     invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     game_id: UUID | None = None
-
-    @field_validator('role_template')
-    @classmethod
-    def validate_role_template(cls, v):
-        if v is not None:
-            return validate_dict_size(v, max_bytes=10240)
-        return v
 
 
 class ServiceCreate(ServiceBase):
     model_config = ConfigDict()  # strict=True removed: inherits ServiceCategory enum from ServiceBase
 
+    default_boosters_required: TeamSize = 1
+    role_template: TeamRoles | None = None
     options: list[ServiceOptionCreate] | None = None
+
+    @model_validator(mode='after')
+    def validate_team(self):
+        check_roles(self.default_boosters_required, self.role_template)
+        return self
 
 
 class ServiceUpdate(BaseModel):
     model_config = ConfigDict()  # strict=True removed: has ServiceCategory enum
 
-    name: str | None = Field(None, max_length=200)
+    name: str | None = Field(None, max_length=100)
     category: ServiceCategory | None = None
     description: str | None = Field(None, max_length=5000)
     plain_description: str | None = Field(None, max_length=5000)
@@ -118,17 +133,11 @@ class ServiceUpdate(BaseModel):
     image_url: str | None = Field(None, max_length=500)
     sort_order: int | None = Field(None, ge=0, le=9999)
     estimated_minutes: int | None = Field(None, ge=1, le=43200)
-    default_boosters_required: int | None = Field(None, ge=1, le=20)
-    role_template: dict | None = None
+    # Without it the service keeps its number. The route checks the roles against what was saved.
+    default_boosters_required: TeamSize = 1
+    role_template: TeamRoles | None = None
     invitation_timeout_minutes: int | None = Field(None, ge=1, le=1440)
     game_id: UUID | None = None
-
-    @field_validator('role_template')
-    @classmethod
-    def validate_role_template(cls, v):
-        if v is not None:
-            return validate_dict_size(v, max_bytes=10240)
-        return v
 
 
 class PriceRequest(BaseModel):

@@ -509,6 +509,11 @@ class Bundle(Base):
     )
     game: Mapped["Game | None"] = relationship("Game")
 
+    @property
+    def sorted_items(self) -> list["BundleItem"]:
+        """As whoever made the bundle wrote them: the database gives them in no order."""
+        return sorted(self.items, key=lambda item: item.sort_order)
+
     def get_price(self, region: str) -> int:
         """0 is that it is not sold there. Whether it is for sale is in MarketingService."""
         prices = {"eu": self.price_eu, "us": self.price_us, "kr": self.price_kr, "tw": self.price_tw}

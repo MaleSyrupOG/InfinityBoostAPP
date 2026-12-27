@@ -1,7 +1,7 @@
 """Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
@@ -23,8 +23,9 @@ from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
-from app.routers.orders._helpers import announce_new_order
+from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
 from app.services.auth import get_current_user, has_role
+from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
@@ -69,6 +70,7 @@ class OrderFavoriteResponse(BaseModel):
     times_used: int
     last_used_at: datetime | None
     created_at: datetime
+    required_boosters: int  # those of the next order: the price is for all of them
 
 
 class ReorderFromFavoriteRequest(BaseModel):
@@ -182,7 +184,8 @@ async def list_favorites(
             selected_options=fav.selected_options,
             times_used=fav.times_used,
             last_used_at=fav.last_used_at,
-            created_at=fav.created_at
+            created_at=fav.created_at,
+            required_boosters=team_for(service).boosters,
         ))
 
     return response
@@ -245,7 +248,8 @@ async def create_favorite(
         selected_options=favorite.selected_options,
         times_used=favorite.times_used,
         last_used_at=favorite.last_used_at,
-        created_at=favorite.created_at
+        created_at=favorite.created_at,
+        required_boosters=team_for(service).boosters,
     )
 
 
@@ -276,6 +280,7 @@ async def delete_favorite(
 @router.post("/customer/favorites/{favorite_id}/reorder")
 async def reorder_from_favorite(
     favorite_id: UUID,
+    background_tasks: BackgroundTasks,
     notes: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -343,11 +348,15 @@ async def reorder_from_favorite(
         raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
     # Create order
+    team = team_for(service)
     order = Order(
         order_number=order_number,
         verification_code=verification_code,
         customer_id=user.id,
         service_id=favorite.service_id,
+        game_id=service.game_id,
+        required_boosters=team.boosters,
+        role_template_override=team.roles,
         total_gold=total_gold,
         loyalty_discount_percentage=loyalty.percentage if loyalty else None,
         loyalty_tier_at_creation=loyalty.tier if loyalty else None,
@@ -381,6 +390,11 @@ async def reorder_from_favorite(
     await db.commit()
     await db.refresh(order)
     await announce_new_order(order)
+    if user.discord_id:
+        background_tasks.add_task(  # as in the order window: it opens the payment ticket
+            notify_bot_order_created, order.order_number, user.discord_id, service.name, order.total_gold,
+            order.character_name, order.character_realm, order.region.value, order.verification_code,
+        )
 
     return {
         "success": True,

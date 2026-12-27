@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
+import TeamNotice from './TeamNotice'
 
 export default function OrderFavorites() {
   const queryClient = useQueryClient()
@@ -86,6 +87,7 @@ export default function OrderFavorites() {
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-wow-gold truncate">{favorite.name}</div>
                 <div className="text-sm text-gray-400">{favorite.service_name}</div>
+                <TeamNotice boosters={favorite.required_boosters} className="text-xs mt-1" />
                 <div className="text-xs text-gray-500 mt-1">
                   {favorite.character_name} @ {favorite.character_realm} ({favorite.region.toUpperCase()})
                 </div>

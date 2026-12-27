@@ -25,6 +25,7 @@ class AuditAction(str, enum.Enum):
     ORDER_COMPLETED = "order_completed"
     ORDER_CANCELLED = "order_cancelled"
     ORDER_PRICE_SET = "order_price_set"
+    ORDER_TEAM_CHANGED = "order_team_changed"
 
     # Transaction actions
     PAYMENT_RECEIVED = "payment_received"

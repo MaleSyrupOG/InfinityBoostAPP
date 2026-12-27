@@ -1,4 +1,5 @@
 import type { Service, ServicePrice } from '../services/api'
+import TeamNotice from './TeamNotice'
 
 interface OrderPricingSectionProps {
   service: Service
@@ -59,6 +60,7 @@ export default function OrderPricingSection({
       <div className="bg-wow-accent rounded p-3 sm:p-4 mb-4 sm:mb-6">
         <h3 className="font-bold text-sm sm:text-base">{service.name}</h3>
         <p className="text-xs sm:text-sm text-gray-400">{service.description}</p>
+        <TeamNotice boosters={service.default_boosters_required} className="text-xs sm:text-sm mt-2" />
         <div className="mt-2">
           {priceError ? (
             <div className="text-red-400 text-sm" role="alert">

@@ -836,7 +836,7 @@ class TestAdminOrderCreation:
     async def test_admin_create_multi_booster_order(
         self, admin_client, db_session, test_service
     ):
-        """POST /admin/orders with required_boosters=5, role_template -> CONFIRMED + ASSEMBLING."""
+        """POST /admin/orders with required_boosters=5, role_template -> CONFIRMED, assembled after its roll."""
         payload = self._order_payload(
             test_service.id,
             required_boosters=5,
@@ -847,7 +847,8 @@ class TestAdminOrderCreation:
 
         body = resp.json()
         assert body["status"] == "confirmed"
-        assert body["assembly_status"] == "assembling"
+        assert body["assembly_status"] is None
+        assert body["assembly_timeout_at"] is None
         assert body["required_boosters"] == 5
         assert body["role_template_override"] == {"tank": 1, "healer": 1, "mdps": 2, "rdps": 1}
         assert body["payout_per_booster"] == 13000  # floor(100000 * 0.65 / 5)
