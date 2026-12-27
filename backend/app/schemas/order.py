@@ -53,8 +53,11 @@ class OrderCreate(OrderInput):
 
     referral_code: str | None = None  # Optional referral code for affiliate tracking
     use_affiliate_balance: bool = False  # Apply affiliate balance as discount
-    affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # Specific amount to use
+    affiliate_balance_amount: int | None = Field(None, ge=0, le=999_999_999)  # The most to use: all of it without this
     use_loyalty_balance: bool = False  # Apply milestone loyalty balance as discount
+    loyalty_balance_amount: int | None = Field(None, ge=0, le=999_999_999)
+    # What the customer read that they would pay, after everything. An order that asks for more is refused.
+    expected_to_pay: int | None = Field(None, ge=0)
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
     expected_price: int | None = Field(None, ge=0)  # The price the customer saw, before balances and loyalty
 

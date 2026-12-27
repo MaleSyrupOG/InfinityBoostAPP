@@ -115,6 +115,14 @@ async def price_now():
     return next(item for item in await bot.shared_api.fetch_services() if item["id"] == SERVICE)["price_eu"]
 
 
+async def press(view, label):
+    """Press a button of a message that only this customer sees."""
+    click = interaction()
+    click.edit_original_response = AsyncMock()
+    await next(button for button in view.children if button.label.startswith(label)).callback(click)
+    return click.edit_original_response.call_args.kwargs
+
+
 async def checkout(name):
     price = await price_now()
     event = await invoke(name)
@@ -143,9 +151,12 @@ async def checkout(name):
     try:
         with patch.object(api, "create_order", create):
             await modal.on_submit(event)
+            reply = event.followup.send.call_args.kwargs
+            assert reply.get("ephemeral")
+            if reply.get("view"):  # whoever used this demo before has balance, and it is not about that
+                reply = await press(reply["view"], "Order for")
         assert len(created) == 1, f"/{name} did not create an order"
-        assert event.followup.send.call_args.kwargs.get("ephemeral")
-        embed = event.followup.send.call_args.kwargs["embed"]
+        embed = reply["embed"]
         assert "ticket has been created" not in str(embed.to_dict())
         item = await api.get_order(created[0])
         assert item["total_gold"] == price and item["status"] == "pending"
@@ -638,6 +649,125 @@ PICTURE = bytes.fromhex(
 )
 
 
+async def refer_a_customer():
+    """Local Customer earns a part of what Local Advertiser buys from now on: the gold of check_balance."""
+    async with web_client() as web:
+        owner, buyer = [(await sign_in(web, profile))[0] for profile in ("customer", "advertiser")]
+        async with web.get("/marketing/affiliate/me", headers=owner) as response:
+            enrolled = (await response.json())["enrolled"]
+        if not enrolled:
+            async with web.post("/marketing/affiliate/enroll", headers=owner, json={}) as response:
+                assert response.status == 200, await response.text()
+        async with web.get("/marketing/affiliate/me", headers=owner) as response:
+            code = (await response.json())["affiliate"]["active_code"]
+        async with web.post("/orders/", headers=buyer, json={
+            "service_id": SERVICE, "character_name": "Referred", "character_realm": "Silvermoon", "faction": "horde",
+            "region": "eu", "referral_code": code,
+        }) as response:
+            assert response.status == 200, await response.text()
+            order_id = (await response.json())["id"]
+        async with web.post(f"/orders/{order_id}/cancel", headers=buyer) as response:
+            assert response.status == 200, await response.text()
+
+
+async def check_balance():
+    """The same balance on both sides: /order uses it with the figures that the customer confirms, a page of the web
+    that is open hears it, cancelling on either side gives it back, and what the web spends Discord does not offer."""
+    api = bot.shared_api
+    async with web_client() as web:
+        (buyer, page), (boss, _) = [await sign_in(web, profile) for profile in ("customer", "admin")]
+
+        async def call(session, method, path, **body):
+            async with web.request(method, path, headers=session, json=body or None) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        async def balance(changed=True):
+            """What the web shows, as soon as the open page hears that it changed."""
+            if changed:
+                await live_message(page, None, "balance_update")
+            shown = (await call(buyer, "GET", "/marketing/affiliate/balance"))["balance"]
+            assert (await call(buyer, "GET", "/marketing/affiliate/me"))["affiliate"]["available_balance"] == shown
+            return shown
+
+        gold = await balance(changed=False)
+        assert gold > 0, "The commission of check_team_money did not arrive"
+        service = await call(  # all of it covers the price of Europe, and not the one of America
+            boss, "POST", "/services", name="Balance check", category="MYTHIC_PLUS", description="For the bot check",
+            price_eu=gold, price_us=3 * gold, game_id=(await api.fetch_games())[0]["id"],
+        )
+
+        async def mine():
+            return await api.list_orders(customer_discord_id=str(interaction().user.id))
+
+        async def order_form(region):
+            """/order until the message to confirm."""
+            event = await invoke("order")
+            menu = event.followup.send.call_args.kwargs["view"]
+            event.data = {"values": [service["id"]]}
+            await menu.children[0].callback(event)
+            modal, event = event.response.send_modal.call_args.args[0], interaction()
+            modal.character._value, modal.realm._value, modal.region._value = "Balancecheck", "Silvermoon", region
+            await modal.on_submit(event)
+            reply = event.followup.send.call_args.kwargs
+            assert reply["ephemeral"] and reply["embed"].title == "Review Your Order", reply
+            return reply["view"]
+
+        async def confirm(view, label):
+            before = {order["order_number"] for order in await mine()}
+            with patch.object(view.cog, "create_payment_ticket", AsyncMock(return_value=None)) as ticket:
+                shown = (await press(view, label))["embed"]
+            order, = [order for order in await mine() if order["order_number"] not in before]
+            assert order["order_number"] in shown.description
+            return await api.get_order(order["order_number"]), str(shown.to_dict()), ticket
+
+        try:
+            # Part of the price: nothing is taken until they confirm, and the ticket asks for the rest.
+            view = await order_form("US")
+            shown = str((await press(view, "Use affiliate"))["embed"].to_dict())
+            left = view.quote["to_pay"]
+            assert f"-{gold:,}g" in shown and f"{left:,}g" in shown and 0 < left <= 2 * gold, shown
+            assert await balance(changed=False) == gold
+            order, shown, ticket = await confirm(view, f"Order for {left:,}g")
+            assert (order["status"], order["total_gold"], order["affiliate_balance_used"]) == ("pending", left, gold), order
+            assert ticket.call_args.kwargs["total_gold"] == left and f"{left:,}g" in shown
+            assert await balance() == 0
+            # Cancelled on the web, which gives it back to both sides.
+            await call(buyer, "POST", f"/orders/{order['id']}/cancel")
+            assert await balance() == gold
+
+            # All of the price: confirmed on its own, and nobody has to pay.
+            view = await order_form("EU")
+            await press(view, "Use affiliate")
+            used = view.quote["affiliate_balance_used"]
+            order, shown, ticket = await confirm(view, "Order with your balance")
+            assert order["paid_with_balance"] and order["status"] in ("confirmed", "rolling"), order
+            assert "Paid with balance" in shown and not ticket.called
+            assert await balance() == gold - used
+            assert await api.update_order(order["order_number"], {"status": "cancelled"})
+            assert await balance() == gold
+
+            # Spent on the web while the message of Discord is open: it is refused, with what there is now.
+            view = await order_form("US")
+            await press(view, "Use affiliate")
+            order = await call(buyer, "POST", "/orders/", service_id=service["id"], character_name="Balancecheck",
+                               character_realm="Silvermoon", faction="horde", region="us", use_affiliate_balance=True)
+            assert await balance() == 0
+            refused = await press(view, "Order for")
+            assert "Nothing was ordered" in refused["content"], refused["content"]
+            assert not [button.label for button in view.children if "affiliate" in button.label]
+            assert await api.update_order(order["order_number"], {"status": "cancelled"})
+            assert await balance() == gold
+        finally:
+            # Asked again, because a step can fail right after its order exists: that order keeps the gold of the
+            # customer, and the service cannot be deleted while it is open.
+            for order in await mine():
+                if order["service_name"] == service["name"] and order["status"] != "cancelled":
+                    assert await api.update_order(order["order_number"], {"status": "cancelled"})
+            await call(boss, "DELETE", f"/services/{service['id']}")
+    print("OK /order with balance: part of the price, all of it, refused when the web spent it, and given back")
+
+
 def picture_form(**fields):
     form = aiohttp.FormData(fields)
     form.add_field("file", PICTURE, filename="boss.png", content_type="image/png")
@@ -1007,7 +1137,9 @@ async def main():
         await checkout("order")
         await checkout("schedule")
         await check_custom_order()
+        await refer_a_customer()
         await check_team_money()
+        await check_balance()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Your Earnings"),

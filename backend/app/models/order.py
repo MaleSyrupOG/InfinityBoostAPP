@@ -124,6 +124,11 @@ def _first_payment_deadline(context) -> datetime | None:
 CUSTOM_REQUEST = "Custom Request: "
 
 
+def loyalty_discount_text(percentage: int, tier: str, gold: int) -> str:
+    """The discount as the customer reads it, before and after they order."""
+    return f"{percentage}% {tier.capitalize()} tier discount (-{gold:,}g)"
+
+
 class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
@@ -384,8 +389,9 @@ class Order(Base):
         """Human-readable loyalty discount summary for API responses."""
         if not self.loyalty_discount_gold or not self.loyalty_tier_at_creation:
             return None
-        tier_label = self.loyalty_tier_at_creation.capitalize()
-        return f"{self.loyalty_discount_percentage}% {tier_label} tier discount (-{self.loyalty_discount_gold:,}g)"
+        return loyalty_discount_text(
+            self.loyalty_discount_percentage, self.loyalty_tier_at_creation, self.loyalty_discount_gold
+        )
 
     def __repr__(self):
         return f"<Order {self.order_number} ({self.status.value})>"

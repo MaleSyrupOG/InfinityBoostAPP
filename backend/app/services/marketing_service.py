@@ -744,6 +744,18 @@ class MarketingService:
         await db.commit()
         return True
 
+    @staticmethod
+    async def _keep_affiliate(db: AsyncSession, affiliate_id: uuid.UUID) -> Affiliate:
+        """The affiliate as they are now, and only for this transaction until it ends.
+
+        Their orders take gold from the same row, and the session can hold it from before one of them. key_share: see
+        settle_cancellation.
+        """
+        return (await db.scalars(
+            select(Affiliate).where(Affiliate.id == affiliate_id).with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )).one()
+
     async def process_affiliate_commission(
         self, db: AsyncSession, order_id: uuid.UUID, customer_id: uuid.UUID, order_gold: int
     ) -> AffiliateEarning | None:
@@ -778,6 +790,8 @@ class MarketingService:
         )
         if existing.scalar_one_or_none():
             return None  # Already processed
+
+        affiliate = await self._keep_affiliate(db, affiliate.id)
 
         # Calculate commission
         commission_rate = affiliate.get_commission_rate()
@@ -829,7 +843,6 @@ class MarketingService:
         """
         result = await db.execute(
             select(AffiliateEarning)
-            .options(selectinload(AffiliateEarning.affiliate))
             .where(
                 AffiliateEarning.order_id == order_id,
                 AffiliateEarning.status != "cancelled",
@@ -840,7 +853,7 @@ class MarketingService:
         if not earning:
             return False
 
-        affiliate = earning.affiliate
+        affiliate = await self._keep_affiliate(db, earning.affiliate_id)
 
         # Load referral separately (no ORM relationship on AffiliateEarning)
         referral = None

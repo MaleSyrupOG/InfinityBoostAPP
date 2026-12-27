@@ -54,12 +54,15 @@ TABLES = {
 ELSEWHERE = {
     "BotOrderCreate.discord_username": "User.discord_username", "BotOrderCreate.discord_avatar": "User.discord_avatar",
     "BotOrderCreate.discord_id": "User.discord_id", "BotOrderCreate.advertiser_discord_id": "User.discord_id",
+    "BotOrderCreate.affiliate_balance": "Order.affiliate_balance_used",
+    "BotOrderCreate.loyalty_balance": "Order.loyalty_balance_used", "BotOrderCreate.order_id": "Order.id",
     "BotOrderCreate.service_name": "Order.notes", "BotOrderUpdate.booster_discord_id": "User.discord_id",
     "BotOrderUpdate.booster_discord_username": "User.discord_username",
     "BotOrderUpdate.booster_discord_avatar": "User.discord_avatar", "BotTransactionCreate.total_gold": "Order.total_gold",
     "AdminOrderCreate.customer_discord_id": "User.discord_id", "CreateOrderRequest.customer_discord_id": "User.discord_id",
     "CreateOrderRequest.service_name": "Order.notes", "FlagPaymentRequest.reason": "BoosterPayment.notes",
     "OrderCreate.affiliate_balance_amount": "Order.affiliate_balance_used",
+    "OrderCreate.loyalty_balance_amount": "Order.loyalty_balance_used",
     "OrderCreate.referral_code": "AffiliateReferral.referral_code_used",
     "OverrideStatusRequest.reason": "OrderTransitionHistory.reason",
     "PartialCompletionReviewRequest.reason": "OrderTransitionHistory.reason",
@@ -100,7 +103,8 @@ NOT_SAVED = {
     "/bot/booster-applications/{app_id}/review?admin_discord_id", "/push/unsubscribe?endpoint",
     "OpenTicket.channel_id", "OpenTicket.order_number",
     # They are compared with what is saved, and another one is refused or changes nothing.
-    "OrderCreate.expected_price", "SendRefund.amount", "BotOrderUpdate.deleted_channel_id",
+    "OrderCreate.expected_price", "OrderCreate.expected_to_pay", "BotOrderCreate.expected_to_pay", "SendRefund.amount",
+    "BotOrderUpdate.deleted_channel_id",
     # A step is one of a list, which their routes look at.
     "BotTrackingUpdate.step", "LiveTrackingUpdate.step",
     # How many minutes from now.

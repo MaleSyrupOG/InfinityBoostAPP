@@ -280,8 +280,10 @@ export interface CreateOrderData {
   notes?: string
   referral_code?: string
   use_affiliate_balance?: boolean  // Apply affiliate balance as discount
-  affiliate_balance_amount?: number  // Specific amount to use (optional)
+  affiliate_balance_amount?: number  // The most to use: all of it without this
   use_loyalty_balance?: boolean  // Apply milestone loyalty balance as discount
+  loyalty_balance_amount?: number
+  expected_to_pay?: number  // What the customer saw that is left to pay: the API refuses an order that asks for more
   reorder_from_id?: string  // Original order ID for one-click reorder tracking
   expected_price?: number  // The price the customer saw: the API refuses the order if it is no longer that
 }

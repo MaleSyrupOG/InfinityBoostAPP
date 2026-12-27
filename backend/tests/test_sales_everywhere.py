@@ -104,9 +104,9 @@ async def _from_discord(clients, service, shown, **more):
     })
 
 
-async def _scheduled(clients, service, shown):
+async def _scheduled(clients, service, shown, **more):
     when = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
-    return await _from_discord(clients, service, shown, scheduled_for=when)
+    return await _from_discord(clients, service, shown, scheduled_for=when, **more)
 
 
 async def _from_a_partner(clients, service, shown=None):

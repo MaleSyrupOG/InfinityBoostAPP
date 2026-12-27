@@ -801,6 +801,7 @@ async def cancel_unpaid_orders(db) -> list[dict]:
 async def run_payment_deadlines(db) -> None:
     """One pass: cancel the orders nobody paid in time and tell the web, as with any cancellation."""
     from app.models.order import Order, OrderStatus
+    from app.routers.orders._helpers import announce_balance
     from app.services import team_sync
     from app.services.notification_service import notify_order_status_change
 
@@ -814,6 +815,7 @@ async def run_payment_deadlines(db) -> None:
                 notice["customer_id"], notice["booster_id"],
             )
             order = await db.get(Order, notice["id"], populate_existing=True)
+            await announce_balance(order)
             # Not the direct message: the bot writes it, with the reason, when it closes the payment ticket.
             await notify_order_status_change(
                 db, order, OrderStatus.PENDING, OrderStatus.CANCELLED, discord_dm=False,

@@ -5,13 +5,14 @@ import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { hasRole } from '../services/api/auth'
 import { dismissAssigned, dismissInvitation, showAssigned, showInvitation, showLead, showNotice } from '../utils/liveNotices'
+import { BALANCE_KEYS } from '../utils/balance'
 import { createLiveRefresh } from '../utils/liveRefresh'
 import { PAYOUT_KEYS } from '../utils/payouts'
 
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
-    | 'payout_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
+    | 'payout_update' | 'balance_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
@@ -106,6 +107,7 @@ export function useOrderWebSocket() {
       if (wasReconnect) {
         live.refresh(['booster-orders'])
         live.refresh(...PAYOUT_KEYS)
+        live.refresh(...BALANCE_KEYS)
         live.refresh(['orders'])
         live.refresh(['my-orders'])
         live.refresh(['tracking'])
@@ -154,6 +156,11 @@ export function useOrderWebSocket() {
 
           case 'payout_update':
             live.refresh(...PAYOUT_KEYS)
+            break
+
+          // An order used some, or gave it back: here, in another page or in Discord.
+          case 'balance_update':
+            live.refresh(...BALANCE_KEYS)
             break
 
           case 'order_update': {
@@ -230,7 +237,7 @@ export function useOrderWebSocket() {
 
           case 'milestone': {
             live.refresh(['customer-milestones'])
-            live.refreshTwice(...BELL_KEYS)
+            live.refreshTwice(...BELL_KEYS, ...BALANCE_KEYS)
             const milestoneLabel = message.data.label || 'Milestone'
             const milestoneIcon = message.data.icon || ''
             const milestoneDesc = message.data.description || 'You achieved a milestone!'

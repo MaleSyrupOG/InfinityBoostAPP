@@ -1,4 +1,5 @@
 import { formatGold } from '../utils/format'
+import { BALANCE_KEYS } from '../utils/balance'
 import { afterLoyalty } from '../utils/price'
 import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
@@ -187,6 +188,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         total_gold: response.data.total_gold,
         needs_price: response.data.needs_price,
         paid_with_balance: response.data.paid_with_balance,
+        affiliate_balance_used: response.data.affiliate_balance_used,
         loyalty_discount_display: response.data.loyalty_discount_display,
         payment_due_at: response.data.payment_due_at,
         required_boosters: response.data.required_boosters,
@@ -194,6 +196,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       queryClient.invalidateQueries({ queryKey: ['customer-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       queryClient.invalidateQueries({ queryKey: ['my-orders'] })
+      for (const queryKey of BALANCE_KEYS) queryClient.invalidateQueries({ queryKey })
 
       // Check if saved character was modified (AC #4)
       if (selectedCharacterId && selectedCharacterSnapshot) {
@@ -235,7 +238,10 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     },
     onError: (error: AxiosError) => {
       setApiError(apiReason(error, 'Failed to create order. Please try again.'))
-      if (error.response?.status === 409) refetchPrice()
+      if (error.response?.status !== 409) return
+      // Something that they saw is not true any more: the price, their balance or their discount
+      refetchPrice()
+      for (const queryKey of [...BALANCE_KEYS, ['customer-discount-preview']]) queryClient.invalidateQueries({ queryKey })
     },
   })
 
@@ -317,10 +323,13 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       selected_options: selectedOpts,
       notes: formData.notes || undefined,
       referral_code: formData.referral_code || undefined,
-      use_affiliate_balance: useAffiliateBalance,
-      use_loyalty_balance: useLoyaltyBalance,
+      use_affiliate_balance: discountAmount > 0,
+      affiliate_balance_amount: discountAmount,
+      use_loyalty_balance: loyaltyBalanceDiscount > 0,
+      loyalty_balance_amount: loyaltyBalanceDiscount,
       reorder_from_id: reorderData?.reorder_from_id,
       expected_price: price.total_gold,
+      expected_to_pay: finalPrice,
     })
   }
 
@@ -425,7 +434,9 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   // As the API: the loyalty discount comes off the whole price, and the balances pay what is left.
   const discountedPrice = afterLoyalty(basePrice, loyaltyDiscount)
   const loyaltyDiscountGold = basePrice - discountedPrice
-  const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, discountedPrice) : 0
+  // The switch goes away when Discord spends all of it, and the rest of the sum has to stay
+  const usesAffiliateBalance = useAffiliateBalance && hasAffiliateBalance
+  const discountAmount = usesAffiliateBalance ? Math.min(affiliateBalance, discountedPrice) : 0
   const afterAffiliatePrice = discountedPrice - discountAmount
   const loyaltyBalanceDiscount = useLoyaltyBalance ? Math.min(loyaltyBalance, afterAffiliatePrice) : 0
   const finalPrice = afterAffiliatePrice - loyaltyBalanceDiscount
@@ -459,7 +470,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 }
               }}
               orderDetails={orderDetails}
-              discountAmount={discountAmount}
+              discountAmount={orderDetails.affiliate_balance_used ?? 0}
               formatGold={formatGold}
               onClose={onClose}
               showUpdatePrompt={showUpdatePrompt}
@@ -483,7 +494,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 hasAffiliateBalance={hasAffiliateBalance}
                 isAuthenticated={isAuthenticated}
                 affiliateBalance={affiliateBalance}
-                useAffiliateBalance={useAffiliateBalance}
+                useAffiliateBalance={usesAffiliateBalance}
                 onToggleAffiliateBalance={() => setUseAffiliateBalance(!useAffiliateBalance)}
                 discountAmount={discountAmount}
                 hasLoyaltyBalance={hasLoyaltyBalance}

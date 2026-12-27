@@ -41,6 +41,22 @@ def listed_service(**changes) -> dict:
     return {**{f"customer_price_{region}": service[f"price_{region}"] for region in ("eu", "us", "kr", "tw")}, **service}
 
 
+def wallet(affiliate=0, milestones=0, *, price=100000, discount=0):
+    """GET /bot/quote for a customer with these balances (backend/tests/test_discord_balance.py), as the API answers it."""
+    def answer(asked: dict) -> tuple[int, dict]:
+        left = price - discount
+        from_affiliate = min(affiliate, left) if asked["use_affiliate_balance"] == "true" else 0
+        from_milestones = min(milestones, left - from_affiliate) if asked["use_loyalty_balance"] == "true" else 0
+        return 200, {
+            "price": price, "loyalty_discount_gold": discount,
+            "loyalty_discount_display": f"5% Gold tier discount (-{discount:,}g)" if discount else None,
+            "affiliate_balance": affiliate, "loyalty_balance": milestones,
+            "affiliate_balance_used": from_affiliate, "loyalty_balance_used": from_milestones,
+            "to_pay": left - from_affiliate - from_milestones,
+        }
+    return answer
+
+
 def forbidden() -> discord.Forbidden:
     """What discord.py raises when a member has DMs closed."""
     return discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "Cannot send messages to this user")

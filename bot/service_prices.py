@@ -42,13 +42,22 @@ def add_team(embed: discord.Embed, order: dict | None) -> None:
         )
 
 
+def balance_used(order: dict | None) -> int:
+    """The gold of the customer that an order took from their balances."""
+    return sum((order or {}).get(name) or 0 for name in ("affiliate_balance_used", "loyalty_balance_used"))
+
+
 def add_total(embed: discord.Embed, order: dict) -> None:
-    """What is left to pay of an order that was just made and, if the customer has a discount, where it comes from."""
-    discount = order.get("loyalty_discount_gold")
+    """What is left to pay of an order and, if the customer has a discount or uses their balance, where it comes from."""
+    discount, balance = order.get("loyalty_discount_gold") or 0, balance_used(order)
+    if discount or balance:
+        embed.add_field(name="Price", value=f"{order['total_gold'] + discount + balance:,}g", inline=True)
     if discount:
-        embed.add_field(name="Price", value=f"{order['total_gold'] + discount:,}g", inline=True)
         embed.add_field(name="Discount", value=order["loyalty_discount_display"], inline=True)
-    embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+    for name, used in (("Affiliate Balance", "affiliate_balance_used"), ("Milestone Balance", "loyalty_balance_used")):
+        if order.get(used):
+            embed.add_field(name=name, value=f"-{order[used]:,}g", inline=True)
+    embed.add_field(name="Left to Pay" if balance else "Total", value=f"{order['total_gold']:,}g", inline=True)
 
 
 def loyalty_notice(services: list[dict]) -> str | None:

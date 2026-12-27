@@ -12,6 +12,8 @@ interface OrderDetails {
   total_gold: number
   needs_price?: boolean
   paid_with_balance?: boolean
+  /** Of this order. The balance of the customer changes when it is created. */
+  affiliate_balance_used?: number
   loyalty_discount_display?: string | null
   payment_due_at?: string | null
   required_boosters?: number

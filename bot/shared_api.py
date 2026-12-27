@@ -86,6 +86,15 @@ class SharedAPIClient:
         ) as resp:
             return resp.status, await resp.json()
 
+    async def get_quote(
+        self, discord_id: str, service_id: str, region: str, *, affiliate: bool = False, loyalty: bool = False,
+    ) -> dict | None:
+        """GET /bot/quote: the balance that this customer has now, and what is left to pay with the one they choose."""
+        return await self._ask("get", "/bot/quote?" + urlencode({
+            "customer_discord_id": discord_id, "service_id": service_id, "region": region,
+            "use_affiliate_balance": str(affiliate).lower(), "use_loyalty_balance": str(loyalty).lower(),
+        }))
+
     async def create_order(self, order_data: dict) -> dict | None:
         """POST /bot/orders. The customer wants to read why it was refused: trying again may not help."""
         try:

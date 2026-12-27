@@ -26,6 +26,7 @@ from app.routers.orders._helpers import (
     _process_advertiser_tier,
     _process_customer_loyalty_tier,
     _process_customer_milestones,
+    announce_balance,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,8 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -
     """After the commit: an order was completed or cancelled, and the same people hear it whoever did it.
 
     The customer reads that it is completed, with the message of Discord that asks for their opinion and closes the
-    ticket for them. A team hears both. The order is saved, so a notice that fails is only logged.
+    ticket for them. A team hears both. The pages of the customer read the balance that a cancelled order gave back.
+    The order is saved, so a notice that fails is only logged.
     """
     completed = order.status == OrderStatus.COMPLETED
     if completed:
@@ -57,6 +59,8 @@ async def announce_end(db: AsyncSession, order: Order, tasks: BackgroundTasks) -
         except Exception:
             logger.warning("Could not tell the customer that %s is completed", order.order_number, exc_info=True)
         await db.commit()
+    else:
+        await announce_balance(order)
     if order.required_boosters > 1:
         action = "completed" if completed else "cancel"
         await announce_team(db, order, action)

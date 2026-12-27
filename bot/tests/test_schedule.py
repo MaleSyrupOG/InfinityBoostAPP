@@ -1,5 +1,6 @@
 """/schedule: the form says how far ahead a time can be, and a refusal says why. The backend owns the limit."""
 from types import SimpleNamespace
+from urllib.parse import parse_qsl
 
 import aiohttp
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from cogs.advertiser import BookOrderModal
 from cogs.orders import CustomOrderModal, OrderModal, OrdersCog
 from shared_api import SharedAPIClient
-from tests.fakes import FakeReply, listed_service
+from tests.fakes import FakeReply, listed_service, wallet
 
 SERVICE = listed_service()
 REASON = "Provide a time within the next 45 days"
@@ -21,20 +22,26 @@ UNREACHABLE = None
 
 @pytest.fixture
 def backend(fake_bot):
-    """The real API client over a session with one answer for each path. Keeps what was asked."""
+    """The real API client over a session with one answer for each path. Keeps what was asked.
+
+    An answer can depend on what the query asks. The customer has no balance.
+    """
     answers = {
         "/config": (200, {"booster_earnings_rate": 0.65, "schedule_max_days": 45}),
         "/games": (200, [{"id": "g-1", "name": "World of Warcraft"}]),
         "/bot/services": (200, [SERVICE]),
+        "/bot/quote": wallet(),
     }
     asked, params = [], []
 
     def request(url, **kwargs):
-        asked.append((url, kwargs.get("json")))
+        path, _, query = url.partition("?")
+        asked.append((path, kwargs.get("json")))
         params.append(kwargs.get("params"))
-        if answers[url] is UNREACHABLE:
+        answer = answers[path](dict(parse_qsl(query))) if callable(answers[path]) else answers[path]
+        if answer is UNREACHABLE:
             raise aiohttp.ClientConnectionError("no route")
-        return FakeReply(*answers[url])
+        return FakeReply(*answer)
 
     session = SimpleNamespace(get=request, post=request)
     fake_bot.shared_api = SharedAPIClient(SimpleNamespace(api_client=SimpleNamespace(session=session)))

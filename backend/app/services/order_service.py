@@ -10,8 +10,8 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from app.config import get_settings
-from app.models.marketing import Bundle, CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
-from app.models.order import Order, OrderStatus
+from app.models.marketing import Affiliate, Bundle, CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
+from app.models.order import Order, OrderStatus, loyalty_discount_text
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
 from app.services.marketing_service import marketing_service
@@ -203,6 +203,10 @@ class TierDiscount:
     tier: str
     gold: int
 
+    @property
+    def text(self) -> str:
+        return loyalty_discount_text(self.percentage, self.tier, self.gold)
+
 
 @dataclass(frozen=True)
 class LoyaltyTier:
@@ -236,6 +240,79 @@ async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: in
     tier = await loyalty_tier_of(db, customer)
     gold = tier.discount(total_gold) if tier else 0
     return TierDiscount(tier.percentage, tier.tier, gold) if gold > 0 else None
+
+
+@dataclass(frozen=True)
+class OrderPayment:
+    """How the price of an order is paid: what comes off it, in this order, and what is left for the customer to send."""
+    price: int  # with the sale and the options
+    loyalty: TierDiscount | None
+    affiliate: int  # gold of each balance
+    milestones: int
+
+    @property
+    def to_pay(self) -> int:
+        return self.price - (self.loyalty.gold if self.loyalty else 0) - self.affiliate - self.milestones
+
+    @property
+    def steps(self) -> str:
+        parts = [f"{self.price:,}g"]
+        if self.loyalty:
+            parts.append(f"{self.loyalty.gold:,}g loyalty discount")
+        if self.affiliate:
+            parts.append(f"{self.affiliate:,}g affiliate balance")
+        if self.milestones:
+            parts.append(f"{self.milestones:,}g milestone balance")
+        return " - ".join(parts) + (f" = {self.to_pay:,}g" if len(parts) > 1 else "")
+
+
+async def balances_of(db: AsyncSession, customer: User) -> tuple[int, int]:
+    """What the customer can use now: the affiliate balance and the milestone one. For showing it: it is not locked."""
+    affiliate = await db.scalar(select(Affiliate.available_balance).where(Affiliate.user_id == customer.id))
+    milestones = await db.scalar(select(User.loyalty_balance).where(User.id == customer.id))
+    return max(0, affiliate or 0), max(0, milestones or 0)
+
+
+async def pay_with_balance(
+    db: AsyncSession, customer: User, price: int, *, affiliate: int = 0, milestones: int = 0,
+    expected_to_pay: int | None = None, spend: bool = True,
+) -> OrderPayment:
+    """What is left to pay of a price, for the web and for Discord: less the loyalty discount, then the affiliate
+    balance and then the milestone one. Each balance is the most to use of it: no more than there is, nor than is left.
+
+    It takes the gold in the transaction of the order. `spend=False` only works it out, for who has not confirmed yet.
+    expected_to_pay is what the customer read: the balance can be spent on the other side while they decide, and an
+    order that would ask them for more is refused before anything is taken.
+    """
+    loyalty = await loyalty_tier_discount(db, customer, price)
+    left = price - (loyalty.gold if loyalty else 0)
+    used = []
+    for most, model, owner, balance in (
+        (affiliate, Affiliate, Affiliate.user_id, "available_balance"),
+        (milestones, User, User.id, "loyalty_balance"),
+    ):
+        account, gold = None, 0
+        if min(most, left) > 0:
+            # The session can hold this account from before the wait: without populate_existing it keeps that balance.
+            query = select(model).where(owner == customer.id).execution_options(populate_existing=True)
+            if spend:
+                # key_share: see settle_cancellation, which can be waiting for the sale or the bundle of this order.
+                query = query.with_for_update(key_share=True)
+            account = await db.scalar(query)
+            gold = max(0, min(most, left, getattr(account, balance) or 0)) if account else 0
+        left -= gold
+        used.append((account, balance, gold))
+
+    payment = OrderPayment(price, loyalty, *(gold for _, _, gold in used))
+    if expected_to_pay is not None and payment.to_pay > expected_to_pay:
+        raise HTTPException(409, (
+            f"What is left to pay has changed: {payment.steps}. Nothing was ordered. Please check it and order again."
+        ))
+    if spend:
+        for account, balance, gold in used:
+            if gold:
+                setattr(account, balance, getattr(account, balance) - gold)
+    return payment
 
 
 def check_options(service: Service, selected_options: dict | None) -> None:

@@ -126,10 +126,12 @@ async def apply_milestone_reward(
         return
 
     if achievement.reward_type == "bonus_gold" and achievement.reward_value:
-        result = await db.execute(
-            select(User).where(User.id == achievement.user_id)
+        # Their orders take gold from this row: read it again and keep it until the reward is saved, because the
+        # session can hold it from before one of them. key_share: see settle_cancellation.
+        user = await db.scalar(
+            select(User).where(User.id == achievement.user_id).with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
         )
-        user = result.scalar_one_or_none()
         if user:
             user.loyalty_balance = (user.loyalty_balance or 0) + achievement.reward_value
 

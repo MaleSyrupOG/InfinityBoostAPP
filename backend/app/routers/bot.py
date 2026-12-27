@@ -5,8 +5,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, or_, select, func
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 import secrets
 
 from app.config import get_settings
@@ -35,7 +36,7 @@ from app.services.assembly_service import (
     open_orders,
 )
 from sqlalchemy.orm import selectinload, joinedload
-from uuid import UUID
+from uuid import UUID, uuid4
 from app.models.user import User, UserRole
 from app.services.auth import has_role, refuse_unless_booster
 from app.models.service import Service, ServiceCategory
@@ -46,9 +47,10 @@ from app.services.notification_service import notify_order_status_change, notify
 from app.services.analytics_service import analytics_service
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
-    charge_order_total, generate_order_number, loyalty_tier_discount, loyalty_tier_of, refuse_another_price,
-    refuse_options_to_choose, required_options, service_price, team_for,
+    balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, pay_with_balance,
+    refuse_another_price, refuse_options_to_choose, required_options, service_price, team_for,
 )
+from app.services.payment_confirmation import confirm_payment
 from app.services.operations_service import open_dispute
 from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
@@ -63,9 +65,10 @@ from app.services.roll_service import (
     refuse_if_assigned, reset_round, roll_state,
 )
 from app.routers.orders._helpers import (
-    announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_roll_state,
+    announce_assigned_over_roll, announce_balance, announce_new_order, announce_roll_closed_by_request,
+    notify_bot_roll_state, tell_paid_with_balance,
 )
-from app.services.audit_service import log_order_event
+from app.services.audit_service import log_audit_event, log_order_event
 from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
 from app.models.audit import AuditAction
 import httpx
@@ -192,6 +195,70 @@ async def list_bot_services(
     return [listed(service) for service in services]
 
 
+def _refuse_suspended(customer: User) -> None:
+    """The web refuses every request of a suspended account. No session does it for who uses their gold in Discord."""
+    if customer.is_banned:
+        raise HTTPException(403, "Your account has been suspended")
+
+
+class BotQuote(BaseModel):
+    """What an order would be now, for the customer who asks. Reading it saves nothing and takes nothing."""
+    price: int  # with its sale
+    loyalty_discount_gold: int
+    loyalty_discount_display: str | None
+    affiliate_balance: int  # what the customer has
+    loyalty_balance: int
+    affiliate_balance_used: int
+    loyalty_balance_used: int
+    to_pay: int
+
+
+@router.get("/quote", response_model=BotQuote)
+async def quote_bot_order(
+    service_id: UUID,
+    region: Region,
+    customer_discord_id: DiscordId,
+    use_affiliate_balance: bool = False,
+    use_loyalty_balance: bool = False,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """What the customer reads before they confirm, worked out as the order does it. The order checks it again."""
+    service = await db.scalar(select(Service).options(selectinload(Service.options)).where(Service.id == service_id))
+    if not service:
+        raise HTTPException(404, "Service not found")
+    if not service.is_active:
+        raise HTTPException(400, "Service is not available")
+    if service.get_price(region.value) <= 0:
+        raise HTTPException(400, f"This service is not available in {region.value.upper()}")
+    refuse_options_to_choose(service)
+    price = (await calculate_order_total(db, service, region.value, None)).total
+
+    customer = await db.scalar(select(User).where(User.discord_id == customer_discord_id))
+    if not customer:  # their first order makes their account
+        return BotQuote(
+            price=price, loyalty_discount_gold=0, loyalty_discount_display=None, affiliate_balance=0,
+            loyalty_balance=0, affiliate_balance_used=0, loyalty_balance_used=0, to_pay=price,
+        )
+    _refuse_suspended(customer)
+    affiliate, milestones = await balances_of(db, customer)
+    payment = await pay_with_balance(
+        db, customer, price, affiliate=affiliate if use_affiliate_balance else 0,
+        milestones=milestones if use_loyalty_balance else 0, spend=False,
+    )
+    return BotQuote(
+        price=price,
+        loyalty_discount_gold=payment.loyalty.gold if payment.loyalty else 0,
+        loyalty_discount_display=payment.loyalty.text if payment.loyalty else None,
+        affiliate_balance=affiliate, loyalty_balance=milestones,
+        affiliate_balance_used=payment.affiliate, loyalty_balance_used=payment.milestones, to_pay=payment.to_pay,
+    )
+
+
+# A text, because a strict body takes no other thing from JSON.
+OrderId = Annotated[str, AfterValidator(lambda value: str(UUID(value)))]
+
+
 class BotOrderCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -209,6 +276,12 @@ class BotOrderCreate(BaseModel):
     total_gold: int = Field(..., le=999_999_999)
     advertiser_discord_id: DiscordId | None = None
     scheduled_for: str | None = Field(None, max_length=50)
+    # What the customer confirmed: the most to take from each balance, and what they read that is left to pay.
+    affiliate_balance: int = Field(0, ge=0, le=999_999_999)
+    loyalty_balance: int = Field(0, ge=0, le=999_999_999)
+    expected_to_pay: int | None = Field(None, ge=0, le=999_999_999)
+    # The bot names the order before it asks for it. Asking again with the same one gives the order that was made.
+    order_id: OrderId | None = None
 
 
 class BotOrderResponse(BaseModel):
@@ -222,6 +295,8 @@ class BotOrderResponse(BaseModel):
     paid_with_balance: bool = False
     loyalty_discount_gold: int | None = None
     loyalty_discount_display: str | None = None
+    affiliate_balance_used: int = 0
+    loyalty_balance_used: int = 0
     gold_paid: int = 0
     customer_discord_id: str
     booster_discord_id: str | None = None
@@ -256,6 +331,48 @@ class BotOrderUpdate(BaseModel):
     notes: str | None = Field(None, max_length=2000)
 
 
+async def _already_made(db: AsyncSession, data: BotOrderCreate) -> Order | None:
+    """The order of this id, if the bot asked for it before and did not get the answer.
+
+    Whoever asks at the same time waits here for the first one to end: later they would find the balance spent, and
+    the customer would read that an order that exists was refused.
+    """
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(data.order_id, 0))))
+    order = await db.get(Order, UUID(data.order_id))
+    if order and not await db.scalar(
+        select(User.id).where(User.id == order.customer_id, User.discord_id == data.discord_id)
+    ):
+        raise HTTPException(409, "This order was made for somebody else")
+    return order
+
+
+def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
+    return BotOrderResponse(
+        id=str(order.id),
+        order_number=order.order_number,
+        status=order.status.value,
+        total_gold=order.total_gold,
+        needs_price=order.needs_price,
+        paid_with_balance=order.paid_with_balance,
+        loyalty_discount_gold=order.loyalty_discount_gold,
+        loyalty_discount_display=order.loyalty_discount_display,
+        affiliate_balance_used=order.affiliate_balance_used,
+        loyalty_balance_used=order.loyalty_balance_used,
+        customer_discord_id=data.discord_id,
+        service_name=data.service_name,
+        scheduled_for=order.scheduled_for,
+        current_step=order.current_step,
+        character_name=order.character_name,
+        character_realm=order.character_realm,
+        region=order.region.value,
+        required_boosters=order.required_boosters,
+        booster_earnings=booster_share(order),
+        assembly_status=order.assembly_status.value if order.assembly_status else None,
+        created_at=order.created_at,
+        payment_due_at=order.payment_due_at,
+    )
+
+
 @router.post("/orders", response_model=BotOrderResponse)
 async def create_bot_order(
     data: BotOrderCreate,
@@ -265,6 +382,8 @@ async def create_bot_order(
     """Create an order from the Discord bot."""
     if data.total_gold < 0:
         raise HTTPException(422, "The price cannot be negative")
+    if data.order_id and (made := await _already_made(db, data)):
+        return _made_order(made, data)
 
     scheduled_for = None
     if data.scheduled_for is not None:
@@ -335,12 +454,20 @@ async def create_bot_order(
     if scheduled_for is not None and not service:
         raise HTTPException(422, "Select an active service at its current regional price")
 
-    result = await db.execute(
-        select(User).where(User.discord_id == data.discord_id)
-    )
-    user = result.scalar_one_or_none()
+    uses_balance = data.affiliate_balance > 0 or data.loyalty_balance > 0
+    if uses_balance and not from_catalogue:
+        # An advertiser also writes the Discord id of their customer, who has not agreed to use their gold.
+        raise HTTPException(422, "Balance only pays the services of the catalogue")
+    if uses_balance and (data.expected_to_pay is None or data.order_id is None):
+        raise HTTPException(422, "Using balance needs what the customer confirmed and the id of the order")
 
-    total_gold, sale, loyalty = data.total_gold, None, None
+    if uses_balance:
+        user = await _account(db, data.discord_id)
+        _refuse_suspended(user)
+    else:
+        user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
+
+    total_gold, sale, payment = data.total_gold, None, None
     if from_catalogue:
         refuse_options_to_choose(service)
         try:
@@ -352,9 +479,13 @@ async def create_bot_order(
         refuse_another_price(data.total_gold, price.total)
         total_gold, sale = price.total, price.sale
         # As the order window of the web: off the price with the sale.
-        loyalty = await loyalty_tier_discount(db, user, total_gold) if user else None
-        if loyalty:
-            total_gold -= loyalty.gold
+        if user:
+            payment = await pay_with_balance(
+                db, user, total_gold, affiliate=data.affiliate_balance, milestones=data.loyalty_balance,
+                expected_to_pay=data.expected_to_pay,
+            )
+            total_gold = payment.to_pay
+    loyalty = payment.loyalty if payment else None
 
     if not user:
         user = User(
@@ -405,6 +536,7 @@ async def create_bot_order(
     team = team_for(service)
     from app.utils.code_generation import generate_payment_code as _gen_code
     order = Order(
+        id=UUID(data.order_id) if data.order_id else uuid4(),
         order_number=order_number,
         verification_code=_gen_code(),
         customer_id=user.id,
@@ -414,6 +546,8 @@ async def create_bot_order(
         advertiser_id=advertiser.id if advertiser else None,
         advertiser_commission_rate_bp=commission_rate_bp,
         total_gold=total_gold,
+        affiliate_balance_used=payment.affiliate if payment else 0,
+        loyalty_balance_used=payment.milestones if payment else 0,
         loyalty_discount_percentage=loyalty.percentage if loyalty else None,
         loyalty_tier_at_creation=loyalty.tier if loyalty else None,
         loyalty_discount_gold=loyalty.gold if loyalty else None,
@@ -428,33 +562,33 @@ async def create_bot_order(
     )
 
     db.add(order)
+    if order.balance_used:
+        # The gold of the customer moves here, so the staff reads the same entry as for the order window.
+        await db.flush()
+        await log_audit_event(
+            db, AuditAction.ORDER_CREATED, user, resource_type="order", resource_id=order_number,
+            resource_name=f"{order_number} - {service.name}",
+            details={
+                "source": "discord", "service_id": str(service.id), "character_name": data.character_name,
+                "region": region.value, "total_gold": total_gold,
+                **({"flash_sale": sale.name} if sale else {}),
+                **({"affiliate_balance_used": payment.affiliate} if payment.affiliate else {}),
+                **({"loyalty_balance_used": payment.milestones} if payment.milestones else {}),
+                **({"loyalty_discount_percentage": loyalty.percentage, "loyalty_tier": loyalty.tier,
+                    "loyalty_discount_gold": loyalty.gold} if loyalty else {}),
+            },
+        )
+    if order.paid_with_balance:
+        await confirm_payment(db, order, admin=None, client_ip=None)
     await db.commit()
     await db.refresh(order)
 
     await announce_new_order(order)
+    await announce_balance(order)
+    if order.paid_with_balance:
+        await tell_paid_with_balance(db, order)
 
-    return BotOrderResponse(
-        id=str(order.id),
-        order_number=order.order_number,
-        status=order.status.value,
-        total_gold=order.total_gold,
-        needs_price=order.needs_price,
-        paid_with_balance=order.paid_with_balance,
-        loyalty_discount_gold=order.loyalty_discount_gold,
-        loyalty_discount_display=order.loyalty_discount_display,
-        customer_discord_id=data.discord_id,
-        service_name=data.service_name,
-        scheduled_for=order.scheduled_for,
-        current_step=order.current_step,
-        character_name=order.character_name,
-        character_realm=order.character_realm,
-        region=order.region.value,
-        required_boosters=order.required_boosters,
-        booster_earnings=booster_share(order),
-        assembly_status=order.assembly_status.value if order.assembly_status else None,
-        created_at=order.created_at,
-        payment_due_at=order.payment_due_at,
-    )
+    return _made_order(order, data)
 
 
 @router.get("/orders/{order_number}", response_model=BotOrderResponse)
@@ -508,6 +642,8 @@ async def get_bot_order(
         paid_with_balance=order.paid_with_balance,
         loyalty_discount_gold=order.loyalty_discount_gold,
         loyalty_discount_display=order.loyalty_discount_display,
+        affiliate_balance_used=order.affiliate_balance_used,
+        loyalty_balance_used=order.loyalty_balance_used,
         gold_paid=order.gold_paid,
         refund=order.refund,
         customer_discord_id=customer.discord_id,

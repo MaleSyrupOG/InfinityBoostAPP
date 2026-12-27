@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
 
 import aiohttp
@@ -9,10 +10,12 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
-from service_prices import add_team, add_total, loyalty_notice, menu_price, options_notice, with_team
+from service_prices import add_team, add_total, balance_used, loyalty_notice, menu_price, options_notice, with_team
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
+
+TRY_LATER = "Failed to create order. Please try again later."
 
 STATUS_ICONS = {
     "pending": "⏳", "confirmed": "✅", "rolling": "🎲",
@@ -233,7 +236,8 @@ class OrdersCog(BaseCog):
                     color=discord.Color.gold()
                 )
                 embed.add_field(name="Service", value=service_name, inline=True)
-                embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
+                # With balance, the staff has to know why less gold than the price arrives.
+                add_total(embed, order if balance_used(order) else {"total_gold": total_gold})
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=False)
                 add_team(embed, order)
@@ -1234,11 +1238,18 @@ class OrderModalWithService(discord.ui.Modal):
                 return
             order_data["scheduled_for"] = requested.isoformat()
 
-        # Create order via API
-        result = await self.cog.api.create_order(order_data)
+        # Whoever has balance chooses first if they use it. Without an answer nothing is ordered: they would pay the
+        # whole price without knowing that they could.
+        result = await self.cog.api.get_quote(order_data["discord_id"], self.service["id"], order_data["region"])
+        if result and (result.get("affiliate_balance") or result.get("loyalty_balance")):
+            view = BalanceView(self.cog, self.service, order_data, result)
+            await interaction.followup.send(embed=view.review(), view=view, ephemeral=True)
+            return
+        if result and "error" not in result:
+            result = await self.cog.api.create_order(order_data)
 
         if not result or "error" in result:
-            answer = {"content": "Failed to create order. Please try again later."}
+            answer = {"content": TRY_LATER}
             if result:
                 answer = await self.refusal(
                     result["error"], f"price_{region.lower()}", str(interaction.user.id)
@@ -1246,53 +1257,217 @@ class OrderModalWithService(discord.ui.Modal):
             await interaction.followup.send(**answer, ephemeral=True)
             return
 
-        order_number = result["order_number"]
+        async def tell(embed: discord.Embed) -> None:
+            await interaction.followup.send(embed=embed, ephemeral=True)
 
-        # Create confirmation embed
-        embed = discord.Embed(
-            title="Order Created!",
-            description=f"Your order **{order_number}** has been created.",
-            color=discord.Color.green()
-        )
+        await order_made(self.cog, interaction, self.service["name"], order_data, result, tell)
 
-        embed.add_field(name="Service", value=self.service["name"], inline=True)
-        add_total(embed, result)
-        embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
-        add_team(embed, result)
 
-        if result.get("scheduled_for"):
-            embed.add_field(name="Requested time (UTC)", value=result["scheduled_for"][:16].replace("T", " "))
-        embed.add_field(
-            name="Next Steps",
-            value=f"Wait for payment instructions from staff. Check your order with `/my-status {order_number}`.",
-            inline=False,
-        )
+class BalanceView(discord.ui.View):
+    """The last step for who has balance, in a message that only they see: they choose which one to use, read what is
+    left to pay and confirm it. Nothing is ordered or taken before.
 
-        await interaction.followup.send(embed=embed, ephemeral=True)
+    The API works out every figure when the message opens and after each choice, because the web spends the same
+    balance, and checks them again in the order.
+    """
 
-        # Create payment ticket for the order
-        try:
-            payment_channel = await self.cog.create_payment_ticket(
-                guild=interaction.guild,
-                order_number=order_number,
-                customer=interaction.user,
-                service_name=self.service["name"],
-                total_gold=result["total_gold"],
-                character_name=self.character.value,
-                character_realm=self.realm.value,
-                region=region
-            )
-            if payment_channel:
-                await interaction.followup.send(
-                    f"A payment ticket has been created for you: {payment_channel.mention}",
-                    ephemeral=True
+    def __init__(self, cog, service: dict, order: dict, quote: dict):
+        super().__init__(timeout=600)
+        self.cog = cog
+        self.service = service
+        # The same id each time that they confirm this message: a lost answer or a double press orders once.
+        self.order = {**order, "order_id": str(uuid.uuid4())}
+        self.uses = {"affiliate": False, "loyalty": False}
+        self.busy = False
+        self.unanswered = False  # they confirmed and no answer came: the order may exist
+        self.read(quote)
+
+    def read(self, quote: dict) -> None:
+        self.quote = quote
+        self.uses = {name: used and quote[f"{name}_balance"] > 0 for name, used in self.uses.items()}
+        self.show_buttons()
+
+    def show_buttons(self) -> None:
+        self.clear_items()
+        if self.unanswered:
+            self._add("Finish or see my order", discord.ButtonStyle.primary, self.confirm)
+            return
+        for name, called in (("affiliate", "affiliate balance"), ("loyalty", "milestone balance")):
+            if self.quote[f"{name}_balance"]:
+                used = self.uses[name]
+                self._add(
+                    f"{'Using' if used else 'Use'} {called} ({self.quote[f'{name}_balance']:,}g)",
+                    discord.ButtonStyle.primary if used else discord.ButtonStyle.secondary,
+                    lambda interaction, name=name: self.choose(interaction, name),
                 )
-        except discord.Forbidden:
-            logger.error("[OrderModalWithService] No permission to create payment ticket")
-        except discord.HTTPException as e:
-            logger.error("[OrderModalWithService] Discord error creating payment ticket: %s", e)
-        except Exception as e:
-            logger.error("[OrderModalWithService] Error creating payment ticket: %s", e)
+        covered = not self.quote["to_pay"] and balance_used(self.quote)
+        self._add(
+            "Order with your balance" if covered else f"Order for {self.quote['to_pay']:,}g",
+            discord.ButtonStyle.success, self.confirm, row=1,
+        )
+        self._add("Cancel", discord.ButtonStyle.secondary, self.leave, row=1)
+
+    def _add(self, label: str, style: discord.ButtonStyle, action, row: int = 0) -> None:
+        async def press(interaction: discord.Interaction) -> None:
+            if self.busy or self.is_finished():
+                await interaction.response.defer()
+                return
+            self.busy = True
+            try:
+                await action(interaction)
+            finally:
+                self.busy = False
+
+        button = discord.ui.Button(label=label, style=style, row=row)
+        button.callback = press
+        self.add_item(button)
+
+    def review(self) -> discord.Embed:
+        embed = discord.Embed(
+            title="Review Your Order",
+            description=(
+                "You have balance in your account, the same one as on the web. Choose if you use it and confirm the "
+                "order. Nothing is ordered, and no balance is used, before that."
+            ),
+            color=discord.Color.gold(),
+        )
+        embed.add_field(name="Service", value=self.service["name"], inline=True)
+        embed.add_field(
+            name="Character",
+            value=f"{self.order['character_name']}-{self.order['character_realm']} ({self.order['region'].upper()})",
+            inline=True,
+        )
+        if self.order.get("scheduled_for"):
+            embed.add_field(name="Requested time (UTC)", value=self.order["scheduled_for"][:16].replace("T", " "))
+        add_total(embed, {**self.quote, "total_gold": self.quote["to_pay"]})
+        add_team(embed, self.service)
+        return embed
+
+    async def ask(self, uses: dict) -> dict | None:
+        return await self.cog.api.get_quote(self.order["discord_id"], self.service["id"], self.order["region"], **uses)
+
+    async def show(self, interaction: discord.Interaction, content: str | None = None) -> None:
+        await self._put(interaction, content, self.review(), self)
+
+    async def end(self, interaction: discord.Interaction, content: str | None = None, embed: discord.Embed | None = None):
+        self.stop()
+        await self._put(interaction, content, embed, None)
+
+    @staticmethod
+    async def _put(interaction: discord.Interaction, content, embed, view) -> None:
+        try:
+            await interaction.edit_original_response(content=content, embed=embed, view=view)
+        except discord.HTTPException:  # they dismissed the message, and an order can exist: they read it in a new one
+            more = {name: part for name, part in (("embed", embed), ("view", view)) if part is not None}
+            await interaction.followup.send(content, **more, ephemeral=True)
+
+    async def choose(self, interaction: discord.Interaction, name: str) -> None:
+        await interaction.response.defer()
+        uses = {**self.uses, name: not self.uses[name]}
+        quote = await self.ask(uses)
+        if not quote:
+            await interaction.followup.send("Could not reach the server. Please try again.", ephemeral=True)
+        elif "error" in quote:
+            await self.end(interaction, quote["error"])
+        else:
+            self.uses = uses
+            self.read(quote)
+            await self.show(interaction)
+
+    async def confirm(self, interaction: discord.Interaction) -> None:
+        for button in self.children:
+            button.disabled = True
+        await interaction.response.edit_message(view=self)
+        result = await self.cog.api.create_order({
+            **self.order, "total_gold": self.quote["price"], "affiliate_balance": self.quote["affiliate_balance_used"],
+            "loyalty_balance": self.quote["loyalty_balance_used"], "expected_to_pay": self.quote["to_pay"],
+        })
+        self.unanswered = result is None
+        if result is None:
+            self.show_buttons()
+            await self.show(interaction, (
+                "The answer did not arrive, so your order may already exist. Press the button to see it. If it was not "
+                "created, the button creates it with these figures. It is created only once, and your balance is used "
+                "only once. If you do not want it any more, dismiss this message and check `/my-orders`."
+            ))
+        elif "error" in result:
+            quote = await self.ask(self.uses)
+            # With the same figures the reason is another one, such as the name or the date, which they cannot
+            # change here: the same button would be refused every time.
+            if not quote or "error" in quote or quote == self.quote:
+                await self.end(interaction, result["error"])
+                return
+            self.read(quote)
+            await self.show(interaction, result["error"])
+        elif result.get("status") == "cancelled":
+            await self.end(interaction, f"Your order **{result['order_number']}** was created, and it is cancelled now.")
+        else:
+            async def tell(embed: discord.Embed) -> None:
+                await self.end(interaction, embed=embed)
+
+            await order_made(self.cog, interaction, self.service["name"], self.order, result, tell)
+
+    async def leave(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await self.end(interaction, "Nothing was ordered, and your balance is as it was.")
+
+
+async def order_made(cog, interaction: discord.Interaction, service_name: str, order: dict, result: dict, tell) -> None:
+    """Tell the customer that their order exists, and open its payment ticket if something is left to pay."""
+    order_number, paid = result["order_number"], result.get("paid_with_balance")
+    embed = discord.Embed(
+        title="Order Created!",
+        description=f"Your order **{order_number}** has been created.",
+        color=discord.Color.green()
+    )
+
+    embed.add_field(name="Service", value=service_name, inline=True)
+    add_total(embed, result)
+    embed.add_field(name="Status", value="✅ Paid with balance" if paid else "⏳ Pending Payment", inline=True)
+    add_team(embed, result)
+
+    if result.get("scheduled_for"):
+        embed.add_field(name="Requested time (UTC)", value=result["scheduled_for"][:16].replace("T", " "))
+    next_steps = "Wait for payment instructions from staff."
+    if paid:
+        next_steps = "Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now."
+    embed.add_field(
+        name="Next Steps",
+        value=f"{next_steps} Check your order with `/my-status {order_number}`.",
+        inline=False,
+    )
+
+    try:
+        await tell(embed)
+    except (discord.HTTPException, aiohttp.ClientError, OSError) as e:
+        # The order exists and can have taken their balance: without its ticket nobody would ask for the rest.
+        logger.warning("[Order] Could not tell the customer about %s: %s", order_number, e)
+    if paid:
+        return
+
+    # Create payment ticket for the order
+    try:
+        payment_channel = await cog.create_payment_ticket(
+            guild=interaction.guild,
+            order_number=order_number,
+            customer=interaction.user,
+            service_name=service_name,
+            total_gold=result["total_gold"],
+            character_name=order["character_name"],
+            character_realm=order["character_realm"],
+            region=order["region"].upper()
+        )
+        if payment_channel:
+            await interaction.followup.send(
+                f"A payment ticket has been created for you: {payment_channel.mention}",
+                ephemeral=True
+            )
+    except discord.Forbidden:
+        logger.error("[Order] No permission to create payment ticket")
+    except discord.HTTPException as e:
+        logger.error("[Order] Discord error creating payment ticket: %s", e)
+    except Exception as e:
+        logger.error("[Order] Error creating payment ticket: %s", e)
 
 
 class OrderModal(discord.ui.Modal, title="Create New Order"):

@@ -21,7 +21,7 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 from app.utils.code_generation import generate_payment_code
 from app.models.service import Service
 from app.models.user import User
-from app.models.marketing import Bundle, BundleItem, Affiliate
+from app.models.marketing import Bundle, BundleItem
 from app.schemas.order import (
     OrderCreate, OrderUpdate, OrderResponse, OrderDetailResponse, OrderListResponse, OrderListEntry, OrderBoosterResponse,
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
@@ -32,7 +32,7 @@ from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
 from app.services.order_service import (
-    bundle_contents, charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, sell_bundle, team_for,
+    bundle_contents, charge_order_total, generate_order_number, pay_with_balance, refuse_another_price, sell_bundle, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -49,6 +49,7 @@ from app.models.audit import AuditLog, AuditAction
 from app.routers.orders._helpers import (
     ORDER_DETAIL,
     announce_assigned_over_roll,
+    announce_balance,
     announce_new_order,
     my_share,
     notify_bot_order_created,
@@ -383,55 +384,17 @@ async def create_order(
     if data.expected_price is not None:
         refuse_another_price(data.expected_price, total_gold)
 
-    # On the whole price, before the balances: they pay what is left
-    loyalty = await loyalty_tier_discount(db, user, total_gold)
-    if loyalty:
-        total_gold -= loyalty.gold
+    # Without an amount, as much of each balance as the price takes
+    def most(used: bool, amount: int | None) -> int:
+        return (total_gold if amount is None else amount) if used else 0
 
-    # Handle affiliate balance discount
-    affiliate_balance_used = 0
-    if data.use_affiliate_balance:
-        # Get user's affiliate record with row lock to prevent race conditions
-        affiliate_result = await db.execute(
-            select(Affiliate).where(Affiliate.user_id == user.id).with_for_update()
-        )
-        affiliate = affiliate_result.scalar_one_or_none()
-
-        if affiliate and affiliate.available_balance > 0:
-            # Determine how much to use
-            if data.affiliate_balance_amount is not None:
-                # Use specific amount requested (capped at available balance and order total)
-                affiliate_balance_used = min(
-                    data.affiliate_balance_amount,
-                    affiliate.available_balance,
-                    total_gold
-                )
-            else:
-                # Use as much as possible (up to order total)
-                affiliate_balance_used = min(affiliate.available_balance, total_gold)
-
-            if affiliate_balance_used > 0:
-                # Deduct from affiliate balance
-                affiliate.available_balance -= affiliate_balance_used
-                # Reduce order total
-                total_gold -= affiliate_balance_used
-
-    # Handle loyalty balance discount (milestone gold bonuses)
-    loyalty_balance_used = 0
-    if data.use_loyalty_balance and total_gold > 0:
-        # Re-read user with row lock to prevent race conditions. The session already holds this
-        # user: without populate_existing it keeps the balance from before the wait. key_share: see
-        # settle_cancellation, which can be waiting for the sale or the bundle of this order.
-        user_result = await db.execute(
-            select(User).where(User.id == user.id).with_for_update(key_share=True)
-            .execution_options(populate_existing=True)
-        )
-        fresh_user = user_result.scalar_one()
-        if fresh_user.loyalty_balance and fresh_user.loyalty_balance > 0:
-            loyalty_balance_used = min(fresh_user.loyalty_balance, total_gold)
-            if loyalty_balance_used > 0:
-                fresh_user.loyalty_balance -= loyalty_balance_used
-                total_gold -= loyalty_balance_used
+    payment = await pay_with_balance(
+        db, user, total_gold,
+        affiliate=most(data.use_affiliate_balance, data.affiliate_balance_amount),
+        milestones=most(data.use_loyalty_balance, data.loyalty_balance_amount),
+        expected_to_pay=data.expected_to_pay,
+    )
+    total_gold, loyalty = payment.to_pay, payment.loyalty
 
     # Generate order number
     order_number = await generate_order_number(db)
@@ -455,8 +418,8 @@ async def create_order(
         service_id=data.service_id,
         game_id=service.game_id if service else None,
         total_gold=total_gold,
-        affiliate_balance_used=affiliate_balance_used,
-        loyalty_balance_used=loyalty_balance_used,
+        affiliate_balance_used=payment.affiliate,
+        loyalty_balance_used=payment.milestones,
         loyalty_discount_percentage=loyalty.percentage if loyalty else None,
         loyalty_tier_at_creation=loyalty.tier if loyalty else None,
         loyalty_discount_gold=loyalty.gold if loyalty else None,
@@ -505,8 +468,8 @@ async def create_order(
             "region": data.region.value,
             "total_gold": total_gold,
             **({"flash_sale": sale.name} if sale else {}),
-            **({"affiliate_balance_used": affiliate_balance_used} if affiliate_balance_used > 0 else {}),
-            **({"loyalty_balance_used": loyalty_balance_used} if loyalty_balance_used > 0 else {}),
+            **({"affiliate_balance_used": payment.affiliate} if payment.affiliate else {}),
+            **({"loyalty_balance_used": payment.milestones} if payment.milestones else {}),
             **({"loyalty_discount_percentage": loyalty.percentage, "loyalty_tier": loyalty.tier, "loyalty_discount_gold": loyalty.gold} if loyalty else {}),
             **({"reorder_from": str(data.reorder_from_id)} if data.reorder_from_id else {}),
         },
@@ -522,6 +485,7 @@ async def create_order(
     await db.commit()
     await db.refresh(order)
     await announce_new_order(order)
+    await announce_balance(order)
     if order.paid_with_balance:
         await tell_paid_with_balance(db, order)
 

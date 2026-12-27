@@ -361,6 +361,20 @@ async def announce_new_order(order: Order) -> None:
         logger.warning("Could not announce the new order %s", order.order_number, exc_info=True)
 
 
+async def announce_balance(order: Order) -> None:
+    """Tell the open pages of the customer that their balance changed: this order used some, or gave it back.
+
+    After the commit, because each page asks again as soon as it hears. The order is saved: a message that fails is
+    only logged.
+    """
+    if not order.balance_used:
+        return
+    try:
+        await manager.send_personal({"type": "balance_update", "data": {}}, str(order.customer_id))
+    except Exception:
+        logger.warning("Could not announce the balance after %s", order.order_number, exc_info=True)
+
+
 async def announce_imported_orders(count: int) -> None:
     """The same for all the orders of a file, in one message: one each would fill the screen of the staff."""
     try:
