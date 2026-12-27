@@ -294,6 +294,14 @@ async def live_message(page, order_id, kind, status=None, timeout=10):
                 return
 
 
+def web_client():
+    """A client of the web that opens its page on a connection of its own, as a browser does.
+
+    uvicorn cuts a WebSocket after 5 seconds if it took over the connection of an answer that had not quite ended.
+    """
+    return aiohttp.ClientSession(Config.API_URL, connector=aiohttp.TCPConnector(force_close=True))
+
+
 async def sign_in(web, profile):
     """A web session of one of the demo profiles, with its page open."""
     async with web.post(f"/local/session/{profile}", headers={
@@ -324,7 +332,7 @@ async def check_team_invitations():
     guild = FakeGuild([channel], [leader, admin, healer, tank, shy])
     before = await deliveries()
 
-    async with aiohttp.ClientSession(Config.API_URL) as web:
+    async with web_client() as web:
         (lead_session, lead_page), (guest_session, guest_page), (admin_session, _) = [
             await sign_in(web, profile) for profile in ("booster", "booster2", "admin")
         ]
@@ -459,7 +467,7 @@ async def check_solo_discord():
             response.raise_for_status()
             return {roll["booster_username"]: (roll["role"], roll["roll_value"]) for roll in await response.json()}
 
-    async with aiohttp.ClientSession(Config.API_URL) as web:
+    async with web_client() as web:
         session, page = await sign_in(web, "booster2")
 
         price = await price_now()
