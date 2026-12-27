@@ -217,7 +217,7 @@ async def test_whoever_declined_in_discord_can_win_and_accept_the_next_round(
     who = {"discord_id": booster_user.discord_id}
 
     for step, body in (
-        ("assignment/decline", who), ("start-roll", {}), ("roll", who), ("end-roll", None), ("assignment/accept", who),
+        ("assignment/decline", who), ("start-roll", {}), ("roll", {**who, "role": "tank"}), ("end-roll", None), ("assignment/accept", who),
     ):
         resp = await bot_client.post(f"{base}/{step}", json=body)
         assert resp.status_code == 200, (step, resp.text)

@@ -547,7 +547,7 @@ async def handle_application_result(request):
                     value=(
                         "1. **Toggle availability**: `/booster available`\n"
                         "2. **Watch for orders**: Check the orders channel\n"
-                        "3. **Claim orders**: Click the Roll button on orders you want\n"
+                        "3. **Claim orders**: Click your role on orders you want\n"
                         "4. **Complete orders**: A ticket is created for you and the customer\n"
                         "5. **Get paid**: You earn gold for every order you complete"
                     ),

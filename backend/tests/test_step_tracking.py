@@ -55,7 +55,7 @@ async def _roll_and_end(admin_client, booster_client, order_id):
     })
     assert start_resp.status_code == 200
 
-    roll_resp = await booster_client.post(f"/orders/{order_id}/roll")
+    roll_resp = await booster_client.post(f"/orders/{order_id}/roll", json={"role": "tank"})
     assert roll_resp.status_code == 200
 
     end_resp = await admin_client.post(f"/orders/{order_id}/end-roll")

@@ -10,7 +10,7 @@ import aiohttp
 from config import Config
 from fakes import FakeChannel, FakeGuild, FakeMember
 from main import bot
-from roll_embed import countdown, seconds_left, won_title
+from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
 SERVICE = "11111111-2222-4333-8444-000000000001"
 
@@ -264,11 +264,11 @@ async def check_team_discord():
         await show_round()
         view = channel.send.call_args.kwargs["view"]
         assert "Highest roll leads" in channel.send.call_args.kwargs["embed"].description
-        rolls = [{"discord_id": lead["discord_id"], "username": "Local", "roll_value": 98}]
+        rolls = [{"discord_id": lead["discord_id"], "username": "Local", "role": "tank", "roll_value": 98}]
         await show_round(rolls=rolls, roll_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat())
         channel.send.assert_awaited_once()
         painted = str(message.edit.call_args.kwargs["embed"].to_dict())
-        assert "8,125g each" in painted and "Local: **98**" in painted
+        assert "8,125g each" in painted and "Local (Tank): **98**" in painted
         assert view.rolls == rolls
         view.stop()
         cog._active_roll_views.pop(number)
@@ -352,10 +352,10 @@ async def check_solo_discord():
         return state, str(channel.sent[0].embed.to_dict())
 
     async def web_rolls():
-        """Who rolled what, as the page of the web lists it."""
+        """Who rolled what and with which role, as the page of the web lists it."""
         async with web.get(f"/orders/{order_id}/rolls", headers=session) as response:
             response.raise_for_status()
-            return {roll["booster_username"]: roll["roll_value"] for roll in await response.json()}
+            return {roll["booster_username"]: (roll["role"], roll["roll_value"]) for roll in await response.json()}
 
     async with aiohttp.ClientSession(Config.API_URL) as web:
         async with web.post("/local/session/booster2", headers={
@@ -388,43 +388,45 @@ async def check_solo_discord():
                 offer = channel.sent[0]
                 assert "Order Available: " + number in painted and "Current Rolls" not in painted
 
-                # Discord rolls: the open page of the web hears it, and its API has the same roll.
+                # Discord rolls with one click: the open page of the web hears it, and its API has the same roll and role.
                 click = interaction()
                 click.user, click.channel = booster, channel
-                await offer.view.children[0].callback(click)
-                modal = click.response.send_modal.call_args.args[0]
-                modal.role._value = "Tank"
-                await modal.on_submit(click)
+                assert [button.label for button in offer.view.children] == ["Tank", "Healer", "Melee DPS", "Ranged DPS"]
+                await offer.view.children[2].callback(click)
                 await live_message(page, order_id, "rolling_update")
                 rolls = await web_rolls()
                 assert rolls.keys() == {booster.name}
+                role, value = rolls[booster.name]
+                assert role == "mdps", rolls
                 reply = click.followup.send.call_args
-                assert reply.kwargs["ephemeral"] and reply.args[0] == f"You rolled {rolls[booster.name]} as Tank!"
+                assert reply.kwargs["ephemeral"] and reply.args[0] == f"You rolled {value} as Melee DPS!"
                 state, painted = await show_round()
-                assert "Current Rolls" in painted and f"{booster.name}: **{rolls[booster.name]}**" in painted
+                assert "Current Rolls" in painted and f"{booster.name} (Melee DPS): **{value}**" in painted, painted
                 # The first roll starts the countdown. Without it the round would wait for an hour.
                 deadline = state["roll_ends_at"]
                 assert deadline != opened["roll_ends_at"], "The first roll did not set the deadline"
                 assert f"Roll closes {countdown(deadline)}" in painted, painted
 
                 # The web rolls: both sides show the two rolls, and the deadline stays.
-                async with web.post(f"/orders/{order_id}/roll", headers=session) as response:
+                async with web.post(f"/orders/{order_id}/roll", headers=session, json={"role": "healer"}) as response:
                     response.raise_for_status()
-                    rolls[rival.name] = (await response.json())["roll_value"]
+                    rolls[rival.name] = ("healer", (await response.json())["roll_value"])
                 assert await web_rolls() == rolls
                 state, painted = await show_round()
-                for name, value in rolls.items():
-                    assert f"{name}: **{value}**" in painted, painted
+                for name, (role, value) in rolls.items():
+                    assert f"{name} ({ROLE_LABELS[role]}): **{value}**" in painted, painted
                 assert not state["closed"] and state["roll_ends_at"] == deadline
 
                 # Nobody ends the round. The backend does, and not before its deadline.
                 await live_message(page, order_id, "order_update", "confirmed", seconds_left(deadline) + 8)
                 assert seconds_left(deadline) == 0, "The round closed before its deadline"
                 state, painted = await show_round()
-                best = max(rolls.values())
+                best = max(value for _, value in rolls.values())
                 assert state["closed"] and state["winner"]["roll_value"] == best
                 winner, loser = (booster, rival) if state["winner"]["discord_id"] == str(booster.id) else (rival, booster)
-                assert offer.embed.title == won_title(number) and offer.view.children[0].disabled
+                role = ROLE_LABELS[rolls[winner.name][0]]
+                assert f"(🎲 {best}, {role})" in painted, painted
+                assert offer.embed.title == won_title(number) and all(button.disabled for button in offer.view.children)
                 assert f"**{winner.name}** won the roll with **{best}**. Pending acceptance." in painted
                 (question,) = winner.dm_channel
                 assert [button.label for button in question.view.children] == ["Accept", "Decline"]
@@ -449,6 +451,7 @@ async def check_solo_discord():
                 (ticket,) = guild.created
                 assert ticket["name"] == f"order-{number.lower()}"
                 assert {customer, winner} <= ticket["overwrites"].keys() and loser not in ticket["overwrites"]
+                assert f"{winner.mention} ({role})" in str(ticket["channel"].sent[0].embed.to_dict())
                 saved = await api.get_order(number)
                 assert saved["discord_channel_id"] == str(ticket["channel"].id)
                 assert "Order Assigned: " + number in offer.embed.title

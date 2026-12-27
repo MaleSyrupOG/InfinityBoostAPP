@@ -73,12 +73,16 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     await expect(person.page.getByText('No one has rolled yet')).toBeVisible();
   }
 
-  async function roll({ page }: Booster) {
+  const ROLES = { tank: 'Tank', healer: 'Healer', mdps: 'Melee DPS', rdps: 'Ranged DPS' };
+  type Role = keyof typeof ROLES;
+
+  async function roll({ page, id }: Booster, role: Role) {
     const answer = page.waitForResponse(r => r.url().endsWith(path + '/roll'));
-    await page.getByRole('button', { name: /Roll for this Order/ }).click();
+    await page.getByRole('button', { name: ROLES[role], exact: true }).click();
     const response = await answer;
     expect(response.status()).toBe(200);
     const round = await response.json();
+    expect(round.current_rolls.find((r: { booster_id: string }) => r.booster_id === id).role).toBe(role);
     // By the clock of the server: the one of this machine may be a little off.
     const left = Date.parse(round.roll_ends_at + 'Z') - Date.parse(response.headers()['date']);
     return { ...round, left, at: Date.now() };
@@ -86,11 +90,11 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
 
   type Round = Awaited<ReturnType<typeof roll>>;
 
-  /** The page shows these rolls and no others, highest first. */
+  /** The page shows these rolls and no others, highest first, each with its role. */
   async function shows({ page }: Booster, rolls: Round['current_rolls']) {
     await expect(page.getByText(new RegExp(`^${rolls.length} boosters? (has|have) rolled$`))).toBeVisible(LIVE);
-    for (const [i, { booster_username, roll_value }] of rolls.entries()) {
-      const row = page.getByRole('main').locator('div').filter({ hasText: new RegExp(`^#${i + 1}${booster_username}${roll_value}$`) });
+    for (const [i, { booster_username, role, roll_value }] of rolls.entries()) {
+      const row = page.getByRole('main').locator('div').filter({ hasText: new RegExp(`^#${i + 1}${booster_username}${ROLES[role as Role]}${roll_value}$`) });
       await expect(row.last()).toBeVisible(LIVE);
     }
   }
@@ -133,13 +137,13 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     await second.page.waitForResponse(r => r.url().endsWith(path + '/rolls'));
     const polled = Date.now();
     const heard = hears(second, 'rolling_update');
-    const opening = await roll(first);
+    const opening = await roll(first, 'tank');
     await heard;
     await shows(second, opening.current_rolls);
     expect(Date.now() - polled).toBeLessThan(5000);
 
     const answered = hears(first, 'rolling_update');
-    const last = await roll(second);
+    const last = await roll(second, 'rdps');
     await answered;
     expect(last.current_rolls).toHaveLength(2);
     // The first roll set the deadline, and no other moves it.
@@ -167,7 +171,7 @@ test('Two boosters follow a solo roll live until its winner declines, wins again
     await section(winner, 'Rolling').click();
     await openRound(winner);
     const heard = hears(other, 'rolling_update');
-    const again = await roll(winner);
+    const again = await roll(winner, 'healer');
     await heard;
     expect(again.current_rolls).toHaveLength(1);
     await shows(other, again.current_rolls);

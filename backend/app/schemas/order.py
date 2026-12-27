@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime
 from app.models.order import OrderStatus, BoostStep, Faction, Region, BoosterRole, OrderBoosterStatus, AssemblyStatus, PaymentStatus, ActorType, TransitionType
-from app.schemas.user import UserResponse
+from app.schemas.user import GameRole, UserResponse
 from app.schemas.service import ServiceResponse
 from app.validation import sanitize_string, validate_wow_name, validate_dict_size, validate_discord_id
 
@@ -217,6 +217,7 @@ class OrderRollResponse(BaseModel):
     id: UUID
     booster_id: UUID
     booster_username: str | None = None
+    role: str | None = None
     roll_value: int
     rolled_at: datetime
 
@@ -345,6 +346,8 @@ class OrderListResponse(BaseModel):
 class OrderRollCreate(BaseModel):
     """Request to roll on an order."""
     model_config = ConfigDict(strict=True)
+
+    role: GameRole
 
 
 class OrderRollResult(BaseModel):

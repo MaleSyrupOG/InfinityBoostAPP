@@ -392,6 +392,8 @@ class OrderRoll(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), index=True
     )
     roll_value: Mapped[int] = mapped_column(BigInteger)  # Random roll value 1-100
+    # A GameRole (schemas/user.py). None in the rolls made before it was asked for.
+    role: Mapped[str | None] = mapped_column(String(10), nullable=True)
     rolled_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now_naive)
 
     # Relationships

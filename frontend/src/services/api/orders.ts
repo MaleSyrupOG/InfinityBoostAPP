@@ -1,4 +1,5 @@
 import { api } from './client'
+import type { GameRole } from '../../utils/wow-constants'
 
 export interface OrderBooster {
   id: string
@@ -127,6 +128,7 @@ export interface OrderRoll {
   id: string
   booster_id: string
   booster_username: string | null
+  role: GameRole | null  // none in the rolls made before it was asked for
   roll_value: number
   rolled_at: string
 }
@@ -290,7 +292,7 @@ export const ordersApi = {
     api.get<RecommendedOrder[]>('/orders/recommended', { params: limit ? { limit } : undefined }),
   // Roll system
   getActiveRolls: () => api.get('/orders/rolling/active'),
-  roll: (id: string) => api.post<RollResult>(`/orders/${id}/roll`),
+  roll: (id: string, role: GameRole) => api.post<RollResult>(`/orders/${id}/roll`, { role }),
   getRolls: (id: string) => api.get<OrderRoll[]>(`/orders/${id}/rolls`),
   startRoll: (id: string, durationMinutes: number = 5) =>
     api.post(`/orders/${id}/start-roll`, { roll_duration_minutes: durationMinutes }),

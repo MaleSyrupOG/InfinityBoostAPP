@@ -11,6 +11,7 @@ import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import { GAME_ROLE_LABELS, GameRole } from '../../utils/wow-constants'
 
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
@@ -63,10 +64,12 @@ export default function RollingPage() {
 
   // Roll mutation
   const rollMutation = useMutation({
-    mutationFn: (orderId: string) => ordersApi.roll(orderId),
-    onSuccess: (response) => {
-      toast.success(`You rolled ${response.data.roll_value}!`)
-      queryClient.invalidateQueries({ queryKey: ['rolls', selectedOrder?.id] })
+    mutationFn: ({ orderId, role }: { orderId: string; role: GameRole }) => ordersApi.roll(orderId, role),
+    onSuccess: (response, { orderId, role }) => {
+      toast.success(`You rolled ${response.data.roll_value} as ${GAME_ROLE_LABELS[role]}!`)
+      // The answer has the whole list: if the next one fails, the buttons must not come back for a second roll.
+      queryClient.setQueryData(['rolls', orderId], { ...response, data: response.data.current_rolls })
+      queryClient.invalidateQueries({ queryKey: ['rolls', orderId] })
       queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
     },
     onError: (error: any) => {
@@ -180,7 +183,7 @@ export default function RollingPage() {
             screenshots={screenshots}
             updateTrackingMutation={updateTrackingMutation}
             uploadScreenshotMutation={uploadScreenshotMutation}
-            onRoll={(orderId) => rollMutation.mutate(orderId)}
+            onRoll={(orderId, role) => rollMutation.mutate({ orderId, role })}
             isRolling={rollMutation.isPending}
             myRoll={myRoll}
             allRolls={allRolls}

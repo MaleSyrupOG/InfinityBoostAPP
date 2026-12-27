@@ -5,18 +5,11 @@ import { servicesApi, adminApi } from '../../services/api'
 import type { Service, AdminCreateOrderData } from '../../services/api'
 import { SlidePanel, useToast } from './shared'
 import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
+import { GAME_ROLES } from '../../utils/wow-constants'
 
 interface CreateOrderModalProps {
   isOpen: boolean
   onClose: () => void
-}
-
-const VALID_ROLES = ['tank', 'healer', 'mdps', 'rdps'] as const
-const ROLE_LABELS: Record<string, string> = {
-  tank: 'Tank',
-  healer: 'Healer',
-  mdps: 'Melee DPS',
-  rdps: 'Ranged DPS',
 }
 
 export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalProps) {
@@ -297,9 +290,9 @@ export default function CreateOrderModal({ isOpen, onClose }: CreateOrderModalPr
             <div className="mt-4 space-y-3">
               <h4 className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Role Configuration</h4>
               <div className="grid grid-cols-2 gap-3">
-                {VALID_ROLES.map((role) => (
+                {GAME_ROLES.map(({ value: role, label }) => (
                   <div key={role} className="flex items-center justify-between bg-wow-accent/40 rounded-lg px-3 py-2">
-                    <span className="text-sm">{ROLE_LABELS[role]}</span>
+                    <span className="text-sm">{label}</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"

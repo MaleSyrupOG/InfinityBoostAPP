@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { Crown, Users, Check, Clock3 } from 'lucide-react'
 import { Order, ordersApi } from '../../../services/api'
 import { api } from '../../../services/api/client'
+import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 
 interface Team {
   leader: boolean
@@ -15,8 +16,6 @@ interface Team {
     id: string; name: string; role: string; status: string; mine: boolean; expired: boolean
   }[]
 }
-
-const roles: Record<string, string> = { tank: 'Tank', healer: 'Healer', mdps: 'Melee DPS', rdps: 'Ranged DPS' }
 
 export default function TeamPanel({ order }: { order: Order }) {
   const client = useQueryClient()
@@ -62,7 +61,7 @@ export default function TeamPanel({ order }: { order: Order }) {
   const ready = team.status === 'ready'
   const editing = team.status === 'assembling' || ready
   const canInvite = team.leader && editing && team.members.length < team.required
-  const allowed = Object.keys(roles).filter(r => !team.template ||
+  const allowed = Object.keys(GAME_ROLE_LABELS).filter(r => !team.template ||
     (team.template[r] || 0) > team.members.filter(m => m.role === r).length)
   const busy = mutate.isPending
   return (
@@ -83,7 +82,7 @@ export default function TeamPanel({ order }: { order: Order }) {
               <span className="font-medium truncate">{m.name}{m.mine && ' (you)'}</span>
             </div>
             <div className="flex justify-between gap-2 mt-2 text-sm text-gray-400">
-              <span>{roles[m.role] || 'Leader'} · {m.expired ? 'expired' : m.status}</span>
+              <span>{GAME_ROLE_LABELS[m.role] || 'Leader'} · {m.expired ? 'expired' : m.status}</span>
               {editing && m.role !== 'lead' && (team.leader || m.mine) && (
                 <button disabled={busy} className="text-red-300 underline" onClick={() => {
                   if (window.confirm(m.mine ? 'Leave this group?' : 'Remove ' + m.name + ' from the group?')) {
@@ -109,7 +108,7 @@ export default function TeamPanel({ order }: { order: Order }) {
             </select>
             <select className="input w-full" aria-label="Team role" value={role} onChange={e => setRole(e.target.value)}>
               <option value="">Choose role</option>
-              {allowed.map(key => <option key={key} value={key}>{roles[key]}</option>)}
+              {allowed.map(key => <option key={key} value={key}>{GAME_ROLE_LABELS[key]}</option>)}
             </select>
           </div>
           <button type="button" className="btn-primary disabled:opacity-50 w-full"

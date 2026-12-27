@@ -98,7 +98,7 @@ async def test_the_order_starts_with_the_chosen_booster(
     assert _state_of(await main.close_expired_rolls(db_session), order.order_number) is None
     assert (await admin_client.post(f"/orders/{order.id}/end-roll")).status_code == 400
     assert (await bot_client.post(f"/bot/orders/{order.order_number}/end-roll")).status_code == 400
-    late = await booster2_client.post(f"/orders/{order.id}/roll")
+    late = await booster2_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
     assert (late.status_code, late.json()["detail"]) == (400, "Order is not open for rolling")
     await db_session.refresh(order)
     assert order.status == OrderStatus.IN_PROGRESS and order.booster_id == booster_user.id

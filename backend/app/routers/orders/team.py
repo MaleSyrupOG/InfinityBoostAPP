@@ -15,6 +15,7 @@ from app.models.order import (
     OrderBoosterStatus, OrderStatus, _utc_now_naive,
 )
 from app.models.user import User, UserRole
+from app.schemas.user import GameRole
 from app.services.assembly_service import assembly_service, estimate_payout_per_booster
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.team_sync import notify_team, refresh_team
@@ -24,7 +25,7 @@ router = APIRouter()
 
 class Invitation(BaseModel):
     booster_id: UUID
-    role: Literal["tank", "healer", "mdps", "rdps"]
+    role: GameRole
 
 
 async def _order(db, order_id, *, lock=False):

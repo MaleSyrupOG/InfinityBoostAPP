@@ -29,6 +29,7 @@ Amplía la [coherencia funcional](2026-12-25-coherencia-funcional-design.md). El
 | S12 | **Hecho (2026-12-26)**: el plazo se guarda en el pedido (`payment_due_at`) y lo aplica el backend, con el bot conectado o sin él. Antes: el plazo de pago solo existe en el bot: cancela pedidos pendientes aunque el cliente ya haya marcado el pago en la web | `bot/cogs/utilities.py:418-431` |
 | S15 ✓ | Un roll de pedido individual hecho en la web no llega a Discord (`if order.required_boosters > 1`). El embed muestra «No one yet». La web cuenta 60 min y Discord cierra 10 s después del primer roll de Discord; ese temporizador vive en la memoria del bot | `rolls.py:168-169`, `bot/cogs/tickets.py:595-603,658` |
 | S17 | Al reiniciar el bot se pierde el estado de los rolls individuales (`_active_roll_views`, `posted_orders`). Los botones viejos no responden y un pedido con ganador invitado pasa a `in_progress` saltándose la aceptación | `tickets.py:493-510,857-947` |
+| S32 | **Hecho (2026-12-27)**: el rol del roll se elige con un clic en los dos lados (Tank, Healer, Melee DPS, Ranged DPS), es obligatorio, se guarda con la tirada y sale junto a cada nombre, en el cierre y en el ticket. Antes: Discord lo pedía en un formulario, que hacía perder tiempo frente a la web, y la API lo descartaba; la web ni lo pedía ni lo mostraba | `order_rolls.role`, `roll_service.py`, `bot/cogs/tickets.py`, `bot/roll_embed.py`, `OrderDetailPanel.tsx` |
 
 ### A2. Cambios que no llegan al otro lado
 

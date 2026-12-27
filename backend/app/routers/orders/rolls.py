@@ -16,7 +16,7 @@ from app.models.order import _utc_now_naive
 from app.services.state_machine import execute_status_transition
 from app.models.user import User
 from app.schemas.order import (
-    OrderResponse, OrderRollResponse, OrderRollResult,
+    OrderResponse, OrderRollCreate, OrderRollResponse, OrderRollResult,
     StartRollRequest, RollWinnerResponse,
 )
 from app.services.auth import get_booster_or_admin
@@ -104,6 +104,7 @@ async def start_roll(
 @router.post("/{order_id}/roll", response_model=OrderRollResult)
 async def roll_on_order(
     order_id: UUID,
+    data: OrderRollCreate,
     background_tasks: BackgroundTasks,
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db)
@@ -117,7 +118,7 @@ async def roll_on_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    new_roll = await add_roll(db, order, user)
+    new_roll = await add_roll(db, order, user, data.role)
     rolls = await load_rolls(db, order.id)
 
     # Read everything before commit to avoid MissingGreenlet on expired attributes
@@ -130,6 +131,7 @@ async def roll_on_order(
                 id=r.id,
                 booster_id=r.booster_id,
                 booster_username=r.booster.discord_username if r.booster else None,
+                role=r.role,
                 roll_value=r.roll_value,
                 rolled_at=r.rolled_at
             )
@@ -177,6 +179,7 @@ async def get_order_rolls(
             id=r.id,
             booster_id=r.booster_id,
             booster_username=r.booster.discord_username if r.booster else None,
+            role=r.role,
             roll_value=r.roll_value,
             rolled_at=r.rolled_at
         )
@@ -216,6 +219,7 @@ async def end_roll(
                 id=r.id,
                 booster_id=r.booster_id,
                 booster_username=r.booster.discord_username if r.booster else None,
+                role=r.role,
                 roll_value=r.roll_value,
                 rolled_at=r.rolled_at
             )

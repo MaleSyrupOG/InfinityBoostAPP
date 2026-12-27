@@ -143,7 +143,7 @@ async def test_bot_close_answer_announces_pending_acceptance(
 
     assert body["order_number"] == order.order_number
     assert body["winner"] == {
-        "discord_id": booster_user.discord_id, "username": booster_user.discord_username, "roll_value": 90,
+        "discord_id": booster_user.discord_id, "username": booster_user.discord_username, "role": None, "roll_value": 90,
     }
     assert [r["roll_value"] for r in body["all_rolls"]] == [90, 20]
     assert body["status"] == "confirmed"

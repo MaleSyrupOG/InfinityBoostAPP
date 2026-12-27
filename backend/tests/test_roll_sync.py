@@ -94,8 +94,9 @@ def act(log, admin_client, booster_client, bot_client, booster_user):
         log.clear()
         if route == "web":
             client = booster_client if action == "roll" else admin_client
-            return await client.post(f"/orders/{order_id}/{action}")
-        body = {"json": {"discord_id": booster_user.discord_id}} if action == "roll" else {}
+            body = {"json": {"role": "tank"}} if action == "roll" else {}
+            return await client.post(f"/orders/{order_id}/{action}", **body)
+        body = {"json": {"discord_id": booster_user.discord_id, "role": "tank"}} if action == "roll" else {}
         return await bot_client.post(f"/bot/orders/{number}/{action}", **body)
     return request
 
@@ -123,7 +124,8 @@ async def test_a_roll_sends_the_round_to_discord(
         "required_boosters": required_boosters,
         "roll_ends_at": order.roll_ends_at.isoformat(),
         "rolls": [{
-            **_public(booster_user), "roll_value": resp.json()["roll_value" if route == "web" else "your_roll"],
+            **_public(booster_user), "role": "tank",
+            "roll_value": resp.json()["roll_value" if route == "web" else "your_roll"],
         }],
         "winner": None,
         "booster": None,
@@ -148,7 +150,7 @@ async def test_a_closure_sends_the_round_to_discord(
     assert resp.status_code == 200, resp.text
     slot, = await _slots(db_session, order)
     solo = required_boosters == 1
-    winner = {**_public(booster_user), "roll_value": 90}
+    winner = {**_public(booster_user), "role": None, "roll_value": 90}
     assert _of(log, "bot") == [("/webhook/roll-state", {
         "order_id": str(order.id),
         "order_number": order.order_number,
@@ -156,7 +158,7 @@ async def test_a_closure_sends_the_round_to_discord(
         "closed": True,
         "required_boosters": required_boosters,
         "roll_ends_at": None,
-        "rolls": [winner, {**_public(booster2_user), "roll_value": 20}],
+        "rolls": [winner, {**_public(booster2_user), "role": None, "roll_value": 20}],
         "winner": winner,
         "booster": _public(booster_user),
         "pending_acceptance": solo,

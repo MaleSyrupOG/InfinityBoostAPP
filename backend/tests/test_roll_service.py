@@ -66,9 +66,9 @@ async def _order(
 async def _roll(route: str, order: Order, web_client, bot_client, discord_id: str):
     """The same booster rolls through the web session or through the bot key."""
     if route == "web":
-        return await web_client.post(f"/orders/{order.id}/roll")
+        return await web_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
     return await bot_client.post(
-        f"/bot/orders/{order.order_number}/roll", json={"discord_id": discord_id}
+        f"/bot/orders/{order.order_number}/roll", json={"discord_id": discord_id, "role": "tank"}
     )
 
 
@@ -97,7 +97,7 @@ async def _roll_count(db_session, order: Order) -> int:
 async def _declined_round(route: str, order: Order, admin_client, booster_client, bot_client) -> None:
     """The booster wins a round and turns the order down: it returns to the queue."""
     await _open(route, order, admin_client, bot_client)
-    rolled = await booster_client.post(f"/orders/{order.id}/roll")
+    rolled = await booster_client.post(f"/orders/{order.id}/roll", json={"role": "tank"})
     assert rolled.status_code == 200, rolled.text
     closed = await admin_client.post(f"/orders/{order.id}/end-roll")
     assert closed.status_code == 200, closed.text
@@ -151,8 +151,8 @@ async def test_solo_and_team_deadlines_come_from_their_own_setting(
     solo = await _order(db_session, customer_user.id, test_service.id)
     team = await _order(db_session, customer_user.id, test_service.id, required_boosters=4)
 
-    assert (await booster_client.post(f"/orders/{solo.id}/roll")).status_code == 200
-    assert (await booster_client.post(f"/orders/{team.id}/roll")).status_code == 200
+    assert (await booster_client.post(f"/orders/{solo.id}/roll", json={"role": "tank"})).status_code == 200
+    assert (await booster_client.post(f"/orders/{team.id}/roll", json={"role": "tank"})).status_code == 200
 
     await db_session.refresh(solo)
     await db_session.refresh(team)

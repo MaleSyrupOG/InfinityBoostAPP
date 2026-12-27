@@ -75,7 +75,7 @@ async def test_unassigned_confirmed_order_is_posted_for_roll(
     assert message.content == "<@&50>"
     assert message.embeds[0].title == "Order Available: WOW-0001"
     assert embed_fields(message.embeds[0])["Your Earnings"] == "65,000g"
-    assert message.embeds[0].footer.text == "Click the button below to roll for this order!"
+    assert message.embeds[0].footer.text == "Click your role below to roll for this order!"
     view = booster_cog._active_roll_views["WOW-0001"]
     assert view.message is message
     assert message.view is view

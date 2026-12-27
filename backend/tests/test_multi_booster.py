@@ -592,7 +592,7 @@ class TestDualWriteAPI:
         assert resp.status_code == 409
         base = f"/bot/orders/{order.order_number}"
         assert (await bot_client.post(base + "/start-roll", json={})).status_code == 200
-        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id})).status_code == 200
+        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id, "role": "tank"})).status_code == 200
         assert (await bot_client.post(base + "/end-roll")).status_code == 200
 
         await db_session.refresh(order)
@@ -620,7 +620,7 @@ class TestDualWriteAPI:
         assert resp.status_code == 409
         base = f"/bot/orders/{order.order_number}"
         assert (await bot_client.post(base + "/start-roll", json={})).status_code == 200
-        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id})).status_code == 200
+        assert (await bot_client.post(base + "/roll", json={"discord_id": booster_user.discord_id, "role": "tank"})).status_code == 200
         assert (await bot_client.post(base + "/end-roll")).status_code == 200
 
         await db_session.refresh(order)

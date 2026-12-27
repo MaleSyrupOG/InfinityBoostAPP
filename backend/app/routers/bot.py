@@ -16,6 +16,7 @@ from app.routers.orders.booster import answer_assignment, booster_earnings
 from app.services.booster_payouts import guard_manual_payout, refuse_if_paid
 from app.routers.orders.refunds import BotReceipt, confirm_discord
 from app.schemas.order import RefundSummary
+from app.schemas.user import GameRole
 from app.routers.orders._settlement import settle_completion, settle_cancellation
 from app.errors import validate_enum
 from app.models.order import Order, OrderStatus, OrderRoll, Faction, Region, BoostStep, ActorType
@@ -1438,6 +1439,7 @@ class RollBotRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     discord_id: str
+    role: GameRole
 
 
 @router.post("/orders/{order_number}/start-roll")
@@ -1514,11 +1516,16 @@ async def bot_roll_on_order(
     )
     user = user_result.scalar_one_or_none()
 
+    # Their role in the Discord server gets here when they sign in. Before that they have no account,
+    # or the one of a customer that the bot opened for an order.
+    there = f"with Discord at {get_settings().frontend_url.rstrip('/')}, then click your role again."
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail=f"Sign in once {there}")
 
     if not (has_role(user, "booster") or has_role(user, "admin")):
-        raise HTTPException(status_code=403, detail="Only boosters can roll on orders")
+        raise HTTPException(
+            status_code=403, detail=f"Only boosters can roll on orders. If you are one, sign in {there}",
+        )
 
     # Get order
     result = await db.execute(
@@ -1529,7 +1536,7 @@ async def bot_roll_on_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    new_roll = await add_roll(db, order, user)
+    new_roll = await add_roll(db, order, user, data.role)
     rolls = await load_rolls(db, order.id)
 
     # Read everything before commit to avoid MissingGreenlet on expired attributes
@@ -1540,6 +1547,7 @@ async def bot_roll_on_order(
             {
                 "discord_id": r.booster.discord_id if r.booster else None,
                 "username": r.booster.discord_username if r.booster else "Unknown",
+                "role": r.role,
                 "roll_value": r.roll_value,
                 "rolled_at": r.rolled_at.isoformat()
             }
@@ -1583,6 +1591,7 @@ async def bot_get_rolls(
             {
                 "discord_id": r.booster.discord_id if r.booster else None,
                 "username": r.booster.discord_username if r.booster else "Unknown",
+                "role": r.role,
                 "roll_value": r.roll_value,
                 "rolled_at": r.rolled_at.isoformat()
             }

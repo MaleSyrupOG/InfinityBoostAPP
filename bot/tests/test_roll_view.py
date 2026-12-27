@@ -1,4 +1,4 @@
-"""The roll button: it sends the roll to the backend and announces it. The message follows the round's state."""
+"""A roll made in Discord: the backend registers it and the bot announces it. The message follows the round's state."""
 import re
 from types import SimpleNamespace
 
@@ -8,7 +8,7 @@ from tests.fakes import FakeMember, iso_in
 
 
 class Followup:
-    """The private answers a booster gets after submitting the role modal."""
+    """The private answers a booster gets after the click."""
 
     def __init__(self):
         self.sent: list[tuple] = []
@@ -45,9 +45,9 @@ async def test_first_roll_is_announced_with_the_deadline_the_backend_stored(
     }
     event = interaction(booster_member)
 
-    await view.handle_roll(event, "Tank")
+    await view.handle_roll(event, "tank")
 
-    assert fake_api.called("roll_on_order") == [(("WOW-0001", "111"), {"metadata": {"role": "Tank"}})]
+    assert fake_api.called("roll_on_order") == [(("WOW-0001", "111", "tank"), {})]
     assert event.followup.sent == [("You rolled 87 as Tank!", {"ephemeral": True})]
     announced = re.fullmatch(
         r"🎲 \*\*Ana\*\* \(Tank\) rolled \*\*87\*\*! Timer started - (\d+) seconds remaining!",
@@ -75,39 +75,39 @@ async def test_whoever_rolled_can_roll_again_in_the_next_round(
         async def send_message(content, **kwargs):
             shown.append(content)
 
-        async def send_modal(modal):
-            shown.append(type(modal).__name__)
+        async def defer(**kwargs):
+            shown.append("rolls")
 
         event = interaction(booster_member)
-        event.response = SimpleNamespace(send_message=send_message, send_modal=send_modal)
-        await view.roll_button.callback(event)
+        event.response = SimpleNamespace(send_message=send_message, defer=defer)
+        await view.children[0].callback(event)
 
-    await view.handle_roll(interaction(booster_member), "Tank")
+    await view.handle_roll(interaction(booster_member), "tank")
     await booster_cog.apply_roll_state({**view.state, "rolls": [ana], "roll_ends_at": iso_in(45)})
     await press()
     await booster_cog.apply_roll_state({**view.state, "rolls": [], "roll_ends_at": iso_in(3600)})
     await press()
 
-    assert shown == ["You have already rolled for this order!", "BoosterRollModal"]
+    assert shown == ["You have already rolled for this order!", "rolls"]
 
 
-async def test_roll_announcements_never_ping_whoever_the_booster_typed(
+async def test_roll_announcements_never_ping_whoever_a_name_mentions(
     make_order, make_roll_view, fake_api, orders_channel, booster_member, interaction,
 ):
     view = make_roll_view(make_order())
     rolls = []
 
-    def roll(number, discord_id, metadata=None):
+    def roll(number, discord_id, role):
         rolls.append({"discord_id": discord_id, "username": discord_id, "roll_value": 50})
         return {"your_roll": 50, "all_rolls": list(rolls), "roll_ends_at": iso_in(45)}
 
     fake_api.responses["roll_on_order"] = roll
-    for member in (booster_member, FakeMember(333, "Ben")):
-        await view.handle_roll(interaction(member), "@everyone")
+    for member in (booster_member, FakeMember(333, "@everyone")):
+        await view.handle_roll(interaction(member), "rdps")
 
     first, later = orders_channel.sent
     assert "Timer started" in first.content
-    assert later.content == "🎲 **Ben** (@everyone) rolled **50**! (2 boosters in the roll)"
+    assert later.content == "🎲 **@everyone** (Ranged DPS) rolled **50**! (2 boosters in the roll)"
     # An empty "parse" list is what tells Discord to ping nobody.
     assert [message.sent_with["allowed_mentions"].to_dict() for message in (first, later)] == [
         {"parse": []}, {"parse": []},
@@ -125,7 +125,7 @@ async def test_a_refused_roll_is_only_told_to_the_booster(
     fake_api.responses["roll_on_order"] = answer
     event = interaction(booster_member)
 
-    await view.handle_roll(event, "Tank")
+    await view.handle_roll(event, "tank")
 
     assert event.followup.sent == [(shown, {"ephemeral": True})]
     assert orders_channel.sent == [] and view.message.edits == []
@@ -153,7 +153,7 @@ async def test_a_roll_announced_after_the_close_leaves_nothing_behind(
         await booster_cog.apply_roll_state(over)
 
     event.followup.send = close_first
-    await view.handle_roll(event, "Tank")
+    await view.handle_roll(event, "tank")
     for task in list(booster_cog._cleanup_tasks):
         await task
 

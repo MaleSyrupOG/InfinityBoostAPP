@@ -1,11 +1,10 @@
+import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+
 export { BOOST_STEPS } from '../../../utils/boostSteps'
 
 export const ROLE_DISPLAY: Record<string, string> = {
-  tank: 'Tank',
-  healer: 'Healer',
+  ...GAME_ROLE_LABELS,
   dps: 'DPS',
-  mdps: 'Melee DPS',
-  rdps: 'Ranged DPS',
   lead: 'Lead',
 }
 

@@ -10,6 +10,7 @@ import { formatUtcTime } from '../../../utils/orderTime'
 import RollCountdown, { deadline } from './RollCountdown'
 import { useBoosterEarningsRate, calculatePayout } from '../../../hooks/useConfig'
 import { resolveUploadUrl } from '../../../services/api/client'
+import { GAME_ROLES, GAME_ROLE_LABELS, GameRole } from '../../../utils/wow-constants'
 
 interface OrderDetailPanelProps {
   selectedOrder: Order
@@ -19,7 +20,7 @@ interface OrderDetailPanelProps {
   screenshots: any[]
   updateTrackingMutation: UseMutationResult<any, any, { orderId: string; step: string }>
   uploadScreenshotMutation: UseMutationResult<any, any, { orderId: string; file: File; caption?: string }>
-  onRoll?: (orderId: string) => void
+  onRoll?: (orderId: string, role: GameRole) => void
   isRolling?: boolean
   myRoll?: OrderRoll | null
   allRolls?: OrderRoll[]
@@ -181,9 +182,10 @@ export default function OrderDetailPanel({
 
               if (myRoll) {
                 return (
-                  <div className="text-center mb-4">
+                  <div className="text-center mb-4" data-testid="your-roll">
                     <div className="text-sm text-gray-400 mb-1">You Rolled</div>
                     <div className="text-4xl font-bold text-wow-gold">{myRoll.roll_value}</div>
+                    {myRoll.role && <div className="text-sm font-medium mt-1">as {GAME_ROLE_LABELS[myRoll.role]}</div>}
                     <p className="text-sm text-gray-400 mt-2">Waiting for roll period to end...</p>
                   </div>
                 )
@@ -198,15 +200,24 @@ export default function OrderDetailPanel({
               }
 
               return (
-                <div className="text-center mb-4">
-                  <button
-                    onClick={() => onRoll?.(selectedOrder.id)}
-                    disabled={isRolling}
-                    className="w-full py-3 px-6 rounded-lg font-bold text-lg transition-all
-                      bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {isRolling ? 'Rolling...' : '\uD83C\uDFB2 Roll for this Order'}
-                  </button>
+                <div role="group" aria-labelledby="roll-as" className="text-center mb-4">
+                  <div id="roll-as" className="text-sm text-gray-400 mb-2">
+                    {isRolling ? 'Rolling...' : 'Roll as'}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {GAME_ROLES.map(({ value, label }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => onRoll?.(selectedOrder.id, value)}
+                        disabled={isRolling}
+                        className="py-3 px-2 rounded-lg font-bold transition-all
+                          bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )
             })()}
@@ -224,13 +235,17 @@ export default function OrderDetailPanel({
                   {allRolls.map((roll, index) => (
                     <div
                       key={roll.id}
-                      className="flex items-center justify-between p-2 rounded bg-midnight-void/50"
+                      data-testid="roll-row"
+                      className="flex items-center justify-between gap-2 p-2 rounded bg-midnight-void/50"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 min-w-0">
                         <span className="text-sm text-gray-500">#{index + 1}</span>
-                        <span className="font-medium">
+                        <span className="font-medium [overflow-wrap:anywhere]">
                           {roll.booster_username || 'Anonymous'}
                         </span>
+                        {roll.role && (
+                          <span className="text-sm text-gray-400">{GAME_ROLE_LABELS[roll.role]}</span>
+                        )}
                       </div>
                       <span
                         className={`font-bold ${

@@ -11,8 +11,8 @@ from cogs.base import BaseCog
 from cogs.orders import add_custom_request
 from config import Config
 from roll_embed import (
-    build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed, countdown,
-    empty_roll_state, offer_title, seconds_left, winner_in, won_title,
+    ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
+    countdown, empty_roll_state, offer_title, seconds_left, winner_in, with_role, won_title,
 )
 from validation import validate_order_number
 
@@ -523,21 +523,18 @@ class AddUserModal(discord.ui.Modal, title="Add User to Ticket"):
 
 
 # Order Roll System
-class BoosterRollModal(discord.ui.Modal, title="Select Your Role"):
-    def __init__(self, view):
-        super().__init__()
-        self.view = view
+class RollButton(discord.ui.Button):
+    """A role to roll with: the click is the roll. The view it is on decides what happens."""
 
-    role = discord.ui.TextInput(
-        label="Role (Tank/Healer/DPS)",
-        placeholder="e.g. Tank, Resto Druid, Mage...",
-        required=True,
-        max_length=50
-    )
+    def __init__(self, role: str):
+        super().__init__(
+            label=ROLE_LABELS[role], emoji="🎲", style=discord.ButtonStyle.success,
+            custom_id=f"order_roll:{role}", row=0,
+        )
+        self.role = role
 
-    async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-        await self.view.handle_roll(interaction, self.role.value)
+    async def callback(self, interaction: discord.Interaction):
+        await self.view.roll(interaction, self.role)
 
 
 class StaleOrderRollView(discord.ui.View):
@@ -545,14 +542,20 @@ class StaleOrderRollView(discord.ui.View):
     Discord don't show "interaction failed" after a restart. Live rolls live
     in OrderRollView (per-order, in-memory); after restart that state is gone,
     so the stub handles clicks gracefully instead of silently dropping them.
-    Same custom_id as OrderRollView's button so it intercepts old messages.
+    Same custom_ids as OrderRollView's buttons, and the one of the single button
+    that older messages have, so it intercepts both.
     """
 
     def __init__(self):
         super().__init__(timeout=None)
+        for role in ROLE_LABELS:
+            self.add_item(RollButton(role))
 
     @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
     async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.roll(interaction)
+
+    async def roll(self, interaction: discord.Interaction, role: str | None = None):
         await interaction.response.send_message(
             "This roll is no longer active (the bot restarted). Wait for the order to be re-posted, "
             "or contact an admin if it's still listed as pending.",
@@ -561,7 +564,7 @@ class StaleOrderRollView(discord.ui.View):
 
 
 class OrderRollView(discord.ui.View):
-    """Roll button of an order. The round lives in the backend: this rolls and shows its state."""
+    """Roll buttons of an order, one for each role. The round lives in the backend: this rolls and shows its state."""
 
     def __init__(self, bot, order: dict, state: dict | None = None):
         super().__init__(timeout=None)  # Persistent view
@@ -571,13 +574,15 @@ class OrderRollView(discord.ui.View):
         self.state: dict = state or empty_roll_state(order)  # The round as the message shows it
         self.message = None
         self.roll_messages: list[discord.Message] = []  # Track roll announcement messages
+        for role in ROLE_LABELS:
+            self.add_item(RollButton(role))
 
     @property
     def rolls(self) -> list[dict]:
         return self.state["rolls"]
 
-    @discord.ui.button(label="🎲 Roll for Order", style=discord.ButtonStyle.success, custom_id="order_roll")
-    async def roll_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def roll(self, interaction: discord.Interaction, role: str):
+        """A click on the button of a role."""
         # Check if user has booster or admin role
         if Config.BOOSTER_ROLE_ID:
             member = interaction.user  # interaction.user is a Member in guild context with fresh roles
@@ -599,19 +604,14 @@ class OrderRollView(discord.ui.View):
             )
             return
 
-        # Show role selection modal
-        modal = BoosterRollModal(self)
-        await interaction.response.send_modal(modal)
+        # Discord waits three seconds for an answer, and the API can take longer.
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await self.handle_roll(interaction, role)
 
     async def handle_roll(self, interaction: discord.Interaction, role: str):
         """Send the roll to the backend and announce it. The message follows the state of the round."""
         # Call backend API to register roll (generates random 1-100 value)
-        # Passing role as metadata
-        result = await self.api.roll_on_order(
-            self.order["order_number"], 
-            str(interaction.user.id),
-            metadata={"role": role}
-        )
+        result = await self.api.roll_on_order(self.order["order_number"], str(interaction.user.id), role)
 
         if not result:
             await interaction.followup.send(
@@ -632,7 +632,7 @@ class OrderRollView(discord.ui.View):
         all_rolls = result.get("all_rolls", [])
 
         # Send ephemeral confirmation
-        await interaction.followup.send(f"You rolled {roll_value} as {role}!", ephemeral=True)
+        await interaction.followup.send(f"You rolled {roll_value} as {ROLE_LABELS[role]}!", ephemeral=True)
 
         # Send public announcement. The first roll starts the countdown to the deadline the API stored.
         if len(all_rolls) == 1:
@@ -640,8 +640,8 @@ class OrderRollView(discord.ui.View):
         else:
             note = f"({len(all_rolls)} boosters in the roll)"
         msg = await interaction.channel.send(
-            f"🎲 **{interaction.user.display_name}** ({role}) rolled **{roll_value}**! {note}",
-            # The role is free text: it must not ping anyone.
+            f"🎲 {with_role(f'**{interaction.user.display_name}**', role)} rolled **{roll_value}**! {note}",
+            # A name is free text: it must not ping anyone.
             allowed_mentions=discord.AllowedMentions.none(),
         )
         self.roll_messages.append(msg)
@@ -1111,7 +1111,8 @@ class BoosterCog(BaseCog):
         guild: discord.Guild,
         order: dict,
         booster: discord.Member,
-        customer_id: int
+        customer_id: int,
+        role: str | None = None
     ) -> discord.TextChannel | None:
         """Create a ticket channel for an order with booster assigned."""
         if not Config.TICKET_CATEGORY_ID:
@@ -1162,7 +1163,7 @@ class BoosterCog(BaseCog):
                 overwrites=overwrites,
                 reason=f"Order ticket for {order['order_number']} - Booster: {booster.display_name}"
             )
-            await self.introduce_order_ticket(guild, channel, order, booster, customer_id)
+            await self.introduce_order_ticket(guild, channel, order, booster, customer_id, role)
             return channel
         except discord.Forbidden:
             return None
@@ -1173,9 +1174,13 @@ class BoosterCog(BaseCog):
         channel: discord.TextChannel,
         order: dict,
         booster: discord.Member,
-        customer_id: int
+        customer_id: int,
+        role: str | None = None
     ) -> None:
-        """Write what the order is in its ticket, and call the booster and the customer into it."""
+        """Write what the order is in its ticket, and call the booster and the customer into it.
+
+        `role` is the one the booster won the roll with. Nobody else has one.
+        """
         customer = guild.get_member(customer_id)
         customer_mention = customer.mention if customer else f"Customer (ID: {customer_id})"
         required = order.get("required_boosters", 1)
@@ -1192,7 +1197,7 @@ class BoosterCog(BaseCog):
         )
         add_custom_request(embed, order)
         embed.add_field(name="Customer", value=customer_mention, inline=True)
-        embed.add_field(name="Booster", value=booster.mention, inline=True)
+        embed.add_field(name="Booster", value=with_role(booster.mention, role), inline=True)
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
@@ -1312,7 +1317,7 @@ class BoosterCog(BaseCog):
         return discord.utils.get(guild.text_channels, name=f"order-{order_number.lower()}")
 
     async def _open_ticket(
-        self, guild: discord.Guild, order: dict, booster: discord.Member
+        self, guild: discord.Guild, order: dict, booster: discord.Member, role: str | None = None
     ) -> tuple[discord.TextChannel | None, bool]:
         """The ticket of an order, and whether it was opened and announced before the bot restarted."""
         order_number = order["order_number"]
@@ -1323,9 +1328,9 @@ class BoosterCog(BaseCog):
         if ticket_channel:
             # A ticket the order does not know about is what a failed attempt left,
             # maybe before anybody was called into it: use it.
-            await self.introduce_order_ticket(guild, ticket_channel, order, booster, customer_id)
+            await self.introduce_order_ticket(guild, ticket_channel, order, booster, customer_id, role)
         else:
-            ticket_channel = await self.create_order_ticket(guild, order, booster, customer_id)
+            ticket_channel = await self.create_order_ticket(guild, order, booster, customer_id, role)
         if ticket_channel:
             await self.api.update_order(order_number, {"discord_channel_id": str(ticket_channel.id)})
         return ticket_channel, False
@@ -1340,11 +1345,11 @@ class BoosterCog(BaseCog):
             self._accepting.discard(order_number)
 
     async def open_accepted_order(
-        self, guild: discord.Guild, order: dict, booster: discord.Member
+        self, guild: discord.Guild, order: dict, booster: discord.Member, role: str | None = None
     ) -> discord.TextChannel | None:
         """Open the ticket of an accepted order and tell the booster. The backend tells the customer."""
         order_number = order["order_number"]
-        ticket_channel, already_open = await self._open_ticket(guild, order, booster)
+        ticket_channel, already_open = await self._open_ticket(guild, order, booster, role)
         if already_open:
             return ticket_channel
 
@@ -1395,6 +1400,10 @@ class BoosterCog(BaseCog):
                 # A late notice: the order was cancelled, or it has another booster.
                 return True
 
+            # Only the round knows the role they won with.
+            winner = (await self.api.get_order_rolls(order_number) or {}).get("winner") or {}
+            role = winner.get("role") if winner.get("discord_id") == discord_id else None
+
             ticket_channel = None
             try:
                 booster = guild.get_member(int(discord_id)) or await guild.fetch_member(int(discord_id))
@@ -1403,7 +1412,7 @@ class BoosterCog(BaseCog):
                 logger.warning("[Assignment] Booster %s of %s is not in the server", discord_id, order_number)
                 booster = None
             if booster:
-                ticket_channel = await self.open_accepted_order(guild, order, booster)
+                ticket_channel = await self.open_accepted_order(guild, order, booster, role)
             self.accepted_orders.add(order_number)
         finally:
             self._accepting.discard(order_number)
@@ -1412,6 +1421,7 @@ class BoosterCog(BaseCog):
             order_number,
             booster.display_name if booster else "The winner",
             ticket_channel.mention if ticket_channel else None,
+            role,
         ))
         await self._close_winner_dms(booster, order_number, "accepted")
         return True
@@ -1658,7 +1668,7 @@ class BoosterCog(BaseCog):
                 logger.warning("[OrderRoll] Winner %s of %s is not in the server", winner_id, number)
                 return None
             if is_team:
-                return await self._open_lead_ticket(guild, order, winner)
+                return await self._open_lead_ticket(guild, order, winner, state["winner"].get("role"))
             invited = {**order, "invitation_expires_at": state["invitation_expires_at"]}
             if not await self.send_pending_acceptance_dm(winner, invited):
                 await self._call_winner_in_channel(guild, winner, state)
@@ -1683,10 +1693,10 @@ class BoosterCog(BaseCog):
             logger.warning("[OrderRoll] Could not call the winner of %s: %s", state["order_number"], e)
 
     async def _open_lead_ticket(
-        self, guild: discord.Guild, order: dict, leader: discord.Member
+        self, guild: discord.Guild, order: dict, leader: discord.Member, role: str | None
     ) -> discord.TextChannel | None:
         """A team leader has nothing to accept: the ticket is where they recruit the group."""
-        ticket_channel, already_open = await self._open_ticket(guild, order, leader)
+        ticket_channel, already_open = await self._open_ticket(guild, order, leader, role)
         if already_open:
             return ticket_channel
         recruitment_cog = self.bot.get_cog("RecruitmentCog")

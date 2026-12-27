@@ -59,7 +59,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
     await person.page.goto('/booster/rolling');
     await person.page.getByText(order.order_number, { exact: true }).first().click();
     const roll = person.page.waitForResponse(r => r.url().endsWith(path + '/roll'));
-    await person.page.getByRole('button', { name: /Roll for this Order/ }).click();
+    await person.page.getByRole('button', { name: 'Healer', exact: true }).click();
     expect((await roll).status()).toBe(200);
     await person.page.goto('/api/local/profiles');
   }
@@ -70,7 +70,7 @@ test('Active Orders elects a leader who recruits three boosters', { tag: '@team'
   await admin.page.getByRole('button', { name: 'End Roll' }).click();
   const result = await (await close).json();
   await admin.page.goto('/api/local/profiles');
-  expect(result.all_rolls).toHaveLength(4);
+  expect(result.all_rolls.map((r: { role: string }) => r.role)).toEqual(Array(4).fill('healer'));
   expect(result.winning_roll).toEqual(Math.max(...result.all_rolls.map((r: { roll_value: number }) => r.roll_value)));
   const lead = boosters.find(b => b.id === result.winner_id)!;
   await lead.page.goto('/booster/orders');

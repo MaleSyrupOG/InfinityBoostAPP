@@ -9,9 +9,12 @@ from datetime import datetime, timezone
 
 import discord
 
+# What somebody can roll with, by the names and in the order of the website: a button each.
+ROLE_LABELS = {"tank": "Tank", "healer": "Healer", "mdps": "Melee DPS", "rdps": "Ranged DPS"}
+
 MAX_NAME = 32
 # Discord refuses a field over 1024 characters, and the whole edit with it. The margin
-# is for the line that says how many rolls are missing, and for emojis counted twice.
+# is for the line that says how many rolls are missing.
 MAX_ROLLS_TEXT = 900
 
 
@@ -48,6 +51,12 @@ def countdown(naive_iso: str) -> str:
     return f"<t:{int(_utc(naive_iso).timestamp())}:R>"
 
 
+def with_role(name: str, role: str | None) -> str:
+    """A name and the role they rolled with. The rolls made before it was asked for have none."""
+    label = ROLE_LABELS.get(role)
+    return f"{name} ({label})" if label else name
+
+
 def roll_lines(state: dict) -> str:
     """One line per roll, highest first, as many as fit in a field."""
     rolls = state.get("rolls") or []
@@ -59,12 +68,14 @@ def roll_lines(state: dict) -> str:
             icon = "🏆" if winner_id and roll.get("discord_id") == winner_id else "🎲"
         else:
             icon = "🥇" if index == 0 else "🎲"
-        line = f"{icon} {(roll.get('username') or 'Unknown')[:MAX_NAME]}: **{roll.get('roll_value', 0)}**"
-        if length + len(line) > MAX_ROLLS_TEXT:
+        name = with_role((roll.get("username") or "Unknown")[:MAX_NAME], roll.get("role"))
+        line = f"{icon} {name}: **{roll.get('roll_value', 0)}**"
+        size = len(line.encode("utf-16-le")) // 2  # an emoji counts as two
+        if length + size > MAX_ROLLS_TEXT:
             lines.append(f"… and {len(rolls) - index} more")
             break
         lines.append(line)
-        length += len(line) + 1
+        length += size + 1
     return "\n".join(lines)
 
 
@@ -86,12 +97,12 @@ def winner_in(embed: discord.Embed) -> str | None:
 
 
 def build_order_assigned_embed(
-    order_number: str, username: str, ticket_mention: str | None = None
+    order_number: str, username: str, ticket_mention: str | None = None, role: str | None = None
 ) -> discord.Embed:
     """Channel embed once the winner of a solo roll accepted the order."""
     embed = discord.Embed(
         title=f"🎉 Order Assigned: {order_number}",
-        description=f"**{username}** accepted the order.",
+        description=f"{with_role(f'**{username}**', role)} accepted the order.",
         color=discord.Color.green()
     )
     if ticket_mention:
@@ -128,14 +139,14 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     required = order.get("required_boosters", 1)
     rolls = state.get("rolls")
     if rolls:
-        description = "A new order is ready for boosters! Click the button to roll. **Highest roll wins!**"
+        description = "A new order is ready for boosters! Click your role to roll. **Highest roll wins!**"
     elif required > 1:
         description = (
             f"Highest roll leads a team of **{required}**. "
             "The leader chooses the rest of the group in My Orders or with /invite."
         )
     else:
-        description = "A new order is ready for boosters! Click the button to roll."
+        description = "A new order is ready for boosters! Click your role to roll."
 
     embed = discord.Embed(
         title=offer_title(order["order_number"]), description=description, color=discord.Color.gold()
@@ -149,7 +160,7 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
 
     if not rolls:
-        embed.set_footer(text="Click the button below to roll for this order!")
+        embed.set_footer(text="Click your role below to roll for this order!")
         return embed
 
     if required > 1:
@@ -192,7 +203,7 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
     username, value = winner["username"], winner["roll_value"]
     is_team = order.get("required_boosters", 1) > 1
     if not is_team and not state.get("pending_acceptance"):
-        return build_order_assigned_embed(number, username)
+        return build_order_assigned_embed(number, username, role=winner.get("role"))
 
     if is_team:
         embed = discord.Embed(
@@ -209,7 +220,8 @@ def build_roll_embed(order: dict, state: dict) -> discord.Embed:
     mention = f"<@{winner['discord_id']}>" if winner.get("discord_id") else username
     embed.add_field(name="Service", value=order["service_name"], inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-    embed.add_field(name="Winner", value=f"{mention} (🎲 {value})", inline=True)
+    label = ROLE_LABELS.get(winner.get("role"))
+    embed.add_field(name="Winner", value=f"{mention} (🎲 {value}{f', {label}' if label else ''})", inline=True)
     if state.get("pending_acceptance") and state.get("invitation_expires_at"):
         embed.add_field(name="Time to accept", value=f"⏱️ Ends {countdown(state['invitation_expires_at'])}", inline=False)
     embed.add_field(name="All Rolls", value=roll_lines(state), inline=False)

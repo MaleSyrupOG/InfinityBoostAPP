@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext'
 import { authApi } from '../services/api'
 import { hasRole } from '../services/api/auth'
 import { SEO } from '../components/SEO'
+import { GAME_ROLES } from '../utils/wow-constants'
 
 export default function Settings() {
   const { user, refreshUser } = useAuth()
@@ -46,13 +47,6 @@ export default function Settings() {
   }
 
   const isBooster = hasRole(user, 'booster') || hasRole(user, 'admin')
-
-  const WOW_ROLE_OPTIONS = [
-    { value: 'tank', label: 'Tank' },
-    { value: 'healer', label: 'Healer' },
-    { value: 'mdps', label: 'Melee DPS' },
-    { value: 'rdps', label: 'Ranged DPS' },
-  ] as const
 
   const toggleRole = (role: string) => {
     setSelectedRoles((prev) =>
@@ -169,7 +163,7 @@ export default function Settings() {
           </p>
 
           <div className="grid grid-cols-2 gap-3">
-            {WOW_ROLE_OPTIONS.map((opt) => (
+            {GAME_ROLES.map((opt) => (
               <label
                 key={opt.value}
                 className="flex items-center gap-3 p-3 bg-wow-darker rounded-lg cursor-pointer hover:bg-wow-darker/80 transition-colors"

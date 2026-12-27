@@ -43,16 +43,16 @@ async def test_roll_invites_start_and_four_receipts(
     })
     opened = await post(bot_client, botpath + "/start-roll", {"roll_duration_minutes": 5})
     assert opened["booster_earnings"] == 8125
-    await post(admin_client, path + "/roll", expected=403)
+    await post(admin_client, path + "/roll", {"role": "tank"}, 403)
     rolls = []
     for i, player in enumerate(players):
         if i % 2:
-            result = await post(client, path + "/roll", headers=auth(player))
+            result = await post(client, path + "/roll", {"role": "tank"}, headers=auth(player))
             rolls.append(result["roll_value"])
         else:
-            result = await post(bot_client, botpath + "/roll", {"discord_id": player.discord_id})
+            result = await post(bot_client, botpath + "/roll", {"discord_id": player.discord_id, "role": "healer"})
             rolls.append(result["your_roll"])
-    await post(client, path + "/roll", expected=400, headers=auth(players[0]))
+    await post(client, path + "/roll", {"role": "tank"}, 400, headers=auth(players[0]))
     result = await post(bot_client, botpath + "/end-roll")
     lead = players.pop(rolls.index(max(rolls)))
     assert result["winner"]["discord_id"] == lead.discord_id

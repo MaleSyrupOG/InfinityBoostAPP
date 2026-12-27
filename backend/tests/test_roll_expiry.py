@@ -102,7 +102,7 @@ async def test_roll_state_of_an_open_round(db_session, customer_user, booster_us
         "closed": False,
         "required_boosters": 1,
         "roll_ends_at": order.roll_ends_at.isoformat(),
-        "rolls": [{**_public(booster_user), "roll_value": 42}],
+        "rolls": [{**_public(booster_user), "role": None, "roll_value": 42}],
         "winner": None,
         "booster": None,
         "pending_acceptance": False,
@@ -148,7 +148,7 @@ async def test_the_bot_reads_the_whole_state_of_a_round(
     # The bot compares the two to know that a round changed.
     assert [o["roll_ends_at"] for o in listed if o["order_number"] == order.order_number] == [is_open["roll_ends_at"]]
     assert closed["closed"] is True and closed["pending_acceptance"] is True
-    assert closed["winner"] == {**_public(booster_user), "roll_value": 64}
+    assert closed["winner"] == {**_public(booster_user), "role": None, "roll_value": 64}
     assert closed["booster"] == _public(booster_user)
     assert (await bot_client.get("/bot/orders/WOW-404/rolls")).status_code == 404
 
@@ -167,7 +167,7 @@ async def test_expired_solo_roll_invites_the_winner(
 
     assert state is not None
     assert state["closed"] is True and state["status"] == "confirmed"
-    assert state["winner"] == {**_public(booster_user), "roll_value": 90}
+    assert state["winner"] == {**_public(booster_user), "role": None, "roll_value": 90}
     assert state["pending_acceptance"] is True
     assert [r["roll_value"] for r in state["rolls"]] == [90, 20]
 

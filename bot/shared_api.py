@@ -349,22 +349,14 @@ class SharedAPIClient:
             return None
 
     async def roll_on_order(
-        self, order_number: str, discord_id: str, metadata: dict = None
+        self, order_number: str, discord_id: str, role: str
     ) -> dict | None:
-        """POST /bot/orders/{order_number}/roll"""
+        """POST /bot/orders/{order_number}/roll. The booster wants to read why it was refused."""
         try:
-            payload = {"discord_id": discord_id}
-            if metadata:
-                payload["metadata"] = metadata
             async with self._session.post(
-                f"/bot/orders/{order_number}/roll", json=payload
+                f"/bot/orders/{order_number}/roll", json={"discord_id": discord_id, "role": role}
             ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                elif resp.status == 400:
-                    data = await resp.json()
-                    return {"error": data.get("detail", "Roll failed")}
-                return None
+                return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (roll_on_order): %s", e)
             return None

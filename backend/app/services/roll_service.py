@@ -16,6 +16,7 @@ from app.models.order import (
     _utc_now_naive,
 )
 from app.models.user import User
+from app.schemas.user import GameRole
 from app.services.assembly_service import INVITATION_TIMEOUT_MINUTES, assembly_service
 from app.services.auth import has_role
 from app.services.booster_payouts import payout_recorded
@@ -125,7 +126,7 @@ async def hand_over(db: AsyncSession, order: Order, booster_id: uuid.UUID) -> bo
     return was_pending
 
 
-async def add_roll(db: AsyncSession, order: Order, user: User) -> OrderRoll:
+async def add_roll(db: AsyncSession, order: Order, user: User, role: GameRole) -> OrderRoll:
     """Register one roll. The caller holds the order row lock and commits."""
     if order.status != OrderStatus.ROLLING:
         raise HTTPException(status_code=400, detail="Order is not open for rolling")
@@ -151,7 +152,7 @@ async def add_roll(db: AsyncSession, order: Order, user: User) -> OrderRoll:
         seconds = settings.group_roll_seconds if order.required_boosters > 1 else settings.solo_roll_seconds
         order.roll_ends_at = now + timedelta(seconds=seconds)
 
-    roll = OrderRoll(order_id=order.id, booster_id=user.id, roll_value=random.randint(1, 100))
+    roll = OrderRoll(order_id=order.id, booster_id=user.id, role=role, roll_value=random.randint(1, 100))
     db.add(roll)
     await db.flush()
     return roll
@@ -274,6 +275,7 @@ async def roll_state(db: AsyncSession, order: Order) -> dict:
         {
             "discord_id": r.booster.discord_id if r.booster else None,
             "username": r.booster.discord_username if r.booster else "Unknown",
+            "role": r.role,
             "roll_value": r.roll_value,
         }
         for r in await load_rolls(db, order.id)
