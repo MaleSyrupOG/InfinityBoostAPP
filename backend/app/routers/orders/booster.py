@@ -30,7 +30,7 @@ from app.schemas.order import (
 from app.services import assignment_service
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.notification_service import notify_booster_assigned
-from app.services.assembly_service import estimate_payout_per_booster
+from app.services.assembly_service import booster_share
 
 from app.routers.orders._helpers import (
     _fetch_queue_orders,
@@ -111,7 +111,7 @@ async def get_assigned_orders(
              if ob.booster_id == user.id and ob.status == OrderBoosterStatus.INVITED),
             None,
         )
-        payout = estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp) if ob else 0
+        payout = booster_share(order) if ob else 0
 
         responses.append(
             AssignedOrderResponse(
@@ -121,6 +121,8 @@ async def get_assigned_orders(
                 order_number=order.order_number,
                 status=order.status,
                 total_gold=order.total_gold,
+                needs_price=order.needs_price,
+                paid_with_balance=order.paid_with_balance,
                 character_name=order.character_name,
                 character_realm=order.character_realm,
                 character_class=order.character_class,
@@ -201,9 +203,7 @@ async def booster_earnings(db: AsyncSession, user_id: UUID) -> BoosterEarningsRe
 
     entries: list[EarningsEntryResponse] = []
     for ob, order, service in entries_result.all():
-        amount = ob.payout_amount
-        if amount is None:
-            amount = estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp)
+        amount = booster_share(order, ob.payout_amount)
 
         if ob.payment_status == PaymentStatus.PAID:
             status_label = "confirmed"

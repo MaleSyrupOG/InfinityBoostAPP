@@ -1,5 +1,5 @@
 import StatusBadge from '../../components/ui/StatusBadge'
-import { formatQuotedGold } from '../../utils/format'
+import { formatQuotedGold, orderPrice } from '../../utils/format'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../context/AuthContext'
@@ -152,7 +152,7 @@ export default function QueuePage() {
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-xs text-wow-gold">
-                      {formatQuotedGold(order.total_gold)}
+                      {orderPrice(order)}
                     </div>
                     <div className="text-sm font-medium text-green-400">
                       {formatQuotedGold(order.payout_gold)}
@@ -255,7 +255,7 @@ function QueueOrderDetail({ order }: { order: QueueOrder }) {
         </div>
         <div>
           <span className="text-gray-500">Total Gold:</span>
-          <div className="font-medium text-wow-gold">{formatQuotedGold(order.total_gold)}</div>
+          <div className="font-medium text-wow-gold">{orderPrice(order)}</div>
         </div>
         <div>
           <span className="text-gray-500">Your Payout:</span>

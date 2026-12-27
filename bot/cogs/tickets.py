@@ -12,7 +12,7 @@ from cogs.orders import add_custom_request
 from config import Config
 from roll_embed import (
     ROLE_LABELS, build_order_assigned_embed, build_released_embed, build_roll_closed_embed, build_roll_embed,
-    countdown, empty_roll_state, offer_title, seconds_left, winner_in, with_role, won_title,
+    countdown, empty_roll_state, offer_title, order_price, seconds_left, winner_in, with_role, won_title,
 )
 from validation import validate_order_number
 
@@ -825,16 +825,13 @@ class BoosterCog(BaseCog):
 
                         # Notify booster via DM
                         try:
-                            gold_paid = order.get("gold_paid", order.get("total_gold", 0))
-                            booster_earnings = int(gold_paid * 0.65)
-
                             booster_embed = discord.Embed(
                                 title="🎯 Order Ready to Start!",
                                 description=f"Order **{order['order_number']}** payment is confirmed and ready!",
                                 color=discord.Color.green()
                             )
                             booster_embed.add_field(name="Service", value=order["service_name"], inline=True)
-                            booster_embed.add_field(name="Your Earnings", value=f"{booster_earnings:,}g", inline=True)
+                            booster_embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
                             booster_embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=False)
                             booster_embed.add_field(
                                 name="Dashboard",
@@ -1201,7 +1198,7 @@ class BoosterCog(BaseCog):
         embed.add_field(name="Service", value=order["service_name"], inline=True)
         embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
         embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-        embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+        embed.add_field(name="Total", value=order_price(order), inline=True)
 
         if is_multi:
             embed.add_field(

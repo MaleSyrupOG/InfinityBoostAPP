@@ -5,6 +5,7 @@ from discord.ext import commands, tasks
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
+from roll_embed import order_price
 from datetime import datetime, timedelta, timezone
 import asyncio
 import io
@@ -254,7 +255,7 @@ class UtilitiesCog(BaseCog):
             # Pending orders
             if pending:
                 pending_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({o['total_gold']:,}g)"
+                    f"`{o['order_number']}` - {o['service_name'][:30]} ({order_price(o)})"
                     for o in pending[:5]
                 ])
                 if len(pending) > 5:
@@ -266,7 +267,7 @@ class UtilitiesCog(BaseCog):
             # Confirmed orders (ready for boosters)
             if confirmed:
                 confirmed_text = "\n".join([
-                    f"`{o['order_number']}` - {o['service_name'][:30]} ({o['total_gold']:,}g)"
+                    f"`{o['order_number']}` - {o['service_name'][:30]} ({order_price(o)})"
                     for o in confirmed[:5]
                 ])
                 if len(confirmed) > 5:

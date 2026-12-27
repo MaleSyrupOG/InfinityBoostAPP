@@ -148,8 +148,8 @@ async def test_a_ticket_with_a_price_still_calls_for_the_payment(ticket_of, make
 
 
 @pytest.mark.parametrize("read", [True, False], ids=["order read", "no answer"])
-async def test_an_order_that_a_balance_covers_asks_for_no_price_and_no_gold(read, ticket_of, make_order):
-    """With a price, its customer would have to pay it again, or lose it when the deadline ends."""
+async def test_an_order_that_costs_nothing_asks_for_no_price_and_no_gold(read, ticket_of, make_order):
+    """A sale can take the whole price off. One paid with balance gets no payment ticket."""
     order = make_order(status="pending", total_gold=0, needs_price=False) if read else None
 
     details, ping = await ticket_of(order, "Mythic+ 10", 0)
@@ -223,9 +223,10 @@ async def test_my_status_expects_no_price_otherwise(order, read, make_order):
 
 @pytest.mark.parametrize("order, price", [
     ({"total_gold": 0, "needs_price": True}, "Price TBD"),
-    ({"total_gold": 0, "needs_price": False}, "0g"),  # a balance covered all of it
+    ({"total_gold": 0, "needs_price": False, "paid_with_balance": True}, "Paid with balance"),
+    ({"total_gold": 0, "needs_price": False}, "0g"),  # a sale took the whole price off
     ({"total_gold": 90000}, "90,000g"),
-], ids=["no price", "nothing to pay", "a price"])
+], ids=["no price", "balance", "nothing to pay", "a price"])
 async def test_the_lists_say_the_price_only_when_there_is_one(order, price, read, make_order):
     order = make_order(status="pending", **order)
 

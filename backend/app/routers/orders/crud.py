@@ -27,10 +27,13 @@ from app.schemas.order import (
     CheckoutOrderResponse, OrderCustomerDetail, OrderLookupResponse, OrderMemberDetail,
 )
 from app.services.auth import get_current_user, get_booster_or_admin, has_role
-from app.services.notification_service import notify_order_status_change
+from app.services.notification_service import (
+    STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
+)
 from app.services.order_service import charge_order_total, generate_order_number, loyalty_tier_discount
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
+from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import refuse_without_price
 from app.services.roll_service import (
     assign_over_roll, hand_over, lead_slot, pending_invitation, refuse_if_assigned, reset_round,
@@ -41,7 +44,9 @@ from app.models.audit import AuditLog, AuditAction
 from app.routers.orders._helpers import (
     announce_assigned_over_roll,
     announce_new_order,
+    my_share,
     notify_bot_order_created,
+    tell_paid_with_balance,
 )
 
 logger = logging.getLogger(__name__)
@@ -162,7 +167,7 @@ async def list_orders(
         if include_roster and o.required_boosters > 1:
             resp.order_boosters = [OrderBoosterResponse.model_validate(ob) for ob in o.order_boosters]
         if booster_orders:
-            resp.my_payout = next((ob.payout_amount for ob in o.order_boosters if ob.booster_id == user.id), None)
+            resp.my_payout = my_share(o, user.id)
         if o.customer:
             resp.customer_discord_username = o.customer.discord_username
             resp.customer_discord_avatar = o.customer.discord_avatar
@@ -218,7 +223,7 @@ async def get_order(
             raise HTTPException(status_code=403, detail="Access denied")
 
     resp = view.model_validate(order)
-    resp.my_payout = next((ob.payout_amount for ob in order.order_boosters if ob.booster_id == user.id), None)
+    resp.my_payout = my_share(order, user.id)
     if order.service:
         resp.service_name = order.service.name
     if order.customer:
@@ -412,9 +417,11 @@ async def create_order(
     # Handle loyalty balance discount (milestone gold bonuses)
     loyalty_balance_used = 0
     if data.use_loyalty_balance and total_gold > 0:
-        # Re-read user with row lock to prevent race conditions
+        # Re-read user with row lock to prevent race conditions. The session already holds this
+        # user: without populate_existing it keeps the balance from before the wait.
         user_result = await db.execute(
             select(User).where(User.id == user.id).with_for_update()
+            .execution_options(populate_existing=True)
         )
         fresh_user = user_result.scalar_one()
         if fresh_user.loyalty_balance and fresh_user.loyalty_balance > 0:
@@ -513,9 +520,15 @@ async def create_order(
     )
     db.add(audit_entry)
 
+    # Nothing is left to pay: the order goes on to its roll without anybody confirming it.
+    if order.paid_with_balance:
+        await confirm_payment(db, order, admin=None, client_ip=client_ip)
+
     await db.commit()
     await db.refresh(order)
     await announce_new_order(order)
+    if order.paid_with_balance:
+        await tell_paid_with_balance(db, order)
 
     # Track referral if code provided (links customer to affiliate)
     if data.referral_code:
@@ -526,8 +539,18 @@ async def create_order(
             source="order_checkout"
         )
 
-    # Notify bot to create payment ticket (if user has discord_id)
-    if user.discord_id:
+    # Discord: a covered order is confirmed already, and any other one gets its payment ticket
+    if user.discord_id and order.paid_with_balance:
+        notice = STATUS_MESSAGES[OrderStatus.CONFIRMED]
+        background_tasks.add_task(
+            send_discord_notification,
+            discord_id=user.discord_id,
+            title=notice["title"],
+            message=notice["message"].format(order_number=order.order_number),
+            order_number=order.order_number,
+            status=OrderStatus.CONFIRMED.value,
+        )
+    elif user.discord_id:
         background_tasks.add_task(
             notify_bot_order_created,
             order.order_number,

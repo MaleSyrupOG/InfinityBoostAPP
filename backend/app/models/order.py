@@ -310,6 +310,21 @@ class Order(Base):
         return self.service_id is None and not self.total_gold and not covered
 
     @property
+    def balance_used(self) -> int:
+        """Gold the platform owed the customer (affiliate or milestones) and took off this order."""
+        return (self.affiliate_balance_used or 0) + (self.loyalty_balance_used or 0)
+
+    @property
+    def paid_with_balance(self) -> bool:
+        """The balance covers the whole price: nothing is left to pay, and it needs no price."""
+        return not self.total_gold and self.balance_used > 0
+
+    @property
+    def booster_pay_base(self) -> int:
+        """The price the boosters are paid on. Sales and discounts lower it for everybody; balance does not."""
+        return self.total_gold + self.balance_used
+
+    @property
     def is_paid(self) -> bool:
         return self.gold_paid >= self.total_gold
 

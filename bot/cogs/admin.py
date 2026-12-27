@@ -8,6 +8,7 @@ from cogs.base import BaseCog
 from cogs.orders import add_custom_request, add_payment_deadline
 from discord import app_commands
 from config import Config
+from roll_embed import order_price
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,7 @@ class AdminCog(BaseCog):
             embed.add_field(name="Service", value=order["service_name"], inline=True)
             embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)
             embed.add_field(name="Region", value=order["region"].upper(), inline=True)
-            embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+            embed.add_field(name="Total", value=order_price(order), inline=True)
 
             await channel.send(embed=embed)
             await channel.send(f"{booster.mention} {customer_mention} - Your order ticket is ready! Use this channel to communicate about the boost.")
@@ -179,7 +180,7 @@ class AdminCog(BaseCog):
                 value=(
                     f"**{order['service_name']}**\n"
                     f"Customer: {order['customer_name']}\n"
-                    f"Total: {order['total_gold']:,}g\n"
+                    f"Total: {order_price(order)}\n"
                     f"Booster: {booster}"
                 ),
                 inline=True

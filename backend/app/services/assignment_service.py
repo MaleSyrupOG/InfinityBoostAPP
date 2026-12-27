@@ -7,13 +7,12 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.order import (
     ActorType, BoostStep, Order, OrderBooster, OrderBoosterStatus, OrderStatus, _utc_now_naive,
 )
 from app.models.user import User
-from app.services.assembly_service import assembly_service, calculate_payout_per_booster
+from app.services.assembly_service import assembly_service, share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.auth import has_role
 from app.services.state_machine import execute_status_transition, execute_step_transition
@@ -107,9 +106,7 @@ async def accept_assignment(db: AsyncSession, order: Order, user: User) -> bool:
 
     slot.status = OrderBoosterStatus.ACTIVE
     slot.accepted_at = _utc_now_naive()
-    slot.payout_amount = calculate_payout_per_booster(
-        order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp
-    )
+    slot.payout_amount = share_to_lock(order)
 
     await execute_status_transition(
         db=db, order=order, new_status=OrderStatus.IN_PROGRESS, actor_type=ActorType.BOOSTER, actor_id=user.id,

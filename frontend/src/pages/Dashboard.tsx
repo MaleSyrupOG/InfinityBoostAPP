@@ -1,6 +1,6 @@
 import { orderStatus } from '../utils/status'
 import StatusBadge from '../components/ui/StatusBadge'
-import { formatGold } from '../utils/format'
+import { formatGold, orderPrice } from '../utils/format'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
@@ -66,15 +66,6 @@ function Dashboard() {
   const totalOrders = ordersData?.data?.total || 0
   const totalPages = Math.ceil(totalOrders / pageSize) || 1
   const stats = statsData?.data
-
-  const isCustomOrder = (order: Order) => order.total_gold === 0
-
-  const formatOrderPrice = (order: Order) => {
-    if (isCustomOrder(order)) {
-      return 'Price TBD'
-    }
-    return `${formatGold(order.total_gold)}`
-  }
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -243,10 +234,10 @@ function Dashboard() {
                           {order.refund && <div><RefundBadge refund={order.refund} /></div>}
                         </td>
                         <td className="py-4 pr-4">
-                          <div className={`font-bold ${isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}`}>
-                            {formatOrderPrice(order)}
+                          <div className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
+                            {orderPrice(order)}
                           </div>
-                          {!isCustomOrder(order) && order.gold_paid < order.total_gold && (
+                          {!order.needs_price && order.gold_paid < order.total_gold && (
                             <div className="text-xs text-yellow-400">
                               Paid: {formatGold(order.gold_paid)}
                             </div>

@@ -22,7 +22,6 @@ from app.models.order import (
     TransitionType, _utc_now_naive,
 )
 from app.models.service import Service
-from app.models.transaction import Transaction, TransactionType
 from app.models.audit import AuditLog, AuditAction
 from app.schemas.order import (
     OrderBoosterResponse, AssemblyApproveRequest, AssemblyStateResponse,
@@ -36,6 +35,7 @@ from app.services.state_machine import execute_status_transition, execute_step_t
 from app.services.order_service import generate_order_number
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
+from app.services.payment_confirmation import confirm_payment
 from app.services.payment_deadline import restart_period
 from app.services.roll_service import assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round
 from app.utils.code_generation import generate_payment_code
@@ -533,7 +533,7 @@ async def confirm_order_payment(
     """Admin confirms gold payment receipt, advancing PENDING -> CONFIRMED.
 
     - Order must exist and be in PENDING status
-    - payment_submitted_at must be set (customer has claimed payment)
+    - payment_submitted_at must be set (customer has claimed payment), unless a balance covers it all
     - Sets gold_paid = total_gold, status = CONFIRMED
     - Creates audit log entry
     - Notifies customer via Discord bot webhook
@@ -550,45 +550,12 @@ async def confirm_order_payment(
         raise HTTPException(status_code=404, detail="Order not found")
     if order.status != OrderStatus.PENDING:
         raise HTTPException(status_code=400, detail="Order is not in pending status")
-    if order.payment_submitted_at is None:
+    # An order that a balance covers has no payment to claim. The checkout confirms it. One created
+    # before that rule is still here with a total of 0.
+    if order.payment_submitted_at is None and not order.paid_with_balance:
         raise HTTPException(status_code=400, detail="Payment has not been submitted by customer")
 
-    # Advance order via state machine (validates + records history)
-    await execute_status_transition(
-        db=db,
-        order=order,
-        new_status=OrderStatus.CONFIRMED,
-        actor_type=ActorType.ADMIN,
-        actor_id=admin.id,
-    )
-    outstanding = order.total_gold - order.gold_paid
-    if outstanding > 0:
-        db.add(Transaction(
-            order_id=order.id, type=TransactionType.PAYMENT, gold_amount=outstanding,
-            character_received="Admin confirmation", realm_received="N/A",
-            confirmed_by=admin.id, confirmed_at=_utc_now_naive(),
-            notes="Customer payment verified by administrator",
-        ))
-        order.gold_paid = order.total_gold
-    order.payment_rejection_reason = None
-
-    # Audit log
-    audit = AuditLog(
-        user_id=admin.id,
-        user_name=admin.discord_username,
-        user_role=admin.role.value,
-        action=AuditAction.PAYMENT_CONFIRMED,
-        resource_type="order",
-        resource_id=order.order_number,
-        resource_name=order.order_number,
-        details={
-            "verification_code": order.verification_code,
-            "gold_amount": order.total_gold,
-            "admin_username": admin.discord_username,
-        },
-        ip_address=request.client.host if request.client else None,
-    )
-    db.add(audit)
+    await confirm_payment(db, order, admin, request.client.host if request.client else None)
 
     # Capture relationship values before flush/refresh — db.refresh()
     # expires eagerly-loaded relationships, and accessing them afterwards

@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from cogs.base import BaseCog
 
 from config import Config
+from roll_embed import order_price
 
 logger = logging.getLogger(__name__)
 
@@ -421,10 +422,10 @@ def _build_invite_embed(
         value=f"{payout:,} gold",
         inline=True,
     )
-    total_gold = order_context.get("total_gold", 0)
+    # What the customer sends: with a balance it is less than what the team shares
     embed.add_field(
-        name="Total Order Value",
-        value=f"{total_gold:,} gold",
+        name="Total",
+        value=order_price(order_context) if order_context else "N/A",
         inline=True,
     )
 

@@ -1,5 +1,5 @@
 import StatusBadge from '../components/ui/StatusBadge'
-import { formatGold } from '../utils/format'
+import { formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -139,17 +139,8 @@ function OrderLookup() {
     }
   }
 
-  // Check if order is a custom order (price TBD)
-  const isCustomOrder = (order: Order) => {
-    return order.total_gold === 0
-  }
-
-  const formatPrice = (order: Order) => {
-    if (isCustomOrder(order)) {
-      return 'Price TBD'
-    }
-    return `${formatGold(order.total_gold)}`
-  }
+  // A custom order waits for its price, and one that a balance or a sale covers has nothing to send
+  const hasPayment = (order: Order) => order.total_gold > 0
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -281,8 +272,8 @@ function OrderLookup() {
                   )}
                   <div className="flex justify-between">
                     <dt className="text-gray-400">Total Price</dt>
-                    <dd className={`font-bold ${isCustomOrder(order) ? 'text-purple-400' : 'text-wow-gold'}`}>
-                      {formatPrice(order)}
+                    <dd className={`font-bold ${order.needs_price ? 'text-purple-400' : 'text-wow-gold'}`}>
+                      {orderPrice(order)}
                     </dd>
                   </div>
                   {order.loyalty_discount_display && (
@@ -381,7 +372,7 @@ function OrderLookup() {
 
             {/* Status-specific messages */}
             <div className="mt-6 pt-6 border-t border-gray-700">
-              {order.status === 'pending' && isCustomOrder(order) && (
+              {order.status === 'pending' && order.needs_price && (
                 <div className="bg-purple-500/10 border border-purple-500/50 rounded p-4">
                   <p className="text-purple-400">
                     <strong>Custom Order - Awaiting Quote:</strong> An admin will review your request
@@ -389,7 +380,17 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'pending' && !isCustomOrder(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
+              {order.status === 'pending' && !order.needs_price && !hasPayment(order) && (
+                <div className="bg-green-500/10 border border-green-500/50 rounded p-4">
+                  <p className="text-green-400">
+                    {isPaidWithBalance(order)
+                      ? <><strong>Paid with balance:</strong> Your balance covers this order, so there is no gold to send. </>
+                      : <><strong>Nothing to pay:</strong> There is no gold to send for this order. </>}
+                    An admin will review it soon.
+                  </p>
+                </div>
+              )}
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && order.payment_rejection_reason && (
                 <div className="bg-red-500/10 border border-red-500/50 rounded p-4 mb-4" role="alert">
                   <h4 className="text-red-400 font-bold mb-2">Payment Rejected</h4>
                   <p className="text-gray-300 text-sm">
@@ -400,7 +401,7 @@ function OrderLookup() {
                   </p>
                 </div>
               )}
-              {order.status === 'pending' && !isCustomOrder(order) && !order.payment_submitted_at && (
+              {order.status === 'pending' && hasPayment(order) && !order.payment_submitted_at && (
                 <div className="bg-yellow-500/10 border border-yellow-500/50 rounded p-4">
                   <h4 className="text-yellow-400 font-bold mb-3">How to Pay:</h4>
                   <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm">
@@ -462,7 +463,7 @@ function OrderLookup() {
                   </div>
                 </div>
               )}
-              {order.status === 'pending' && !isCustomOrder(order) && order.payment_submitted_at && (
+              {order.status === 'pending' && hasPayment(order) && order.payment_submitted_at && (
                 <div className="bg-blue-500/10 border border-blue-500/50 rounded p-4">
                   <p className="text-blue-400">
                     <strong>Payment Submitted</strong> — Awaiting admin confirmation.

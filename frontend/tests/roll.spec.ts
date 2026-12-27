@@ -50,6 +50,7 @@ function makeMockRollingOrder(overrides: Record<string, unknown> = {}) {
     service_id: 'svc-001',
     status: 'rolling',
     total_gold: 100000,
+    my_payout: 65000,
     gold_paid: 0,
     selected_options: null,
     character_name: 'Rollchar',
@@ -328,7 +329,7 @@ test.describe('RollingPage — Roll UI', () => {
 
     await page.getByText('Mythic+ 10 Carry').click();
 
-    // Payout should be visible: Math.floor(100000 * 0.65) = 65000
+    // Payout should be visible: the API sends it
     await expect(page.getByText('Your Payout')).toBeVisible();
     // Use the roll section's payout display (text-2xl font-bold)
     await expect(page.locator('.text-2xl.font-bold.text-green-400')).toContainText('65,000g');

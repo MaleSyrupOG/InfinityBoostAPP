@@ -1,6 +1,6 @@
 import { orderStatus } from '../../utils/status'
 import StatusBadge, { TeamStatusBadge } from '../../components/ui/StatusBadge'
-import { formatGold } from '../../utils/format'
+import { formatGold, isPaidWithBalance, orderPrice } from '../../utils/format'
 import { useState, useMemo } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router'
 import { canReassignBooster, isCurrentBooster } from '../../utils/orderBoosters'
@@ -25,13 +25,6 @@ import { deadline } from '../booster/shared/RollCountdown'
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const isCustomOrder = (order: Order) => order.total_gold === 0
-
-function formatOrderPrice(order: Order): string {
-  if (isCustomOrder(order)) return 'Price TBD'
-  return `${formatGold(order.total_gold)}`
-}
 
 function isMultiBoosterOrder(order: Order): boolean {
   return (order.required_boosters ?? 1) > 1
@@ -213,7 +206,9 @@ export default function OrderDetail() {
   // -------------------------------------------------------------------------
 
   const hasPaymentSubmission = order.status === 'pending' && !!order.payment_submitted_at
-  const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at
+  // Only orders from before the checkout confirmed these by itself
+  const isWaitingWithBalance = order.status === 'pending' && isPaidWithBalance(order)
+  const canRecordManualPayment = order.status === 'pending' && !order.payment_submitted_at && !isWaitingWithBalance
   const canAssign = !(order.required_boosters > 1) && !order.booster_id && order.status !== 'cancelled' && order.status !== 'completed'
   const canReassign = canReassignBooster(order)
   const canComplete = order.status === 'in_progress'
@@ -248,6 +243,7 @@ export default function OrderDetail() {
           <OrderActionButtons
             order={order}
             hasPaymentSubmission={hasPaymentSubmission}
+            isWaitingWithBalance={isWaitingWithBalance}
             canRecordManualPayment={canRecordManualPayment}
             canAssign={canAssign}
             canReassign={canReassign}
@@ -329,7 +325,7 @@ export default function OrderDetail() {
             <div className="card p-5">
               <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Financials</h2>
               <div className="space-y-3">
-                <DetailRow label="Total Price" value={formatOrderPrice(order)} gold={!isCustomOrder(order)} className={isCustomOrder(order) ? 'text-purple-400' : undefined} />
+                <DetailRow label="Total Price" value={orderPrice(order)} gold={!order.needs_price} className={order.needs_price ? 'text-purple-400' : undefined} />
                 <DetailRow label={order.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(order.gold_paid)}`} green />
                 {order.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, order.total_gold - order.gold_paid))}`} className={order.total_gold - order.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={order.id} order={order} admin />
@@ -714,7 +710,7 @@ export default function OrderDetail() {
         }}
         onCancel={() => setConfirmPaymentTarget(null)}
         title="Confirm Payment"
-        message={`Confirm that gold was received for order ${confirmPaymentTarget?.order_number ?? ''}? This will advance the order to Confirmed.`}
+        message={`${isWaitingWithBalance ? 'The balance of the customer covers' : 'Confirm that gold was received for'} order ${confirmPaymentTarget?.order_number ?? ''}${isWaitingWithBalance ? '. There is no gold to receive.' : '?'} This will advance the order to Confirmed.`}
         confirmLabel="Confirm Payment"
         variant="warning"
         isPending={mutations.confirmPaymentMutation.isPending}

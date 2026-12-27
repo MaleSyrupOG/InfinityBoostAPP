@@ -175,6 +175,8 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         character_realm: formData.character_realm,
         faction: formData.faction,
         total_gold: response.data.total_gold,
+        needs_price: response.data.needs_price,
+        paid_with_balance: response.data.paid_with_balance,
         loyalty_discount_display: response.data.loyalty_discount_display,
         payment_due_at: response.data.payment_due_at,
       })

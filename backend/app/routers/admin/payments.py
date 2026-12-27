@@ -29,7 +29,7 @@ from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
 from app.services.commission_service import calculate_commission, order_rate_bp
 from app.services.payment_deadline import restart_period
-from app.services.assembly_service import estimate_payout_per_booster
+from app.services.assembly_service import booster_share, estimate_payout_per_booster
 from app.routers.admin._helpers import BOT_WEBHOOK_URL
 
 logger = logging.getLogger(__name__)
@@ -243,9 +243,7 @@ async def get_booster_earnings(
         # In-progress amounts are estimates. Only completed, allocated rows are payable.
         booster_earnings = ob.payout_amount or 0
         if not booster_earnings and order.status == OrderStatus.IN_PROGRESS:
-            booster_earnings = estimate_payout_per_booster(
-                order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp,
-            )
+            booster_earnings = booster_share(order)
         paid_out = booster_earnings if ob.payment_status == PaymentStatus.PAID else 0
         unpaid = max(0, booster_earnings - paid_out)
 
@@ -305,7 +303,13 @@ async def get_booster_earnings(
             continue
 
         service = order.service
-        booster_earnings = estimate_payout_per_booster(order.gold_paid, 1, get_settings().booster_earnings_rate_bp)
+        # A finished one keeps its figure. The settlement still has to give the others their share.
+        if order.status == OrderStatus.COMPLETED:
+            booster_earnings = estimate_payout_per_booster(
+                order.gold_paid, 1, get_settings().booster_earnings_rate_bp
+            )
+        else:
+            booster_earnings = booster_share(order)
         paid_out = payout_map.get(order.id, 0)
         unpaid = max(0, booster_earnings - paid_out)
 

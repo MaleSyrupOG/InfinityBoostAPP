@@ -3,12 +3,15 @@ import StatusBadge from './ui/StatusBadge'
 import { useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import type { Service, SavedCharacter } from '../services/api'
+import { isPaidWithBalance, orderPrice } from '../utils/format'
 
 interface OrderDetails {
   character_name: string
   character_realm: string
   faction: string
   total_gold: number
+  needs_price?: boolean
+  paid_with_balance?: boolean
   loyalty_discount_display?: string | null
   payment_due_at?: string | null
 }
@@ -47,6 +50,7 @@ export default function OrderConfirmation({
   onUpdateCharacterYes,
   onUpdateCharacterNo,
 }: OrderConfirmationProps) {
+  const paidWithBalance = isPaidWithBalance(orderDetails)
   const navigate = useNavigate()
   const updatePromptYesRef = useRef<HTMLButtonElement>(null)
 
@@ -68,7 +72,7 @@ export default function OrderConfirmation({
       </div>
 
       {/* Verification Code Display */}
-      {verificationCode && (
+      {verificationCode && !paidWithBalance && (
         <div className="bg-gray-800 rounded p-3 sm:p-4 mb-6" aria-label="Payment verification code">
           <p className="text-xs text-gray-400 mb-2">Payment Verification Code:</p>
           <div className="flex items-center justify-center gap-2">
@@ -126,44 +130,50 @@ export default function OrderConfirmation({
           </div>
           <div className="flex justify-between font-bold mt-2 pt-2 border-t border-gray-700">
             <dt className="text-gray-400">Total Gold:</dt>
-            <dd className="text-wow-gold">{formatGold(orderDetails.total_gold)}</dd>
+            <dd className="text-wow-gold">{orderPrice(orderDetails)}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-gray-400">Status:</dt>
-            <dd><StatusBadge status="pending" audience="customer" /></dd>
+            <dd><StatusBadge status={paidWithBalance ? 'confirmed' : 'pending'} audience="customer" /></dd>
           </div>
         </dl>
       </div>
 
       {/* Payment Instructions */}
-      <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
-        <h3 className="font-bold mb-2 text-sm sm:text-base">How to Pay:</h3>
-        <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
-          <li>Open World of Warcraft and log into your character</li>
-          <li>Check your Discord payment ticket for the designated trade character</li>
-          <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}</span> to our designated character</li>
-          <li>Whisper your verification code <span className="font-mono text-wow-gold">{verificationCode}</span> during the trade</li>
-          <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
-          <li>An admin will verify and confirm your payment</li>
-        </ol>
-        {(discountAmount > 0 || orderDetails.loyalty_discount_display) && (
-          <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm space-y-1">
-            {discountAmount > 0 && (
-              <div>Affiliate balance discount applied: -{formatGold(discountAmount)}</div>
-            )}
-            {orderDetails.loyalty_discount_display && (
-              <div>Loyalty discount: {orderDetails.loyalty_discount_display}</div>
-            )}
-          </div>
-        )}
-        <div className="mt-3 pt-3 border-t border-gray-700">
-          <PaymentDeadline dueAt={orderDetails.payment_due_at} />
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-400">Amount Due:</span>
-            <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>
+      {paidWithBalance ? (
+        <p className="text-left bg-green-500/10 border border-green-500/50 rounded p-3 sm:p-4 mb-6 text-sm sm:text-base text-green-400">
+          Your balance covers this order, so there is no gold to send. It is confirmed and goes to our boosters now.
+        </p>
+      ) : (
+        <div className="text-left bg-gray-800 rounded p-3 sm:p-4 mb-6">
+          <h3 className="font-bold mb-2 text-sm sm:text-base">How to Pay:</h3>
+          <ol className="list-decimal list-inside text-gray-300 space-y-2 text-sm sm:text-base">
+            <li>Open World of Warcraft and log into your character</li>
+            <li>Check your Discord payment ticket for the designated trade character</li>
+            <li>Trade <span className="text-wow-gold">{formatGold(orderDetails.total_gold)}</span> to our designated character</li>
+            <li>Whisper your verification code <span className="font-mono text-wow-gold">{verificationCode}</span> during the trade</li>
+            <li>Return here and mark your payment as submitted on the <a href={`/lookup?order=${orderNumber}`} className="text-blue-400 hover:underline">Order Lookup</a> page</li>
+            <li>An admin will verify and confirm your payment</li>
+          </ol>
+          {(discountAmount > 0 || orderDetails.loyalty_discount_display) && (
+            <div className="mt-3 pt-3 border-t border-gray-700 text-green-400 text-sm space-y-1">
+              {discountAmount > 0 && (
+                <div>Affiliate balance discount applied: -{formatGold(discountAmount)}</div>
+              )}
+              {orderDetails.loyalty_discount_display && (
+                <div>Loyalty discount: {orderDetails.loyalty_discount_display}</div>
+              )}
+            </div>
+          )}
+          <div className="mt-3 pt-3 border-t border-gray-700">
+            <PaymentDeadline dueAt={orderDetails.payment_due_at} />
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-400">Amount Due:</span>
+              <span className="text-wow-gold font-bold">{formatGold(orderDetails.total_gold)}</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Update Saved Character Prompt (AC #4) */}
       {showUpdatePrompt && (

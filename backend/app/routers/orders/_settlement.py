@@ -2,12 +2,11 @@
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.models.audit import AuditAction
 from app.models.marketing import Affiliate
 from app.models.order import AssemblyStatus, Order, OrderBooster, OrderBoosterStatus, _utc_now_naive
 from app.models.user import User
-from app.services.assembly_service import calculate_payout_per_booster
+from app.services.assembly_service import share_to_lock
 from app.services.audit_service import log_audit_event
 from app.services.booster_stats import refresh_completed_counts
 from app.services.customer_tier_service import get_customer_completed_count
@@ -51,10 +50,8 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
     )
 
     # Assembly usually sets amounts. Fill only missing ones (e.g. manual assignment).
-    if order.total_gold > 0:
-        amount = calculate_payout_per_booster(
-            order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp
-        )
+    if order.booster_pay_base > 0:
+        amount = share_to_lock(order)
         await db.execute(
             update(OrderBooster)
             .where(

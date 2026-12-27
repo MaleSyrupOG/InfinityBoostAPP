@@ -16,7 +16,9 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.websocket import manager
-from app.models.order import Order, OrderStatus, OrderRoll, OrderBooster, OrderBoosterStatus, _utc_now_naive
+from app.models.order import (
+    FORMER_BOOSTER_STATUSES, Order, OrderStatus, OrderRoll, OrderBooster, OrderBoosterStatus, _utc_now_naive,
+)
 from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import (
@@ -28,9 +30,10 @@ from app.models.marketing import (
 from app.services.tier_service import evaluate_advertiser, assign_tier
 from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier, get_customer_completed_count
 from app.services.customer_milestone_service import check_and_award_milestones, apply_milestone_reward
+from app.services.notification_service import notify_order_status_change
 from app.services.push_service import send_push_notification
 from app.services.recommendation_service import _compute_filled_roles
-from app.services.assembly_service import estimate_payout_per_booster
+from app.services.assembly_service import booster_share
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +351,22 @@ async def announce_new_order(order: Order) -> None:
         logger.warning("Could not announce the new order %s", order.order_number, exc_info=True)
 
 
+async def tell_paid_with_balance(db: AsyncSession, order: Order) -> None:
+    """Tell the customer that their balance paid the order, after the commit that created it.
+
+    The order is saved and the balance spent, so a notice that fails is only logged: with an error
+    the customer would buy again. The checkout sends the message of Discord after its answer.
+    """
+    try:
+        async with db.begin_nested():
+            await notify_order_status_change(
+                db, order, OrderStatus.PENDING, OrderStatus.CONFIRMED, discord_dm=False
+            )
+    except Exception:
+        logger.warning("Could not tell the customer that %s is confirmed", order.order_number, exc_info=True)
+    await db.commit()
+
+
 async def notify_bot_order_created(
     order_number: str,
     customer_discord_id: str,
@@ -408,7 +427,7 @@ async def notify_web_pending_acceptance(
     booster_id: str,
     service_name: str | None,
     total_gold: int,
-    required_boosters: int,
+    payout_amount: int,
     invitation_expires_at: datetime | None,
 ) -> None:
     """Tell the winner's web session that the order waits for their answer."""
@@ -420,10 +439,7 @@ async def notify_web_pending_acceptance(
             "booster_id": booster_id,
             "service_name": service_name,
             "total_gold": total_gold,
-            # The round is already closed: an order without a price must not turn this into an error.
-            "payout_amount": estimate_payout_per_booster(
-                total_gold, required_boosters, get_settings().booster_earnings_rate_bp
-            ),
+            "payout_amount": payout_amount,
             "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
         }
     }, booster_id)
@@ -461,15 +477,16 @@ async def announce_closed_roll(db: AsyncSession, state: dict) -> None:
     order_id, number = state["order_id"], state["order_number"]
     await manager.broadcast({"type": "rolling_update", "data": {"order_id": order_id, "order_number": number}})
 
-    order = (await db.execute(
-        select(Order.customer_id, Order.booster_id, Order.total_gold, Order.required_boosters, Service.name)
+    order, service_name = (await db.execute(
+        select(Order, Service.name)
         .outerjoin(Service, Service.id == Order.service_id)
         .where(Order.id == UUID(order_id))
+        .execution_options(populate_existing=True)
     )).one()
     booster_id = str(order.booster_id) if order.booster_id else None
     if state["pending_acceptance"] and booster_id:
         await notify_web_pending_acceptance(
-            order_id, number, booster_id, order.name, order.total_gold, order.required_boosters,
+            order_id, number, booster_id, service_name, order.total_gold, booster_share(order),
             datetime.fromisoformat(state["invitation_expires_at"]),
         )
     await manager.notify_order_update(
@@ -562,14 +579,24 @@ async def _fetch_queue_orders(db: AsyncSession) -> list[Order]:
     return list(result.scalars().all())
 
 
+def my_share(order: Order, user_id: UUID) -> int | None:
+    """What this booster earns in the order, for their own screens. None if they are not in it."""
+    # Whoever declined or was replaced has nothing here, unless a share was locked for them.
+    slot = next((
+        ob for ob in order.order_boosters
+        if ob.booster_id == user_id
+        and (ob.payout_amount is not None or ob.status not in FORMER_BOOSTER_STATUSES)
+    ), None)
+    if slot is None and order.booster_id != user_id:
+        return None
+    return booster_share(order, slot.payout_amount if slot else None)
+
+
 def _build_queue_fields(order: Order) -> dict:
     """Build the common field dict shared by QueueOrderResponse and
     RecommendedOrderResponse.  Caller can merge additional fields."""
     svc = order.service
-    payout = estimate_payout_per_booster(
-        order.total_gold, max(order.required_boosters, 1),
-        get_settings().booster_earnings_rate_bp,
-    )
+    payout = booster_share(order)
 
     # Effective role template: override takes precedence over service default
     effective_template = order.role_template_override or (
@@ -585,6 +612,8 @@ def _build_queue_fields(order: Order) -> dict:
         "order_number": order.order_number,
         "status": order.status,
         "total_gold": order.total_gold,
+        "needs_price": order.needs_price,
+        "paid_with_balance": order.paid_with_balance,
         "character_name": order.character_name,
         "character_realm": order.character_realm,
         "faction": order.faction,

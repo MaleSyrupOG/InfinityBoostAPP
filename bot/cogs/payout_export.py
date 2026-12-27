@@ -116,7 +116,6 @@ class PayoutExportCog(BaseCog):
         no_boosters = []
         unlinked = []
         total_gold_all = 0
-        booster_rate = Config.BOOSTER_EARNINGS_RATE
 
         for on in order_numbers:
             order = await self._fetch_order(on)
@@ -129,9 +128,8 @@ class PayoutExportCog(BaseCog):
                 no_boosters.append(on)
                 continue
 
-            total_gold = order.get("total_gold", 0)
-            total_gold_all += total_gold
-            per_booster = int((total_gold * booster_rate) / len(boosters))
+            total_gold_all += order.get("total_gold", 0)
+            share = order["booster_earnings"]  # the settled share of each one, whatever the customer paid with
 
             for b in boosters:
                 did = b.get("discord_id") or b.get("booster_discord_id")
@@ -153,13 +151,13 @@ class PayoutExportCog(BaseCog):
                 key = f"{payout_name}-{payout_realm}"
 
                 if key in aggregated:
-                    aggregated[key]["amount"] += per_booster
+                    aggregated[key]["amount"] += share
                     aggregated[key]["orders"].append(on)
                 else:
                     aggregated[key] = {
                         "name": payout_name,
                         "realm": payout_realm,
-                        "amount": per_booster,
+                        "amount": share,
                         "orders": [on],
                     }
 
@@ -202,8 +200,8 @@ class PayoutExportCog(BaseCog):
             value=f"{len(order_numbers)} order(s): {', '.join(order_numbers[:5])}{'...' if len(order_numbers) > 5 else ''}",
             inline=False,
         )
-        embed.add_field(name="Order Total", value=f"{total_gold_all:,}g", inline=True)
-        embed.add_field(name="Booster Cut (65%)", value=f"{total_payout:,}g", inline=True)
+        embed.add_field(name="Gold from Customers", value=f"{total_gold_all:,}g", inline=True)
+        embed.add_field(name="Booster Cut", value=f"{total_payout:,}g", inline=True)
         embed.add_field(name="Recipients", value=str(len(payouts)), inline=True)
 
         # Show breakdown per recipient

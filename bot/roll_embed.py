@@ -18,6 +18,13 @@ MAX_NAME = 32
 MAX_ROLLS_TEXT = 900
 
 
+def order_price(order: dict) -> str:
+    """What the customer sends, as the web says it. The API knows why a total is 0."""
+    if order.get("needs_price"):
+        return "Price TBD"
+    return "Paid with balance" if order.get("paid_with_balance") else f"{order['total_gold']:,}g"
+
+
 def empty_roll_state(order: dict) -> dict:
     """The state of a round nobody has rolled on yet, with the keys the backend sends."""
     return {
@@ -154,7 +161,7 @@ def _open_embed(order: dict, state: dict) -> discord.Embed:
     embed.add_field(name="Service", value=order["service_name"], inline=True)
     embed.add_field(name="Region", value=order["region"].upper(), inline=True)
     if rolls:
-        embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+        embed.add_field(name="Total", value=order_price(order), inline=True)
     else:
         embed.add_field(name="Your Earnings", value=f"{order['booster_earnings']:,}g", inline=True)
     embed.add_field(name="Character", value=f"{order['character_name']}-{order['character_realm']}", inline=True)

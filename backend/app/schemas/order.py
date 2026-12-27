@@ -260,6 +260,10 @@ class OrderResponse(OrderBase):
     advertiser_id: UUID | None = None
     status: OrderStatus
     total_gold: int
+    # A total of 0 is a custom order nobody priced yet, an order paid with balance, or one that costs
+    # nothing (a sale). Only the order knows which.
+    needs_price: bool = False
+    paid_with_balance: bool = False
     gold_paid: int
     refund: RefundSummary | None = None
     discord_channel_id: str | None
@@ -495,6 +499,8 @@ class QueueOrderResponse(BaseModel):
     order_number: str
     status: OrderStatus
     total_gold: int
+    needs_price: bool = False
+    paid_with_balance: bool = False
     character_name: str
     character_realm: str
     faction: Faction
@@ -522,6 +528,8 @@ class AssignedOrderResponse(BaseModel):
     order_number: str
     status: OrderStatus
     total_gold: int
+    needs_price: bool = False
+    paid_with_balance: bool = False
     character_name: str
     character_realm: str
     character_class: str | None = None
@@ -618,6 +626,8 @@ class RecommendedOrderResponse(BaseModel):
     order_number: str
     status: OrderStatus
     total_gold: int
+    needs_price: bool = False
+    paid_with_balance: bool = False
     character_name: str
     character_realm: str
     faction: Faction

@@ -13,6 +13,7 @@ from app.websocket import manager
 
 from app.models.order import Order, OrderStatus, OrderRoll, ActorType
 from app.models.order import _utc_now_naive
+from app.services.assembly_service import booster_share
 from app.services.state_machine import execute_status_transition
 from app.models.user import User
 from app.schemas.order import (
@@ -255,6 +256,7 @@ async def get_active_rolls(
     for order in orders:
         response = OrderResponse.model_validate(order)
         response.roll_count = len(order.rolls)
+        response.my_payout = booster_share(order)
         response.service_name = order.service.name if order.service else None
         responses.append(response)
 

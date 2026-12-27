@@ -8,7 +8,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import get_settings
 from app.database import get_db
 from app.models.order import (
     AssemblyStatus, BoosterRole, FORMER_BOOSTER_STATUSES, Order, OrderBooster,
@@ -16,7 +15,7 @@ from app.models.order import (
 )
 from app.models.user import User, UserRole
 from app.schemas.user import GameRole
-from app.services.assembly_service import assembly_service, estimate_payout_per_booster
+from app.services.assembly_service import assembly_service, booster_share
 from app.services.auth import get_booster_or_admin, has_role
 from app.services.team_sync import notify_team, refresh_team
 
@@ -116,7 +115,7 @@ async def invite(
     tasks.add_task(
         notify_team, order.order_number, "invite", discord_id=target.discord_id,
         member_id=str(member.id), role=data.role, expires_at=member.invitation_expires_at.isoformat(),
-        payout=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+        payout=booster_share(order),
     )
     return {"id": member.id, "status": member.status}
 

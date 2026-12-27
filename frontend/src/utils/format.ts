@@ -10,7 +10,18 @@ export function formatGoldCompact(amount: number): string {
   return `${compact.format(amount)} gold`
 }
 
-/** A zero price means that staff has not quoted the order yet. */
+type Priced = { total_gold: number; needs_price?: boolean; paid_with_balance?: boolean }
+
+/** Nothing is left to send: gold the platform owed the customer covered the whole price. */
+export const isPaidWithBalance = (order: Priced) => !!order.paid_with_balance
+
+/** What the customer sends for an order. The API says why it is zero: a sale can also take the whole price off. */
+export function orderPrice(order: Priced): string {
+  if (order.needs_price) return 'Price TBD'
+  return isPaidWithBalance(order) ? 'Paid with balance' : formatGold(order.total_gold)
+}
+
+/** A zero pay means that staff has not quoted the order yet. */
 export function formatQuotedGold(amount: number): string {
   return amount === 0 ? 'TBD' : formatGold(amount)
 }

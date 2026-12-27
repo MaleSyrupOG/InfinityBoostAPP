@@ -127,7 +127,7 @@ for (const heard of [true, false]) {
 for (const [name, change, shown] of [
   ['the payment is marked as sent', { payment_submitted_at: '2026-12-26T19:00:00' }, 'Payment Submitted'],
   ['the order is partly paid', { gold_paid: 40000 }, 'How to Pay:'],
-  ['the order waits for a price', { total_gold: 0 }, /Awaiting Quote/],
+  ['the order waits for a price', { total_gold: 0, needs_price: true }, /Awaiting Quote/],
   ['the order has no deadline', { payment_due_at: undefined }, 'How to Pay:'],
   ['the payment is confirmed', { status: 'confirmed', gold_paid: 80000 }, 'Payment Confirmed!'],
 ] as const) {

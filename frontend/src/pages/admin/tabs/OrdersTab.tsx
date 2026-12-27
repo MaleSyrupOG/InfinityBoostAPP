@@ -1,5 +1,5 @@
 import StatusBadge, { TeamStatusBadge } from '../../../components/ui/StatusBadge'
-import { formatDateTime, formatGold } from '../../../utils/format'
+import { formatDateTime, formatGold, isPaidWithBalance, orderPrice } from '../../../utils/format'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -19,13 +19,6 @@ import CreateOrderModal from '../../../components/admin/CreateOrderModal'
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-const isCustomOrder = (order: Order) => order.total_gold === 0
-
-function formatOrderPrice(order: Order): string {
-  if (isCustomOrder(order)) return 'Price TBD'
-  return `${formatGold(order.total_gold)}`
-}
 
 function isMultiBoosterOrder(order: Order): boolean {
   return (order.required_boosters ?? 1) > 1
@@ -246,6 +239,17 @@ export default function OrdersTab() {
     },
   })
 
+  const confirmPaymentMutation = useMutation({
+    mutationFn: (orderId: string) => adminApi.confirmPayment(orderId),
+    onSuccess: () => {
+      invalidateAll()
+      addToast({ type: 'success', title: 'Payment confirmed' })
+    },
+    onError: (error: Error) => {
+      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
+    },
+  })
+
   const assignBoosterMutation = useMutation({
     mutationFn: ({ orderId, boosterId }: { orderId: string; boosterId: string }) =>
       adminApi.assignBooster(orderId, boosterId),
@@ -397,7 +401,9 @@ export default function OrdersTab() {
       <div className="flex flex-wrap gap-2">
         {canConfirmPayment && (
           <button
-            onClick={() => setShowPaymentForm(true)}
+            // A balance covers it: there is no gold to record
+            onClick={() => (isPaidWithBalance(order) ? confirmPaymentMutation.mutate(order.id) : setShowPaymentForm(true))}
+            disabled={confirmPaymentMutation.isPending}
             className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
           >
             <CreditCard size={14} />
@@ -595,7 +601,7 @@ export default function OrdersTab() {
             <div>
               <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Financials</h3>
               <div className="space-y-3">
-                <DetailRow label="Total Price" value={formatOrderPrice(panelOrder)} gold={!isCustomOrder(panelOrder)} className={isCustomOrder(panelOrder) ? 'text-purple-400' : undefined} />
+                <DetailRow label="Total Price" value={orderPrice(panelOrder)} gold={!panelOrder.needs_price} className={panelOrder.needs_price ? 'text-purple-400' : undefined} />
                 <DetailRow label={panelOrder.refund ? 'Net Gold Paid' : 'Gold Paid'} value={`${formatGold(panelOrder.gold_paid)}`} green />
                 {panelOrder.status !== 'cancelled' && <DetailRow label="Remaining" value={`${formatGold(Math.max(0, panelOrder.total_gold - panelOrder.gold_paid))}`} className={panelOrder.total_gold - panelOrder.gold_paid > 0 ? 'text-yellow-400' : 'text-green-400'} />}
                 <OrderRefund key={panelOrder.id} order={panelOrder} admin />

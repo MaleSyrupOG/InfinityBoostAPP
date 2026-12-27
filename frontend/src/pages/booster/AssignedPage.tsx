@@ -1,4 +1,4 @@
-import { formatDateTime, formatQuotedGold } from '../../utils/format'
+import { formatDateTime, formatQuotedGold, orderPrice } from '../../utils/format'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -328,7 +328,7 @@ function AssignedOrderDetail({ order, onAccept, onDecline, isAccepting, isDeclin
         </div>
         <div>
           <span className="text-gray-500">Total Gold:</span>
-          <div className="font-medium text-wow-gold">{formatQuotedGold(order.total_gold)}</div>
+          <div className="font-medium text-wow-gold">{orderPrice(order)}</div>
         </div>
         {order.estimated_minutes != null && (
           <div>

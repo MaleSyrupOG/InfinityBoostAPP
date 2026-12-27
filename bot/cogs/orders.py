@@ -8,6 +8,7 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
+from roll_embed import order_price
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -95,11 +96,6 @@ def customer_status(order: dict) -> str:
     return {"pending": "Pending Payment", "confirmed": "Payment Confirmed"}.get(
         status, status.replace("_", " ").title()
     )
-
-
-def order_price(order: dict) -> str:
-    """The web says the same of a custom request that nobody has priced yet."""
-    return "Price TBD" if order.get("needs_price") else f"{order['total_gold']:,}g"
 
 
 def add_payment_deadline(embed: discord.Embed, order: dict | None) -> None:
@@ -196,7 +192,7 @@ class OrdersCog(BaseCog):
                 reason=f"Payment ticket for {order_number}"
             )
 
-            # A total of 0 is not always a price to set: a balance can cover the whole order. The API knows.
+            # A total of 0 is not always a price to set: a sale can take the whole price off. The API knows.
             # If it does not answer, the name says it: the form gives one of these and the web the other.
             order = await self.api.get_order(order_number)
             needs_price = (

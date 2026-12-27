@@ -110,6 +110,41 @@ def estimate_payout_per_booster(total_gold: int, num_boosters: int, rate_bp: int
     return total_gold * rate_bp // 10000 // num_boosters
 
 
+def booster_share(order: Order, locked: int | None = None) -> int:
+    """What each booster of an order earns, for every screen, message and export.
+
+    A locked share never changes. A finished order without one is older than the locked shares:
+    it keeps the figure it always had, like the totals that add up finished orders in SQL.
+    """
+    if locked is not None:
+        return locked
+    base = order.total_gold if order.status == OrderStatus.COMPLETED else order.booster_pay_base
+    return estimate_payout_per_booster(
+        base, max(order.required_boosters, 1), get_settings().booster_earnings_rate_bp
+    )
+
+
+def share_to_lock(order: Order) -> int:
+    """The same amount when an order starts or is settled. Raises ValueError if it pays nothing."""
+    return calculate_payout_per_booster(
+        order.booster_pay_base, order.required_boosters, get_settings().booster_earnings_rate_bp
+    )
+
+
+def locked_share():
+    """Column for a query on Order: the share its boosters have locked, or null. All have the same one."""
+    return (
+        select(func.max(OrderBooster.payout_amount))
+        .where(
+            OrderBooster.order_id == Order.id,
+            OrderBooster.status.in_([OrderBoosterStatus.ACTIVE, OrderBoosterStatus.COMPLETED]),
+        )
+        .correlate(Order)
+        .scalar_subquery()
+        .label("locked_share")
+    )
+
+
 class AssemblyService:
     """Manages group assembly state machine for multi-booster orders.
 
@@ -583,10 +618,7 @@ class AssemblyService:
         )
 
         # Lock payout amounts for all ACTIVE boosters at order start time
-        payout_per_booster = calculate_payout_per_booster(
-            order.total_gold, order.required_boosters,
-            get_settings().booster_earnings_rate_bp,
-        )
+        payout_per_booster = share_to_lock(order)
         await db.execute(
             update(OrderBooster)
             .where(

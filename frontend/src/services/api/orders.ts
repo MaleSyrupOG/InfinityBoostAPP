@@ -36,6 +36,8 @@ export interface Order {
   service_id: string | null
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
+  needs_price: boolean
+  paid_with_balance: boolean
   gold_paid: number
   refund?: Refund | null
   selected_options: Record<string, unknown> | null
@@ -107,6 +109,8 @@ export interface QueueOrder {
   order_number: string
   status: string
   total_gold: number
+  needs_price: boolean
+  paid_with_balance: boolean
   payout_gold: number
   character_name: string
   character_realm: string
@@ -148,6 +152,8 @@ export interface AssignedOrder {
   order_number: string
   status: string
   total_gold: number
+  needs_price: boolean
+  paid_with_balance: boolean
   character_name: string
   character_realm: string
   character_class: string | null
@@ -233,6 +239,8 @@ export interface RecommendedOrder {
   order_number: string
   status: string
   total_gold: number
+  needs_price: boolean
+  paid_with_balance: boolean
   payout_gold: number
   character_name: string
   character_realm: string

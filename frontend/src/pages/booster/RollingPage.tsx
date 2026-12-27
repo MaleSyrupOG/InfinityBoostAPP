@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import { useAuth } from '../../context/AuthContext'
 import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
-import { useBoosterEarningsRate, calculatePayout } from '../../hooks/useConfig'
 import RollCountdown from './shared/RollCountdown'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
@@ -16,7 +15,6 @@ import { GAME_ROLE_LABELS, GameRole } from '../../utils/wow-constants'
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
   const queryClient = useQueryClient()
-  const earningsRate = useBoosterEarningsRate()
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
 
   const enabled = isAuthenticated && (hasRole(user, 'booster') || hasRole(user, 'admin'))
@@ -143,7 +141,7 @@ export default function RollingPage() {
                   </div>
                   <div className="text-right">
                     <div className="text-sm font-medium text-green-400">
-                      {formatQuotedGold(calculatePayout(order.total_gold, earningsRate, order.required_boosters || 1))}
+                      {formatQuotedGold(order.my_payout ?? 0)}
                     </div>
                     <StatusBadge status={order.status} />
                   </div>

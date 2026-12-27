@@ -4,6 +4,7 @@ import { CheckCircle, XCircle, CreditCard, UserPlus, RefreshCw, Shield } from 'l
 interface OrderActionButtonsProps {
   order: Order
   hasPaymentSubmission: boolean
+  isWaitingWithBalance: boolean
   canRecordManualPayment: boolean
   canAssign: boolean
   canReassign: boolean
@@ -24,6 +25,7 @@ interface OrderActionButtonsProps {
 export default function OrderActionButtons({
   order,
   hasPaymentSubmission,
+  isWaitingWithBalance,
   canRecordManualPayment,
   canAssign,
   canReassign,
@@ -42,23 +44,23 @@ export default function OrderActionButtons({
 }: OrderActionButtonsProps) {
   return (
     <div className="flex flex-wrap gap-2">
+      {(hasPaymentSubmission || isWaitingWithBalance) && (
+        <button
+          onClick={onConfirmPayment}
+          className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <CheckCircle size={14} />
+          Confirm Payment
+        </button>
+      )}
       {hasPaymentSubmission && (
-        <>
-          <button
-            onClick={onConfirmPayment}
-            className="text-sm bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-          >
-            <CheckCircle size={14} />
-            Confirm Payment
-          </button>
-          <button
-            onClick={onRejectPayment}
-            className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
-          >
-            <XCircle size={14} />
-            Reject Payment
-          </button>
-        </>
+        <button
+          onClick={onRejectPayment}
+          className="text-sm bg-red-600 hover:bg-red-700 px-4 py-2 rounded font-medium transition-colors flex items-center gap-1.5"
+        >
+          <XCircle size={14} />
+          Reject Payment
+        </button>
       )}
       {canRecordManualPayment && (
         <button

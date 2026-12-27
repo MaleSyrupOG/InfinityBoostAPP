@@ -30,7 +30,8 @@ from app.services.assembly_service import (
     assembly_service,
     booster_order_filter,
     filled_team_slots,
-    estimate_payout_per_booster,
+    booster_share,
+    locked_share,
     INVITATION_TIMEOUT_MINUTES,
 )
 from sqlalchemy.orm import selectinload, joinedload
@@ -113,6 +114,7 @@ class BotOrderResponse(BaseModel):
     current_step: BoostStep | None = None
     total_gold: int
     needs_price: bool = False
+    paid_with_balance: bool = False
     gold_paid: int = 0
     customer_discord_id: str
     booster_discord_id: str | None = None
@@ -300,6 +302,7 @@ async def create_bot_order(
         status=order.status.value,
         total_gold=order.total_gold,
         needs_price=order.needs_price,
+        paid_with_balance=order.paid_with_balance,
         customer_discord_id=data.discord_id,
         service_name=data.service_name,
         scheduled_for=order.scheduled_for,
@@ -308,7 +311,7 @@ async def create_bot_order(
         character_realm=order.character_realm,
         region=order.region.value,
         required_boosters=order.required_boosters,
-        booster_earnings=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+        booster_earnings=booster_share(order),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
         payment_due_at=order.payment_due_at,
@@ -323,13 +326,13 @@ async def get_bot_order(
 ):
     """Get order by order number."""
     result = await db.execute(
-        select(Order, *pending_invitation()).where(Order.order_number == order_number.upper())
+        select(Order, *pending_invitation(), locked_share()).where(Order.order_number == order_number.upper())
     )
     row = result.one_or_none()
 
     if not row:
         raise HTTPException(status_code=404, detail="Order not found")
-    order, pending_acceptance, invitation_expires_at = row
+    order, pending_acceptance, invitation_expires_at, locked = row
 
     # Get customer discord_id
     customer_result = await db.execute(
@@ -371,6 +374,7 @@ async def get_bot_order(
         status=order.status.value,
         total_gold=order.total_gold,
         needs_price=order.needs_price,
+        paid_with_balance=order.paid_with_balance,
         gold_paid=order.gold_paid,
         refund=order.refund,
         customer_discord_id=customer.discord_id,
@@ -384,7 +388,7 @@ async def get_bot_order(
         region=order.region.value,
         notes=order.notes,
         required_boosters=order.required_boosters,
-        booster_earnings=estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+        booster_earnings=booster_share(order, locked),
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
         payment_due_at=order.payment_due_at,
@@ -475,7 +479,7 @@ async def list_bot_orders(
     _: bool = Depends(verify_bot_key)
 ):
     """List orders for bot."""
-    query = select(Order, *pending_invitation(), payment_expired()).options(
+    query = select(Order, *pending_invitation(), payment_expired(), locked_share()).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
 
@@ -500,7 +504,7 @@ async def list_bot_orders(
     result = await db.execute(query)
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -520,6 +524,7 @@ async def list_bot_orders(
             "status": order.status.value,
             "total_gold": order.total_gold,
             "needs_price": order.needs_price,
+            "paid_with_balance": order.paid_with_balance,
             "gold_paid": order.gold_paid,
             "refund": order.refund,
             "customer_discord_id": customer.discord_id,
@@ -537,7 +542,7 @@ async def list_bot_orders(
             "required_boosters": order.required_boosters,
             "assembly_status": order.assembly_status.value if order.assembly_status else None,
             "roll_ends_at": order.roll_ends_at,
-            "booster_earnings": estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+            "booster_earnings": booster_share(order, locked),
             "created_at": order.created_at.isoformat(),
             "cancellation_dm_sent": order.cancellation_dm_sent,
             "payment_expired": expired_unpaid,
@@ -1407,9 +1412,9 @@ async def get_booster_orders(
         customer_result = await db.execute(select(User).where(User.id == order.customer_id))
         customer = customer_result.scalar_one_or_none()
 
-        payout = next((ob.payout_amount for ob in order.order_boosters if ob.booster_id == user.id), None)
-        if payout is None:
-            payout = estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp)
+        payout = booster_share(
+            order, next((ob.payout_amount for ob in order.order_boosters if ob.booster_id == user.id), None)
+        )
         response.append({
             "order_number": order.order_number,
             "status": order.status.value,
@@ -1497,7 +1502,7 @@ async def bot_start_roll(
         "roll_ends_at": order.roll_ends_at.isoformat(),
         "service_name": service_name,
         "total_gold": order.total_gold,
-        "booster_earnings": estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+        "booster_earnings": booster_share(order),
     }
 
 
@@ -1756,7 +1761,7 @@ async def bot_get_rolling_orders(
             "order_number": order.order_number,
             "service_name": service_name,
             "total_gold": order.total_gold,
-            "booster_earnings": estimate_payout_per_booster(order.total_gold, order.required_boosters, get_settings().booster_earnings_rate_bp),
+            "booster_earnings": booster_share(order),
             "roll_ends_at": order.roll_ends_at.isoformat() if order.roll_ends_at else None,
             "roll_count": roll_count,
             "region": order.region.value
@@ -1996,10 +2001,7 @@ async def bot_invite_boosters(
                     role_fill_counts[role_key] += 1
 
     # Calculate payout estimate
-    payout_per_booster = estimate_payout_per_booster(
-        order.total_gold, order.required_boosters,
-        get_settings().booster_earnings_rate_bp,
-    )
+    payout_per_booster = booster_share(order)
 
     invited: list[dict] = []
     errors: list[dict] = []
@@ -2070,6 +2072,8 @@ async def bot_invite_boosters(
     order_context = {
         "service_name": svc.name if svc else "Unknown",
         "total_gold": order.total_gold,
+        "needs_price": order.needs_price,
+        "paid_with_balance": order.paid_with_balance,
         "required_boosters": order.required_boosters,
         "role_breakdown": serialized_breakdown,
         "notes": order.notes,
@@ -2235,10 +2239,7 @@ async def bot_accept_invitation(
         "role": ob.role.value,
         "filled_slots": filled_slots,
         "required_boosters": order.required_boosters,
-        "payout_per_booster": estimate_payout_per_booster(
-            order.total_gold, order.required_boosters,
-            get_settings().booster_earnings_rate_bp,
-        ),
+        "payout_per_booster": booster_share(order),
         "service_name": service_name,
         "role_breakdown": role_breakdown,
     }
