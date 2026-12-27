@@ -114,6 +114,7 @@ rate_limit_strict = RouteRateLimiter(requests_per_minute=5)
 rate_limit_submissions = RouteRateLimiter(requests_per_minute=3)
 rate_limit_uploads = RouteRateLimiter(requests_per_minute=10)
 rate_limit_orders = RouteRateLimiter(requests_per_minute=5)
+rate_limit_advertiser_orders = RouteRateLimiter(requests_per_minute=10)  # they book for many customers
 rate_limit_admin_mutations = RouteRateLimiter(requests_per_minute=30)
 rate_limit_payment_mutations = RouteRateLimiter(requests_per_minute=10)
 rate_limit_bot_api = RouteRateLimiter(requests_per_minute=120)  # Bot API: higher limit, still bounded

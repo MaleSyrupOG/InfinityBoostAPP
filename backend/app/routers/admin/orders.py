@@ -32,7 +32,9 @@ from app.schemas.order import (
 )
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.state_machine import execute_status_transition, execute_step_transition, record_transition
-from app.services.order_service import find_or_create_customer, generate_order_number, unique_verification_code
+from app.services.order_service import (
+    check_choices, find_or_create_customer, generate_order_number, unique_verification_code,
+)
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
@@ -61,13 +63,17 @@ async def create_admin_order(
     """Create a new order as admin. Admin-created orders start in CONFIRMED status."""
     # Validate service exists and is active
     result = await db.execute(
-        select(Service).where(Service.id == data.service_id)
+        select(Service).options(selectinload(Service.options)).where(Service.id == data.service_id)
     )
     service = result.scalar_one_or_none()
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
     if not service.is_active:
         raise HTTPException(status_code=400, detail="Service is not available")
+    try:
+        check_choices(service, data.selected_options)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     order_number = await generate_order_number(db)
     verification_code = await unique_verification_code(db)

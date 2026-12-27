@@ -360,15 +360,23 @@ test.describe('One-Click Reorder', () => {
     expect(errors).toEqual([]);
   });
 
-  test('An option that the service no longer has is not ordered again', async ({ page }) => {
+  test('What the service no longer has is not ordered again', async ({ page }) => {
     await setupAuth(page);
-    const order = makeMockOrder({ selected_options: { key_level: '15', retired_option: 'yes' } });
+    const order = makeMockOrder({
+      selected_options: { key_level: '15', runs: 2, retired_option: 'yes', dungeon: 'retired', route: 'retired' },
+    });
+    const select = (name: string, value: unknown, is_required: boolean) => ({
+      id: name, service_id: SERVICE_ID, name, option_type: 'select',
+      choices: { items: [{ value, label: `+${value}`, price_modifier: 1 }] },
+      min_value: null, max_value: null, price_per_unit: null, boolean_price: null, is_required, sort_order: 0,
+    });
     const service = makeMockService({
-      options: [{
-        id: 'option-1', service_id: SERVICE_ID, name: 'key_level', option_type: 'select',
-        choices: { items: [{ value: '15', label: '+15', price_modifier: 1 }] },
-        min_value: null, max_value: null, price_per_unit: null, boolean_price: null, is_required: true, sort_order: 0,
-      }],
+      options: [
+        select('key_level', 15, true),  // a number in the service, and always text in the order
+        select('dungeon', 'other', true),
+        select('route', 'other', false),
+        { ...select('runs', null, false), option_type: 'number', choices: null },
+      ],
     });
     const answers: [string, unknown][] = [
       ['**/auth/me', MOCK_CUSTOMER],
@@ -389,12 +397,29 @@ test.describe('One-Click Reorder', () => {
       priced = route.request().postDataJSON().selected_options;
       await route.fulfill({ json: { total_gold: 50000, full_price: 50000, sale_name: null } });
     });
+    let ordered: unknown = null;
+    await page.route(/\/orders\/?$/, async (route) => {
+      if (!isApiRequest(route) || route.request().method() !== 'POST') { await route.fallback(); return; }
+      ordered = route.request().postDataJSON().selected_options;
+      await route.fulfill({ status: 400, json: { detail: 'Not today' } });
+    });
 
     await page.goto(`/service/${SERVICE_ID}?reorder=${order.id}`);
 
-    // The API refuses an option it does not know, and the form has no field to take this one out.
+    // The API refuses what it does not know, and the form does not show it.
     await expect(page.getByLabel('key_level')).toHaveValue('15', { timeout: 10000 });
-    await expect.poll(() => priced).toEqual({ key_level: '15' });
+    await expect.poll(() => priced).toEqual({ key_level: '15', runs: 2 });
+
+    const submit = page.locator('form button[type="submit"]');
+    await submit.click();
+    await expect(page.getByText('dungeon is required')).toBeVisible();
+    expect(ordered).toBeNull();
+
+    await page.getByLabel('dungeon').selectOption('other');
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByText('Not today')).toBeVisible();
+    expect(ordered).toEqual({ key_level: '15', runs: 2, dungeon: 'other' });
   });
 
   test('Inactive service shows unavailable message with category link', async ({ page }) => {

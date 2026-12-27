@@ -2,7 +2,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from uuid import UUID
 from datetime import datetime
 from app.models.order import Region
-from app.models.service import ServiceCategory, OptionType
+from app.models.service import MAX_QUANTITY, ServiceCategory, OptionType
 from app.schemas.game import GameResponse
 from app.validation import validate_dict_size
 
@@ -13,6 +13,9 @@ class CategoryResponse(BaseModel):
     slug: str
     icon: str
     service_count: int
+
+
+MAX_INTEGER = 2_147_483_647  # what the column of a limit can hold
 
 
 class ServiceOptionFields(BaseModel):
@@ -27,15 +30,21 @@ class ServiceOptionFields(BaseModel):
     is_required: bool = False
     sort_order: int = 0
 
+    @field_validator('choices', mode='before')
+    @classmethod
+    def wrap_choices(cls, v):
+        # The template of the import writes a plain list, and services were saved with it.
+        return {"items": v} if isinstance(v, list) else v
+
 
 class ServiceOptionCreate(ServiceOptionFields):
     model_config = ConfigDict()  # strict=True removed: FastAPI validate_python rejects string-to-Enum coercion in strict mode
 
     name: str = Field(..., max_length=200)
-    min_value: int | None = Field(None, ge=0)
-    max_value: int | None = Field(None, ge=0)
-    price_per_unit: int | None = Field(None, ge=0)
-    boolean_price: int | None = Field(None, ge=0)
+    min_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
+    max_value: int | None = Field(None, ge=0, le=MAX_INTEGER)
+    price_per_unit: int | None = Field(None, ge=0, le=999_999_999)
+    boolean_price: int | None = Field(None, ge=0, le=999_999_999)
     is_required: bool = False
     sort_order: int = Field(0, ge=0, le=9999)
 
@@ -50,6 +59,8 @@ class ServiceOptionCreate(ServiceOptionFields):
     def validate_limits(self):
         if self.min_value is not None and self.max_value is not None and self.max_value < self.min_value:
             raise ValueError("The maximum cannot be below the minimum")
+        if self.max_value is None and (self.min_value or 0) > MAX_QUANTITY:
+            raise ValueError(f"A minimum above {MAX_QUANTITY:,} needs a maximum")
         return self
 
 

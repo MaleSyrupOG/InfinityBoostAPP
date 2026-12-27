@@ -23,6 +23,10 @@ class OptionType(str, enum.Enum):
     BOOLEAN = "boolean"
 
 
+# The most units of an option in one order, if the service does not set its own maximum.
+MAX_QUANTITY = 1_000_000
+
+
 class Service(Base):
     __tablename__ = "services"
 
@@ -114,6 +118,11 @@ class ServiceOption(Base):
 
     # Relationship
     service: Mapped["Service"] = relationship("Service", back_populates="options")
+
+    @property
+    def choice_list(self) -> list[dict]:
+        """The choices of a SELECT. Services imported in the past have them as a plain list."""
+        return self.choices if isinstance(self.choices, list) else (self.choices or {}).get("items") or []
 
     def __repr__(self):
         return f"<ServiceOption {self.name} for {self.service_id}>"

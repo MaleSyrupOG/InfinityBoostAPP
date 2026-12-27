@@ -144,6 +144,7 @@ def _reset_rate_limiters():
         rate_limit_submissions,
         rate_limit_uploads,
         rate_limit_orders,
+        rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
     )
@@ -157,6 +158,7 @@ def _reset_rate_limiters():
         rate_limit_submissions,
         rate_limit_uploads,
         rate_limit_orders,
+        rate_limit_advertiser_orders,
         rate_limit_admin_mutations,
         rate_limit_payment_mutations,
     ):

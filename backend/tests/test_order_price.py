@@ -228,7 +228,7 @@ async def test_the_price_of_what_cannot_be_ordered(client, db_session, service):
     for not_a_number in ([1], {"a": 1}, "many"):
         answer = await _quote(client, service, {"Extra Runs": not_a_number})
         assert (answer.status_code, answer.json()["detail"]) == (
-            400, "Value for option 'Extra Runs' must be a whole number from 0 to 1,000,000"
+            400, "Value for option 'Extra Runs' must be a whole number from 0 to 5"
         )
     assert (await client.post(f"/services/{uuid.uuid4()}/price", json={"region": "eu"})).status_code == 404
     assert (await _quote(client, service, region="xx")).status_code == 422

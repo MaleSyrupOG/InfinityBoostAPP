@@ -10,7 +10,7 @@ import { lockScroll, unlockScroll } from './admin/shared/scrollLock'
 import OrderConfirmation from './OrderConfirmation'
 import type { OrderDetails } from './OrderConfirmation'
 import OrderPricingSection from './OrderPricingSection'
-import OrderFormFields from './OrderFormFields'
+import OrderFormFields, { getSelectChoices } from './OrderFormFields'
 import type { FormData, FormErrors } from './OrderFormFields'
 
 interface ReorderData {
@@ -147,8 +147,13 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   // Pre-fill form from reorder data when modal opens
   useEffect(() => {
     if (!isOpen || !reorderData) return
-    // An option the service no longer has is refused by the API, and the form has no field to take it out.
-    const offered = new Set(service.options.map((option) => option.name))
+    // The API refuses an option or a choice the service no longer has, and the form does not show them:
+    // there is no field to take the option out, and the list looks as if nothing were chosen.
+    const isOffered = ([name, value]: [string, unknown]) => {
+      const option = service.options.find((option) => option.name === name)
+      if (option?.option_type !== 'select') return !!option
+      return getSelectChoices(option.choices).some((choice) => String(choice.value) === String(value))
+    }
     setFormData({
       character_name: reorderData.character_name,
       character_realm: reorderData.character_realm,
@@ -156,9 +161,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       faction: reorderData.faction,
       notes: reorderData.notes || '',
       referral_code: getStoredReferralCode() || '',
-      selected_options: Object.fromEntries(
-        Object.entries(reorderData.selected_options || {}).filter(([name]) => offered.has(name)),
-      ),
+      selected_options: Object.fromEntries(Object.entries(reorderData.selected_options || {}).filter(isOffered)),
     })
     // Not on the service: a catalogue refresh would write over what the customer is typing.
   }, [isOpen, reorderData]) // eslint-disable-line react-hooks/exhaustive-deps

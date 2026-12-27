@@ -99,7 +99,8 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
 async def settle_cancellation(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
 ) -> None:
-    # Before the balances: an order that is being created locks the sale first and the balances after.
+    # Before the balances, as an order that is being created does. The history has already locked the user who
+    # cancels, in a shared way: both lock the balance with key_share, or each would wait for the other.
     if order.flash_sale_id:
         await marketing_service.give_back_flash_sale(db, order.flash_sale_id)
     for source, amount, model, key, attr in (
@@ -109,7 +110,7 @@ async def settle_cancellation(
         if not amount or amount <= 0:
             continue
         account = (await db.execute(
-            select(model).where(key == order.customer_id).with_for_update()
+            select(model).where(key == order.customer_id).with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )).scalar_one()
         balance = getattr(account, attr) + amount

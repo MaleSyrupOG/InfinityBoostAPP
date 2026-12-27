@@ -314,10 +314,14 @@ async def create_order(
         total_gold = region_prices.get(data.region.value, bundle.price_eu)
         service_name = f"[BUNDLE] {bundle.name}"
 
-        # Get the first service from bundle items for service_id
-        if bundle.items and not data.service_id:
-            data.service_id = bundle.items[0].service_id
-            service = bundle.items[0].service
+        # A bundle is sold as it is: the booster would read anything else in the order, which nobody paid.
+        if data.selected_options:
+            raise HTTPException(status_code=400, detail="A bundle has no options to choose")
+        item = next((item for item in bundle.items if data.service_id in (None, item.service_id)), None)
+        if data.service_id and not item:
+            raise HTTPException(status_code=400, detail="This bundle does not include that service")
+        if item:
+            data.service_id, service = item.service_id, item.service
 
         # Build bundle notes
         bundle_items_list = "\n".join([
@@ -363,6 +367,10 @@ async def create_order(
         service_name = service.name
     else:
         # Custom order -- price TBD by admin
+        if data.selected_options:
+            raise HTTPException(
+                status_code=400, detail="A custom order has no options to choose. Write what you need in the notes."
+            )
         total_gold = 0
         service_name = "[Custom Order]"
 
@@ -418,9 +426,10 @@ async def create_order(
     loyalty_balance_used = 0
     if data.use_loyalty_balance and total_gold > 0:
         # Re-read user with row lock to prevent race conditions. The session already holds this
-        # user: without populate_existing it keeps the balance from before the wait.
+        # user: without populate_existing it keeps the balance from before the wait. key_share: see
+        # settle_cancellation, which can be waiting for the sale of this order.
         user_result = await db.execute(
-            select(User).where(User.id == user.id).with_for_update()
+            select(User).where(User.id == user.id).with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
         fresh_user = user_result.scalar_one()

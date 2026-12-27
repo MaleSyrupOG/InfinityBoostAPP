@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from uuid import UUID
 from typing import Any
 import os
@@ -685,18 +685,38 @@ async def export_services(
     )
 
 
-def _imported_options(rows: list[dict], unknown_type: OptionType | None = None) -> list[ServiceOptionCreate]:
-    """The options of an imported service, with the rules of the API. Raises ValueError if one breaks them."""
-    options = []
-    for row in rows:
-        values = {"option_type": OptionType.SELECT.value, **row}
-        if unknown_type and values["option_type"] not in [known.value for known in OptionType]:
-            values["option_type"] = unknown_type
-        if isinstance(values.get("choices"), list):
-            # As the template writes them. The catalogue and the price read them under "items".
-            values["choices"] = {"items": values["choices"]}
-        options.append(ServiceOptionCreate.model_validate(values))
-    return options
+# What the import takes from the file, besides the options.
+_IMPORTED_FIELDS = (
+    "name", "category", "description", "plain_description", "price_eu", "price_us", "price_kr", "price_tw",
+    "is_active", "sort_order", "estimated_minutes", "default_boosters_required",
+)
+
+
+def _imported_service(row: dict, saved: Service | None = None) -> ServiceCreate:
+    """An imported service with the rules of the API: one that breaks them would take the catalogue down.
+
+    What the file does not say stays as it was saved. Raises ValidationError.
+    """
+    values = {field: getattr(saved, field) for field in _IMPORTED_FIELDS} if saved else {}
+    values.update({field: row[field] for field in _IMPORTED_FIELDS if field in row})
+    if "options" in row:
+        values["options"] = [{"option_type": OptionType.SELECT.value, **option} for option in row["options"]]
+        if saved is None:
+            for option in values["options"]:
+                if option["option_type"] not in [known.value for known in OptionType]:
+                    option["option_type"] = OptionType.SELECT.value
+    return ServiceCreate.model_validate(values)
+
+
+def _why_refused(error: ValidationError, row: dict) -> str:
+    """The first rule an imported service breaks, for whoever corrects the file."""
+    first = error.errors()[0]
+    where, reason = list(first["loc"]), first["msg"].removeprefix("Value error, ")
+    if where[0] == "options":
+        number = where[1]
+        name = row["options"][number].get("name")
+        where = [f"Option '{name}'" if name else f"Option {number + 1}", *where[2:]]
+    return f"{', '.join(map(str, where))}: {reason}"
 
 
 @router.post("/import/json", response_model=ServiceImportResult)
@@ -779,7 +799,7 @@ async def import_services(
 
             # Validate category
             try:
-                category = ServiceCategory(service_data["category"])
+                ServiceCategory(service_data["category"])
             except ValueError:
                 valid_categories = [c.value for c in ServiceCategory]
                 raise ValueError(f"Invalid category '{service_data['category']}'. Must be one of: {valid_categories}")
@@ -792,27 +812,19 @@ async def import_services(
                     # Update existing service
                     existing = existing_services[service_name_lower]
                     # Read before anything changes: what a refused row changed would be saved with the others.
-                    options = _imported_options(service_data["options"]) if "options" in service_data else None
-                    existing.category = category
-                    existing.description = service_data.get("description", existing.description)
-                    existing.plain_description = service_data.get("plain_description", existing.plain_description)
-                    existing.price_eu = service_data.get("price_eu", existing.price_eu)
-                    existing.price_us = service_data.get("price_us", existing.price_us)
-                    existing.price_kr = service_data.get("price_kr", existing.price_kr)
-                    existing.price_tw = service_data.get("price_tw", existing.price_tw)
-                    existing.is_active = service_data.get("is_active", existing.is_active)
-                    existing.sort_order = service_data.get("sort_order", existing.sort_order)
-                    existing.estimated_minutes = service_data.get("estimated_minutes", existing.estimated_minutes)
-                    existing.default_boosters_required = service_data.get("default_boosters_required", existing.default_boosters_required)
+                    imported = _imported_service(service_data, existing)
+                    for field in _IMPORTED_FIELDS:
+                        if field != "name":  # it can only differ in capital letters
+                            setattr(existing, field, getattr(imported, field))
 
                     # Update options if provided
-                    if options is not None:
+                    if imported.options is not None:
                         # Delete existing options
                         for opt in list(existing.options):
                             await db.delete(opt)
 
                         # Add new options
-                        for option in options:
+                        for option in imported.options:
                             db.add(ServiceOption(service_id=existing.id, **option.model_dump()))
 
                     results["updated"] += 1
@@ -825,26 +837,13 @@ async def import_services(
                     })
             else:
                 # Create new service
-                options = _imported_options(service_data.get("options", []), unknown_type=OptionType.SELECT)
-                service = Service(
-                    name=service_data["name"],
-                    category=category,
-                    description=service_data.get("description", ""),
-                    plain_description=service_data.get("plain_description"),
-                    price_eu=service_data.get("price_eu", 0),
-                    price_us=service_data.get("price_us", 0),
-                    price_kr=service_data.get("price_kr", 0),
-                    price_tw=service_data.get("price_tw", 0),
-                    is_active=service_data.get("is_active", True),
-                    sort_order=service_data.get("sort_order", 0),
-                    estimated_minutes=service_data.get("estimated_minutes"),
-                    default_boosters_required=service_data.get("default_boosters_required", 1),
-                )
+                imported = _imported_service(service_data)
+                service = Service(**imported.model_dump(include=set(_IMPORTED_FIELDS)))
                 db.add(service)
                 await db.flush()
 
                 # Add options
-                for option in options:
+                for option in imported.options or []:
                     db.add(ServiceOption(service_id=service.id, **option.model_dump()))
 
                 # Track the new service for duplicate detection
@@ -856,7 +855,7 @@ async def import_services(
             results["errors"].append({
                 "index": idx,
                 "name": service_data.get("name", "Unknown"),
-                "error": "Invalid data format"
+                "error": _why_refused(e, service_data) if isinstance(e, ValidationError) else "Invalid data format"
             })
 
     # Commit all changes

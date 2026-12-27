@@ -19,7 +19,7 @@ interface FormErrors {
   [key: string]: string | undefined
 }
 
-function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
+export function getSelectChoices(choices: ServiceOption['choices']): ChoiceItem[] {
   if (!choices) return []
   if (Array.isArray(choices)) return choices
   if ('items' in choices && Array.isArray(choices.items)) return choices.items

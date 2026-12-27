@@ -283,7 +283,9 @@ async def reorder_from_favorite(
 ):
     """Create a new order from a saved favorite."""
     from app.models.order import Order, Faction, Region
-    from app.services.order_service import charge_order_total, generate_order_number, loyalty_tier_discount
+    from app.services.order_service import (
+        charge_order_total, check_options, generate_order_number, loyalty_tier_discount,
+    )
     from app.utils.code_generation import generate_payment_code
 
     result = await db.execute(
@@ -305,6 +307,15 @@ async def reorder_from_favorite(
 
     if not service or not service.is_active:
         raise HTTPException(status_code=400, detail="Service is no longer available")
+
+    try:
+        check_options(service, favorite.selected_options)
+    except ValueError as e:
+        # Not ordered without it: the price could change without a word, and a favorite cannot be edited.
+        raise HTTPException(
+            status_code=400,
+            detail=f"{e}. The service has changed since you saved this favorite. Please order it again from its page.",
+        )
 
     # The same price as in the order window
     try:

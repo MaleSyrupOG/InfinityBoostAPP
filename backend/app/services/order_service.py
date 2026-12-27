@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
-from app.models.service import OptionType, Service, ServiceOption
+from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
 from app.services.marketing_service import marketing_service
 from app.utils.code_generation import generate_payment_code
@@ -19,9 +19,6 @@ from app.utils.code_generation import generate_payment_code
 _logger = logging.getLogger(__name__)
 
 _MAX_ORDER_NUMBER_RETRIES = 5
-
-# No service sells more of anything, and a larger total would not fit in the order.
-MAX_QUANTITY = 1_000_000
 
 
 async def generate_order_number(db: AsyncSession) -> str:
@@ -98,6 +95,7 @@ async def charge_order_total(
     everybody. The next one is refused, not charged at the normal price: the window shows the price of
     the sale to all, so the customer would be asked for more than they saw without knowing why.
     """
+    check_options(service, selected_options)
     while True:
         price = await calculate_order_total(db, service, region, selected_options)
         if price.sale is None:
@@ -145,20 +143,37 @@ async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: in
 
 def check_options(service: Service, selected_options: dict | None) -> None:
     """Raise ValueError if the service cannot be ordered with this choice."""
+    check_choices(service, selected_options)
+    for option in service.options:
+        if option.is_required and not _is_answered(option, (selected_options or {}).get(option.name)):
+            raise ValueError(f"Option '{option.name}' is required")
+
+
+def check_choices(service: Service, selected_options: dict | None) -> None:
+    """Raise ValueError if the service does not have what was chosen. What is required can be missing: the
+    order window asks for the price before the customer has chosen, and an administrator sets their own."""
     _add_options(0, service, selected_options)
+
+
+def _is_answered(option: ServiceOption, value: object) -> bool:
+    """As the order window asks for it: a choice, at least one unit or a ticked box."""
+    if option.option_type == OptionType.SELECT:
+        return value not in (None, "")
+    return bool(value.lstrip("0") if isinstance(value, str) else value)
 
 
 def _quantity(option: ServiceOption, value: object) -> int:
     """How many units: a whole number that is never negative, whatever limits the service has."""
+    limit = MAX_QUANTITY if option.max_value is None else option.max_value
     # int() would also take True, 2.9, " 5" and "1_0"
-    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value):
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,10}", value):
         value = int(value)
-    if type(value) is not int or not 0 <= value <= MAX_QUANTITY:
-        raise ValueError(f"Value for option '{option.name}' must be a whole number from 0 to {MAX_QUANTITY:,}")
+    if type(value) is not int or value < 0:
+        raise ValueError(f"Value for option '{option.name}' must be a whole number from 0 to {limit:,}")
     if option.min_value is not None and value < option.min_value:
         raise ValueError(f"Value {value} for option '{option.name}' is below minimum {option.min_value}")
-    if option.max_value is not None and value > option.max_value:
-        raise ValueError(f"Value {value} for option '{option.name}' exceeds maximum {option.max_value}")
+    if value > limit:
+        raise ValueError(f"Value {value} for option '{option.name}' exceeds maximum {limit:,}")
     return value
 
 
@@ -177,8 +192,9 @@ def _add_options(total: int, service: Service, selected_options: dict | None) ->
         if option.option_type == OptionType.SELECT:
             if value == "":  # the form sends it when the customer clears the choice
                 continue
-            choices = (option.choices or {}).get("items", [])
-            choice = next((choice for choice in choices if choice.get("value") == value), None)
+            # As text: the browser sends every choice so, and the service can have it as a number.
+            chosen_text = str(value) if type(value) in (str, int, float) else None
+            choice = next((c for c in option.choice_list if str(c.get("value")) == chosen_text), None)
             if choice is None:
                 raise ValueError(f"The choice for option '{option.name}' is not available")
             modifier = choice.get("price_modifier", 1.0)

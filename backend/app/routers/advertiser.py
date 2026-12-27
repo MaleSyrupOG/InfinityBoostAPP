@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import get_settings
 from app.database import get_db
+from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_advertiser_or_admin
 from app.models.user import User, UserRole
@@ -622,7 +623,8 @@ async def get_tier_history(
 async def create_order_for_customer(
     data: CreateOrderRequest,
     user: User = Depends(get_advertiser_or_admin),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _rl=Depends(rate_limit_advertiser_orders)  # each one opens a payment ticket for the customer
 ):
     """Create an order on behalf of a customer (advertiser booking)."""
     # Find or create customer by Discord ID

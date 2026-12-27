@@ -12,16 +12,20 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 
 from app import database, main
 from app.config import get_settings
 from app.models.customer_experience import OrderFavorite
-from app.models.marketing import FlashSale
+from app.models.marketing import Bundle, BundleItem, FlashSale
 from app.models.notification import Notification
 from app.models.order import Order, OrderStatus
 from app.models.service import OptionType, Service, ServiceCategory, ServiceOption
+from app.models.user import User
 from app.routers.customer_experience import OrderFavoriteCreate, create_favorite
+from app.routers.orders import crud
+from app.routers.orders._settlement import settle_cancellation
+from app.services.order_service import charge_order_total
 from tests.test_order_price import CHARACTER, _now, _order, _quote, _sale, _uses
 
 MIGRATION = Path(__file__).parent.parent / "alembic" / "versions" / "055_order_flash_sale.py"
@@ -96,6 +100,17 @@ async def test_a_right_quantity_costs_what_it_says(customer_client, catalogue, q
     assert (await _order(customer_client, service, {"Runs": quantity})).json()["total_gold"] == total
 
 
+@pytest.mark.parametrize("limits, most", [({}, 1_000_000), ({"max_value": 5_000_000}, 5_000_000)])
+async def test_the_general_maximum_is_for_a_service_that_sets_none(customer_client, catalogue, limits, most):
+    """A service that sells gold can sell more than a million."""
+    service = await catalogue(_runs(price_per_unit=1, **limits))
+
+    assert (await _order(customer_client, service, {"Runs": most})).json()["total_gold"] == 1000 + most
+    assert (await _quote(customer_client, service, {"Runs": str(most)})).json()["total_gold"] == 1000 + most
+    refused = await _order(customer_client, service, {"Runs": most + 1})
+    assert refused.status_code == 400 and f"{most:,}" in refused.json()["detail"]
+
+
 async def test_an_option_without_a_price_has_its_limits_too(customer_client, catalogue):
     service = await catalogue(_runs(min_value=2, max_value=4))
 
@@ -125,6 +140,40 @@ async def test_a_service_saved_with_bad_limits_stays_in_the_catalogue(client, ca
     await invalidate_services_cache()
 
 
+# ------------------------------------------------------------------------------ required options
+
+
+@pytest.mark.parametrize("missing", [None, {}, {"Runs": None}, {"Runs": 0}, {"Runs": "0"}])
+async def test_required_units_cannot_be_left_out(customer_client, db_session, customer_user, catalogue, missing):
+    """The price answers before the customer has chosen; the order does not take what the window would not."""
+    service = await catalogue(_runs(price_per_unit=100, is_required=True))
+    favourite = await _favourite(db_session, customer_user, service, missing)
+
+    assert (await _quote(customer_client, service, missing)).json()["total_gold"] == 1000
+    for answer in (
+        await _order(customer_client, service, missing),
+        await customer_client.post(f"/customer/favorites/{favourite.id}/reorder"),
+    ):
+        assert answer.status_code == 400 and "'Runs' is required" in answer.json()["detail"], answer.text
+    assert await _orders_of(db_session, service) == 0
+    assert (await _order(customer_client, service, {"Runs": 1})).json()["total_gold"] == 1100
+
+
+@pytest.mark.parametrize("option_type, missing, right", [
+    (OptionType.SELECT, "", "0"), (OptionType.BOOLEAN, False, True),
+])
+async def test_a_required_choice_or_box_cannot_be_left_out(customer_client, catalogue, option_type, missing, right):
+    service = await catalogue(ServiceOption(
+        name="Asked", option_type=option_type, is_required=True, boolean_price=50,
+        choices={"items": [{"value": "0", "label": "None", "price_modifier": 1.05}]},
+    ))
+
+    for options in (None, {"Asked": missing}):
+        answer = await _order(customer_client, service, options)
+        assert answer.status_code == 400 and "'Asked' is required" in answer.json()["detail"]
+    assert (await _order(customer_client, service, {"Asked": right})).json()["total_gold"] == 1050
+
+
 # ---------------------------------------------------------------------- choices that do not exist
 
 
@@ -142,7 +191,8 @@ async def with_choices(catalogue):
 
 @pytest.mark.parametrize("options, named", [
     ({"Key Level": "99"}, "Key Level"),
-    ({"Key Level": 12}, "Key Level"),
+    ({"Key Level": True}, "Key Level"),
+    ({"Key Level": ["12"]}, "Key Level"),
     ({"Stream": "yes"}, "Stream"),
     ({"Stream": 1}, "Stream"),
     ({"Empty": "all"}, "Empty"),
@@ -160,6 +210,8 @@ async def test_a_choice_that_does_not_exist_is_refused_everywhere(
     ):
         assert answer.status_code == 400, answer.text
         assert f"'{named}'" in answer.json()["detail"]
+    # The last answer is of the favourite, which cannot be edited.
+    assert answer.json()["detail"].endswith("Please order it again from its page.")
     # Called here and not by HTTP: its schema refuses the id of any JSON body today.
     with pytest.raises(HTTPException) as refused:
         await create_favorite(OrderFavoriteCreate(
@@ -170,11 +222,92 @@ async def test_a_choice_that_does_not_exist_is_refused_everywhere(
 
 
 @pytest.mark.parametrize("options, total", [
-    ({"Key Level": "12"}, 1500), ({"Stream": True}, 1050), ({"Stream": False}, 1000),
+    ({"Key Level": "12"}, 1500), ({"Key Level": 12}, 1500), ({"Stream": True}, 1050), ({"Stream": False}, 1000),
     ({"Key Level": ""}, 1000),  # what the form sends after a choice is cleared
 ])
 async def test_a_choice_that_exists_is_accepted(customer_client, with_choices, options, total):
     assert (await _order(customer_client, with_choices, options)).json()["total_gold"] == total
+
+
+@pytest.mark.parametrize("choices", [
+    {"items": [{"value": 10, "label": "+10", "price_modifier": 1.5}]},  # the browser sends every choice as text
+    [{"value": "10", "label": "+10", "price_modifier": 1.5}],  # as the import saved the template before
+], ids=["numbers", "plain list"])
+async def test_choices_saved_in_another_shape_are_sold(customer_client, catalogue, choices):
+    from app.routers.services import invalidate_services_cache
+    service = await catalogue(ServiceOption(name="Key Level", option_type=OptionType.SELECT, choices=choices))
+    await invalidate_services_cache()
+
+    page = await customer_client.get(f"/services/{service.id}")
+    listed = await customer_client.get("/services", params={"search": service.name})
+
+    assert page.json()["options"][0]["choices"]["items"][0]["label"] == "+10"
+    assert [row["id"] for row in listed.json()] == [str(service.id)]
+    assert (await _quote(customer_client, service, {"Key Level": "10"})).json()["total_gold"] == 1500
+    assert (await _order(customer_client, service, {"Key Level": "10"})).json()["total_gold"] == 1500
+    await invalidate_services_cache()
+
+
+# ---------------------------------------------------------------------- orders that sell no options
+
+
+async def _bundle(db_session, *services) -> Bundle:
+    row = Bundle(
+        name="Starter", description="Two runs", discount_type="percentage", discount_value=10, is_active=True,
+        price_eu=500, price_us=500, price_kr=500, price_tw=500,
+        items=[BundleItem(service_id=service.id, quantity=1) for service in services],
+    )
+    db_session.add(row)
+    await db_session.commit()
+    return row
+
+
+async def test_a_bundle_cannot_name_another_service_or_options(customer_client, db_session, catalogue):
+    """It was the price of the bundle for the service the booster reads."""
+    first, second, expensive = await catalogue(), await catalogue(), await catalogue()
+    second.default_boosters_required = 3
+    bundle = await _bundle(db_session, first, second)
+
+    async def buy(**more):
+        return await customer_client.post("/orders/", json={**CHARACTER, "bundle_id": str(bundle.id), **more})
+
+    other = await buy(service_id=str(expensive.id))
+    options = await buy(selected_options={"Free Loot": "all"})
+    assert (other.status_code, options.status_code) == (400, 400)
+    assert "does not include" in other.json()["detail"] and "options" in options.json()["detail"]
+    await db_session.refresh(bundle)
+    assert bundle.times_purchased == 0
+
+    bought = [(await buy(**more)).json() for more in ({}, {"service_id": str(second.id)})]
+    assert [(order["service_id"], order["total_gold"]) for order in bought] == [
+        (str(first.id), 500), (str(second.id), 500),
+    ]
+    assert await db_session.scalar(select(Order.required_boosters).where(Order.service_id == second.id)) == 3
+
+
+async def test_a_custom_order_has_no_options(customer_client):
+    custom = {**CHARACTER, "notes": "A quote, please"}
+
+    refused = await customer_client.post("/orders/", json={**custom, "selected_options": {"Free Loot": "all"}})
+
+    assert refused.status_code == 400 and "options" in refused.json()["detail"]
+    assert (await customer_client.post("/orders/", json=custom)).status_code == 200
+
+
+async def test_an_administrator_cannot_name_an_option_that_does_not_exist(admin_client, db_session, with_choices):
+    """The administrator sets the price and may leave out what is required, but the booster reads the rest."""
+    with_choices.options[0].is_required = True
+    await db_session.commit()
+
+    async def create(options):
+        return await admin_client.post("/admin/orders", json={
+            **CHARACTER, "service_id": str(with_choices.id), "customer_discord_id": "100000000000000077",
+            "total_gold": 700, "selected_options": options,
+        })
+
+    refused = await create({"Free Loot": "all"})
+    assert refused.status_code == 400 and "'Free Loot'" in refused.json()["detail"]
+    assert [(await create(options)).status_code for options in (None, {"Key Level": "12"})] == [200, 200]
 
 
 # ------------------------------------------------------------------- saving and importing a service
@@ -182,6 +315,8 @@ async def test_a_choice_that_exists_is_accepted(customer_client, with_choices, o
 
 BAD_LIMITS = [
     {"min_value": -1}, {"max_value": -1}, {"min_value": 5, "max_value": 2}, {"price_per_unit": -100},
+    {"min_value": 1_000_001},  # no order can have so many if the service sets no maximum
+    {"max_value": 2**31}, {"price_per_unit": 10**19}, {"boolean_price": 10**19},  # too large for the database
 ]
 
 
@@ -227,6 +362,50 @@ async def test_a_service_is_not_saved_or_imported_with_bad_limits(admin_client, 
     assert await _saved(db_session, bad["name"]) is None
     assert await _saved(db_session, good["name"]) == [("Runs", 1, 5, 100)]
     assert await db_session.scalar(select(Service.price_eu).where(Service.name == good["name"])) == 1000
+
+
+async def test_a_service_can_have_limits_over_the_general_maximum(admin_client):
+    wide = _payload({"min_value": 2_000_000, "max_value": 5_000_000})
+
+    assert (await admin_client.post("/services", json=wide)).status_code == 200
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"price_eu": -1}, "price_eu: "),
+    ({"estimated_minutes": 0}, "estimated_minutes: "),
+    ({"options": [{"name": "Runs", "option_type": "number", "min_value": -1}]}, "Option 'Runs', min_value: "),
+    ({"options": [{"name": "Runs", "option_type": "number", "min_value": 5, "max_value": 2}]},
+     "Option 'Runs': The maximum cannot be below the minimum"),
+    ({"options": [{"option_type": "number"}]}, "Option 1, name: "),
+])
+async def test_an_import_says_what_to_correct(admin_client, client, db_session, change, reason):
+    """One service that breaks the rules of the catalogue would take all of it down."""
+    good = _payload({"min_value": 1})
+    assert (await _import(admin_client, good))["created"] == 1
+
+    new = await _import(admin_client, {**good, "name": f"New {uuid.uuid4().hex[:6]}", **change})
+    replaced = await _import(admin_client, {**good, "description": "Changed", **change}, update=True)
+
+    assert [row["error"][:len(reason)] for row in new["errors"] + replaced["errors"]] == [reason] * 2
+    assert (new["created"], replaced["updated"]) == (0, 0)
+    assert await db_session.scalar(select(Service.description).where(Service.name == good["name"])) == "A key"
+    assert (await client.get("/services", params={"search": good["name"]})).status_code == 200
+
+
+async def test_an_import_changes_only_what_the_file_says(admin_client, db_session):
+    good = _payload({"min_value": 1})
+    await _import(admin_client, good)
+
+    result = await _import(
+        admin_client, {"name": good["name"].upper(), "category": "RAID", "description": "New"}, update=True
+    )
+
+    assert (result["updated"], result["errors"]) == (1, [])
+    saved = await db_session.scalar(
+        select(Service).where(Service.name == good["name"]).execution_options(populate_existing=True)
+    )
+    assert (saved.category, saved.description, saved.price_eu) == (ServiceCategory.RAID, "New", 1000)
+    assert await _saved(db_session, good["name"]) == [("Runs", 1, None, None)]
 
 
 async def test_a_bad_row_leaves_nothing_behind_when_another_is_imported(admin_client, db_session):
@@ -467,6 +646,81 @@ async def test_two_orders_at_once_take_one_use(customer_client, test_app, sessio
         await _remove(session_factory, sale)
 
 
+# ------------------------------------------------------------- one customer, two requests at once
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def at_once(test_app, session_factory, customer_user, test_service, monkeypatch):
+    """Real connections, a sale without a limit and a customer with some balance."""
+    monkeypatch.setattr(database, "async_session", session_factory)
+    test_app.dependency_overrides.pop(database.get_db)
+    balance = update(User).where(User.id == customer_user.id)
+    sale = _sale(applies_to="services", service_ids=[str(test_service.id)])
+    async with session_factory() as session:
+        session.add(sale)
+        await session.execute(balance.values(loyalty_balance=100))
+        await session.commit()
+    yield
+    async with session_factory() as session:
+        await session.execute(balance.values(loyalty_balance=0))
+        await session.commit()
+    await _remove(session_factory, sale)
+
+
+async def test_a_purchase_and_a_cancellation_do_not_block_each_other(
+    customer_client, test_service, at_once, monkeypatch
+):
+    """The purchase has the sale and asks for the balance. The cancellation has written in the history
+    who cancels, which locks that user, and waits for the sale."""
+    order_id = (await _order(customer_client, test_service)).json()["id"]
+    cancelling = []
+
+    async def charge_while_it_cancels(*args, **kwargs):
+        price = await charge_order_total(*args, **kwargs)
+        cancelling.append(asyncio.create_task(customer_client.post(f"/orders/{order_id}/cancel")))
+        done, _ = await asyncio.wait(cancelling, timeout=0.5)
+        assert not done
+        return price
+
+    monkeypatch.setattr(crud, "charge_order_total", charge_while_it_cancels)
+    try:
+        bought = await _order(customer_client, test_service, use_loyalty_balance=True)
+        assert (bought.status_code, bought.json()["total_gold"]) == (200, 39_900)
+        assert (await cancelling[0]).status_code == 200
+    finally:
+        await asyncio.gather(*cancelling, return_exceptions=True)
+
+
+async def test_two_orders_of_one_customer_can_be_cancelled_at_once(
+    customer_client, session_factory, customer_user, test_service, at_once, monkeypatch
+):
+    """Both have written in the history before either gives the balance back."""
+    orders = [(await _order(customer_client, test_service)).json()["id"] for _ in range(2)]
+    async with session_factory() as session:
+        await session.execute(update(Order).where(Order.id.in_(orders)).values(loyalty_balance_used=10, flash_sale_id=None))
+        await session.commit()
+    ready = asyncio.Barrier(2)
+
+    async def settle_together(db, *args):
+        await db.flush()
+        await ready.wait()
+        await settle_cancellation(db, *args)
+
+    monkeypatch.setattr(crud, "settle_cancellation", settle_together)
+    try:
+        answers = await asyncio.gather(
+            *(customer_client.post(f"/orders/{order}/cancel") for order in orders), return_exceptions=True
+        )
+        assert [getattr(answer, "status_code", answer) for answer in answers] == [200, 200]
+        async with session_factory() as session:
+            assert await session.scalar(select(User.loyalty_balance).where(User.id == customer_user.id)) == 120
+    finally:
+        async with session_factory() as session:
+            await session.execute(delete(Notification).where(Notification.order_id.in_(orders)))
+            await session.execute(delete(Order).where(Order.id.in_(orders)))
+            await session.commit()
+
+
 # ----------------------------------------------------------------------------------- the migration
 
 
@@ -510,3 +764,15 @@ async def test_the_window_and_the_favourites_share_one_limit(customer_client):
 
     assert used == [404] * 5
     assert (await from_window(), await from_favourite()) == (429, 429)
+
+
+async def test_an_advertiser_has_a_limit_of_their_own(advertiser_client, customer_client):
+    """They book for many customers, but each order opens a ticket for somebody who may not know about it."""
+    async def book():
+        return (await advertiser_client.post("/advertiser/orders", json={
+            **CHARACTER, "customer_discord_id": "100000000000000088", "service_name": "A key", "total_gold": 500,
+        })).status_code
+
+    assert [await book() for _ in range(11)] == [200] * 10 + [429]
+    window = await customer_client.post("/orders/", json={**CHARACTER, "service_id": str(uuid.uuid4())})
+    assert window.status_code == 404
