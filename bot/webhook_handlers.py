@@ -2,7 +2,6 @@ import discord
 import asyncio
 import json
 import logging
-import os
 
 import aiohttp
 from aiohttp import web
@@ -944,85 +943,14 @@ async def handle_new_review(request):
         return web.json_response({"error": "Internal server error"}, status=500)
 
 
-async def handle_screenshot_uploaded(request):
-    """Handle screenshot upload webhook from backend - notifies customer with actual image."""
-    try:
-        # Verify API key
-        api_key = request.headers.get("X-Bot-Key")
-        if not _verify_api_key(api_key):
-            return web.json_response({"error": "Unauthorized"}, status=401)
-
-        data = await request.json()
-        customer_discord_id = data.get("customer_discord_id")
-        order_number = data.get("order_number")
-        service_name = data.get("service_name")
-        booster_name = data.get("booster_name")
-        caption = data.get("caption")
-        screenshot_count = data.get("screenshot_count", 1)
-        image_path = data.get("image_path")  # Full path from backend
-        image_filename = data.get("image_filename")
-
-        logger.info("[Webhook] Screenshot uploaded for order %s, path: %s", order_number, image_path)
-
-        if not customer_discord_id:
-            return web.json_response({"success": True, "message": "No customer to notify"})
-
-        if not _validate_discord_id(customer_discord_id):
-            logger.warning("[Webhook] Invalid customer_discord_id: %s", customer_discord_id)
-            return web.json_response({"error": "Invalid customer_discord_id"}, status=400)
-
-        # Send DM to customer with the actual screenshot
-        try:
-            customer = await _bot.fetch_user(int(customer_discord_id))
-            if customer:
-                embed = discord.Embed(
-                    title="New Screenshot Uploaded!",
-                    description=f"Your booster has uploaded a progress screenshot for order **{order_number}**",
-                    color=discord.Color.blue()
-                )
-                embed.add_field(name="Service", value=service_name or "N/A", inline=True)
-                embed.add_field(name="Booster", value=booster_name or "N/A", inline=True)
-                embed.add_field(name="Screenshots", value=f"{screenshot_count} total", inline=True)
-
-                if caption:
-                    embed.add_field(name="Caption", value=caption, inline=False)
-
-                # Try to attach the actual screenshot
-                file_to_send = None
-                if image_path and image_filename:
-                    # The image_path from backend is /app/uploads/screenshots/xxx
-                    # In the bot container, uploads are mounted at /app/uploads
-                    try:
-                        if os.path.exists(image_path):
-                            file_to_send = discord.File(image_path, filename=image_filename)
-                            embed.set_image(url=f"attachment://{image_filename}")
-                            logger.info("[Webhook] Attaching screenshot from %s", image_path)
-                        else:
-                            logger.warning("[Webhook] Screenshot file not found at %s", image_path)
-                            embed.set_footer(text="View screenshots on your order page!")
-                    except OSError as file_error:
-                        logger.error("[Webhook] Error reading screenshot file: %s", file_error)
-                        embed.set_footer(text="View screenshots on your order page!")
-                else:
-                    embed.set_footer(text="View screenshots on your order page!")
-
-                if file_to_send:
-                    await customer.send(embed=embed, file=file_to_send)
-                else:
-                    await customer.send(embed=embed)
-                logger.info("[Webhook] Sent screenshot notification to customer %s", customer_discord_id)
-        except discord.Forbidden:
-            logger.warning("[Webhook] Cannot DM customer %s - DMs disabled", customer_discord_id)
-        except discord.HTTPException as e:
-            logger.error("[Webhook] Failed to send screenshot notification: %s", e)
-
-        return web.json_response({"success": True})
-    except (json.JSONDecodeError, KeyError, ValueError) as e:
-        logger.warning("[Webhook] Screenshot upload bad payload: %s", e)
-        return web.json_response({"error": "Invalid request payload"}, status=400)
-    except Exception as e:
-        logger.error("[Webhook] Screenshot upload error: %s", e, exc_info=True)
-        return web.json_response({"error": "Internal server error"}, status=500)
+async def handle_screenshots_changed(request):
+    """A picture of an order was uploaded or deleted on the web. What there is to do is read from the API."""
+    if not _verify_api_key(request.headers.get("X-Bot-Key")):
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    cog = _bot.get_cog("ScreenshotsCog")
+    if not cog or not cog.follow_soon():
+        return web.json_response({"error": "Discord is not available"}, status=503)
+    return web.json_response({"success": True})
 
 
 async def handle_tracking_update(request):

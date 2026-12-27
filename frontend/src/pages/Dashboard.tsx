@@ -2,13 +2,14 @@ import { orderStatus } from '../utils/status'
 import StatusBadge from '../components/ui/StatusBadge'
 import { formatGold, orderPrice } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
-import { useState, useEffect, useRef } from 'react'
+import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi, customerApi, Order } from '../services/api'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import SavedCharacters from '../components/SavedCharacters'
 import OrderFavorites from '../components/OrderFavorites'
+import ScreenshotGallery from '../components/ScreenshotGallery'
 import CustomerTierCard from '../components/customer/CustomerTierCard'
 import CustomerMilestoneCard from '../components/customer/CustomerMilestoneCard'
 import { SEO } from '../components/SEO'
@@ -39,6 +40,7 @@ function Dashboard() {
   const [dateTo, setDateTo] = useState<string>('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
+  const [picturesOf, setPicturesOf] = useState<string | null>(null)
 
   const { data: statsData } = useQuery({
     queryKey: ['customer-stats'],
@@ -220,7 +222,8 @@ function Dashboard() {
                   </thead>
                   <tbody>
                     {orders.map((order) => (
-                      <tr key={order.id} className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
+                      <Fragment key={order.id}>
+                      <tr className="border-b border-gray-800 hover:bg-white/5 transition-colors duration-200 cursor-pointer">
                         <td className="py-4 pr-4">
                           <span className="font-mono font-bold">{order.order_number}</span>
                         </td>
@@ -280,9 +283,26 @@ function Dashboard() {
                                 Report Issue
                               </Link>
                             )}
+                            {!!order.screenshot_count && (
+                              <button
+                                onClick={() => setPicturesOf(current => current === order.id ? null : order.id)}
+                                className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+                                aria-expanded={picturesOf === order.id}
+                              >
+                                Screenshots ({order.screenshot_count})
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
+                      {picturesOf === order.id && !!order.screenshot_count && (
+                        <tr>
+                          <td colSpan={7} className="py-4">
+                            <ScreenshotGallery orderId={order.id} />
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

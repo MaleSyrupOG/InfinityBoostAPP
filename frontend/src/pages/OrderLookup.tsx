@@ -564,10 +564,10 @@ function OrderLookup() {
           </div>
         )}
 
-        {/* Screenshot Gallery */}
-        {order && (order.status === 'in_progress' || order.status === 'completed') && (
+        {/* Screenshot Gallery: also of an order that was cancelled, or that waits for another booster */}
+        {order && order.status !== 'pending' && (
           <div className="mt-8">
-            <ScreenshotGallery orderId={order.id} orderStatus={order.status} />
+            <ScreenshotGallery orderId={order.id} />
           </div>
         )}
 

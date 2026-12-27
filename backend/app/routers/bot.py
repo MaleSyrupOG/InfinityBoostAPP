@@ -1,7 +1,7 @@
 """Bot-specific API endpoints for Discord bot integration."""
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Header, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import and_, or_, select, func
@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.middleware import rate_limit_payment_mutations
 from app.routers.orders.booster import answer_assignment, booster_earnings
-from app.services.booster_payouts import guard_manual_payout, refuse_if_paid
+from app.services.booster_payouts import guard_manual_payout, paid_orders, refuse_if_paid
 from app.routers.orders.refunds import BotReceipt, confirm_discord
 from app.schemas.order import RefundSummary
 from app.schemas.user import GameRole
@@ -40,6 +40,7 @@ from app.models.user import User, UserRole
 from app.services.auth import has_role, refuse_unless_booster
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
+from app.models.customer_experience import OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.services.analytics_service import analytics_service
@@ -48,6 +49,7 @@ from app.services.order_service import (
     charge_order_total, generate_order_number, loyalty_tier_discount, loyalty_tier_of, refuse_another_price,
     refuse_options_to_choose, required_options, service_price, team_for,
 )
+from app.services.operations_service import open_dispute
 from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
@@ -64,6 +66,7 @@ from app.routers.orders._helpers import (
     announce_assigned_over_roll, announce_new_order, announce_roll_closed_by_request, notify_bot_roll_state,
 )
 from app.services.audit_service import log_order_event
+from app.services.screenshots import CAPTION_LENGTH, add_screenshot, announce_screenshots, waiting_for_discord
 from app.models.audit import AuditAction
 import httpx
 
@@ -620,7 +623,7 @@ async def list_bot_orders(
     _: bool = Depends(verify_bot_key)
 ):
     """List orders for bot."""
-    query = select(Order, *pending_invitation(), payment_expired(), locked_share()).options(
+    query = select(Order, *pending_invitation(), payment_expired(), locked_share(), open_dispute()).options(
         selectinload(Order.customer), selectinload(Order.service), selectinload(Order.booster),
     )
 
@@ -647,7 +650,7 @@ async def list_bot_orders(
     result = await db.execute(query)
 
     response = []
-    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked in result.all():
+    for order, pending_acceptance, invitation_expires_at, expired_unpaid, locked, disputed in result.all():
         customer = order.customer
         service = order.service
         booster_discord_id = order.booster.discord_id if order.booster else None
@@ -683,11 +686,54 @@ async def list_bot_orders(
             "created_at": order.created_at.isoformat(),
             "cancellation_dm_sent": order.cancellation_dm_sent,
             "payment_expired": expired_unpaid,
+            "open_dispute": disputed,  # it keeps its ticket
             "pending_acceptance": pending_acceptance,
             "invitation_expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
         })
 
     return {"orders": response}
+
+
+class OpenTicket(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    channel_id: str = Field(..., max_length=50)
+    order_number: str | None = Field(None, max_length=50)  # the one in its name, if it has one
+
+
+class OpenTickets(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    tickets: list[OpenTicket] = Field(..., max_length=500)  # a server has no more channels
+
+
+@router.post("/tickets/ended")
+async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key)):
+    """Which of the tickets that are open in Discord are of an order that ended: cancelled, or completed and paid.
+
+    An order with an open dispute keeps its ticket. Asked for each ticket, so an old order is found too, and by its
+    number when the order lost the id of its channel.
+    """
+    numbers = [ticket.order_number.upper() for ticket in data.tickets if ticket.order_number]
+    rows = (await db.execute(
+        select(Order.id, Order.order_number, Order.status, Order.notes, Order.discord_channel_id,
+               payment_expired().label("payment_expired"), open_dispute().label("disputed"))
+        .where(or_(
+            Order.discord_channel_id.in_([ticket.channel_id for ticket in data.tickets]), Order.order_number.in_(numbers),
+        ))
+    )).all()
+    by_channel = {row.discord_channel_id: row for row in rows if row.discord_channel_id}
+    by_number = {row.order_number: row for row in rows}
+    paid = await paid_orders(db, [row.id for row in rows if row.status == OrderStatus.COMPLETED])
+    ended = []
+    for ticket in data.tickets:
+        order = by_channel.get(ticket.channel_id) or by_number.get((ticket.order_number or "").upper())
+        if order and not order.disputed and (order.status == OrderStatus.CANCELLED or order.id in paid):
+            ended.append({
+                "channel_id": ticket.channel_id, "order_number": order.order_number, "status": order.status.value,
+                "notes": order.notes, "payment_expired": order.payment_expired,  # why it was cancelled
+            })
+    return {"tickets": ended}
 
 
 @router.patch("/orders/{order_number}")
@@ -965,6 +1011,77 @@ async def create_order_progress(
     await db.commit()
 
     return {"success": True, "message": "Progress update created"}
+
+
+@router.post("/orders/{order_number}/progress/picture")
+async def create_order_progress_with_picture(
+    order_number: str,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    booster_discord_id: str = Form(..., max_length=50),
+    message: str = Form(..., max_length=500),
+    progress_percent: int | None = Form(None, ge=0, le=100),
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """An update with a picture, by the rules of the web. If the picture is refused nothing is saved: they send it again."""
+    order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    user = await _account(db, booster_discord_id)
+    refuse_unless_booster(user)
+
+    await add_screenshot(db, order, user, file, message[:CAPTION_LENGTH])
+    db.add(OrderProgress(order_id=order.id, booster_id=user.id, message=message, progress_percent=progress_percent))
+    await db.commit()
+    await announce_screenshots(db, order, background_tasks, tell_discord="screenshot-uploaded")
+    return {"success": True, "message": "Progress update created"}
+
+
+@router.get("/screenshots")
+async def list_screenshots_for_discord(db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key)):
+    """What the bot has to show, and which of its messages it has to delete."""
+    return await waiting_for_discord(db)
+
+
+class ScreenshotMessage(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    channel_id: str | None = Field(None, max_length=50)
+    message_id: str | None = Field(None, max_length=50)
+
+
+async def _lock_screenshot(db: AsyncSession, screenshot_id: UUID) -> OrderScreenshot | None:
+    return await db.scalar(select(OrderScreenshot).where(OrderScreenshot.id == screenshot_id).with_for_update())
+
+
+@router.post("/screenshots/{screenshot_id}/message")
+async def save_screenshot_message(
+    screenshot_id: UUID, data: ScreenshotMessage, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key),
+):
+    """Where the bot showed a screenshot. Without a message, there was nobody to show it to.
+
+    404: somebody deleted it meanwhile, and the bot deletes the message that it has just sent.
+    """
+    screenshot = await _lock_screenshot(db, screenshot_id)
+    if not screenshot or screenshot.deleted_at:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    screenshot.discord_due = False
+    screenshot.discord_channel_id, screenshot.discord_message_id = data.channel_id, data.message_id
+    await db.commit()
+    return {"success": True}
+
+
+@router.delete("/screenshots/{screenshot_id}/message")
+async def forget_screenshot_message(
+    screenshot_id: UUID, db: AsyncSession = Depends(get_db), _: bool = Depends(verify_bot_key),
+):
+    """The bot deleted the message of a screenshot that was deleted on the web: nothing of it is left."""
+    screenshot = await _lock_screenshot(db, screenshot_id)
+    if screenshot and screenshot.deleted_at:
+        await db.delete(screenshot)
+        await db.commit()
+    return {"success": True}
 
 
 @router.get("/orders/{order_number}/progress")

@@ -11,7 +11,7 @@ from webhook_handlers import (
     handle_new_advertiser_application,
     handle_advertiser_application_result,
     handle_new_review,
-    handle_screenshot_uploaded,
+    handle_screenshots_changed,
     handle_tracking_update,
     handle_dispute_created,
     handle_dispute_resolved,
@@ -104,7 +104,8 @@ def create_webhook_app(*middlewares):
     app.router.add_post("/webhook/new-advertiser-application", handle_new_advertiser_application)
     app.router.add_post("/webhook/advertiser-application-result", handle_advertiser_application_result)
     app.router.add_post("/webhook/new-review", handle_new_review)
-    app.router.add_post("/webhook/screenshot-uploaded", handle_screenshot_uploaded)
+    app.router.add_post("/webhook/screenshot-uploaded", handle_screenshots_changed)
+    app.router.add_post("/webhook/screenshot-deleted", handle_screenshots_changed)
     app.router.add_post("/webhook/tracking-update", handle_tracking_update)
     app.router.add_post("/webhook/dispute-created", handle_dispute_created)
     app.router.add_post("/webhook/dispute-resolved", handle_dispute_resolved)

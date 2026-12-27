@@ -103,7 +103,9 @@ async def test_a_confirmed_order_forgets_its_payment_ticket_and_no_other(
 async def test_a_finished_order_forgets_its_ticket_when_everybody_is_paid(booster_cog, fake_api, fake_guild, make_order, paid):
     ticket = fake_guild.add_channel(FakeChannel(id=77, name="order-wow-0001", category_id=20))
     fake_api.responses["list_orders"] = listing(completed=[make_order(status="completed", discord_channel_id="77")])
-    fake_api.responses["check_all_paid"] = paid
+    fake_api.responses["ended_tickets"] = lambda tickets: [
+        {**ticket, "status": "completed", "notes": None, "payment_expired": False} for ticket in tickets if paid
+    ]
 
     await booster_cog.check_stale_payout_tickets_task.coro(booster_cog)
 

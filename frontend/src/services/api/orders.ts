@@ -39,6 +39,8 @@ export interface Order {
   bundle_id?: string | null
   /** Its bundle can be bought again now, in the region of the order. Only the list of orders says it. */
   bundle_on_sale?: boolean
+  /** Only the list of the orders of a customer says it. */
+  screenshot_count?: number
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   needs_price: boolean

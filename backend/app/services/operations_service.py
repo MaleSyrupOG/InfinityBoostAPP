@@ -73,6 +73,16 @@ def takes_part(user_id: uuid.UUID):
     return or_(Dispute.customer_id == user_id, Dispute.booster_id == user_id, Dispute.order_id.in_(teams))
 
 
+def open_dispute():
+    """Condition on Order: somebody is still talking about it."""
+    return (
+        select(Dispute.id)
+        .where(Dispute.order_id == Order.id, Dispute.status.not_in((DisputeStatus.RESOLVED, DisputeStatus.CLOSED)))
+        .correlate(Order)
+        .exists()
+    )
+
+
 def team_of(order: Order) -> list[tuple[str, OrderBooster]]:
     """Who took part in the order of a team, the leader first and whoever left it last: "leader", "member" or "former".
 

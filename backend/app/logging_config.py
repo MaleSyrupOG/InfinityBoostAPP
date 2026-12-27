@@ -45,11 +45,11 @@ PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         re.compile(r"Bearer\s+[A-Za-z0-9\-_\.]+", re.IGNORECASE),
         "Bearer [REDACTED_TOKEN]",
     ),
-    # Key/value assignments: password=..., secret=..., token=..., api_key=...
+    # Key/value assignments: password=..., secret=..., token=..., api_key=..., and the signature of a private link
     # Matches key=value (unquoted), key="value", key='value'
     (
         re.compile(
-            r"""(?i)(password|secret|token|api_key)\s*[=:]\s*(['"]?)([^\s'"]+)\2""",
+            r"""(?i)(password|secret|token|api_key|signature)\s*[=:]\s*(['"]?)([^\s'"]+)\2""",
         ),
         r"\1=[REDACTED]",
     ),
@@ -101,6 +101,16 @@ def redact_exception(record: logging.LogRecord) -> bool:
     """
     if record.exc_info and record.exc_info[1] is not None:
         record.exc_text = _redact(record.exc_text or logging.Formatter().formatException(record.exc_info))
+    return True
+
+
+def redact_signature(record: logging.LogRecord) -> bool:
+    """Logging filter for the requests that Uvicorn writes: whoever reads the signature of a link opens its file."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            re.sub(r"signature=[^&\s]*", "signature=[REDACTED]", value) if isinstance(value, str) else value
+            for value in record.args
+        )
     return True
 
 
@@ -175,7 +185,8 @@ def setup_logging(debug: bool = False) -> None:
 
     Uvicorn writes the exceptions that no route caught with a handler of its
     own, so its logger gets :func:`redact_exception`. Its other messages,
-    like the address it listens on, stay as they are.
+    like the address it listens on, stay as they are. The one with the
+    requests gets :func:`redact_signature`.
 
     .. note::
         This function does **not** touch the audit file handler
@@ -206,3 +217,4 @@ def setup_logging(debug: bool = False) -> None:
     root.addHandler(handler)
 
     logging.getLogger("uvicorn.error").addFilter(redact_exception)
+    logging.getLogger("uvicorn.access").addFilter(redact_signature)

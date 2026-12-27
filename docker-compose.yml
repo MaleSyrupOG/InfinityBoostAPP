@@ -171,8 +171,6 @@ services:
         condition: service_healthy
     # NOTE: Do NOT mount source code here. The Dockerfile COPYs the app.
     # For development, use docker-compose.override.yml with: ./bot:/app
-    volumes:
-      - uploads_data:/app/uploads
     command: python main.py
     healthcheck:
       # Bot exposes /health via aiohttp on port 8080 (see webhook_server.py).

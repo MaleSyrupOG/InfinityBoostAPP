@@ -2,21 +2,25 @@ import StatusBadge from '../../../components/ui/StatusBadge'
 import { formatQuotedGold, orderPrice } from '../../../utils/format'
 import { useRef, useState } from 'react'
 import { UseMutationResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import TeamPanel from './TeamPanel'
-import { Order, OrderBooster, OrderRoll, LiveTracking } from '../../../services/api'
+import { Order, OrderBooster, OrderRoll, OrderScreenshot, LiveTracking } from '../../../services/api'
 import GroupComposition from '../../../components/GroupComposition'
 import { BOOST_STEPS } from './boosterHelpers'
 import { formatUtcTime } from '../../../utils/orderTime'
 import RollCountdown, { deadline } from './RollCountdown'
-import { resolveUploadUrl } from '../../../services/api/client'
+import ScreenshotGrid from '../../../components/ScreenshotGrid'
 import { GAME_ROLES, GAME_ROLE_LABELS, GameRole } from '../../../utils/wow-constants'
+
+const MAX_SCREENSHOT_SIZE = 10 * 1024 * 1024
 
 interface OrderDetailPanelProps {
   selectedOrder: Order
   userId: string
   tracking: LiveTracking | undefined
   trackingLoading: boolean
-  screenshots: any[]
+  screenshots: OrderScreenshot[]
+  renewScreenshots: () => void
   updateTrackingMutation: UseMutationResult<any, any, { orderId: string; step: string }>
   uploadScreenshotMutation: UseMutationResult<any, any, { orderId: string; file: File; caption?: string }>
   onRoll?: (orderId: string, role: GameRole) => void
@@ -34,6 +38,7 @@ export default function OrderDetailPanel({
   tracking,
   trackingLoading,
   screenshots,
+  renewScreenshots,
   updateTrackingMutation,
   uploadScreenshotMutation,
   onRoll,
@@ -53,7 +58,11 @@ export default function OrderDetailPanel({
   // The rest of the team reads the stages and adds screenshots.
   const movesStages = selectedOrder.booster_id === userId
 
-  const handleFileUpload = async (orderId: string, file: File) => {
+  const handleFileUpload = (orderId: string, file: File) => {
+    if (file.size > MAX_SCREENSHOT_SIZE) {
+      toast.error('This picture is too big: 10 MB at most')
+      return
+    }
     setPendingUpload({ orderId, file })
     setCaptionInput('')
   }
@@ -382,6 +391,7 @@ export default function OrderDetailPanel({
                 if (file) {
                   handleFileUpload(selectedOrder.id, file)
                 }
+                e.target.value = ''  // or the same file could not be chosen again after a refusal
               }}
               className="hidden"
               id="screenshot-upload"
@@ -399,7 +409,7 @@ export default function OrderDetailPanel({
               )}
             </label>
             <p className="text-xs text-gray-500 mt-2 text-center">
-              Max 5MB per image. Customer will be notified.
+              Max 10 MB per image. The customer sees it here and in Discord.
             </p>
           </div>
 
@@ -430,22 +440,7 @@ export default function OrderDetailPanel({
 
           {/* Screenshots Grid */}
           {screenshots.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {screenshots.map((ss: any) => (
-                <div key={ss.id} className="relative group">
-                  <img
-                    src={resolveUploadUrl(ss.image_url)}
-                    alt={ss.caption || 'Screenshot'}
-                    className="w-full h-24 object-cover rounded-lg"
-                  />
-                  {ss.caption && (
-                    <div className="absolute bottom-0 left-0 right-0 bg-black/70 text-xs p-1 rounded-b-lg truncate">
-                      {ss.caption}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+            <ScreenshotGrid screenshots={screenshots} renew={renewScreenshots} />
           )}
 
           {screenshots.length === 0 && (

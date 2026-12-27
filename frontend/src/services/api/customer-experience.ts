@@ -60,10 +60,12 @@ export interface OrderETA {
 export interface OrderScreenshot {
   id: string
   order_id: string
+  /** The link of the file. It ends after some minutes: PrivateImage asks for another. */
   image_url: string
   caption: string | null
   booster_name: string
   created_at: string
+  can_delete: boolean
 }
 
 export const customerExperienceApi = {

@@ -44,8 +44,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    volumes:
-      - __TENANT_ID___uploads:/app/uploads
     command: python main.py
     deploy:
       resources:

@@ -34,7 +34,6 @@ from app.services.marketing_service import marketing_service
 from app.services.stuck_order_service import check_stuck_orders
 from app.websocket import manager
 from tests.conftest import make_token
-from tests.test_disputes import VALID_PNG
 from tests.test_order_price import CHARACTER, _now, _order
 from tests.test_price_guards import (  # noqa: F401  `clients` is a fixture
     _by_discord, _by_the_customer, _by_the_deadline, _by_the_override, _by_the_status, clients,
@@ -483,7 +482,6 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     await _ok(bot_client.patch(f"/bot/orders/{order.order_number}/tracking", json={
         "step": "in_progress", "discord_id": booster_user.discord_id,
     }))
-    await _ok(booster_client.post(f"{web}/screenshots", files={"file": ("boss.png", VALID_PNG, "image/png")}))
     await _ok(customer.post("/operations/disputes", json={
         "order_id": str(order.id), "category": "timing", "subject": "Late", "description": "It has not finished yet",
     }))
@@ -499,8 +497,8 @@ async def test_every_message_and_list_until_it_is_paid_says_the_bundle(  # noqa:
     names = {path: {body["service_name"] for sent, body in told if sent == path and "service_name" in body}
              for path in {path for path, body in told if "service_name" in body}}
     assert {
-        "order-created", "order-payment-confirmed", "tracking-update", "screenshot-uploaded", "dispute-created",
-        "order-complete", "review-reminder", "new-review",
+        "order-created", "order-payment-confirmed", "tracking-update", "dispute-created", "order-complete",
+        "review-reminder", "new-review",
     } <= names.keys()
     assert all(said == {NAME} for said in names.values()), names
 

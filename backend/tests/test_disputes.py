@@ -197,7 +197,7 @@ class TestEvidenceUpload:
         assert resp2.status_code == 200
         body = resp2.json()
         assert body["file_url"].startswith("/uploads/disputes/")
-        assert body["file_url"].endswith(".png")
+        assert body["file_url"].partition("?")[0].endswith(".png")
 
     async def test_upload_oversized_file_returns_413(
         self, customer_client, db_session, customer_user, test_service

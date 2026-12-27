@@ -6,6 +6,7 @@ import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, LiveTracking } from '../../services/api'
 import { toast } from 'sonner'
 import { useUpdateStage } from './shared/useUpdateStage'
+import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -62,22 +63,11 @@ export default function MyOrdersPage() {
   })
 
   // Fetch screenshots for selected order
-  const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
-    queryKey: ['screenshots', selectedOrder?.id],
-    queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
-    enabled: !!selectedOrder,
-  })
+  const { screenshots, renew: renewScreenshots } = useScreenshots(selectedOrder?.id)
 
   const updateTrackingMutation = useUpdateStage()
 
-  // Upload screenshot mutation
-  const uploadScreenshotMutation = useMutation({
-    mutationFn: ({ orderId, file, caption }: { orderId: string; file: File; caption?: string }) =>
-      customerExperienceApi.uploadScreenshot(orderId, file, caption),
-    onSuccess: () => {
-      refetchScreenshots()
-    },
-  })
+  const uploadScreenshotMutation = useUploadScreenshot()
 
   // Complete order mutation
   const completeMutation = useMutation({
@@ -94,7 +84,6 @@ export default function MyOrdersPage() {
   })
 
   const tracking: LiveTracking | undefined = trackingData?.data
-  const screenshots = screenshotsData?.data || []
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -270,6 +259,7 @@ export default function MyOrdersPage() {
               tracking={tracking}
               trackingLoading={trackingLoading}
               screenshots={screenshots}
+              renewScreenshots={renewScreenshots}
               updateTrackingMutation={updateTrackingMutation}
               uploadScreenshotMutation={uploadScreenshotMutation}
               onComplete={(orderId) => completeMutation.mutate(orderId)}

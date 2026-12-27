@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 import aiohttp
 
 from config import Config
-from fakes import FakeChannel, FakeGuild, FakeMember, forbidden
+from fakes import FakeBot, FakeChannel, FakeGuild, FakeMember, forbidden
 from main import bot
 from roll_embed import ROLE_LABELS, countdown, seconds_left, won_title
 
@@ -557,6 +557,13 @@ async def check_team_money():
             assert [(row["name"], row["plays"], row["state"]) for row in page["team"]] == [
                 (leader.name, "mdps", "leader"), (healer.name, "healer", "member"), (tank.name, "tank", "member"),
             ]
+            # The evidence opens with the link that a member gets, and with nothing else. The ticket waits for its end.
+            async with web.post(f"/operations/disputes/{opened}/evidence", headers=buyer, data=picture_form()) as response:
+                assert response.status == 200, await response.text()
+            link = (await call(heals, "GET", f"/operations/disputes/{opened}"))["evidence"][0]["file_url"]
+            assert await opens(link) == (200, PICTURE) and (await opens(link.partition("?")[0]))[0] == 403
+            tickets = [{"channel_id": str(ticket.id), "order_number": number}]
+            assert await api.ended_tickets(tickets) == []
             await call(boss, "POST", f"/operations/disputes/{opened}/resolve",
                        resolution_type="no_action", resolution_notes="They talked about it")
 
@@ -601,7 +608,7 @@ async def check_team_money():
                 await call(boss, "POST", f"/booster-payments/{payments[member.name]['id']}/mark-sent")
                 receipt = await api.confirm_booster_payment(str(member.id), payments[member.name]["payment_code"])
                 assert receipt["success"], receipt
-            assert await api.check_all_paid(number)
+            assert [ended["status"] for ended in await api.ended_tickets(tickets)] == ["completed"]
             said = await exported()
             assert "No payouts to export." in said and "already paid" in said, said
 
@@ -622,6 +629,150 @@ async def check_team_money():
                 assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
                 assert await api.update_order(number, {"status": "cancelled"})
     print("OK The review, the dispute, the payouts, their export and the leaderboard of a team")
+
+
+# A picture of one point
+PICTURE = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108020000009077"
+    "53de0000000c49444154789c63f80f00000101000518d84e0000000049454e44ae426082"
+)
+
+
+def picture_form(**fields):
+    form = aiohttp.FormData(fields)
+    form.add_field("file", PICTURE, filename="boss.png", content_type="image/png")
+    return form
+
+
+async def opens(link):
+    """What an <img> gets: it sends no session."""
+    async with aiohttp.ClientSession(Config.API_URL) as nobody, nobody.get(link) as response:
+        return response.status, await response.read()
+
+
+async def check_screenshots():
+    """A picture uploaded on the web is in the ticket, one of /booster progress is on the web, and both go together.
+
+    At the end the order is cancelled without the id of its ticket: the bot finds it by its name and closes it.
+    """
+    from webhook_handlers import handle_screenshots_changed
+
+    api, pictures, cog = bot.shared_api, bot.get_cog("ScreenshotsCog"), bot.get_cog("BoosterCog")
+    customer, booster = FakeMember(900000000000000001, "Local Customer"), FakeMember(900000000000000002, "Local Booster")
+    guild, before = FakeGuild([], [customer, booster]), await deliveries()
+    guild.roles = {}
+
+    async with web_client() as web:
+        (buyer, buyer_page), (boosts, _), (stranger, _) = [
+            await sign_in(web, profile) for profile in ("customer", "booster", "booster2")
+        ]
+        order = await api.create_order({
+            "discord_id": str(customer.id), "discord_username": customer.name,
+            "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": await price_now(),
+            "character_name": "Picturecheck", "character_realm": "Silvermoon", "region": "eu",
+        })
+        number, order_id = order["order_number"], order["id"]
+        path = f"/orders/{order_id}/screenshots"
+        gold = {
+            "order_number": number, "gold_amount": order["total_gold"], "character_received": "Localtest",
+            "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
+        }
+        ticket = guild.add_channel(FakeChannel(43, f"order-{number.lower()}"))
+        await ticket.set_permissions(customer, read_messages=True)
+
+        async def listed(session, status=200):
+            async with web.get(path, headers=session) as response:
+                assert response.status == status, await response.text()
+                return await response.json()
+
+        async def told():
+            """Give Discord the notice of the backend, and wait for what it does."""
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY})
+            assert (await handle_screenshots_changed(request)).status == 200
+            await asyncio.gather(*pictures.pending)
+
+        def shown(message):
+            file = message.sent_with["file"]
+            file.fp.seek(0)
+            return message.embed.description, message.content, file.fp.read()
+
+        try:
+            assert (await api.create_transaction({**gold, "type": "payment"}))["order_status"] == "confirmed"
+            assert "error" not in await api.assign_booster(number, str(booster.id), "in_progress")
+
+            with patch.object(bot, "get_guild", return_value=guild), patch.object(type(bot), "user", guild.me), \
+                    patch.object(bot, "fetch_user", guild.fetch_member), \
+                    patch.object(bot, "get_partial_messageable", FakeBot(api, guild).get_partial_messageable):
+                # Whoever uses this demo can have uploaded others, that no Discord has shown. Those are not about this.
+                await told()
+                customer.dms.clear()
+
+                # Uploaded on the web: the customer hears it there, and it is in the ticket once.
+                async with web.post(path, headers=boosts, data=picture_form(caption="First boss")) as response:
+                    assert response.status == 200, await response.text()
+                    first = await response.json()
+                await live_message(buyer_page, order_id, "screenshots_update")
+                (seen,) = await listed(buyer)
+                assert (seen["caption"], seen["booster_name"]) == ("First boss", booster.name), seen
+                assert await opens(seen["image_url"]) == (200, PICTURE)
+                assert (await opens(seen["image_url"].partition("?")[0]))[0] == 403
+                await listed(stranger, status=403)
+                await told()
+                await told()
+                (message,) = ticket.sent
+                assert shown(message) == ("First boss", customer.mention, PICTURE)
+                assert not customer.dms
+
+                # With /booster progress: it is on the web, and in the ticket like the other one.
+                event = interaction()
+                event.guild, event.user = guild, booster
+                await cog.post_progress.callback(cog, event, number, "Second boss", 50, SimpleNamespace(
+                    filename="second.png", size=len(PICTURE), read=AsyncMock(return_value=PICTURE),
+                ))
+                assert event.followup.send.call_args.args[0] == f"Progress update posted for order {number}!"
+                await live_message(buyer_page, order_id, "screenshots_update")
+                assert [one["caption"] for one in await listed(buyer)] == ["First boss", "Second boss"]
+                await told()
+                assert [shown(one)[0] for one in ticket.sent if "file" in one.sent_with] == ["First boss", "Second boss"]
+                event.followup.send.reset_mock()
+                await cog.post_progress.callback(cog, event, number, "A text", 60, SimpleNamespace(
+                    filename="text.png", size=4, read=AsyncMock(return_value=b"text"),
+                ))
+                assert event.followup.send.call_args.args[0] == "Invalid image format"
+
+                # Deleted on the web: its message goes too.
+                async with web.delete(f"{path}/{first['id']}", headers=boosts) as response:
+                    assert response.status == 200, await response.text()
+                await live_message(buyer_page, order_id, "screenshots_update")
+                await told()
+                (second,) = await listed(buyer)
+                assert message.deleted and second["caption"] == "Second boss"
+                waiting = await api.screenshots_for_discord()
+                assert not {first["id"], second["id"]} & {one["id"] for one in waiting["new"] + waiting["deleted"]}, waiting
+
+                # In progress, its ticket is nobody's to close. Cancelled, it is closed though the order has no ticket.
+                with patch("cogs.tickets.asyncio.sleep", AsyncMock()):
+                    await cog.check_stale_payout_tickets_task.coro(cog)
+                    assert not ticket.deleted
+                    assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
+                    assert await api.update_order(number, {"status": "cancelled"})
+                    await cog.check_stale_payout_tickets_task.coro(cog)
+                assert ticket.deleted and ticket.sent[-1].embed.title == "Order Cancelled"
+
+            async with asyncio.timeout(10):  # the backend sent every notice by itself
+                while True:
+                    sent = await deliveries() - before
+                    if (sent["/webhook/screenshot-uploaded"], sent["/webhook/screenshot-deleted"]) == (2, 1):
+                        break
+                    await asyncio.sleep(0.25)
+        finally:
+            now = await api.get_order(number)
+            if now["status"] != "cancelled":  # as in the other checks
+                if now["gold_paid"]:
+                    assert (await api.create_transaction({**gold, "type": "refund"}))["success"]
+                assert await api.update_order(number, {"status": "cancelled"})
+    print("OK Pictures from the web to the ticket and from /booster progress to the web, deleted on both sides")
+    print("OK The ticket of a cancelled order, found by its name")
 
 
 async def check_solo_discord():
@@ -838,6 +989,7 @@ async def main():
         await check_team_discord()
         await check_team_invitations()
         await check_solo_discord()
+        await check_screenshots()
         await check_advertiser_application()
         await check_status_embed()
         ping = await invoke("ping")

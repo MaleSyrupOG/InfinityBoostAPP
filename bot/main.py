@@ -4,7 +4,6 @@ from discord.ext import commands
 import asyncio
 import logging
 import math
-from datetime import datetime, timedelta, timezone
 from config import Config
 from api_client import BackendAPIClient
 from error_handler import setup_error_handler
@@ -63,7 +62,7 @@ class WoWBoostBot(commands.Bot):
         self.add_dynamic_items(AdvAppReviewButton)
 
         # Load cogs
-        cog_files = ["services", "orders", "admin", "tickets", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence"]
+        cog_files = ["services", "orders", "admin", "tickets", "screenshots", "utilities", "applications", "advertiser", "recruitment", "payments", "characters", "macro_export", "order_export", "payout_export", "addon_imports", "presence"]
         for cog in cog_files:
             try:
                 await self.load_extension(f"cogs.{cog}")
@@ -104,40 +103,6 @@ class WoWBoostBot(commands.Bot):
             logger.info("[Tasks] Background task health:\n%s", "\n".join(task_status))
         else:
             logger.warning("[Tasks] No background tasks detected")
-
-        # Cleanup archived order tickets older than 24h (survives bot restarts)
-        asyncio.create_task(self._cleanup_archived_tickets())
-
-    async def _cleanup_archived_tickets(self):
-        """Scan for read-only order tickets older than 24h and delete them."""
-        await asyncio.sleep(10)  # Wait for caches to populate
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-        for guild in self.guilds:
-            if Config.TICKET_CATEGORY_ID:
-                category = guild.get_channel(Config.TICKET_CATEGORY_ID)
-                if not category:
-                    continue
-                for channel in category.text_channels:
-                    if not channel.name.startswith("order-"):
-                        continue
-                    # Check if channel is archived (all non-default overwrites have send_messages=False)
-                    non_default_overwrites = [
-                        ov for target, ov in channel.overwrites.items()
-                        if isinstance(target, (discord.Member, discord.Role)) and target != guild.default_role
-                    ]
-                    is_archived = bool(non_default_overwrites) and all(
-                        ov.send_messages is False for ov in non_default_overwrites
-                    )
-                    if not is_archived:
-                        continue
-                    # Check last message time
-                    try:
-                        last_msg = [msg async for msg in channel.history(limit=1)]
-                        if last_msg and last_msg[0].created_at < cutoff:
-                            await channel.delete(reason="Archived order ticket — 24h cleanup")
-                            logger.info("[Ticket] Cleaned up archived ticket %s", channel.name)
-                    except (discord.Forbidden, discord.HTTPException) as e:
-                        logger.warning("[Ticket] Cannot cleanup %s: %s", channel.name, e)
 
     async def close(self):
         if self.api_client is not None:

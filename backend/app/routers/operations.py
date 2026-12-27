@@ -23,6 +23,7 @@ from app.models.operations import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.operations_service import WITH_TEAM, operations_service, takes_part, team_of
+from app.services.private_files import signed
 from app.validation import MAX_NUMBER, UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
@@ -566,7 +567,7 @@ async def get_dispute(
         "evidence": [
             {
                 "id": str(e.id),
-                "file_url": e.file_url,
+                "file_url": signed(e.file_url),  # it ends: the page reads it again to get another
                 "file_type": e.file_type,
                 "description": e.description,
                 "uploaded_by": str(e.uploaded_by),
@@ -1039,7 +1040,7 @@ async def add_dispute_evidence(
     return {
         "message": "Evidence uploaded",
         "id": str(evidence.id),
-        "file_url": file_url
+        "file_url": signed(file_url)
     }
 
 

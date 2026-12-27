@@ -11,7 +11,7 @@ import { PAYOUT_KEYS } from '../utils/payouts'
 interface WebSocketMessage {
   type: 'order_update' | 'new_order' | 'booster_assigned' | 'rolling_update'
     | 'step_update' | 'notification' | 'milestone' | 'sla_alert'
-    | 'payout_update' | 'team_update' | 'team_invitation' | 'team_lead'
+    | 'payout_update' | 'team_update' | 'team_invitation' | 'team_lead' | 'screenshots_update'
   data: {
     reassigned?: boolean
     invitation_only?: boolean
@@ -115,6 +115,7 @@ export function useOrderWebSocket() {
         live.refresh(['admin-stats'])
         live.refresh(['rolling-orders'])
         live.refresh(['order'])
+        live.refresh(['screenshots'])
       }
     }
 
@@ -131,7 +132,7 @@ export function useOrderWebSocket() {
               live.refresh(['orders', 'assigned'])
               break
             }
-            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
+            for (const key of ['team', 'orders', 'booster-orders', 'admin-orders', 'order', 'tracking', 'screenshots', 'booster-earnings', 'admin-payout-queue', 'admin-booster-earnings']) {
               live.refresh([key])
             }
             break
@@ -144,6 +145,11 @@ export function useOrderWebSocket() {
           case 'team_lead':
             live.refresh(['booster-orders'], ...BELL_KEYS)
             showLead(message.data, () => latest.current.navigate('/booster/orders'))
+            break
+
+          case 'screenshots_update':
+            live.refresh(['screenshots', message.data.order_id])
+            live.refresh(['my-orders'])  // it says how many there are
             break
 
           case 'payout_update':

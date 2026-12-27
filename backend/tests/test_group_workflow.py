@@ -151,6 +151,7 @@ async def test_roll_invites_start_and_four_receipts(
             assert (earnings["confirmed_earnings"], earnings["pending_earnings"]) == (
                 (8125, 0) if j in paid else (0, 8125)
             )
-        assert (await bot_client.get(bp + "/bot/all-paid/" + num)).json()["all_paid"] == (len(paid) == 4)
+        ended = await post(bot_client, "/bot/tickets/ended", {"tickets": [{"channel_id": "77", "order_number": num}]})
+        assert len(ended["tickets"]) == (1 if len(paid) == 4 else 0)
     txs = (await db_session.scalars(select(Transaction).where(Transaction.type == TransactionType.PAYOUT))).all()
     assert len(txs) == 4 and sum(t.gold_amount for t in txs) == 32500

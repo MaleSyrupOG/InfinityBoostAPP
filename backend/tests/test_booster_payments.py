@@ -184,8 +184,10 @@ async def test_bot_waits_for_each_completed_booster_and_notifies_only_payment_pa
             "discord_id": recipient.discord_id, "payment_code": payment["payment_code"],
         })
         assert receipt.json()["all_confirmed"] is complete
-        check = await bot_client.get("/booster-payments/bot/all-paid/" + order.order_number)
-        assert check.json()["all_paid"] is complete
+        check = await bot_client.post("/bot/tickets/ended", json={
+            "tickets": [{"channel_id": "77", "order_number": order.order_number}],
+        })
+        assert len(check.json()["tickets"]) == (1 if complete else 0)
         assert {account for _, account in events} == {admin_user.discord_id, recipient.discord_id}
         assert all(msg == {"type": "payout_update", "data": {}} for msg, _ in events)
 

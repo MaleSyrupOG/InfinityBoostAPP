@@ -1,16 +1,13 @@
 """Customer Experience API endpoints: Favorites, Live Tracking, Screenshots, Surveys."""
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, File
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select, func
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
-import os
-import uuid as uuid_mod
-import aiofiles
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -18,18 +15,21 @@ logger = logging.getLogger(__name__)
 from app.config import get_settings
 from app.middleware import rate_limit_orders, rate_limit_uploads
 from app.database import get_db
-from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
-from app.services.assignment_service import is_in_order, refuse_unless_doing, refuse_unless_follows
+from app.services.assignment_service import refuse_unless_doing, refuse_unless_follows
 from app.services.auth import get_current_user, has_role
 from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
+from app.services.private_files import signed
+from app.services.screenshots import (
+    CAPTION_LENGTH, add_screenshot, announce_screenshots, delete_screenshot, may_delete, refuse_unless_sees,
+)
 from app.validation import CharacterName, ClassName, OrderNotes, RealmName, validate_dict_size, validate_wow_name
 from app.websocket import manager
 
@@ -37,8 +37,6 @@ _settings = get_settings()
 BOT_WEBHOOK_URL = _settings.bot_webhook_url
 
 router = APIRouter(tags=["Customer Experience"])
-
-UPLOAD_DIR = "/app/uploads/screenshots"
 
 
 # ==================== SCHEMAS ====================
@@ -127,6 +125,7 @@ class OrderScreenshotResponse(BaseModel):
     caption: str | None
     booster_name: str
     created_at: datetime
+    can_delete: bool = False  # by whoever reads it
 
 
 class ETAResponse(BaseModel):
@@ -626,197 +625,82 @@ async def get_order_eta(
 
 # ==================== ORDER SCREENSHOTS ====================
 
+def _shown(screenshot: OrderScreenshot, booster_name: str, user: User) -> OrderScreenshotResponse:
+    return OrderScreenshotResponse(
+        id=screenshot.id,
+        order_id=screenshot.order_id,
+        image_url=signed(screenshot.image_url),
+        caption=screenshot.caption,
+        booster_name=booster_name,
+        created_at=screenshot.created_at,
+        can_delete=may_delete(screenshot, user),
+    )
+
+
+async def _order_or_404(db: AsyncSession, order_id: UUID) -> Order:
+    order = await db.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return order
+
+
 @router.get("/orders/{order_id}/screenshots", response_model=list[OrderScreenshotResponse])
 async def list_order_screenshots(
     order_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get screenshots for an order."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    await refuse_unless_follows(db, order, user)
-
-    result = await db.execute(
+    """The screenshots of an order. The links of the pictures end: read them again to get new ones."""
+    await refuse_unless_sees(db, await _order_or_404(db, order_id), user)
+    found = await db.scalars(
         select(OrderScreenshot)
-        .where(OrderScreenshot.order_id == order_id)
+        .options(selectinload(OrderScreenshot.booster))
+        .where(OrderScreenshot.order_id == order_id, OrderScreenshot.deleted_at.is_(None))
         .order_by(OrderScreenshot.created_at.asc())
     )
-    screenshots = result.scalars().all()
-
-    # Batch-load all referenced boosters in one query (avoids N+1)
-    booster_ids = {ss.booster_id for ss in screenshots if ss.booster_id}
-    booster_map: dict = {}
-    if booster_ids:
-        booster_result = await db.execute(select(User).where(User.id.in_(booster_ids)))
-        booster_map = {u.id: u for u in booster_result.scalars().all()}
-
-    response = []
-    for ss in screenshots:
-        booster = booster_map.get(ss.booster_id)
-        booster_name = booster.discord_username if booster else "Unknown"
-        response.append(OrderScreenshotResponse(
-            id=ss.id,
-            order_id=ss.order_id,
-            image_url=ss.image_url,
-            caption=ss.caption,
-            booster_name=booster_name,
-            created_at=ss.created_at
-        ))
-
-    return response
+    return [_shown(one, one.booster.discord_username, user) for one in found]
 
 
 @router.post("/orders/{order_id}/screenshots", response_model=OrderScreenshotResponse,
               dependencies=[Depends(rate_limit_uploads)])
 async def upload_order_screenshot(
     order_id: UUID,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    caption: str | None = Query(None, max_length=255),
+    caption: str | None = Form(None, max_length=CAPTION_LENGTH),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Upload a screenshot for an order: its booster, anybody of its team, or an admin."""
-    result = await db.execute(select(Order).where(Order.id == order_id))
-    order = result.scalar_one_or_none()
-
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-
-    if not (has_role(user, "admin") or await is_in_order(db, order, user)):
-        raise HTTPException(status_code=403, detail="Only the boosters of this order or an admin can upload screenshots")
-
-    # Read file content in chunks with a 10 MB hard limit (screenshots)
-    max_size = 10 * 1024 * 1024  # 10 MB
-    chunk_size = 1024 * 1024     # 1 MB
-    chunks: list[bytes] = []
-    total_read = 0
-    while True:
-        chunk = await file.read(chunk_size)
-        if not chunk:
-            break
-        total_read += len(chunk)
-        if total_read > max_size:
-            raise HTTPException(
-                status_code=413,
-                detail=f"Image exceeds maximum allowed size of {max_size // (1024 * 1024)} MB",
-            )
-        chunks.append(chunk)
-    content = b"".join(chunks)
-
-    # Validate file content via magic bytes
-    try:
-        ext = validate_image_upload(content)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid image format")
-
-    # Check screenshot limit per order (max 20)
-    count_result = await db.execute(
-        select(func.count()).where(OrderScreenshot.order_id == order_id)
-    )
-    count = count_result.scalar()
-    if count >= 20:
-        raise HTTPException(status_code=400, detail="Maximum 20 screenshots per order")
-
-    # Save file
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    filename = f"{uuid_mod.uuid4()}.{ext}"
-    filepath = os.path.join(UPLOAD_DIR, filename)
-
-    async with aiofiles.open(filepath, "wb") as f:
-        await f.write(content)
-
-    image_url = f"/uploads/screenshots/{filename}"
-
-    screenshot = OrderScreenshot(
-        order_id=order_id,
-        booster_id=user.id,
-        image_url=image_url,
-        caption=caption
-    )
-    db.add(screenshot)
+    order = await _order_or_404(db, order_id)
+    screenshot = await add_screenshot(db, order, user, file, caption)
     await db.commit()
-    await db.refresh(screenshot)
-
-    # Send webhook to notify customer of screenshot upload
-    try:
-        # Get customer info
-        customer_result = await db.execute(select(User).where(User.id == order.customer_id))
-        customer = customer_result.scalar_one_or_none()
-
-        # Get service name
-        service = await db.get(Service, order.service_id) if order.service_id else None
-        service_name = order.sold_as(service) or "Unknown"
-
-        # Get screenshot count
-        screenshot_count = count + 1
-
-        if customer and customer.discord_id:
-            async with httpx.AsyncClient() as client:
-                await client.post(
-                    f"{BOT_WEBHOOK_URL}/webhook/screenshot-uploaded",
-                    json={
-                        "customer_discord_id": customer.discord_id,
-                        "order_number": order.order_number,
-                        "service_name": service_name,
-                        "booster_name": user.discord_username,
-                        "caption": caption,
-                        "screenshot_count": screenshot_count,
-                        "image_url": image_url,
-                        "image_filename": filename,
-                    },
-                    headers={"X-Bot-Key": get_settings().bot_api_key},
-                    timeout=10.0
-                )
-    except httpx.HTTPError as e:
-        logger.warning("Failed to send screenshot webhook: %s", e)
-
-    return OrderScreenshotResponse(
-        id=screenshot.id,
-        order_id=screenshot.order_id,
-        image_url=screenshot.image_url,
-        caption=screenshot.caption,
-        booster_name=user.discord_username,
-        created_at=screenshot.created_at
-    )
+    await announce_screenshots(db, order, background_tasks, tell_discord="screenshot-uploaded")
+    return _shown(screenshot, user.discord_username, user)
 
 
 @router.delete("/orders/{order_id}/screenshots/{screenshot_id}")
 async def delete_order_screenshot(
     order_id: UUID,
     screenshot_id: UUID,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """Delete a screenshot (uploader or admin only)."""
-    result = await db.execute(
+    screenshot = await db.scalar(
         select(OrderScreenshot).where(
-            OrderScreenshot.id == screenshot_id,
-            OrderScreenshot.order_id == order_id
-        )
+            OrderScreenshot.id == screenshot_id, OrderScreenshot.order_id == order_id, OrderScreenshot.deleted_at.is_(None),
+        ).with_for_update()  # the bot may be saying where it has just sent it
     )
-    screenshot = result.scalar_one_or_none()
-
     if not screenshot:
         raise HTTPException(status_code=404, detail="Screenshot not found")
-
-    # Only uploader or admin can delete
-    if screenshot.booster_id != user.id and not has_role(user, "admin"):
+    if not may_delete(screenshot, user):
         raise HTTPException(status_code=403, detail="Only uploader or admin can delete screenshot")
 
-    # Delete file - validate path stays within upload directory to prevent traversal
-    from pathlib import Path
-    safe_base = Path(UPLOAD_DIR).resolve()
-    filename_only = Path(screenshot.image_url).name
-    filepath = (safe_base / filename_only).resolve()
-    if str(filepath).startswith(str(safe_base)) and filepath.exists():
-        filepath.unlink()
-
-    await db.delete(screenshot)
-    await db.commit()
-
+    in_discord = await delete_screenshot(db, screenshot)
+    await announce_screenshots(
+        db, await _order_or_404(db, order_id), background_tasks,
+        tell_discord="screenshot-deleted" if in_discord else None,
+    )
     return {"success": True}

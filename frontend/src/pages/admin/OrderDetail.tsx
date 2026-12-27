@@ -13,6 +13,7 @@ import TeamPanel from '../booster/shared/TeamPanel'
 import OrderProgressTracker from '../../components/OrderProgressTracker'
 import CurrentStage from '../../components/admin/CurrentStage'
 import OrderRefund from '../../components/OrderRefund'
+import ScreenshotGallery from '../../components/ScreenshotGallery'
 import { ConfirmAction, useToast } from '../../components/admin/shared'
 import { cancellationMessage } from '../../utils/admin'
 import { formatUtcTime } from '../../utils/orderTime'
@@ -435,6 +436,8 @@ export default function OrderDetail() {
             )}
           </div>
         </div>
+
+        <ScreenshotGallery orderId={order.id} />
 
         {/* Inline Payment Form */}
         {showPaymentForm && order && (

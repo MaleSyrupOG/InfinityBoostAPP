@@ -2,7 +2,7 @@
 import uuid
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, Boolean
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, Boolean, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from app.database import Base
@@ -64,6 +64,13 @@ class OrderScreenshot(Base):
     # Screenshot info
     image_url: Mapped[str] = mapped_column(String(500))
     caption: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # Discord: whether the bot still has to show it, and where its message is
+    discord_due: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    discord_channel_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    discord_message_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Deleted on the web. The row stays until the bot has deleted its message
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)

@@ -5,6 +5,8 @@ import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { operationsApi, ordersApi, Order } from '../services/api'
+import { resolveUploadUrl } from '../services/api/client'
+import PrivateImage from '../components/PrivateImage'
 import { SEO } from '../components/SEO'
 
 const MAX_EVIDENCE_SIZE = 10 * 1024 * 1024 // 10 MB
@@ -18,6 +20,9 @@ interface EvidenceFile {
   uploaded_by: string
   uploaded_at: string
 }
+
+/** Without the signature of its link, which opens the file. */
+const fileName = (file: EvidenceFile) => file.file_url.split('?')[0].split('/').pop() ?? ''
 
 interface CustomerDispute {
   id: string
@@ -137,10 +142,14 @@ export default function DisputesPage() {
   })
 
   // Fetch dispute detail (with evidence) when viewing
-  const { data: disputeDetailData } = useQuery({
+  const { data: disputeDetailData, refetch: renewEvidence } = useQuery({
     queryKey: ['dispute-detail', viewingDispute?.id],
     queryFn: () => operationsApi.getDispute(viewingDispute!.id),
     enabled: !!viewingDispute,
+    // The links of the files last five minutes at least: whoever clicks on one needs it to work.
+    refetchInterval: 4 * 60 * 1000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: 'always',
   })
 
   const evidenceList: EvidenceFile[] = (disputeDetailData?.data?.evidence || []) as EvidenceFile[]
@@ -705,16 +714,26 @@ export default function DisputesPage() {
                     {evidenceList.map((ev: EvidenceFile) => (
                       <div key={ev.id} className="flex items-center gap-3 bg-midnight-deep rounded-lg p-3">
                         <div className="flex-shrink-0 w-8 h-8 rounded bg-gray-700 flex items-center justify-center text-xs">
-                          {ev.file_type === 'image' ? '🖼' : ev.file_type === 'video' ? '🎬' : '📄'}
+                          {ev.file_type === 'image' ? (
+                            <PrivateImage
+                              link={ev.file_url}
+                              renew={renewEvidence}
+                              alt={fileName(ev)}
+                              className="w-8 h-8 object-cover rounded"
+                              fallback={(
+                                <span role="img" aria-label="This picture cannot be shown" title="This picture cannot be shown">🖼️</span>
+                              )}
+                            />
+                          ) : ev.file_type === 'video' ? '🎬' : '📄'}
                         </div>
                         <div className="flex-1 min-w-0">
                           <a
-                            href={ev.file_url}
+                            href={resolveUploadUrl(ev.file_url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-sm text-blue-400 hover:underline truncate block"
                           >
-                            {ev.file_url.split('/').pop()}
+                            {fileName(ev)}
                           </a>
                           {ev.description && (
                             <p className="text-xs text-gray-500 truncate">{ev.description}</p>

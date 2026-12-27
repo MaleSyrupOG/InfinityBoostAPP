@@ -101,8 +101,12 @@ class FakeReply:
 
 
 class FakeMessage:
-    def __init__(self, embed=None, view=None, content=None, author=None) -> None:
+    def __init__(self, embed=None, view=None, content=None, author=None, channel=None, created_at=None) -> None:
         self.id = next(_message_ids)
+        self.channel = channel
+        self.created_at = created_at or datetime.now(timezone.utc)
+        self.attachments: list = []
+        self.system = False  # what Discord writes by itself, like that somebody pinned a message
         self.content = content
         self.embeds = [embed] if embed is not None else []
         self.view = view
@@ -120,6 +124,9 @@ class FakeMessage:
         """The rows of buttons, as Discord sends them back with a message."""
         return [SimpleNamespace(children=list(self.view.children))] if self.view is not None else []
 
+    def is_system(self) -> bool:
+        return self.system
+
     async def edit(self, **kwargs) -> "FakeMessage":
         self.edits.append(kwargs)
         if "embed" in kwargs:
@@ -131,6 +138,8 @@ class FakeMessage:
         return self
 
     async def delete(self, **kwargs) -> None:
+        if self.deleted:
+            raise not_found()
         self.deleted = True
 
 
@@ -145,20 +154,25 @@ class FakeChannel:
         self.guild = self.me = None  # set by FakeGuild.add_channel. `me` is the author of what the bot sends here
         self.sent: list[FakeMessage] = []
         self.deleted = False
+        self.created_at = datetime.now(timezone.utc)
         self.permissions: list[tuple[object, dict]] = []
         self.text_channels: list[FakeChannel] = []
         self.overwrites: dict = {}  # member or role -> discord.PermissionOverwrite
 
     async def send(self, content=None, **kwargs) -> FakeMessage:
         message = FakeMessage(
-            embed=kwargs.get("embed"), view=kwargs.get("view"), content=content, author=self.me,
+            embed=kwargs.get("embed"), view=kwargs.get("view"), content=content, author=self.me, channel=self,
         )
+        if "file" in kwargs:
+            message.attachments = [SimpleNamespace(filename=kwargs["file"].filename)]
         message.sent_with = kwargs
         self.sent.append(message)
         return message
 
-    async def history(self, limit: int | None = 100):
-        visible = [message for message in reversed(self.sent) if not message.deleted]
+    async def history(self, limit: int | None = 100, oldest_first: bool = False):
+        visible = [message for message in self.sent if not message.deleted]
+        if not oldest_first:
+            visible.reverse()
         for message in visible[:limit]:
             yield message
 
@@ -183,6 +197,16 @@ class FakeChannel:
         else:
             self.overwrites[known] = discord.PermissionOverwrite(**permissions) if overwrite is ... else overwrite
 
+    def permissions_for(self, member) -> discord.Permissions:
+        """What a member can do here with their own permission and the ones of their roles. An administrator, all."""
+        if member.guild_permissions.administrator:
+            return discord.Permissions.all()
+        granted = discord.Permissions.none()
+        for who, perms in self.overwrites.items():
+            if who.id in (member.id, *(role.id for role in member.roles)):
+                granted |= perms.pair()[0]
+        return granted
+
     def overwrites_for(self, target) -> discord.PermissionOverwrite:
         return next((perms for who, perms in self.overwrites.items() if who.id == target.id), discord.PermissionOverwrite())
 
@@ -206,13 +230,17 @@ class FakeMember:
         self.guild_permissions = SimpleNamespace(administrator=False)
         self.dms: list[dict] = []
         self.dm_channel: list[FakeMessage] = []  # the same messages, to see how they were edited
+        self.dm_id = id + 10**6  # the channel where they are
+        self.bot = False
         self.dm_error = dm_error
 
     async def send(self, content=None, **kwargs) -> FakeMessage:
         if self.dm_error is not None:
             raise self.dm_error
         self.dms.append({"content": content, **kwargs})
-        message = FakeMessage(embed=kwargs.get("embed"), view=kwargs.get("view"), content=content)
+        message = FakeMessage(
+            embed=kwargs.get("embed"), view=kwargs.get("view"), content=content, channel=SimpleNamespace(id=self.dm_id),
+        )
         self.dm_channel.append(message)
         return message
 
@@ -228,11 +256,13 @@ class FakeGuild:
         self.name = name
         self.default_role = FakeRole(id, "@everyone")
         self.me = FakeMember(999, "InfinityBot")
+        self.me.bot = True
         self.channels: dict[int, FakeChannel] = {}
         self.members: dict[int, FakeMember] = {}
         self.roles: dict[int, FakeRole] = {role.id: role for role in roles}
         self.created: list[dict] = []
         self.unavailable = False
+        self.filesize_limit = 10 * 1024 * 1024
         for channel in channels:
             self.add_channel(channel)
         for member in members:
@@ -301,6 +331,19 @@ class FakeBot:
         if user is None:
             raise not_found()
         return user
+
+    def get_partial_messageable(self, channel_id: int):
+        """A channel or the private messages of somebody, by its id alone."""
+        channel = self.guild.get_channel(channel_id)
+        members = [*self.guild.members.values(), *self.users.values()]
+        messages = channel.sent if channel else next((m.dm_channel for m in members if m.dm_id == channel_id), [])
+
+        async def gone():
+            raise not_found()
+
+        return SimpleNamespace(get_partial_message=lambda message_id: next(
+            (message for message in messages if message.id == message_id), SimpleNamespace(delete=gone),
+        ))
 
     def add_view(self, view, **kwargs) -> None:
         self.views.append(view)

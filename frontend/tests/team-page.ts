@@ -43,8 +43,11 @@ export const team = (more: object = {}) => ({
 
 type Sent = { path: string; body: unknown };
 
-/** Opens a page as somebody with this role. `api.team` is what the API says of the team from then on. */
-export async function open(page: Page, role: string, path: string, more: { team?: object; answers?: Record<string, unknown> } = {}) {
+/** Opens a page as somebody with this role. `api.team` is what the API says of the team from then on.
+ *  `before` adds other answers of the API, that go before these ones. */
+export async function open(page: Page, role: string, path: string, more: {
+  team?: object; answers?: Record<string, unknown>; before?: () => Promise<void>;
+} = {}) {
   const api = { team: team(more.team), unread: 1 };
   const sent: Sent[] = [];
   let socket: WebSocketRoute | undefined;
@@ -64,6 +67,7 @@ export async function open(page: Page, role: string, path: string, more: { team?
     };
     await route.fulfill({ json: answers[pathname] ?? [] });
   });
+  await more.before?.();
   await page.goto(path);
   await expect.poll(() => socket !== undefined).toBe(true);
   return { api, sent, send: (message: object) => socket!.send(JSON.stringify(message)) };

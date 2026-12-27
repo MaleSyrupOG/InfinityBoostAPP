@@ -12,6 +12,7 @@ import typing
 import uuid
 
 import pytest
+from fastapi import params
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import BigInteger, Column, DateTime, Enum, Integer, String, Text, Uuid
@@ -66,9 +67,14 @@ ELSEWHERE = {
     "PaymentAltRequest.character_name": "BoosterCharacter.payment_character_name",
     "PaymentAltRequest.character_realm": "BoosterCharacter.payment_character_realm",
     "RejectPaymentRequest.reason": "Order.payment_rejection_reason", "SetCustomCodeRequest.code": "Affiliate.custom_code",
+    "ScreenshotMessage.channel_id": "OrderScreenshot.discord_channel_id",
+    "ScreenshotMessage.message_id": "OrderScreenshot.discord_message_id",
     "TrackReferralRequest.source": "AffiliateReferral.referral_source", "TransactionCreate.total_gold": "Order.total_gold",
-    # What comes in the address of the route.
+    # What comes in the address of the route, or with a file.
     "/admin/orders/{order_id}/assign?version": "Order.version", "/admin/users/{user_id}/ban?reason": "User.ban_reason",
+    "/bot/orders/{order_number}/progress/picture?booster_discord_id": "User.discord_id",
+    "/bot/orders/{order_number}/progress/picture?message": "OrderProgress.message",
+    "/bot/orders/{order_number}/progress/picture?progress_percent": "OrderProgress.progress_percent",
     "/bot/users/get-or-create?discord_id": "User.discord_id",
     "/bot/users/get-or-create?discord_username": "User.discord_username",
     "/bot/users/get-or-create?discord_avatar": "User.discord_avatar",
@@ -92,6 +98,7 @@ NOT_SAVED = {
     "/booster-payments/bot/confirm?discord_id", "/booster-payments/bot/confirm?payment_code",
     "/bot/advertiser-applications/{app_id}/review?admin_discord_id",
     "/bot/booster-applications/{app_id}/review?admin_discord_id", "/push/unsubscribe?endpoint",
+    "OpenTicket.channel_id", "OpenTicket.order_number",
     # They are compared with what is saved, and another one is refused or changes nothing.
     "OrderCreate.expected_price", "SendRefund.amount", "BotOrderUpdate.deleted_channel_id",
     # A step is one of a list, which their routes look at.
@@ -156,6 +163,11 @@ BODIES = {
 }
 
 
+def _form_fields(route: APIRoute) -> list:
+    """The texts and numbers that come with a file."""
+    return [field for field in route.dependant.body_params if isinstance(field.field_info, params.Form)]
+
+
 def _inputs() -> dict[str, typing.Callable]:
     """Each text and number that a request can write, with what is kept of a value."""
     found = {}
@@ -164,7 +176,7 @@ def _inputs() -> dict[str, typing.Callable]:
             if _taken_as(field.annotation) & {str, int}:
                 found[f"{model.__name__}.{name}"] = lambda value, model=model, name=name: _kept_in_body(model, name, value)
     for route in WRITING:
-        for parameter in route.dependant.query_params:
+        for parameter in (*route.dependant.query_params, *_form_fields(route)):
             if _taken_as(parameter.field_info.annotation) & {str, int}:
                 found[f"{route.path}?{parameter.name}"] = lambda value, parameter=parameter: _kept_in_address(parameter, value)
     return found

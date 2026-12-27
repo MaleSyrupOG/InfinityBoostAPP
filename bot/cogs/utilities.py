@@ -6,8 +6,7 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
-from datetime import datetime, timedelta, timezone
-import asyncio
+from datetime import datetime, timezone
 import io
 
 logger = logging.getLogger(__name__)
@@ -65,10 +64,10 @@ class TranscriptGenerator:
     """Generate ticket transcripts."""
 
     @staticmethod
-    async def generate(channel: discord.TextChannel, limit: int = 500) -> str:
-        """Generate a transcript of a channel's messages."""
+    async def generate(channel: discord.TextChannel) -> str:
+        """Generate a transcript of a channel's messages. All of them: the channel is deleted after it."""
         messages = []
-        async for message in channel.history(limit=limit, oldest_first=True):
+        async for message in channel.history(limit=None, oldest_first=True):
             timestamp = message.created_at.strftime("%Y-%m-%d %H:%M:%S")
             content = message.content or "[No text content]"
 
@@ -177,26 +176,16 @@ class UtilitiesCog(BaseCog):
 
     # ==================== TICKET TRANSCRIPTS ====================
 
-    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> discord.Message | None:
-        """Save a transcript of a ticket channel."""
+    async def save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> bool | None:
+        """Save a transcript of a ticket channel. False if it was not saved, None if no channel is set up for them."""
         if not Config.TRANSCRIPT_CHANNEL_ID:
             return None
 
-        guild = channel.guild
-        transcript_channel = guild.get_channel(Config.TRANSCRIPT_CHANNEL_ID)
+        transcript_channel = channel.guild.get_channel(Config.TRANSCRIPT_CHANNEL_ID)
         if not transcript_channel:
-            return None
+            logger.error("[Transcript] Channel %s not found", Config.TRANSCRIPT_CHANNEL_ID)
+            return False
 
-        # Generate transcript
-        transcript_text = await TranscriptGenerator.generate(channel)
-
-        # Create file
-        file = discord.File(
-            io.BytesIO(transcript_text.encode('utf-8')),
-            filename=f"transcript-{channel.name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.txt"
-        )
-
-        # Create embed
         embed = discord.Embed(
             title=f"Ticket Transcript: #{channel.name}",
             color=discord.Color.blue(),
@@ -206,17 +195,16 @@ class UtilitiesCog(BaseCog):
         embed.add_field(name="Channel", value=channel.name, inline=True)
 
         try:
-            msg = await transcript_channel.send(embed=embed, file=file)
-            return msg
-        except discord.Forbidden:
-            logger.warning("[Transcript] No permission to send to transcript channel")
-            return None
-        except discord.HTTPException as e:
-            logger.error("[Transcript] Discord error saving: %s", e)
-            return None
-        except Exception as e:
-            logger.error("[Transcript] Error saving: %s", e)
-            return None
+            transcript_text = await TranscriptGenerator.generate(channel)
+            file = discord.File(
+                io.BytesIO(transcript_text.encode('utf-8')),
+                filename=f"transcript-{channel.name}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.txt"
+            )
+            await transcript_channel.send(embed=embed, file=file)
+            return True
+        except Exception as e:  # whatever it was, the conversation is only in the ticket
+            logger.error("[Transcript] Error saving %s: %s", channel.name, e)
+            return False
 
     # ==================== ORDER STATUS CHANNEL ====================
 
@@ -333,79 +321,21 @@ class UtilitiesCog(BaseCog):
 
     @tasks.loop(minutes=30)
     async def check_inactive_tickets(self):
-        """Check for inactive tickets and warn/close them."""
-        if not Config.TICKET_CATEGORY_ID:
+        """Look at the support tickets where nobody writes (TicketsCog.attend_quiet_ticket).
+
+        Not at the ones of an order or a dispute: until something happens in it there is nothing to write, and its
+        ticket ends when it does.
+        """
+        guild, tickets_cog = self.bot.get_guild(Config.GUILD_ID), self.bot.get_cog("TicketsCog")
+        if not guild or guild.unavailable or not tickets_cog or Config.TICKET_INACTIVE_HOURS <= 0:
             return
-
-        try:
-            guild = self.bot.get_guild(Config.GUILD_ID)
-            if not guild:
-                return
-
-            category = guild.get_channel(Config.TICKET_CATEGORY_ID)
-            if not category:
-                return
-
-            inactive_hours = Config.TICKET_INACTIVE_HOURS
-            warning_hours = inactive_hours // 2  # Warn at half time
-
-            for channel in category.channels:
-                if not isinstance(channel, discord.TextChannel):
-                    continue
-
-                if not channel.name.startswith(("ticket-", "order-")):
-                    continue
-
-                # Get last message
-                last_message = None
-                async for msg in channel.history(limit=1):
-                    last_message = msg
-
-                if not last_message:
-                    continue
-
-                hours_inactive = (datetime.now(timezone.utc) - last_message.created_at.replace(tzinfo=None)).total_seconds() / 3600
-
-                # Check if we already warned
-                warned = False
-                async for msg in channel.history(limit=5):
-                    if msg.author == self.bot.user and "will be automatically closed" in (msg.content or ""):
-                        warned = True
-                        break
-
-                if hours_inactive >= inactive_hours:
-                    # Close the ticket
-                    embed = discord.Embed(
-                        title="Ticket Auto-Closed",
-                        description=f"This ticket has been automatically closed due to {inactive_hours} hours of inactivity.",
-                        color=discord.Color.orange()
-                    )
-                    embed.set_footer(text="This channel will be deleted in 60 seconds.")
-                    await channel.send(embed=embed)
-
-                    # Save transcript before closing
-                    await self.save_transcript(channel, self.bot.user)
-
-                    await asyncio.sleep(60)
-                    try:
-                        await channel.delete(reason="Auto-closed due to inactivity")
-                    except (discord.NotFound, discord.Forbidden):
-                        pass
-                    except discord.HTTPException as e:
-                        logger.warning("[InactiveTickets] Failed to delete channel %s: %s", channel.name, e)
-
-                elif hours_inactive >= warning_hours and not warned:
-                    # Send warning
-                    await channel.send(
-                        f"This ticket has been inactive for {int(hours_inactive)} hours and "
-                        f"will be automatically closed after {inactive_hours} hours of inactivity. "
-                        f"Send a message to keep it open!"
-                    )
-
-        except discord.HTTPException as e:
-            logger.error("[InactiveTickets] Discord error: %s", e)
-        except Exception as e:
-            logger.error("[InactiveTickets] Error: %s", e)
+        for channel in guild.text_channels:
+            if not tickets_cog.is_support_ticket(channel):
+                continue
+            try:
+                await tickets_cog.attend_quiet_ticket(channel)
+            except Exception as e:  # the others do not wait for this one
+                logger.error("[InactiveTickets] Could not look at %s: %s", channel.name, e)
 
     @check_inactive_tickets.before_loop
     async def before_inactive_check(self):

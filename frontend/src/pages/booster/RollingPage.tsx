@@ -8,6 +8,7 @@ import { hasRole } from '../../services/api/auth'
 import { ordersApi, customerExperienceApi, Order, OrderRoll, LiveTracking } from '../../services/api'
 import RollCountdown from './shared/RollCountdown'
 import { useUpdateStage } from './shared/useUpdateStage'
+import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
@@ -36,22 +37,11 @@ export default function RollingPage() {
   })
 
   // Fetch screenshots for selected order
-  const { data: screenshotsData, refetch: refetchScreenshots } = useQuery({
-    queryKey: ['screenshots', selectedOrder?.id],
-    queryFn: () => customerExperienceApi.getScreenshots(selectedOrder!.id),
-    enabled: !!selectedOrder && selectedOrder.status === 'in_progress',
-  })
+  const { screenshots, renew: renewScreenshots } = useScreenshots(selectedOrder?.id, selectedOrder?.status === 'in_progress')
 
   const updateTrackingMutation = useUpdateStage()
 
-  // Upload screenshot mutation
-  const uploadScreenshotMutation = useMutation({
-    mutationFn: ({ orderId, file, caption }: { orderId: string; file: File; caption?: string }) =>
-      customerExperienceApi.uploadScreenshot(orderId, file, caption),
-    onSuccess: () => {
-      refetchScreenshots()
-    },
-  })
+  const uploadScreenshotMutation = useUploadScreenshot()
 
   // Roll mutation
   const rollMutation = useMutation({
@@ -79,7 +69,6 @@ export default function RollingPage() {
 
   const rollingOrders: Order[] = rollingOrdersData?.data || []
   const tracking: LiveTracking | undefined = trackingData?.data
-  const screenshots = screenshotsData?.data || []
   const allRolls: OrderRoll[] = rollsData?.data || []
   const myRoll = allRolls.find(r => r.booster_id === user?.id) || null
 
@@ -172,6 +161,7 @@ export default function RollingPage() {
             tracking={tracking}
             trackingLoading={trackingLoading}
             screenshots={screenshots}
+            renewScreenshots={renewScreenshots}
             updateTrackingMutation={updateTrackingMutation}
             uploadScreenshotMutation={uploadScreenshotMutation}
             onRoll={(orderId, role) => rollMutation.mutate({ orderId, role })}

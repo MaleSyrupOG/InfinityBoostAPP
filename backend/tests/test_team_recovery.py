@@ -1219,9 +1219,9 @@ async def test_who_reads_the_progress_of_an_order(
 async def test_anybody_in_the_team_adds_screenshots_and_notes(
     who, adds, team, take_out, as_user, bot_client, db_session, booster_user, monkeypatch, tmp_path, person,  # noqa: F811
 ):
-    from app.routers import customer_experience
+    from app.services import screenshots
 
-    monkeypatch.setattr(customer_experience, "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(screenshots, "UPLOAD_DIR", tmp_path)
     order, healer, mdps = await team()
     user = {"the leader": booster_user, "a member": mdps, "whoever was taken out": healer}[who]
     if not adds:

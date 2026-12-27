@@ -20,7 +20,7 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 | `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |
 | `/my-character` | Show your linked character and verification status | Displays current link info |
 | `/set-payment-alt` | Set a different character for gold payouts | For receiving gold on an alt |
-| `/ticket` | Create a support ticket | Opens a private support channel |
+| `/ticket` | Create a support ticket | Opens a private support channel. If the staff has answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript, and whoever asked is mentioned 24 hours before. While they wait for an answer it stays open, and the admins are called after 24 hours. The ticket of an order or of a dispute never closes for being quiet: it ends when the order is cancelled or everybody in it is paid, or when the dispute is resolved |
 | `/apply-booster` | Apply to become a booster | Submit a booster application |
 | `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application |
 
@@ -32,6 +32,7 @@ All customer commands above are also available to boosters.
 
 | Command | Description | Details |
 |---------|-------------|---------|
+| `/booster progress` | Post an update of an order in progress | A text, a percentage and a picture if you want (JPG, PNG, GIF or WebP, up to 10 MB, 20 for each order). The picture is a screenshot of the order like the ones uploaded on the web: everybody of the order sees it there and in the ticket. If it is refused, nothing is posted and the answer says why |
 | `/my-earnings` | View pending and confirmed payments | Shows gold owed and payment history |
 | `/confirm-payout` | Confirm you received a payout | Marks a pending payout as received |
 | `/invite` | Invite boosters to the team of an order | For the team leader and the admins, only in the order ticket. `/invite @user1 tank @user2 healer`; without a role, the first one that is free. The invitation is a private message with Accept and Decline, and the answer to the command says how each one ended: private messages closed, not in the server, or busy in another order. Without names, it lists the boosters who are not in the team |

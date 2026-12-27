@@ -42,6 +42,7 @@ from app.services.roll_service import (
     assign_over_roll, hand_over, lead_slot, refuse_if_assigned, reset_round,
 )
 from app.services.marketing_service import marketing_service
+from app.services.screenshots import count_screenshots
 from app.services.team_sync import announce_status
 from app.models.audit import AuditLog, AuditAction
 
@@ -169,6 +170,9 @@ async def list_orders(
     bundles = [o.bundle for o in orders if o.bundle]
     for_sale = await marketing_service.bundles_for_sale(db, bundles) if bundles else set()
 
+    # The customer opens them from the list of their orders.
+    pictures = await count_screenshots(db, [o.id for o in orders]) if my_orders and orders else {}
+
     # Build response with customer/service/booster info
     order_responses = []
     for o in orders:
@@ -182,6 +186,7 @@ async def list_orders(
             resp.customer_discord_avatar = o.customer.discord_avatar
         resp.service_name = o.sold_as(o.service)
         resp.bundle_on_sale = o.bundle_id in for_sale and o.bundle.get_price(o.region.value) > 0
+        resp.screenshot_count = pictures.get(o.id, 0)
         if o.booster:
             resp.booster_discord_username = o.booster.discord_username
             resp.booster_discord_avatar = o.booster.discord_avatar

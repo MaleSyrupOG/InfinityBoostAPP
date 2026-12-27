@@ -61,6 +61,20 @@ def reservations(payments: list[BoosterPayment]) -> dict[tuple[UUID, UUID], Boos
     }
 
 
+async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
+    """Which of these orders have every payout confirmed. One without payouts is not: nobody confirmed anything."""
+    rows = (await db.execute(
+        select(OrderBooster.order_id, OrderBooster.payment_status).where(
+            OrderBooster.order_id.in_(order_ids),
+            OrderBooster.status == OrderBoosterStatus.COMPLETED,
+            OrderBooster.payout_amount > 0,
+        )
+    )).all()
+    return {order_id for order_id, _ in rows} - {
+        order_id for order_id, status in rows if status != SharePaymentStatus.PAID
+    }
+
+
 async def owed_places(db: AsyncSession, open_now: list[BoosterPayment], *only) -> list[OrderBooster]:
     """The places that are owed and not reserved, each one with its order and its booster.
 

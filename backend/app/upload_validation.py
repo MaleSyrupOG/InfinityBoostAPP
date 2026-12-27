@@ -10,7 +10,7 @@ This module uses the ``filetype`` library for magic byte detection and exposes
 two validators:
 
 * ``validate_image_upload`` -- for endpoints that accept only images (JPEG,
-  PNG, GIF, WebP) with a 5 MB limit.
+  PNG, GIF, WebP) with a 5 MB limit, unless the endpoint has its own.
 * ``validate_evidence_upload`` -- for dispute evidence that also accepts PDF,
   MP4, and WebM with a 10 MB limit.
 
@@ -57,13 +57,15 @@ MAX_EVIDENCE_SIZE: int = 10 * 1024 * 1024  # 10 MB
 GENERIC_REJECTION: str = "Upload failed. Please try a different file."
 
 
-def validate_image_upload(content: bytes) -> str:
+def validate_image_upload(content: bytes, max_size: int = MAX_IMAGE_SIZE) -> str:
     """Validate an image upload by inspecting magic bytes.
 
     Parameters
     ----------
     content:
         Raw bytes of the uploaded file.
+    max_size:
+        The most that this endpoint takes.
 
     Returns
     -------
@@ -73,10 +75,10 @@ def validate_image_upload(content: bytes) -> str:
     Raises
     ------
     ValueError
-        If the file exceeds *MAX_IMAGE_SIZE* or its magic bytes do not match
+        If the file exceeds *max_size* or its magic bytes do not match
         any entry in *ALLOWED_IMAGE_TYPES*.
     """
-    if len(content) > MAX_IMAGE_SIZE:
+    if len(content) > max_size:
         raise ValueError(GENERIC_REJECTION)
 
     kind = filetype.guess(content)

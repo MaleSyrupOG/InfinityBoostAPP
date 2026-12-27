@@ -1,7 +1,10 @@
 import asyncio
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import logging
 import random
+import re
 
 import discord
 from discord.ext import commands, tasks
@@ -16,6 +19,9 @@ from roll_embed import (
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
+
+# What the API takes: a bigger one is not even read
+MAX_PICTURE_BYTES = 10 * 1024 * 1024
 
 
 def accept_in_time(expires_at: str | None) -> str:
@@ -107,10 +113,34 @@ def is_booster_or_admin():
     return app_commands.check(predicate)
 
 
+# What the bot writes once in each wait of a support ticket. It reads them back: they are all that it has after a restart.
+CLOSES_AT = re.compile(r"closes automatically <t:(\d+):R>")
+STILL_WAITING = "This ticket is still waiting for an answer"
+NOT_SAVED = "The transcript could not be saved, so this ticket stays open"
+# The check runs every half an hour, so a warning can be this late when nothing went wrong.
+LATE = timedelta(minutes=30)
+
+
+@dataclass
+class Wait:
+    """How long nobody has written in a support ticket, and what the bot has said about it."""
+    since: datetime  # the last message of a person, or the opening of the ticket
+    for_staff: bool  # whoever asked spoke last, or nobody has
+    closes_at: datetime | None = None  # as they were told
+    called: bool = False  # the admins
+    not_saved: bool = False
+
+
 class TicketsCog(BaseCog):
     def __init__(self, bot):
         self.bot = bot
         self.active_tickets = {}
+        self._closing: set[int] = set()  # channels that somebody is closing now
+        self._closures: set[asyncio.Task] = set()
+
+    def cog_unload(self):
+        for task in self._closures:
+            task.cancel()
 
     async def cog_load(self):
         """Register persistent views and schedule ticket reconstruction."""
@@ -242,6 +272,16 @@ class TicketsCog(BaseCog):
             ),
             inline=False
         )
+        hours = Config.TICKET_INACTIVE_HOURS
+        if hours > 0 and category:
+            embed.add_field(
+                name="When It Closes",
+                value=(
+                    f"If we have answered and nobody writes here for {hours} hours, this ticket closes by itself. "
+                    f"We mention you {hours / 2:g} hours before. It does not close while you wait for our answer."
+                ),
+                inline=False,
+            )
         embed.set_footer(text="Use the button below to close this ticket when resolved.")
 
         view = TicketControlView(self)
@@ -278,14 +318,8 @@ class TicketsCog(BaseCog):
             )
             return
 
-        # Check if this is a ticket channel
-        user_id = None
-        for uid, channel_id in self.active_tickets.items():
-            if channel_id == interaction.channel.id:
-                user_id = uid
-                break
-
-        if user_id is None:
+        # After a restart, active_tickets only has the ones of whoever is still in the server
+        if interaction.channel.id not in self.active_tickets.values() and not self.is_support_ticket(interaction.channel):
             await interaction.response.send_message(
                 "This is not a ticket channel.",
                 ephemeral=True
@@ -293,43 +327,176 @@ class TicketsCog(BaseCog):
             return
 
         await interaction.response.send_message("Closing ticket...", ephemeral=True)
-        asyncio.create_task(self.close_ticket_channel(interaction.channel, interaction.user))
+        self.start_closing(self.close_ticket_channel(interaction.channel, interaction.user))
+
+    def start_closing(self, closure) -> None:
+        """Close a ticket on its own: it waits, and neither the check of the others nor the answer to a command does."""
+        task = asyncio.create_task(closure)
+        self._closures.add(task)
+        task.add_done_callback(self._closures.discard)
+
+    @contextmanager
+    def _alone(self, channel: discord.TextChannel):
+        """False if the ticket is being closed already: by hand, by another click or because it was quiet."""
+        if channel.id in self._closing:
+            yield False
+            return
+        self._closing.add(channel.id)
+        try:
+            yield True
+        finally:
+            self._closing.discard(channel.id)
 
     async def close_ticket_channel(self, channel: discord.TextChannel, closed_by: discord.User):
-        # Remove from active tickets
-        for uid, channel_id in list(self.active_tickets.items()):
-            if channel_id == channel.id:
-                del self.active_tickets[uid]
-                break
-
-        # Save transcript before closing
+        """Close a ticket by hand. If its transcript should be saved and was not, the conversation stays."""
         try:
-            if hasattr(self.bot, 'audit_logger') and hasattr(self.bot.audit_logger, 'save_transcript'):
-                utilities_cog = self.bot.get_cog('UtilitiesCog')
-                if utilities_cog:
-                    await utilities_cog.save_transcript(channel, closed_by)
+            with self._alone(channel) as alone:
+                if not alone:
+                    return
+                saved = await self._save_transcript(channel, closed_by)
+                if saved is False:
+                    await channel.send(f"{NOT_SAVED}. Check the transcript channel and close it again.")
+                    return
+                embed = discord.Embed(
+                    title="Ticket Closed",
+                    description=f"This ticket was closed by {closed_by.mention}",
+                    color=discord.Color.red()
+                )
+                embed.add_field(name="Transcript", value=self._transcript_text(saved), inline=False)
+                embed.set_footer(text="This channel will be deleted in 5 seconds.")
+                await channel.send(embed=embed)
+
+                await asyncio.sleep(5)
+                await self._delete_ticket(channel, f"Ticket closed by {closed_by}")
         except discord.HTTPException as e:
-            logger.error("[Tickets] Discord error saving transcript: %s", e)
-        except Exception as e:
-            logger.error("[Tickets] Error saving transcript: %s", e)
+            logger.error("[Tickets] Could not close %s: %s", channel.name, e)
 
-        # Send closing message
-        embed = discord.Embed(
-            title="Ticket Closed",
-            description=f"This ticket was closed by {closed_by.mention}",
-            color=discord.Color.red()
-        )
-        embed.add_field(name="Transcript", value="A transcript has been saved.", inline=False)
-        embed.set_footer(text="This channel will be deleted in 5 seconds.")
-        await channel.send(embed=embed)
+    async def _save_transcript(self, channel: discord.TextChannel, closed_by: discord.User) -> bool | None:
+        """True if it was saved, False if it should have been and was not, None if this server keeps none."""
+        utilities_cog = self.bot.get_cog("UtilitiesCog")
+        if not utilities_cog:
+            return False if Config.TRANSCRIPT_CHANNEL_ID else None
+        return await utilities_cog.save_transcript(channel, closed_by)
 
-        # Wait and delete
-        await asyncio.sleep(5)
+    @staticmethod
+    def _transcript_text(saved: bool | None) -> str:
+        return "A transcript has been saved." if saved else "This server keeps no transcripts: this conversation is deleted."
 
+    async def _delete_ticket(self, channel: discord.TextChannel, reason: str) -> None:
         try:
-            await channel.delete(reason=f"Ticket closed by {closed_by}")
-        except discord.Forbidden:
+            await channel.delete(reason=reason)
+        except discord.NotFound:
             pass
+        except discord.HTTPException as e:
+            logger.warning("[Tickets] Could not delete %s: %s", channel.name, e)
+            return  # it is still theirs
+        for user_id, channel_id in list(self.active_tickets.items()):
+            if channel_id == channel.id:
+                del self.active_tickets[user_id]
+
+    # ---------------------------------------------------------------- nobody writes in it
+
+    @staticmethod
+    def _who_asks(channel: discord.TextChannel) -> list:
+        """Whoever has a permission of their own in a ticket: who opened it, and who was added. The staff has its roles.
+
+        Also who left the server: Discord keeps their permission, with only their id.
+        """
+        guild = channel.guild
+        return [
+            target for target in channel.overwrites
+            if target.id not in (guild.id, guild.me.id) and guild.get_role(target.id) is None
+            and getattr(target, "type", None) is not discord.Role  # one that the bot does not know has only its id
+        ]
+
+    def is_support_ticket(self, channel: discord.TextChannel) -> bool:
+        """One that somebody opened with /ticket. The category can have other channels, with the rules for example."""
+        return (
+            bool(Config.TICKET_CATEGORY_ID) and channel.category_id == Config.TICKET_CATEGORY_ID
+            and channel.name.startswith("ticket-") and bool(self._who_asks(channel))
+        )
+
+    async def _read_wait(self, channel: discord.TextChannel) -> Wait:
+        """Look back until the last message of a person. What the bot says does not count, but for the quick replies."""
+        asking = {who.id for who in self._who_asks(channel)}
+        wait = Wait(since=channel.created_at, for_staff=True)
+        async for message in channel.history(limit=None):
+            text = message.content or ""
+            if message.is_system():
+                continue  # Discord wrote it, for somebody who pinned a message
+            if not message.author.bot or text in QUICK_REPLIES:
+                wait.since, wait.for_staff = message.created_at, message.author.id in asking
+                break
+            if message.author == self.bot.user:
+                told = CLOSES_AT.search(text)
+                if told and not wait.closes_at:
+                    wait.closes_at = datetime.fromtimestamp(int(told[1]), timezone.utc)
+                wait.called = wait.called or STILL_WAITING in text
+                wait.not_saved = wait.not_saved or NOT_SAVED in text
+        return wait
+
+    async def attend_quiet_ticket(self, channel: discord.TextChannel) -> None:
+        """Call whoever has to answer when half of the time went by, and close the ticket at the end of it.
+
+        If whoever asked is waiting for the staff, it is never closed.
+        """
+        period, now = timedelta(hours=Config.TICKET_INACTIVE_HOURS), datetime.now(timezone.utc)
+        if channel.id in self._closing:
+            return
+        wait = await self._read_wait(channel)
+        if now - wait.since < period / 2:
+            return
+        if wait.for_staff:
+            if not wait.called:
+                since = int(wait.since.timestamp())
+                await self._call_the_admins(channel, f"{STILL_WAITING}: we have written nothing since <t:{since}:f>.")
+        elif not wait.closes_at:
+            # With the bot off for days, they have the same time as always after they are told.
+            closes_at = int(max(wait.since + period, now + period / 2 - LATE).timestamp())
+            people = [member for who in self._who_asks(channel) if (member := channel.guild.get_member(who.id))]
+            called = "".join(f"{member.mention} " for member in people)
+            await channel.send(
+                f"{called}We answered you here and nobody has written since. "
+                f"If nobody does, this ticket closes automatically <t:{closes_at}:R>. Write here to keep it open.",
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=people),
+            )
+        elif now >= wait.closes_at:
+            self.start_closing(self._close_quiet_ticket(channel, wait))
+
+    async def _call_the_admins(self, channel: discord.TextChannel, text: str) -> None:
+        role = channel.guild.get_role(Config.ADMIN_ROLE_ID) if Config.ADMIN_ROLE_ID else None
+        await channel.send(
+            f"{role.mention} {text}" if role else text,
+            allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=[role] if role else False),
+        )
+
+    async def _close_quiet_ticket(self, channel: discord.TextChannel, wait: Wait) -> None:
+        """Save it, give a last minute and delete it. Whoever writes in that minute keeps it open."""
+        try:
+            with self._alone(channel) as alone:
+                if not alone:
+                    return
+                saved = await self._save_transcript(channel, self.bot.user)
+                if saved is False:
+                    if not wait.not_saved:
+                        await self._call_the_admins(channel, f"{NOT_SAVED}. Check the transcript channel.")
+                    return
+                embed = discord.Embed(
+                    title="Ticket Auto-Closed",
+                    description=f"Nobody has written here for {Config.TICKET_INACTIVE_HOURS} hours.",
+                    color=discord.Color.orange()
+                )
+                embed.add_field(name="Transcript", value=self._transcript_text(saved), inline=False)
+                embed.set_footer(text="This channel will be deleted in 60 seconds. Write here to keep it open.")
+                await channel.send(embed=embed)
+
+                await asyncio.sleep(60)
+                if (await self._read_wait(channel)).since > wait.since:
+                    await channel.send("Somebody wrote here: this ticket stays open.")
+                    return
+                await self._delete_ticket(channel, "Auto-closed due to inactivity")
+        except discord.HTTPException as e:
+            logger.warning("[InactiveTickets] Could not close %s: %s", channel.name, e)  # the next check tries again
 
 
 class TicketControlView(discord.ui.View):
@@ -481,6 +648,9 @@ class CannedResponsesView(discord.ui.View):
         return callback
 
 
+QUICK_REPLIES = {reply["message"] for reply in CannedResponsesView.RESPONSES.values()}
+
+
 class ConfirmCloseView(discord.ui.View):
     def __init__(self, cog, channel):
         super().__init__(timeout=60)
@@ -490,7 +660,7 @@ class ConfirmCloseView(discord.ui.View):
     @discord.ui.button(label="Yes, Close", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message("Closing...", ephemeral=True)
-        asyncio.create_task(self.cog.close_ticket_channel(self.channel, interaction.user))
+        self.cog.start_closing(self.cog.close_ticket_channel(self.channel, interaction.user))
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -735,6 +905,34 @@ def cancellation_reason(order: dict) -> str | None:
     return notes.replace("Cancelled:", "").strip() if notes.startswith("Cancelled:") else None
 
 
+def order_of_ticket(name: str) -> str | None:
+    """The order in the name of its ticket, before or after it was paid. None for any other channel."""
+    for kind in ("order-", "payment-"):
+        if name.startswith(kind):
+            return validate_order_number(name.removeprefix(kind))
+    return None
+
+
+def _ended_embed(order: dict) -> tuple[discord.Embed, int, str]:
+    """What the ticket of an order that ended says, how many seconds it stays and why it is deleted."""
+    number = order["order_number"]
+    if order["status"] == "completed":
+        return discord.Embed(
+            title="\U0001f512 All Payouts Confirmed",
+            description=f"All payouts for **{number}** are confirmed. This ticket will be deleted in 30 seconds.",
+            color=discord.Color.blue(),
+        ), 30, f"All payouts confirmed for {number}"
+    embed = discord.Embed(
+        title="Order Cancelled",
+        description=f"Order **{number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
+        color=discord.Color.red()
+    )
+    reason = cancellation_reason(order)
+    if reason:
+        embed.add_field(name="Reason", value=reason, inline=False)
+    return embed, 60, f"Order {number} cancelled"
+
+
 # Booster commands (without claim)
 class BoosterCog(BaseCog):
     def __init__(self, bot):
@@ -750,7 +948,9 @@ class BoosterCog(BaseCog):
         self._left_waiting: dict[str, str | None] = {}
         self.accepted_orders: set[str] = set()  # Orders whose acceptance was already announced
         self._accepting: set[str] = set()  # Orders whose ticket is being opened now
-        self._cleanup_tasks: set[asyncio.Task] = set()  # Delayed deletions of roll messages
+        self._cleanup_tasks: set[asyncio.Task] = set()  # Delayed deletions of roll messages and tickets
+        self._ending: set[int] = set()  # Tickets that wait to be deleted now
+        self._told_end: set[int] = set()  # Tickets that say already that they will be deleted
         # (order, winner, invitation) of the rounds whose winner was already told
         self._closed_rounds: set[tuple] = set()
         # Orders the channel still offered when the bot started, and that nobody has shown again
@@ -975,8 +1175,8 @@ class BoosterCog(BaseCog):
                 reason = cancellation_reason(order)
 
                 guild = self.bot.get_guild(Config.GUILD_ID)
-                if not guild:
-                    continue
+                if not guild or guild.unavailable:
+                    continue  # its ticket cannot be seen now: told already, the order would leave it open
 
                 boosters = [order["booster_discord_id"]] if order.get("booster_discord_id") else []
                 if order.get("required_boosters", 1) > 1:
@@ -993,32 +1193,11 @@ class BoosterCog(BaseCog):
                 # Mark as processed immediately to prevent double processing in this session
                 self.processed_cancellations.add(order_number)
 
-                # Process ticket channel cleanup if exists
-                if order.get("discord_channel_id"):
-                    try:
-                        ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
-                        if ticket_channel:
-                            # Send cancellation message to the ticket
-                            cancel_embed = discord.Embed(
-                                title="Order Cancelled",
-                                description=f"Order **{order_number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
-                                color=discord.Color.red()
-                            )
-                            if reason:
-                                cancel_embed.add_field(name="Reason", value=reason, inline=False)
-                            await ticket_channel.send(embed=cancel_embed)
-
-                            # Schedule channel deletion after 60 seconds
-                            await asyncio.sleep(60)
-                            try:
-                                await ticket_channel.delete(reason=f"Order {order_number} cancelled")
-                                logger.info("[CancellationCheck] Deleted ticket channel for %s", order_number)
-                            except (discord.NotFound, discord.Forbidden):
-                                pass
-                    except discord.HTTPException as e:
-                        logger.error("[CancellationCheck] Discord error processing channel for %s: %s", order_number, e)
-                    except Exception as e:
-                        logger.error("[CancellationCheck] Error processing channel for %s: %s", order_number, e)
+                # Process ticket channel cleanup if exists. With an open dispute it stays until that ends
+                if order.get("discord_channel_id") and not order.get("open_dispute"):
+                    ticket_channel = guild.get_channel(int(order["discord_channel_id"]))
+                    if ticket_channel:
+                        await self._end_ticket(ticket_channel, order)
 
                 # Notify customer via DM
                 try:
@@ -1081,9 +1260,8 @@ class BoosterCog(BaseCog):
 
     @tasks.loop(seconds=60)
     async def check_stale_payout_tickets_task(self):
-        """Check for completed order tickets where all payouts are confirmed and auto-delete them."""
+        """Close the tickets of the orders that ended, and take off the orders the tickets that are gone."""
         try:
-            orders = await self.api.list_orders(status="completed")
             guild = self.bot.get_guild(Config.GUILD_ID)
             if not guild:
                 logger.warning("[PayoutCleanup] Guild not found")
@@ -1091,42 +1269,65 @@ class BoosterCog(BaseCog):
             if guild.unavailable:
                 return  # Discord shows none of its channels now, and their tickets are still there
 
-            checked = 0
-            for order in orders:
+            for order in await self.api.list_orders(status="completed"):
                 channel_id = order.get("discord_channel_id")
-                if not channel_id:
-                    continue
-
-                channel = guild.get_channel(int(channel_id))
-                if not channel:
-                    # Channel already deleted — clear the ID
+                if channel_id and not guild.get_channel(int(channel_id)):
                     await self._forget_ticket(order["order_number"], channel_id)
-                    continue
-
-                checked += 1
-                # Check if all payouts for this order are confirmed
-                all_paid = await self.api.check_all_paid(order["order_number"])
-                logger.info("[PayoutCleanup] %s: all_paid=%s, channel=%s", order["order_number"], all_paid, channel_id)
-                if all_paid:
-                    try:
-                        close_embed = discord.Embed(
-                            title="\U0001f512 All Payouts Confirmed",
-                            description=f"All payouts for **{order['order_number']}** are confirmed. This ticket will be deleted in 30 seconds.",
-                            color=discord.Color.blue(),
-                        )
-                        await channel.send(embed=close_embed)
-                        await asyncio.sleep(30)
-                        await channel.delete(reason=f"All payouts confirmed for {order['order_number']}")
-                        await self._forget_ticket(order["order_number"], channel_id)
-                        logger.info("[PayoutCleanup] Auto-deleted ticket for %s — all payouts confirmed", order["order_number"])
-                    except (discord.NotFound, discord.Forbidden) as e:
-                        logger.warning("[PayoutCleanup] Cannot delete ticket for %s: %s", order["order_number"], e)
-                    except discord.HTTPException as e:
-                        logger.warning("[PayoutCleanup] Discord error deleting ticket for %s: %s", order["order_number"], e)
-                    except Exception as e:
-                        logger.warning("[PayoutCleanup] Failed to delete ticket for %s: %s", order["order_number"], e)
+            await self.close_ended_tickets(guild)
         except Exception as e:
             logger.error("[PayoutCleanup] Error: %s", e, exc_info=True)
+
+    async def close_ended_tickets(self, guild: discord.Guild) -> None:
+        """Close every ticket whose order was cancelled, or completed with all its payouts confirmed.
+
+        It asks about the tickets that are open, and not about the newest orders: one can be left from when the bot
+        was off or Discord failed. The API leaves out the orders with an open dispute.
+        """
+        tickets = {
+            str(channel.id): (channel, number) for channel in guild.text_channels
+            if (number := order_of_ticket(channel.name))
+            # Somebody can have changed its name: the order still has its id
+            or channel.category_id and channel.category_id in (Config.TICKET_CATEGORY_ID, Config.WFPAYMENT_CATEGORY_ID)
+        }
+        if not tickets:
+            return
+        ended = await self.api.ended_tickets([
+            {"channel_id": channel_id, "order_number": number} for channel_id, (_, number) in tickets.items()
+        ])
+        # Together: each one waits before it is deleted
+        await asyncio.gather(*(self._end_ticket(tickets[order["channel_id"]][0], order) for order in ended or ()))
+
+    def close_ended_tickets_soon(self, guild: discord.Guild) -> None:
+        """The same, for whoever cannot wait: a payout was confirmed in Discord, and it can be the last one."""
+        task = asyncio.create_task(self.close_ended_tickets(guild))
+        self._cleanup_tasks.add(task)
+        task.add_done_callback(self._cleanup_tasks.discard)
+
+    async def _end_ticket(self, channel: discord.TextChannel, order: dict) -> None:
+        """Say in the ticket of an order that ended that it is over, wait and delete it. Once, whoever finds it first."""
+        if channel.id in self._ending:
+            return
+        self._ending.add(channel.id)
+        embed, seconds, reason = _ended_embed(order)
+        try:
+            if channel.id not in self._told_end:
+                try:
+                    await channel.send(embed=embed)
+                except discord.Forbidden:
+                    pass  # read-only since everybody was paid: that is no reason to keep it
+                self._told_end.add(channel.id)
+            await asyncio.sleep(seconds)
+            try:
+                await channel.delete(reason=reason)
+            except discord.NotFound:
+                pass
+            self._told_end.discard(channel.id)
+            await self._forget_ticket(order["order_number"], channel.id)
+            logger.info("[TicketCleanup] Deleted the ticket of %s: %s", order["order_number"], order["status"])
+        except discord.HTTPException as e:
+            logger.warning("[TicketCleanup] Could not delete the ticket of %s: %s", order["order_number"], e)
+        finally:
+            self._ending.discard(channel.id)
 
     @check_stale_payout_tickets_task.before_loop
     async def before_check_stale_payout_tickets(self):
@@ -2033,14 +2234,16 @@ class BoosterCog(BaseCog):
     @app_commands.describe(
         order_number="Order number",
         message="Progress update message",
-        percent="Progress percentage (0-100)"
+        percent="Progress percentage (0-100)",
+        picture="A picture of the progress, up to 10 MB. The customer sees it here and on the web"
     )
     async def post_progress(
         self,
         interaction: discord.Interaction,
         order_number: str,
         message: app_commands.Range[str, 1, 500],
-        percent: int = None
+        percent: int = None,
+        picture: discord.Attachment | None = None
     ):
         """Post a progress update for an order."""
         await interaction.response.defer(ephemeral=True)
@@ -2064,8 +2267,21 @@ class BoosterCog(BaseCog):
             await interaction.followup.send("Progress percentage must be between 0 and 100.", ephemeral=True)
             return
 
-        # The API decides who posts: the booster of the order, or anybody of its team
-        result = await self.api.post_progress(order_number, str(interaction.user.id), message, percent)
+        attached = None
+        if picture:
+            if picture.size > MAX_PICTURE_BYTES:
+                await interaction.followup.send("The picture is too big: 10 MB at most.", ephemeral=True)
+                return
+            try:
+                attached = (picture.filename, await picture.read())
+            except discord.HTTPException as e:
+                logger.warning("[Progress] Could not read the picture for %s: %s", order_number, e)
+                await interaction.followup.send("Discord did not give me the picture. Try again.", ephemeral=True)
+                return
+
+        # The API decides who posts: the booster of the order, or anybody of its team. It takes the picture by the
+        # rules of the web, and ScreenshotsCog brings it to the ticket like the ones of the web
+        result = await self.api.post_progress(order_number, str(interaction.user.id), message, percent, attached)
         if not result or "error" in result:
             await interaction.followup.send(
                 result["error"] if result else "Failed to post progress update.", ephemeral=True,

@@ -119,7 +119,7 @@ class SharedAPIClient:
         """What the API answers, {"error": reason} if it refuses, or None if it fails."""
         if resp.status == 200:
             return await resp.json()
-        if resp.status in (400, 403, 404, 409, 422):
+        if resp.status in (400, 403, 404, 409, 413, 422):
             reason = (await resp.json()).get("detail", "Request failed")
             if isinstance(reason, dict):
                 reason = reason.get("message")
@@ -150,11 +150,61 @@ class SharedAPIClient:
         """PATCH /bot/orders/{order_number}/tracking. The API decides if they move the stages of this order."""
         return await self._ask("patch", f"/bot/orders/{order_number}/tracking", {"step": step, "discord_id": discord_id})
 
-    async def post_progress(self, order_number: str, discord_id: str, message: str, percent: int | None) -> dict | None:
-        """POST /bot/orders/{order_number}/progress"""
-        return await self._ask("post", f"/bot/orders/{order_number}/progress", {
-            "booster_discord_id": discord_id, "message": message, "progress_percent": percent,
+    async def post_progress(
+        self, order_number: str, discord_id: str, message: str, percent: int | None,
+        picture: tuple[str, bytes] | None = None,
+    ) -> dict | None:
+        """POST /bot/orders/{order_number}/progress, or /progress/picture with the name and the bytes of a picture."""
+        path = f"/bot/orders/{order_number}/progress"
+        if not picture:
+            return await self._ask("post", path, {
+                "booster_discord_id": discord_id, "message": message, "progress_percent": percent,
+            })
+        form = aiohttp.FormData({"booster_discord_id": discord_id, "message": message})
+        if percent is not None:
+            form.add_field("progress_percent", str(percent))
+        name, content = picture
+        form.add_field("file", content, filename=name, content_type="application/octet-stream")
+        return await self._ask("post", f"{path}/picture", form)
+
+    async def ended_tickets(self, tickets: list[dict]) -> list[dict]:
+        """POST /bot/tickets/ended: which of these open tickets are of an order that ended. None of them if it fails."""
+        answer = await self._ask("post", "/bot/tickets/ended", {"tickets": tickets})
+        return answer.get("tickets", []) if answer else []
+
+    # ======================== Screenshots ========================
+
+    async def screenshots_for_discord(self) -> dict | None:
+        """GET /bot/screenshots: the new ones, and the messages of the ones that were deleted. None if it fails."""
+        answer = await self._ask("get", "/bot/screenshots")
+        return answer if answer and "error" not in answer else None
+
+    async def read_file(self, link: str) -> bytes | None:
+        """An uploaded file, with the link that the API signed for it. Empty if the file is gone.
+
+        None if the API fails or the link has ended: ask for the list again. Whoever has the link opens the file, so
+        no log gets it.
+        """
+        try:
+            async with self._session.get(link) as resp:
+                if resp.status == 200:
+                    return await resp.read()
+                logger.warning("The API answered %s for a file", resp.status)
+                return b"" if resp.status == 404 else None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("API connection error (read_file): %s", type(e).__name__)
+            return None
+
+    async def screenshot_shown(self, screenshot_id: str, channel_id: int | None, message_id: int | None) -> bool | None:
+        """POST /bot/screenshots/{id}/message: where it is. False if somebody deleted it meanwhile, None if it fails."""
+        answer = await self._ask("post", f"/bot/screenshots/{screenshot_id}/message", {
+            "channel_id": channel_id and str(channel_id), "message_id": message_id and str(message_id),
         })
+        return None if answer is None else "error" not in answer
+
+    async def screenshot_message_deleted(self, screenshot_id: str) -> None:
+        """DELETE /bot/screenshots/{id}/message"""
+        await self._ask("delete", f"/bot/screenshots/{screenshot_id}/message")
 
     async def mark_cancellation_dm_sent(self, order_id: str) -> bool:
         """POST /bot/orders/{order_id}/mark-cancellation-dm-sent"""
@@ -353,23 +403,6 @@ class SharedAPIClient:
         """GET /booster-payments/bot/to-send: what is owed for these orders, and what is left out and why."""
         return await self._ask("get", f"/booster-payments/bot/to-send?{urlencode([('orders', n) for n in order_numbers])}")
 
-    async def check_all_paid(self, order_number: str) -> bool:
-        """GET /booster-payments/bot/all-paid/{order_number}"""
-        try:
-            async with self._session.get(
-                f"/booster-payments/bot/all-paid/{order_number}"
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("all_paid", False)
-                return False
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (check_all_paid): %s", e)
-            return False
-        except Exception as e:
-            logger.error("API connection error (check_all_paid): %s", e)
-            return False
-
     # ======================== Rolls ========================
 
     async def start_roll(self, order_number: str, duration_minutes: int = 5) -> dict | None:
@@ -461,10 +494,11 @@ class SharedAPIClient:
 
     # ======================== Assembly (Multi-Booster) ========================
 
-    async def _ask(self, method: str, path: str, body: dict | None = None) -> dict | None:
+    async def _ask(self, method: str, path: str, body: dict | aiohttp.FormData | None = None) -> dict | None:
         """One request: the answer, {"error": reason} if the API refuses, or None if it fails."""
         try:
-            async with getattr(self._session, method)(path, json=body) as resp:
+            sent = {"data": body} if isinstance(body, aiohttp.FormData) else {"json": body}
+            async with getattr(self._session, method)(path, **sent) as resp:
                 if resp.status != 200:
                     logger.warning("%s %s answered %s: %s", method.upper(), path, resp.status, await resp.text())
                 return await self._answer_or_reason(resp)

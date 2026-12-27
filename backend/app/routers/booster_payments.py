@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.websocket import manager
 from app.services.booster_payouts import (
-    OWED, open_payout_filter, open_payouts, owed_places, payout_order_ids, payouts_to_send, reservations,
+    OWED, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
 )
 from app.middleware import rate_limit_payment_mutations
 from app.services.auth import get_current_user, get_admin_user, has_role
@@ -26,7 +26,7 @@ from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
 from app.models.booster_payment import BoosterPayment, PaymentStatus, generate_payment_code, _utc_now_naive
-from app.models.order import Order, OrderBooster, OrderBoosterStatus, PaymentStatus as OrderPaymentStatus
+from app.models.order import Order, OrderBooster, PaymentStatus as OrderPaymentStatus
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 
 _settings = get_settings()
@@ -1214,39 +1214,9 @@ async def bot_payouts_to_send(
     return await payouts_to_send(db, orders)
 
 
-@router.get("/bot/all-paid/{order_number}")
-async def bot_check_all_paid(
-    order_number: str,
-    db: AsyncSession = Depends(get_db),
-    _: bool = Depends(_verify_bot_key),
-):
-    """Check if all payouts for an order are confirmed. Used by bot to auto-delete stale tickets."""
-    from app.models.order import Order
-    result = await db.execute(
-        select(Order).where(Order.order_number == order_number.upper())
-    )
-    order = result.scalar_one_or_none()
-    if not order:
-        return {"all_paid": False}
-
-    return {"all_paid": await _all_participations_paid(db, [order.id])}
-
-
 async def _all_participations_paid(db: AsyncSession, order_ids: list[UUID]) -> bool:
     """An empty queue is not proof of receipt, especially on multi-booster orders."""
-    if not order_ids:
-        return False
-    rows = (await db.execute(
-        select(OrderBooster.order_id, OrderBooster.payment_status)
-        .where(
-            OrderBooster.order_id.in_(order_ids),
-            OrderBooster.status == OrderBoosterStatus.COMPLETED,
-            OrderBooster.payout_amount > 0,
-        )
-    )).all()
-    return {oid for oid, _ in rows} == set(order_ids) and all(
-        status == OrderPaymentStatus.PAID for _, status in rows
-    )
+    return bool(order_ids) and await paid_orders(db, order_ids) == set(order_ids)
 
 
 @router.get("/bot/pending/{discord_id}")

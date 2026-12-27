@@ -357,6 +357,7 @@ class OrderDetailResponse(OrderResponse):
 class OrderListEntry(OrderResponse):
     order_boosters: list[OrderBoosterResponse] = []
     bundle_on_sale: bool = False  # its bundle can be bought again now, in the region of the order
+    screenshot_count: int = 0  # only in the orders of a customer
 
 
 class OrderListResponse(BaseModel):

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, Request, Response, Query, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,6 +12,7 @@ import logging
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import httpx
 from sqlalchemy import select, or_, update
@@ -77,7 +78,8 @@ from app.routers.bot_characters import router as bot_characters_router
 from app.routers.seo import router as seo_router
 from app.routers.partner import router as partner_router, admin_router as partner_admin_router
 from app.websocket import manager
-from app.services.auth import decode_token, get_current_user
+from app.services import private_files
+from app.services.auth import decode_token
 from app.models.user import User
 
 
@@ -1502,59 +1504,17 @@ app.include_router(seo_router)
 app.include_router(partner_router)
 app.include_router(partner_admin_router)
 
-# Serve uploaded files — authenticated endpoint for dispute evidence
-# Public static file mounts for uploaded assets (disputes are authenticated separately below)
+# Everybody reads the pictures of what is sold. The other uploads have a route of their own below.
 for _subdir in ("services", "games", "bundles"):
     _path = UPLOAD_DIR / _subdir
     _path.mkdir(parents=True, exist_ok=True)
     app.mount(f"/uploads/{_subdir}", StaticFiles(directory=str(_path)), name=f"uploads-{_subdir}")
 
-# Screenshots require authentication (may contain sensitive in-game data)
-(UPLOAD_DIR / "screenshots").mkdir(parents=True, exist_ok=True)
 
-
-@app.get("/uploads/screenshots/{filename}")
-async def serve_screenshot(
-    filename: str,
-    current_user: User = Depends(get_current_user),
-):
-    """Serve order screenshots only to authenticated users."""
-    from fastapi.responses import FileResponse
-    import re as _re
-    if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,10}$", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    filepath = UPLOAD_DIR / "screenshots" / filename
-    if not filepath.resolve().is_relative_to((UPLOAD_DIR / "screenshots").resolve()):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    if not filepath.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(filepath)
-
-
-@app.get("/uploads/disputes/{filename}")
-async def serve_dispute_evidence(
-    filename: str,
-    current_user: User = Depends(get_current_user),
-):
-    """Serve dispute evidence files only to authenticated users.
-
-    Access control: any authenticated user can view evidence.
-    Fine-grained per-dispute access is enforced at upload/view time.
-    The UUID filename provides additional obscurity.
-    """
-    from fastapi.responses import FileResponse
-
-    # Validate filename is a UUID with extension (rejects path traversal, encoded dots, etc.)
-    import re as _re
-    if not _re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w{1,10}$", filename):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    filepath = UPLOAD_DIR / "disputes" / filename
-    # Belt-and-suspenders: verify resolved path is under the expected directory
-    if not filepath.resolve().is_relative_to((UPLOAD_DIR / "disputes").resolve()):
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    if not filepath.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(filepath)
+@app.get("/uploads/{kind}/{filename}")
+async def serve_private_file(kind: Literal["screenshots", "disputes"], filename: str, expires: str = "", signature: str = ""):
+    """The screenshots of an order and the evidence of a dispute, for whoever has a link that the API signed."""
+    return private_files.read_signed(kind, filename, expires, signature)
 
 
 @app.get("/")
