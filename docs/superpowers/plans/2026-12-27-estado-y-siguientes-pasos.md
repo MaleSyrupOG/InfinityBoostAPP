@@ -28,20 +28,27 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Instalación desde cero**: cada migración va en su propia transacción.
 - **Formularios**: ninguno pierde ni esconde lo que ya estaba guardado, y lo que no cabe o falta se rechaza diciendo el campo. Las solicitudes de anunciante hechas en Discord llegan a su canal.
 - **Grupos, parte 4 de 4, pagar**: `/payout-export` exporta lo que Booster Pays debe, el pago de cada uno es privado en el ticket del equipo, la reseña cuenta para todos los que terminaron, y la disputa la lee el equipo entero. Con esto los pedidos de grupo quedan completos.
+- **Tickets**: el de un pedido acaba cuando acaba el pedido, y nunca por estar callado. Solo caducan los de soporte, y no mientras alguien espera respuesta.
+- **Capturas**: la imagen que sube un booster llega al ticket del pedido y se ve en la web, en directo. `/booster progress` admite una imagen, que sale en los dos sitios.
+- **Pagar con saldo desde Discord**, con el mismo saldo de la web y la misma cuenta.
+- **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Tickets y capturas (`tickets-screenshots`): el silencio no cierra nunca el ticket de un pedido, lo cierra su estado; solo caducan los de soporte. Las capturas de los boosters llegan al ticket del pedido, y `/booster progress` admite una imagen que también sale en la web.
-2. Pagar con saldo desde Discord, con el mismo saldo de la web (`discord-balance`).
-3. Cabos sueltos que han salido en las revisiones (`loose-ends`).
-4. Diseño de las runs de raid. Se enseña antes de construir nada.
-5. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
-6. Otra prueba en el servidor real de Discord con todo lo nuevo.
-7. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
+1. Cabos sueltos que han salido en las revisiones (`loose-ends`), y comisiones de los anunciantes del 15 al 32 % (`advertiser-rates`).
+2. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
+3. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
+4. Otra prueba en el servidor real de Discord con todo lo nuevo.
+5. Preparar la vuelta a producción, cuando todo lo anterior esté terminado.
 
 Los encargos, la revisión de los grupos y los scripts están fuera del repositorio, en `work/claude-estado/`.
+
+## Otras decisiones (2026-12-27)
+
+- Un servicio que ya se vendió se desactiva, no se borra, como los packs.
+- Comisión de los anunciantes: Bronze 15 %, Silver 20 %, Gold 25 %, Platinum 30 % y Diamond 32 %. Los pedidos que ya existen conservan la suya.
 
 ## Decisiones tomadas sobre los grupos
 
@@ -56,15 +63,3 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 
 1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
 2. Sin respuesta desde antes: rangos de `/profile`, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
-3. **Borrar un servicio con pedidos terminados:** hoy se puede, y esos pedidos pierden su nombre. Un pack ya no se puede borrar si se vendió: se desactiva.
-
-## Preguntas para diseñar las raids
-
-Una raid necesita varios clientes en la misma run para ser rentable. La propuesta es una **run** con fecha, plazas de cliente (cada una con su pedido y su pago) y un equipo común de boosters.
-
-1. ¿Cómo nace una run? Recomendado: un administrador la programa con fecha y plazas, y los clientes compran sitio.
-2. ¿Cómo se decide cuántos boosters van: lo fija el administrador, o hay una regla como «30 jugadores menos los clientes»?
-3. ¿Cómo se cobra el loot? Hace falta un ejemplo real con precios. Es la más importante.
-4. ¿Cómo se eligen los boosters? Recomendado: se apuntan con su rol y el líder de la raid confirma.
-5. ¿Cobran todos igual, o el líder se lleva un extra?
-6. Si no se llena de clientes, ¿se aplaza, se cancela con devolución o se hace igual? Recomendado: lo decide un administrador.

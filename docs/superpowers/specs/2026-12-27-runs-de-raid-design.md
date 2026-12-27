@@ -1,0 +1,388 @@
+# Runs de raid: diseño
+
+**Fecha:** 27 de diciembre de 2026
+**Estado:** aprobado por el dueño. No hay nada construido todavía.
+**La primera parte** se lee sin saber programar. Desde «La forma del diseño» es para quien lo construye.
+
+Una run de raid es una salida con fecha en la que van varios clientes a la vez. En este documento, **plaza** es siempre el sitio de un cliente. El sitio de un booster se llama **puesto**.
+
+## Qué va a existir y cómo se usa
+
+- **El administrador** escribe una vez la lista de precios de cada raid: «VIP» vale tanto, «Loot compartido» vale otro tanto, y tal objeto tiene un plus de tanto. Después programa runs: raid, región, fecha, plazas, boosters, tipo de armadura, líder y qué se vende en ella.
+- **El cliente** ve las runs en la web y en Discord, con la fecha en su hora y las plazas que quedan. Compra una y su plaza queda reservada cuando se confirma el pago.
+- **El booster** se apunta con su clase y su especialización, por ejemplo Mago Fire. El rol y la armadura salen solos de ahí.
+- **El líder** acepta a quien necesita. Ve en una tabla lo que tiene y lo que falta: «Healers 3 de 4, 11 de 20 llevan placas».
+- **La noche de la raid** el líder pulsa **Start**. Al acabar cuenta cómo fue, y un administrador la cierra. Entonces se guarda lo que cobra cada uno, y se paga en Booster Pays como siempre.
+
+### La run RUN-12, de principio a fin
+
+Raid en heroico, sábado a las 20:00, 8 plazas y 20 boosters (2 tanques, 4 healers, 6 melee y 8 a distancia).
+
+| Cuándo | Administrador | Líder | Booster | Cliente |
+|---|---|---|---|---|
+| Una semana antes | La programa y nombra al líder | Recibe el aviso. Ya tiene su puesto | Lee qué hace falta y cuánto cobraría, y se apunta | Lee fecha, precios y reglas del loot |
+| Hasta el viernes | Confirma los pagos. Cada uno ocupa una plaza | Acepta, cambia y ve lo que falta | Lee si entra o no. Puede retirarse | Paga, lee «Seat reserved» y entra en el canal `raid-12` |
+| Viernes, 20:00 | Lee «8/8 plazas, 19/20 boosters»: sigue, la mueve o la cancela | Cubre el hueco | | Desde esta hora ya no recupera el oro si cancela. Se le recordó 12 horas antes |
+| Sábado, 19:00 | | Comprueba quién está | Recordatorio, con un botón para decir que no puede | Recordatorio, con su personaje y el nombre del líder |
+| Sábado, 20:00 | | **Start**: marca quién ha venido | Juega | Juega |
+| Al acabar | Revisa y pulsa **Close run** | **Report**: jefes, ausentes y si cayó el objeto pagado | Lee qué se ha dicho de él y puede avisar si está mal. Después se le paga en Booster Pays | Lo mismo. Después recupera lo que le toque y opina |
+
+### Ejemplo con números
+
+Los precios son inventados. El líder se lleva un 5 % de la parte de los boosters, que es lo decidido.
+
+| Se vende | Precio | Total |
+|---|---|---|
+| 2 plazas VIP | 1.200.000 | 2.400.000 |
+| 5 plazas con loot compartido | 400.000 | 2.000.000 |
+| 1 plaza con loot compartido y un plus por un objeto | 400.000 + 200.000 | 600.000 |
+| **Pagan los clientes** | | **5.000.000** |
+
+El reparto, según cómo acabe la noche:
+
+| | Todo va bien, terminan 20 | No cae el objeto y falta un booster: terminan 19 | Se queda en 6 de 8 jefes, el objeto sí cayó, terminan 20 |
+|---|---|---|---|
+| Se devuelve a los clientes | 0 | 200.000 (el plus) | 1.200.000 (el 25 % de cada plaza, sin el plus) |
+| Queda para repartir | 5.000.000 | 4.800.000 | 3.800.000 |
+| Parte de los boosters, el 65 % | 3.250.000 | 3.120.000 | 2.470.000 |
+| Extra del líder, el 5 % de esa parte | 162.500 | 156.000 | 123.500 |
+| **Cobra cada booster** | **154.375** | **156.000** | **117.321** |
+| **Cobra el líder** (una parte y el extra) | **316.875** | **312.000** | **240.821** |
+| Plataforma | 1.750.000 | 1.680.000 | 1.330.080 |
+
+La primera columna suma: 19 × 154.375 + 316.875 = 3.250.000. En la tercera el reparto no sale exacto y sobran 80 de oro, que se quedan en la plataforma, como en los pedidos de hoy.
+
+En el ejemplo todos pagan con oro. Lo que un cliente paga con su saldo lo pone la plataforma de su parte, como en cualquier pedido: los boosters cobran sobre el precio completo.
+
+### Qué pasa si…
+
+| Problema | Resultado |
+|---|---|
+| Dos personas pagan la última plaza | Es de quien se confirma primero. El otro recupera todo su oro |
+| Un cliente cancela a tiempo | Recupera todo, y la plaza queda libre |
+| Un cliente cancela tarde o no viene | No recupera nada. Su plaza también se reparte |
+| Un booster se retira el sábado | Se avisa al líder, que acepta a otro de los que esperan |
+| Un booster no viene o se va a mitad | No cobra. Su sustituto cobra una parte entera |
+| No cae el objeto que se pagó | Se devuelve el plus |
+| No se llena de clientes | Decide el administrador: ir así, moverla o cancelarla |
+| La raid se queda a medias | Se cierra así y se devuelve la parte de los jefes que faltaron |
+| Dos clientes quieren lo mismo | Hay un orden escrito, que todos leen antes de pagar |
+| El líder desaparece | Un administrador nombra a otro de los que juegan, que se lleva el extra |
+
+### Una cosa que conviene saber del loot
+
+Según las guías que se han consultado, lo que suelta un jefe no depende de las clases que van a la raid. Una raid llena de boosters de placas no hace que caigan solo placas. Lo que sube la cantidad es que los boosters no hayan matado ya a esos jefes esa semana.
+
+La idea de las runs de una sola armadura sigue valiendo: quien lleva la misma armadura puede pasar esos objetos al cliente. Pero el texto que lee el cliente dice **«todas las placas que caigan son para los clientes»**, y nunca «todo lo que caiga serán placas».
+
+## Decisiones del dueño (2026-12-27)
+
+- Una run nace cuando un administrador la programa, con fecha y plazas. Los clientes compran una plaza.
+- El administrador fija cuántos boosters van. Son 40 como máximo.
+- Los precios se configuran por raid y por tipo de run.
+- Los boosters se apuntan con rol, clase y especialización, y el líder los acepta según lo que hace falta.
+- Todos cobran lo mismo, y el líder algo más por organizarla.
+- Si la run no se llena de clientes, decide el administrador.
+- La plaza se reserva cuando se confirma el pago.
+- Quien cancela recupera el oro hasta un límite, por ejemplo 24 horas antes. Después, o si no viene, no.
+- Puede haber runs enteras de un tipo de armadura, donde el líder acepta sobre todo a boosters que la llevan. Y clientes que pagan un plus por un objeto concreto.
+- El extra del líder es un 5 % de la parte de los boosters, y se puede cambiar en cada run. Con un 3 %, en el ejemplo, el líder cobraría 255.125 y cada booster 157.625. Con un 10 %, 471.250 y 146.250.
+- Si no cae el objeto pagado aparte, se devuelve su plus. Si la raid se queda a medias, la parte de los jefes que faltaron. El administrador puede cambiar la cifra. Lo que cae en un jefe no está garantizado, y se lee antes de pagar.
+- El oro de quien no viene o cancela tarde se reparte también con los boosters.
+- Un objeto que quieren dos clientes es de quien pagó por él. Después, de los VIP de esa armadura. Después, de los demás. Si empatan, tiran dados.
+- Una devolución ganada después de cerrar la run la pone la plataforma. De una plaza VIP de 1.200.000 le quedan 420.000, y si la devuelve entera pierde 780.000.
+- Los anunciantes no venden plazas en esta versión.
+- Un servicio que ya se vendió se desactiva y no se borra. Si se vendió «Heroic Raid» y después se borrara del catálogo, el pedido antiguo ya no podría decir qué se compró. Desactivado, deja de venderse y los pedidos antiguos lo siguen diciendo. Lo mismo vale para los tipos de la lista de precios.
+
+Siguen valiendo las de los [pedidos de grupo](2026-12-27-pedidos-de-grupo-design.md): lo que cobra un booster se calcula sobre el precio completo, también lo pagado con saldo. Las ofertas y la fidelidad bajan el precio para todos. Quien se va a mitad no cobra. La reseña cuenta para todos los que terminaron. La web y Discord enseñan y permiten lo mismo.
+
+---
+
+## La forma del diseño
+
+**Cada plaza es un pedido normal (`Order`) que pertenece a una run.** Precio, oferta, fidelidad, saldo, código, ticket de pago, confirmación, devolución con recibo, reseña y disputa ya funcionan pedido a pedido. No se construyen otra vez.
+
+**La run es nueva.** Tiene la fecha, el líder y los boosters. Hace falta porque algunas cosas de un pedido no sirven aquí:
+
+| Qué | Por qué no sirve | En una run |
+|---|---|---|
+| Buscar booster con una tirada | Ocho plazas pedirían ocho equipos | Una lista de apuntados por run |
+| Las invitaciones de un equipo | Duran minutos y las envía el líder. Aquí se apunta el booster, con días de antelación | El booster se apunta y el líder responde |
+| Empezar y completar | Cada pedido va por su cuenta | Las plazas siguen a su run |
+| Cancelar después de pagar | Solo puede un administrador | El cliente, hasta el límite |
+| Devolver oro | Es el pedido entero, y una sola vez | También una parte, y otra más tarde si una disputa lo pide |
+| Partes iguales | El líder cobra más | Una fórmula propia, solo para plazas |
+| Las opciones de un servicio | No tienen un precio propio para cada región y no se agotan | Una lista de precios por región, con máximo |
+| Un ticket por pedido | Ocho canales para la misma noche | Un canal por run |
+
+**El pago vuelve a los pedidos al cerrar la run.** Cada booster que terminó recibe una fila (`OrderBooster`) en cada plaza, con su parte de esa plaza. Así Booster Pays, `/payout-export`, los registros, las reseñas y las disputas encuentran a cada uno donde ya miran. A cambio, 20 boosters y 8 clientes son 160 partes guardadas. Nadie las ve sueltas: cada pantalla las suma por run.
+
+Tres reglas para que encaje:
+
+- `required_boosters` de una plaza es 1 hasta que se cierra la run, y entonces pasa a ser cuántos terminaron. Con eso `review_credits` y `takes_part` cuentan al equipo entero. Ningún texto de una plaza habla de «equipo» ni de «precio para todos».
+- Esas filas no son invitaciones: `counts_for_acceptance` y la cuenta de aceptadas las dejan fuera.
+- Un booster no abre el pedido de una plaza ni lo ve en sus listas. La API le lleva a la run, que no dice lo que pagó cada cliente.
+
+## Los datos
+
+- **`services.raid_max_players`**: cuántos jugadores caben, 40 como máximo. Un servicio con este dato es una raid y solo se vende en runs. Cada raid y dificultad es un servicio, por ejemplo «The Venomous Abyss Heroic». Así ya tiene nombre, imagen, ofertas y botón de desactivar. Si está vacío, es un servicio normal. En el catálogo, una raid enseña «desde» y el tipo más barato de cada región, y su botón lleva a las runs, en la web y en Discord.
+- **`raid_prices`**, la lista de precios de una raid: `kind` (`seat` o `item`), nombre, texto de lo que recibe el cliente, precio por región y `is_active`.
+- **`raid_runs`**: número, raid, región, `status`, `start_at`, `cancel_until`, `sales_close_at`, `seats`, `boosters`, roles, armadura (o ninguna), líder, `leader_extra_bp`, `boosters_rate_bp`, jefes muertos y totales, nota del líder y versión de su informe, qué avisos con hora ya se dieron, y los identificadores de su canal y sus mensajes en Discord.
+- **`raid_run_prices`**: lo que vende esa run, copiado de la lista al programarla. Nombre, texto, precio y `max_sold`, que es cuántas plazas de ese tipo hay. Un objeto se vende a un solo cliente por run.
+- **`raid_seats`**, una por pedido: tipo, objeto, cuánto subió el precio por el objeto (`item_gold`), si el cliente faltó, si recibió el objeto, y cuánto se le devuelve y por qué.
+- **`raid_signups`**, una por booster y run: personaje, reino, clase, especialización, si ya mató jefes esa semana, una nota (ahí dice qué otra especialización puede jugar), `status` y quién decidió.
+- **`orders.raid_run_id`**. Un cliente tiene como mucho una plaza viva por run, y la base de datos lo impide aunque compre dos veces a la vez.
+- **`notifications`** gana la run y si Discord ya envió el aviso.
+
+**Clases y especializaciones** (13 y 40) están en un solo archivo del backend, que leen la web y el bot. La armadura sale de la clase y el rol de la especialización, así que nadie puede apuntarse como tanque con un Mago Fire. Se guardan clase y especialización juntas, porque hay nombres repetidos: Frost, Holy, Protection y Restoration.
+
+**Las plazas ocupadas no se guardan en ningún contador.** Son los pedidos confirmados, en curso o completados de la run. Un contador podría quedarse mal. Una cuenta no.
+
+### Estados
+
+| Run | Significa |
+|---|---|
+| `scheduled` | Se vende y admite boosters |
+| `in_progress` | Ha empezado |
+| `reported` | El líder ya ha contado cómo acabó. Cada uno lee su línea |
+| `completed` | Un administrador la cerró. Es definitivo |
+| `cancelled` | No murió ningún jefe. Se devuelve todo. Es definitivo |
+
+| Plaza | Estado del pedido |
+|---|---|
+| Comprada, sin confirmar el pago | `pending` |
+| Reservada | `confirmed` |
+| Jugando | `in_progress` |
+| Terminada, haya venido el cliente o no | `completed` |
+| Fuera: no se pagó, se canceló o se canceló la run | `cancelled` |
+
+| Apuntado | Significa |
+|---|---|
+| `applied` | Espera respuesta. Es también la reserva: de aquí salen los sustitutos |
+| `accepted` | Tiene puesto |
+| `declined` | El líder no le aceptó, o le sacó antes de empezar. Puede aceptarle más tarde |
+| `withdrawn` | Se retiró él |
+| `absent` | Tenía puesto y no vino |
+| `left` | Se fue a mitad |
+| `finished` | Terminó. Es el único que cobra |
+
+Un «no» del líder no baja la tasa de aceptación de nadie, porque no es una invitación. Cuando la run se cierra o se cancela, quien seguía esperando pasa a `declined` y lee que no hizo falta.
+
+## Cuando dos personas hacen algo a la vez
+
+La base de datos atiende a una y hace esperar a la otra. La segunda vuelve a mirar cómo está la run antes de seguir.
+
+| A la vez | Resultado |
+|---|---|
+| Se confirman dos pagos de la última plaza, o del mismo objeto | El primero la tiene. El segundo recibe el motivo y no cambia nada |
+| Se acepta a dos boosters para el último puesto | Entra el primero |
+| Un cliente cancela mientras el líder pulsa **Start** | O cancela antes de empezar, o la run empieza con él |
+| El líder corrige su informe mientras el administrador cierra | Se rechaza el cierre: el administrador envía la versión que ha leído, y ya es otra |
+| Se confirma un pago mientras se cancela la run | O queda reservado y se devuelve con los demás, o no se confirma |
+| El servidor se apaga con tres de ocho plazas cerradas | Las otras cinco se cierran al volver, una sola vez |
+
+Las reglas técnicas:
+
+1. **Una puerta.** `execute_status_transition` es por donde pasa todo cambio de estado de un pedido. Ahí se comprueba si la plaza cabe, así que da igual quién confirme y desde dónde. Una plaza nunca pasa a `rolling`, y solo su run la lleva a `in_progress` o `completed`. Tampoco vuelve atrás: **Override Status** no la lleva de `confirmed` a `pending` ni de `in_progress` a `confirmed`.
+2. **Un orden.** Una acción sobre una plaza bloquea su pedido y luego la run. Una acción sobre la run bloquea solo la run. Nadie espera a nadie en círculo.
+3. **La run va primero y sus plazas la siguen.** `follow_run` empieza, cierra o cancela cada plaza en su propia operación, justo después del cambio y otra vez cada 60 segundos. Repetirlo no cambia nada.
+
+## Configurar precios y runs
+
+**La lista de precios** la edita quien tiene permiso de catálogo, en el formulario del servicio. **Programar una run** necesita permiso de pedidos. **Copy run** rellena el formulario con una anterior.
+
+- **Una run vende lo que el administrador elige de la lista:** solo VIP, solo loot compartido, o varios tipos a la vez.
+- **Cada tipo puede tener un máximo.** Con 2 plazas VIP y 6 compartidas, nadie compra una tercera VIP. Sin máximo, el límite son las plazas de la run.
+- **Los precios se copian al programar.** Cambiar la lista no cambia las runs ya anunciadas. El administrador también puede cambiar el precio de una run concreta.
+- **Plazas y boosters juntos no pasan de los jugadores que caben.** En una raid de 30, con 20 boosters hay sitio para 10 clientes.
+- **Una run de placas solo se vende a clases que llevan placas.** Para los boosters es un aviso al líder y no un bloqueo. Se decidió «en su mayoría», y además no puede ser de otra forma: ninguna clase de placas pelea a distancia, ninguna de malla es tanque, y ninguna de tela es tanque ni melee.
+
+| Desde que… | Ya no cambia | Se puede cambiar |
+|---|---|---|
+| Alguien compra | Raid, región, armadura, y el nombre y el texto de lo comprado. Su precio está en su pedido | Precios para los siguientes, añadir un tipo o dejar de vender uno |
+| Un booster se apunta | El extra del líder y el porcentaje de los boosters: ya los leyó | Roles y líder |
+| Hay plazas o puestos ocupados | Plazas, boosters y máximos no bajan de lo ocupado | Subirlos |
+| Hay una plaza reservada | El límite para cancelar no se adelanta | La fecha, solo con **Move run** |
+
+## Comprar una plaza
+
+**El cliente elige** tipo y, si quiere, un objeto. **Da** personaje, reino, facción y clase, que aquí es obligatoria. La región es la de la run.
+
+**Antes de pagar lee:**
+
+- la fecha en su hora, cuánto dura más o menos (el tiempo estimado del servicio), y hasta cuándo puede cancelar y recuperar el oro. Si ya pasó: «This seat can no longer be cancelled for gold»;
+- qué incluye su tipo, quién más hay y qué queda a la venta: «VIP: 1 de placas, 1 de tela. Todavía se puede vender: el objeto X»;
+- quién se queda cada cosa si la quieren dos, qué no está garantizado y qué se devuelve;
+- que juega con su propio personaje, y que da igual la facción;
+- que su personaje no puede haber matado ya a esos jefes esa semana, o no recibirá su loot;
+- que si llega tarde, lo que se perdió no se devuelve.
+
+**El precio** se calcula en este orden: el tipo con la oferta de la raid, más el plus del objeto a su precio entero, menos la fidelidad sobre el total, menos el saldo. Es el mismo orden que hoy.
+
+| Ejemplo | Oro |
+|---|---|
+| Loot compartido, 400.000 con una oferta del 10 % | 360.000 |
+| Plus del objeto | + 200.000 |
+| Fidelidad, 5 % de 560.000 | − 28.000 |
+| **Precio.** Sobre él cobran los boosters | **532.000** |
+| Saldo | − 32.000 |
+| **Oro que entrega** | **500.000** |
+
+El pedido guarda que el objeto subió el precio 190.000, que es su plus con la fidelidad ya descontada. Es lo que se devuelve si no cae. Si el precio cambia con la ventana abierta, el cliente ve el nuevo antes de comprar, como hoy.
+
+**Una plaza por cliente en cada run.** Si va un amigo, compra la suya con su cuenta. El rechazo lo dice.
+
+**Para pagar tiene** 24 horas o hasta que se cierran las ventas, lo que llegue antes. Las ventas se cierran 2 horas antes de empezar, si el administrador no pone otra cosa. Un pago enviado a tiempo se puede confirmar hasta que la run empieza. Si el saldo lo cubre todo, la plaza queda reservada en el momento.
+
+**Para que casi nadie pague en vano:**
+
+- No se vende más cuando las plazas reservadas y los pagos ya enviados llenan la run. Lo mismo vale para cada tipo y cada objeto.
+- El ticket de pago de una plaza lleva el botón **I sent the gold**, igual que la web.
+- Mientras un pago enviado espera la última plaza, el último VIP o el objeto, los demás pedidos sin pagar leen «Wait, do not send the gold yet».
+- Al ocuparse de verdad, esos pedidos se cancelan y su cliente lee «Do not send the gold». Vale lo mismo para la plaza, para el tipo y para el objeto.
+- Un pago marcado como enviado nunca se cancela solo.
+
+**Si aun así llega un pago sin plaza,** el administrador lee «No seat left» y elige:
+
+- subir las plazas, si caben, y confirmar;
+- **Give the gold back**: anota el oro recibido, cancela el pedido y abre la devolución de siempre, con su recibo. Quien solo se quedó sin el objeto también lo recupera todo, y puede comprar otra plaza sin él.
+
+**Nadie más vende plazas.** Anunciantes, colaboradores, packs, favoritos, importación y pedidos creados a mano rechazan una raid y enlazan con sus runs. Una prueba recorre todas las vías que crean pedidos.
+
+**Las plazas no se mezclan con el trabajo normal.** No salen en la cola, las tiradas, las recomendaciones, la carga de trabajo, las alertas de retraso ni las listas generales del bot. Una sola condición lo dice (`takes_a_booster`), y otra prueba pone una plaza pagada delante de cada lista.
+
+## Cancelar, no venir, mover y no llenar
+
+- **Cancelar a tiempo.** Hasta `cancel_until`, el cliente tiene **Cancel seat**. El saldo vuelve al momento. El oro se lo entrega un administrador en el juego, con el recibo de siempre. La plaza y el objeto quedan libres.
+- **Cancelar tarde.** El botón cambia a **I can't come (no gold back)**. Avisa al líder y marca la plaza como ausente. Está también en el recordatorio de una hora antes. Un administrador puede cancelarla con devolución si lo ve justo.
+- **No venir.** El líder lo marca y el cliente lo lee. El oro no vuelve. El pedido termina como completado, así que cuenta para su fidelidad, porque lo pagó. No puede dejar reseña, y sí abrir una disputa.
+- **No llenarse.** Al llegar el límite para cancelar, los administradores leen plazas, boosters y cuánto cobraría cada uno. Pueden moverla, cancelarla o no hacer nada, y entonces la run va con lo que hay. Las ventas siguen abiertas hasta su hora.
+- **Moverla.** Se avisa a todos. Un retraso de hasta 3 horas en el mismo día no reabre el límite para cancelar: quien ya había perdido el oro no lo recupera por eso. Con un cambio mayor, el límite guarda la misma distancia con la fecha nueva, y como mínimo se dan 48 horas desde el aviso, sin pasar del cierre de ventas. Quien no pueda ir cancela y lo recupera todo. Los boosters aceptados siguen y pueden retirarse. Un pedido sin pagar conserva su plazo, sin pasar del nuevo cierre de ventas.
+- **Cancelarla.** Se devuelve todo a todos, también a quien no vino, y nadie cobra. Solo se puede si no ha muerto ningún jefe: antes de empezar, o después con un informe de 0 jefes. Con un jefe muerto, la run solo se cierra, con sus devoluciones.
+
+## Los boosters y el líder
+
+- **El líder** lo nombra un administrador, al programar la run o después. Dice con qué clase y especialización va, y ocupa uno de los puestos. Sin líder la run admite apuntados, pero no empieza. Si se cambia, el administrador elige si el anterior se queda como booster. Si el nuevo viene de fuera y no hay puesto libre, el anterior sale. El extra es de quien lidera al cerrar, y tiene que ser uno de los que terminaron: si no lo es, la run no se cierra hasta elegir a otro entre ellos.
+- **Apuntarse.** Tiene que estar en el servidor de Discord. Antes lee el extra del líder, cuánto dura la run y lo que cobraría como mínimo: con lo vendido hasta ahora, y con el resto de las plazas al precio más barato y sin objetos. Puede corregir lo que puso hasta que le aceptan. No puede quien está suspendido, no tiene el rol de booster o tiene una plaza en esa run. Al revés tampoco: quien está apuntado no compra plaza.
+- **Aceptar.** El líder y los administradores aceptan, rechazan, sacan y cambian a uno por otro en un solo paso. El único límite duro es el número de boosters. Los roles y la armadura son un objetivo: un tercer tanque da un aviso, y se puede aceptar. También pueden cambiar la especialización de alguien aceptado, si juega dos.
+- **La tabla de la run** es la misma para el líder y para los administradores. Dice roles y armaduras que hay y que faltan, quién ya mató jefes esa semana, qué clientes van con su clase, tipo y objeto, y quién espera.
+- **Empezar con menos** no necesita permiso: a las 20:00 hay clientes esperando. El oro se reparte entre los que terminan. Hacen falta al menos dos boosters y una plaza reservada.
+- **Después de Start** el líder marca quién falta o se va, y acepta a otro en el mismo paso. Las inscripciones siguen abiertas para eso. La run no se para. En un pedido de grupo sí se para, pero aquí dejaría parados a todos los clientes.
+- **Quien ya no puede jugar** (cuenta suspendida o sin el rol) conserva su puesto, la tabla lo dice y la run no empieza con él.
+
+| Aviso con hora | A quién |
+|---|---|
+| 12 horas antes del límite para cancelar | Clientes con plaza |
+| En el límite | Administradores: plazas, boosters y qué pueden hacer |
+| Al cerrar las ventas, si hay pagos sin comprobar | Administradores |
+| 1 hora antes | Clientes con plaza, líder y boosters, que pueden decir **I can't come** |
+| 30 minutos después de la hora, si nadie ha pulsado **Start** | Líder y administradores |
+
+Mover la run los pone a cero. Los demás avisos salen en el momento: aceptado, no elegido, fuera, reservada, movida, cancelada y cerrada.
+
+## La noche, el final y las devoluciones
+
+1. **Start.** El líder o un administrador, desde una hora antes. Marca qué boosters han venido. Los pedidos sin pagar se cancelan. Si queda un pago enviado y sin confirmar, **Start** lo dice, sin nombre ni importe, y pregunta antes de seguir. Después ya no consigue plaza: queda en la lista de los administradores para devolverlo.
+2. **Report.** El líder escribe jefes muertos y totales, qué clientes faltaron, si se entregó cada objeto pagado y quién terminó. Puede corregirlo hasta que se cierre. Si el líder no lo hace, lo hace un administrador. Cada cliente y cada booster lee entonces su línea, y tiene **This is not right** para avisar.
+3. **Close run.** Un administrador lo revisa y cierra. El líder no lo hace solo, porque ahí se decide el oro de ocho clientes y su propio extra.
+
+**Antes de cerrar,** el administrador ve una línea por plaza con lo que se devuelve ya calculado. Puede cambiarlo. Ve también lo que cobraría cada uno, los avisos de **This is not right** y las disputas abiertas. Si aun así se deja fuera a un booster que terminó, se le paga a mano en Booster Pays y lo pone la plataforma.
+
+| Caso | Se devuelve |
+|---|---|
+| Todo bien | Nada |
+| No se entregó el objeto | Lo que el plus subió el precio |
+| Faltaron jefes | De la plaza sin el plus, la parte de los jefes que faltaron |
+| El cliente no vino | Nada |
+
+Si el cliente no vino, o no pudo recibir el objeto por su culpa, no se devuelve nada. Si no, las otras dos filas se suman.
+
+**Cómo se devuelve una parte.** El precio del pedido baja. Primero vuelve oro, hasta lo que se pagó con oro. El resto vuelve al saldo: antes al de fidelidad y después al de afiliado. La devolución usa el recibo de hoy. En una plaza completada, lo que se debe al cliente es la diferencia entre lo que pagó y lo que cuesta al final. Una plaza puede tener más de una devolución, de una en una: la siguiente se abre cuando la anterior está confirmada, y todas quedan en `transactions`.
+
+## El oro
+
+Cuatro líneas, para cada plaza y siempre con números enteros:
+
+```
+base  = precio después de devolver   (booster_pay_base: oro y saldo)
+part  = base × boosters_rate_bp // 10000      el 65 %
+extra = part × leader_extra_bp // 10000
+share = (part − extra) // boosters que terminaron
+```
+
+- **Cada booster cobra** `share` de cada plaza. **El líder cobra** `share + extra`.
+- **Nunca se paga más que la parte de los boosters.** Se cumple en cada plaza, así que también en la suma. En cada plaza sobra menos de un oro por booster, y se queda en la plataforma.
+- **El extra sale de la parte de los boosters.** El 35 % de la plataforma no cambia. De ese 35 % salen lo pagado con saldo y las comisiones de afiliado, como en cualquier pedido.
+- **El bote** son las plazas que no se cancelaron, con sus pluses. Incluye lo pagado con saldo y las plazas de quien no vino.
+
+| Cuándo | Qué pasa con el reparto |
+|---|---|
+| Se cancela una plaza antes de empezar | No está en el bote |
+| Se devuelve algo al cerrar | El bote baja, y todos cobran un poco menos |
+| Se devuelve algo después de cerrar | Las partes guardadas no cambian, estén pagadas o no. Lo pone la plataforma, y **Return gold** dice cuánto |
+
+**La parte se guarda al cerrar,** y no al empezar como en un pedido de grupo. Hasta entonces no se sabe quién termina ni qué se devuelve. Antes, todas las pantallas dicen «estimado».
+
+**Booster Pays** enseña una línea por booster y run: «RUN-12, 8 seats». Es un importe, un código y una entrega. La línea aparece cuando están cerradas todas las plazas, para que nadie pague la mitad. Por detrás usa las reservas y los recibos por pedido de hoy.
+
+| Quién ve qué | Cliente | Booster aceptado | Líder | Administrador |
+|---|---|---|---|---|
+| Lo que paga o cobra él | Sí | Sí | Sí | Todo |
+| La parte de los boosters y el extra | No | Sí | Sí | Sí |
+| Lo que ha pagado cada cliente | Lo suyo | No | No | Sí |
+| Personaje, clase, tipo y objeto de los clientes | Sí, dentro del canal | Sí | Sí | Sí |
+| Quién espera respuesta | No | No | Sí | Sí |
+
+En el canal de la run no se escribe nunca un precio ni un pago.
+
+## La web y Discord
+
+| Web | Discord |
+|---|---|
+| `/raids` y `/raids/:number`, sin iniciar sesión. Se leen otra vez cada 30 segundos. La raid del catálogo lleva ahí | Canal de runs, con un mensaje por run que se actualiza. `/raids` da la lista |
+| Ventana de compra | **Buy a seat**: menús de tipo, objeto, clase y facción, un formulario para el personaje, y un resumen privado con el precio antes de confirmar |
+| Página del pedido y Dashboard: plaza, fecha, límite, **Cancel seat** y resultado. Sin cola, etapas, repetir ni favorito | **My raid**: lo mismo, en privado |
+| `/booster/raids` y su página: apuntarse, retirarse y lo que cobra | **Sign up**: enseña en privado lo que cobraría, y pide clase, especialización, personaje, si ya mató jefes y una nota. **I can't come** |
+| La tabla de la run, para el líder ahí mismo y para los administradores en `/admin/raids/:number` | **Manage**: aceptar, cambiar, sacar, empezar y contar cómo acabó. Para los administradores, también plazas, líder, fecha, **Give the gold back**, cerrar y cancelar |
+
+Solo en la web, como hoy: la lista de precios, programar o editar una run, enviar una devolución y Booster Pays.
+
+- **Tickets.** Una plaza sin pagar tiene su ticket de pago, como hoy. Al reservarse se cierra, y el cliente entra en `raid-12`.
+- **El canal de la run** se abre con el primer booster aceptado o la primera plaza reservada. Están el líder, los boosters aceptados, los clientes con plaza y los administradores. Un cliente que no está en el servidor no se pierde nada: su página dice la hora, quién lidera y qué personaje le invita, y entra en el canal si entra en el servidor. Quien sale de la run sale del canal. Se borra 24 horas después de cerrarla o cancelarla.
+- **Un mensaje fijo** en el canal, con los boosters por rol y los clientes, escrito en líneas como el de los equipos: así caben 40 personas. Los menús de más de 25 van por páginas, que es el límite de Discord. En el canal también está escrito quién se queda cada cosa.
+- **Cómo se mantienen iguales.** Los dos lados llaman a las mismas funciones. El bot lee la run entera de la API y pinta lo que hay (`sync_run`), con un repaso cada 15 segundos, como con los equipos. Los botones llevan el número de la run y funcionan después de reiniciar el bot.
+- **Cada aviso se escribe una vez** en `notifications`. La web lo enseña en la campana y como push. El bot envía el mismo texto en privado y lo marca, así que se dice una vez en cada lado aunque el bot estuviera apagado.
+- **En vivo.** El mensaje `raid_update` lleva solo el número de la run, a quien está en ella y a los administradores.
+
+## Después de la run
+
+- **Reseñas.** Una por cliente que vino. Cuenta para todos los boosters que terminaron, con la regla de hoy.
+- **Disputas.** Una por plaza. Hasta que se cierra la run, la atienden los administradores. Después nombra al líder y la lee el equipo, como hoy. En una plaza, resolver la disputa con devolución es lo que la fija: antes de cerrar rellena su línea de **Close run**, y después abre **Return gold**, con el mismo recibo. «Todo» es el oro y también el saldo.
+- **Cifras.** Para un booster, una run es un trabajo terminado y no ocho. Se cuenta así en pedidos completados, clasificación e insignias, con el oro de todas las plazas. No toca su tasa de aceptación ni su tiempo de respuesta. En las ventas, cada plaza es una venta.
+- **El equipo se entera una vez** de que la run ha terminado, y no una por plaza.
+- **Addon.** `/roster-export`, `/order-export` y `/whisper-export` aceptan `RUN-12`: usan a los aceptados, con el personaje con el que se apuntaron. `/payout-export` paga a quien terminó, en su personaje de cobro, como hoy. El addon aprende a leer varios clientes y a convertir el grupo en raid.
+
+## En qué orden se construye
+
+Hasta terminar la parte 4 las plazas no se venden: la compra responde «Coming soon». Así nadie paga por algo que todavía no se puede terminar, y los boosters ya pueden apuntarse de verdad desde la parte 2. Una run solo existe si un administrador la programa, así que el resto de la app no cambia.
+
+| Parte | Qué incluye | Qué se prueba |
+|---|---|---|
+| **1. Precios y calendario** | Clases y especializaciones, lista de precios, programar, copiar, mover y cancelar una run vacía | Las 40 especializaciones. Tamaños y regiones. Qué deja de poder cambiarse y cuándo. Que ninguna de las vías que crean pedidos vende una raid. Que el catálogo de la web, `/services`, `/order`, `/schedule`, las dos exportaciones de precios y la API de socios enseñan «desde» |
+| **2. Boosters** | Apuntarse, líder, tabla, avisos, canal y mensajes de Discord | Dos aceptados a la vez para el último puesto. Cambiar a uno por otro. Cada aviso una vez, con el bot apagado y encendido. 40 personas en el mensaje. Cada acción, igual desde la web y desde Discord |
+| **3. Plazas** | Páginas públicas, compra en los dos lados, reserva, límite, **Give the gold back**, mover y cancelar con clientes | Con conexiones reales: última plaza, mismo objeto, cancelar contra empezar, confirmar contra cancelar la run. El saldo vuelve una vez. Una caída a mitad. Una plaza pagada no llega a ninguna cola |
+| **4. La noche y el oro** | Start, sustitutos, Report, Close, devolver una parte, disputas, Booster Pays, reseñas y cifras. `/roster-export` con la run y el addon que la invita. Se abre la venta | Las tres columnas del ejemplo. Con miles de precios, descuentos y devoluciones al azar, nunca se paga más que la parte. Cerrar dos veces, y cerrar con un informe que ya cambió. Dos devoluciones en una plaza. Una devolución pagada en parte con saldo. Un booster no lee lo que pagó un cliente. Una run cuenta como un trabajo |
+| **5. Alrededor** | Las demás exportaciones y la guía de comandos | Una run con 8 clientes y 20 boosters, de programarla al último pago, por los dos lados |
+
+Van primero los boosters porque ahí no se mueve oro. El canal y los avisos quedan probados antes de que nadie pague.
+
+### Fuera de esta versión
+
+- Seguir la misma run otra noche. Se cierra con la devolución de los jefes que faltaron y se programa otra.
+- Comprar dos plazas en la misma run.
+- Avisar de que alguien está apuntado a dos runs a la vez o de que ya faltó a otras.
+- Pasar una plaza de una run a otra. El cliente cancela y compra otra vez.
+- Volver a vender la plaza de quien avisa tarde de que no viene.
+- Apuntar qué jefes vio cada persona.
+- Elegir más de un objeto, o apuntarse con varios personajes.
+- Lista de espera para clientes, y runs que se repiten solas.
