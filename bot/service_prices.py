@@ -1,0 +1,69 @@
+"""How Discord writes the price of a service. The API works it out (GET /bot/services): price_eu is what an order
+costs now and full_price_eu what it costs without the sale. A full price of 0 means that it is not sold there."""
+from datetime import datetime, timezone
+
+import discord
+
+from config import Config
+
+REGIONS = ("eu", "us")  # KR and TW have never been listed in Discord
+
+
+def _sale_ends(service: dict) -> datetime:
+    return datetime.fromisoformat(service["sale"]["ends_at"]).replace(tzinfo=timezone.utc)
+
+
+def _sale_name(service: dict) -> str:
+    """Cut: a page of the catalogue repeats it in each of its 25 services, and a message takes 6,000 characters."""
+    name = service["sale"]["name"]
+    return name if len(name) <= 40 else f"{name[:39].rstrip()}…"
+
+
+def _sold_in(service: dict) -> list[str]:
+    return [region for region in REGIONS if service[f"full_price_{region}"] > 0]
+
+
+def menu_price(service: dict) -> str:
+    """For the options of a menu, where Discord neither crosses out a price nor shows a local time."""
+    regions = _sold_in(service)
+    if not regions:
+        return "Not sold in EU or US"
+    text = " / ".join(f"{service[f'price_{region}']:,}g {region.upper()}" for region in regions)
+    if service["sale"]:
+        before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
+        text += f", was {before} until {_sale_ends(service):%d %b %H:%M} UTC"
+    return text
+
+
+def embed_price(service: dict) -> str:
+    before = {region: f"~~{service[f'full_price_{region}']:,}g~~ " if service["sale"] else "" for region in REGIONS}
+    text = " / ".join(
+        f"{before[region]}**{service[f'price_{region}']:,}g** {region.upper()}" for region in _sold_in(service)
+    ) or "Not sold in EU or US"
+    if service["sale"]:
+        text += f"\n🔥 {_sale_name(service)}, until {discord.utils.format_dt(_sale_ends(service), 'f')}"
+    return text
+
+
+def sale_ends_notice(services: list[dict]) -> str | None:
+    """For who exports prices: what they paste in the game stays as it is when a sale ends."""
+    ends = sorted({(_sale_ends(service), _sale_name(service)) for service in services if service["sale"]})
+    if not ends:
+        return None
+    lines = [
+        f"**{name}** ends {discord.utils.format_dt(end, 'f')} ({discord.utils.format_dt(end, 'R')})"
+        for end, name in ends[:5]  # the first to end: a field takes 1024 characters
+    ]
+    if len(ends) > 5:
+        lines.append(f"And {len(ends) - 5} more that end later.")
+    return "\n".join([*lines, "The macros keep the price of the sale, so export them again after that."])
+
+
+def options_notice(service: dict) -> str | None:
+    """The forms of Discord cannot ask for the options that have to be chosen, and the API refuses an order without them."""
+    if not service["required_options"]:
+        return None
+    return (
+        f"**{service['name']}** has options to choose ({', '.join(service['required_options'])}). "
+        f"Please order it on its page: {Config.FRONTEND_URL}/service/{service['id']}"
+    )

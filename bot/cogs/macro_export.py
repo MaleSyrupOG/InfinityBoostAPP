@@ -4,28 +4,25 @@ Generates [IBDiscord:1] encoded strings from live service prices
 that boosters can import into the WoW addon.
 """
 
-import asyncio
 import base64
 import json
-import logging
 from io import BytesIO
 
-import aiohttp
 import discord
 from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
-
-logger = logging.getLogger(__name__)
+from service_prices import sale_ends_notice
 
 
 def _format_gold(amount: int) -> str:
-    """Format gold amount for display in macro text."""
+    """As short as it can be without announcing another price: a sale leaves amounts like 46,500."""
     if amount >= 1_000_000:
-        return f"{amount / 1_000_000:.1f}M"
+        millions = f"{amount / 1_000_000:.6f}".rstrip("0")
+        return f"{millions}0M" if millions.endswith(".") else f"{millions}M"
     elif amount >= 1_000:
-        return f"{amount / 1_000:.0f}k"
+        return f"{amount / 1_000:.3f}".rstrip("0").rstrip(".") + "k"
     return str(amount)
 
 
@@ -60,21 +57,6 @@ class MacroExportCog(BaseCog):
             role.id in (Config.ADVERTISER_ROLE_ID, Config.ADMIN_ROLE_ID)
             for role in member.roles
         )
-
-    async def _fetch_services(self) -> list:
-        try:
-            async with self.bot.api_client.session.get(
-                "/services", params={"active_only": "true"}
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("Fetch services API error: %s", e)
-            return []
-        except Exception as e:
-            logger.error("Fetch services error: %s", e)
-            return []
 
     def _build_macro_templates(self, services: list) -> list:
         """Convert services to addon macro template dicts."""
@@ -125,7 +107,7 @@ class MacroExportCog(BaseCog):
             if not char:
                 return
 
-        services = await self._fetch_services()
+        services = await self.bot.shared_api.fetch_services()
         if not services:
             await interaction.followup.send(
                 "No active services found.", ephemeral=True
@@ -150,6 +132,9 @@ class MacroExportCog(BaseCog):
             value="1. In WoW: `/ib pricelist`\n2. Paste the string below\n3. Click Import",
             inline=False,
         )
+        notice = sale_ends_notice(services)
+        if notice:
+            embed.add_field(name="Sales in These Prices", value=notice, inline=False)
 
         if len(encoded) <= 1900:
             embed.add_field(
@@ -187,7 +172,7 @@ class MacroExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        services = await self._fetch_services()
+        services = await self.bot.shared_api.fetch_services()
         if not services:
             await interaction.followup.send(
                 "No active services found.", ephemeral=True
@@ -225,8 +210,9 @@ class MacroExportCog(BaseCog):
             )
             await interaction.channel.send(embed=embed, file=file)
 
+        notice = sale_ends_notice(services)
         await interaction.followup.send(
-            "Price announcement posted.", ephemeral=True
+            "Price announcement posted." + (f"\n\n{notice}" if notice else ""), ephemeral=True
         )
 
 

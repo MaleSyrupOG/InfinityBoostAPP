@@ -1,4 +1,5 @@
 import { formatGold } from '../utils/format'
+import { afterLoyalty } from '../utils/price'
 import { useState, useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
@@ -418,12 +419,13 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   }
 
   const basePrice = price?.total_gold ?? 0
-  const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, basePrice) : 0
-  const afterAffiliatePrice = basePrice - discountAmount
+  // As the API: the loyalty discount comes off the whole price, and the balances pay what is left.
+  const discountedPrice = afterLoyalty(basePrice, loyaltyDiscount)
+  const loyaltyDiscountGold = basePrice - discountedPrice
+  const discountAmount = useAffiliateBalance ? Math.min(affiliateBalance, discountedPrice) : 0
+  const afterAffiliatePrice = discountedPrice - discountAmount
   const loyaltyBalanceDiscount = useLoyaltyBalance ? Math.min(loyaltyBalance, afterAffiliatePrice) : 0
-  const afterLoyaltyBalance = afterAffiliatePrice - loyaltyBalanceDiscount
-  const loyaltyDiscountGold = loyaltyDiscount > 0 ? Math.floor(afterLoyaltyBalance * loyaltyDiscount / 100) : 0
-  const finalPrice = Math.max(0, afterLoyaltyBalance - loyaltyDiscountGold)
+  const finalPrice = afterAffiliatePrice - loyaltyBalanceDiscount
 
   if (!isOpen) return null
 

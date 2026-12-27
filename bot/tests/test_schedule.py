@@ -7,9 +7,9 @@ import pytest
 from cogs.advertiser import BookOrderModal
 from cogs.orders import CustomOrderModal, OrderModal, OrdersCog
 from shared_api import SharedAPIClient
-from tests.fakes import FakeReply
+from tests.fakes import FakeReply, listed_service
 
-SERVICE = {"id": "s-1", "name": "Mythic+ 10", "category": "mythic_plus", "price_eu": 100000}
+SERVICE = listed_service()
 REASON = "Provide a time within the next 45 days"
 TRY_LATER = "Failed to create order. Please try again later."
 ASK_AN_ADMIN = "Failed to create order. Please try again or contact an admin."
@@ -25,26 +25,27 @@ def backend(fake_bot):
     answers = {
         "/config": (200, {"booster_earnings_rate": 0.65, "schedule_max_days": 45}),
         "/games": (200, [{"id": "g-1", "name": "World of Warcraft"}]),
-        "/services": (200, [SERVICE]),
+        "/bot/services": (200, [SERVICE]),
     }
-    asked = []
+    asked, params = [], []
 
     def request(url, **kwargs):
         asked.append((url, kwargs.get("json")))
+        params.append(kwargs.get("params"))
         if answers[url] is UNREACHABLE:
             raise aiohttp.ClientConnectionError("no route")
         return FakeReply(*answers[url])
 
     session = SimpleNamespace(get=request, post=request)
     fake_bot.shared_api = SharedAPIClient(SimpleNamespace(api_client=SimpleNamespace(session=session)))
-    return SimpleNamespace(answers=answers, asked=asked)
+    return SimpleNamespace(answers=answers, asked=asked, params=params)
 
 
 @pytest.fixture
 def interact(fake_guild):
     """What Discord gives to a command, a menu or a form. Keeps what the person sees."""
     def build(**values):
-        said, forms = [], []
+        said, forms, menus = [], [], []
 
         async def defer(**kwargs):
             return None
@@ -52,12 +53,14 @@ def interact(fake_guild):
         async def send(content=None, **kwargs):
             assert kwargs["ephemeral"]  # only who asks reads it
             said.append(content if content is not None else kwargs)
+            if "view" in kwargs:
+                menus.append(kwargs["view"])
 
         async def send_modal(modal):
             forms.append(modal)
 
         return SimpleNamespace(
-            guild=fake_guild, said=said, forms=forms,
+            guild=fake_guild, said=said, forms=forms, menus=menus,
             user=SimpleNamespace(id=222, name="Customer", avatar=None, display_avatar=None),
             response=SimpleNamespace(defer=defer, send_modal=send_modal), followup=SimpleNamespace(send=send),
             **values,
@@ -153,8 +156,8 @@ async def test_the_customer_reads_why_the_time_was_refused(
 
     assert await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL) == [said]
 
-    path, order = backend.asked[-1]
-    assert path == "/bot/orders" and order["scheduled_for"] == "2090-01-01T20:00:00+00:00"
+    (order,) = [order for path, order in backend.asked if path == "/bot/orders"]
+    assert order["scheduled_for"] == "2090-01-01T20:00:00+00:00"
     assert tickets_opened == []
 
 

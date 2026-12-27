@@ -2,6 +2,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { servicesApi, marketingApi, CreateServiceData, FlashSale } from '../../../services/api'
 import type { Toast } from '../../../components/admin/shared'
 
+/** Why the API refuses a sale: a text, the sale that it overlaps, or a list of fields with a wrong value. */
+export function flashSaleError(err: any): string {
+  const detail = err.response?.data?.detail
+  if (Array.isArray(detail)) {
+    return detail.map(({ loc, msg }: { loc: string[]; msg: string }) =>
+      (loc[1] ? `${loc[1]}: ` : '') + msg.replace(/^Value error, /, '')).join('. ')
+  }
+  if (detail?.conflicting_sale) return `${detail.message}: ${detail.conflicting_sale.name}`
+  return detail || err.message
+}
+
 interface UseServicesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
   setIsCreatingService: (v: boolean) => void
@@ -216,9 +227,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Flash sale created' })
     },
     onError: (err: any) => {
-      const detail = err.response?.data?.detail
-      const message = typeof detail === 'object' ? detail.message : detail || err.message
-      addToast({ type: 'error', title: 'Failed to create flash sale', message })
+      addToast({ type: 'error', title: 'Failed to create flash sale', message: flashSaleError(err) })
     },
   })
 
@@ -232,9 +241,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Flash sale updated' })
     },
     onError: (err: any) => {
-      const detail = err.response?.data?.detail
-      const message = typeof detail === 'object' ? detail.message : detail || err.message
-      addToast({ type: 'error', title: 'Failed to update flash sale', message })
+      addToast({ type: 'error', title: 'Failed to update flash sale', message: flashSaleError(err) })
     },
   })
 

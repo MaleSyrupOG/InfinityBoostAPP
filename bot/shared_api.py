@@ -164,13 +164,15 @@ class SharedAPIClient:
             logger.error("API connection error (fetch_games): %s", e)
             return []
 
-    async def fetch_services(self, game_id: str = None) -> list:
-        """GET /services — optionally filtered by game."""
+    async def fetch_services(self, game_id: str = None, category: str = None) -> list:
+        """GET /bot/services: what is sold now, at the price of an order made now."""
         try:
-            params = {"active_only": "true"}
+            params = {}
+            if category:
+                params["category"] = category
             if game_id:
                 params["game_id"] = game_id
-            async with self._session.get("/services", params=params) as resp:
+            async with self._session.get("/bot/services", params=params) as resp:
                 if resp.status == 200:
                     return await resp.json()
                 return []

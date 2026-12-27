@@ -7,6 +7,7 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
+from service_prices import embed_price
 
 logger = logging.getLogger(__name__)
 
@@ -42,29 +43,6 @@ class ServicesCog(BaseCog):
             return []
         except Exception as e:
             logger.error("Error fetching games: %s", e)
-            return []
-
-    async def fetch_services(self, category: str = None, game_id: str = None) -> list:
-        """Fetch services from the API, optionally filtered by game."""
-        try:
-            params = {"active_only": "true"}
-            if category:
-                params["category"] = category
-            if game_id:
-                params["game_id"] = game_id
-
-            async with self.bot.api_client.session.get(
-                "/services",
-                params=params,
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return []
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error fetching services: %s", e)
-            return []
-        except Exception as e:
-            logger.error("Error fetching services: %s", e)
             return []
 
     async def fetch_bundles(self, region: str = "eu") -> list:
@@ -237,7 +215,7 @@ class ServiceCategoryView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=self)
             return
 
-        services = await self.cog.fetch_services(category, game_id=self.game_id)
+        services = await self.cog.bot.shared_api.fetch_services(game_id=self.game_id, category=category)
 
         emoji = self.cog.category_emojis.get(category, "🎮")
         cat_name = self.cog.category_names.get(category, category.title())
@@ -249,14 +227,12 @@ class ServiceCategoryView(discord.ui.View):
 
         if services:
             for service in services:
-                price_eu = self.cog.format_gold(service.get("price_eu", 0))
-                price_us = self.cog.format_gold(service.get("price_us", 0))
                 description = service.get("description", "")
                 if len(description) > 60:
                     description = description[:60] + "..."
                 embed.add_field(
                     name=service["name"],
-                    value=f"**{price_eu}g** EU / **{price_us}g** US\n_{description}_",
+                    value=f"{embed_price(service)}\n_{description}_",
                     inline=False
                 )
         else:

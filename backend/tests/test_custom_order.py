@@ -33,6 +33,7 @@ FORM = {
 }
 NEEDS_PRICE = "This order needs a price. Only a custom request can wait for one."
 NEGATIVE = "The price cannot be negative"
+PRICE_NOW = "The price is now 50,000g. Please check it and order again."
 NO_PRICE = "This order has no price yet. It needs one before it can be paid or confirmed."
 
 
@@ -97,22 +98,23 @@ def _custom(service) -> dict:
     return {}
 
 
-@pytest.mark.parametrize("order, price, reason", [
-    (_catalogue, 0, NEEDS_PRICE),
-    (_catalogue_by_name, 0, NEEDS_PRICE),
-    (_advertiser, 0, NEEDS_PRICE),
-    (_scheduled, 0, NEEDS_PRICE),
-    (_custom, -1, NEGATIVE),
-    (_catalogue, -1, NEGATIVE),
-    (_advertiser, -1, NEGATIVE),
-    (_scheduled, -1, NEGATIVE),
+@pytest.mark.parametrize("order, price, status, reason", [
+    # Zero can be the price of a sale, so whoever sends it is told the price of now.
+    (_catalogue, 0, 409, PRICE_NOW),
+    (_catalogue_by_name, 0, 409, PRICE_NOW),
+    (_advertiser, 0, 422, NEEDS_PRICE),
+    (_scheduled, 0, 422, NEEDS_PRICE),
+    (_custom, -1, 422, NEGATIVE),
+    (_catalogue, -1, 422, NEGATIVE),
+    (_advertiser, -1, 422, NEGATIVE),
+    (_scheduled, -1, 422, NEGATIVE),
 ], ids=lambda value: getattr(value, "__name__", None))
-async def test_any_other_order_needs_a_price(order, price, reason, clients, db_session, test_service):
+async def test_any_other_order_needs_a_price(order, price, status, reason, clients, db_session, test_service):
     orders = await db_session.scalar(select(func.count(Order.id)))
 
     response = await clients.bot.post("/bot/orders", json={**FORM, **order(test_service), "total_gold": price})
 
-    assert response.status_code == 422
+    assert response.status_code == status
     assert response.json()["detail"] == reason  # a text: a list of fields says nothing to the customer
     assert await db_session.scalar(select(func.count(Order.id))) == orders
     assert await db_session.scalar(select(func.count(User.id)).where(User.discord_id == NEWCOMER)) == 0

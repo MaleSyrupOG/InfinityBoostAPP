@@ -44,7 +44,10 @@ export interface FlashSale {
   starts_at: string
   ends_at: string
   is_active: boolean
+  max_uses: number | null
   times_used: number
+  show_on_homepage: boolean
+  homepage_priority: number
   time_remaining_seconds: number
   is_available: boolean
 }

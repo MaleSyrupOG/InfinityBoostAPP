@@ -1,0 +1,304 @@
+"""Sales in Discord: the price of the API is the one shown and the one sent. The bot works out none."""
+import base64
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from cogs.macro_export import MacroExportCog, _format_gold
+from cogs.orders import CreateOrderView, OrdersCog
+from cogs.services import ServiceCategoryView, ServicesCog
+from config import Config
+from tests.fakes import FakeChannel, FakeMember, embed_fields, listed_service
+from tests.test_schedule import (  # noqa: F401
+    THRALL, backend, interact, open_form, send_form, tickets_opened,
+)
+
+ENDS = "2099-12-28T10:00:00"
+ENDS_AT = int(datetime(2099, 12, 28, 10, tzinfo=timezone.utc).timestamp())
+WEEKEND = {"name": "Weekend", "ends_at": ENDS}
+ON_SALE = {"price_eu": 80000, "price_us": 72000, "sale": WEEKEND}
+RAID = {"id": "s-2", "name": "Heroic Raid", "category": "RAID"}
+LONG_NAME = ("The longest weekend of the whole season, with everything in it " * 2)[:100]  # as many as the API takes
+
+
+@pytest.fixture
+def sells(backend):  # noqa: F811
+    def put(*services: dict) -> None:
+        backend.answers["/bot/services"] = (200, list(services))
+    return put
+
+
+@pytest.fixture
+def open_menu(fake_bot, interact):  # noqa: F811
+    """Run the command. Tells the menu of services that the customer sees."""
+    async def run(command=OrdersCog.create_order):
+        event = interact(data={"values": ["s-1"]})
+        await command.callback(OrdersCog(fake_bot), event)
+        return event.said[0]["view"], event
+    return run
+
+
+# ------------------------------------------------------------------------------------------ the menu
+
+
+@pytest.mark.parametrize("service, shown", [
+    ({}, "100,000g EU / 90,000g US | Mythic Plus"),
+    (ON_SALE, "80,000g EU / 72,000g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus"),
+    # Not "0g": it is not sold there.
+    ({**ON_SALE, "price_us": 0, "full_price_us": 0}, "80,000g EU, was 100,000g until 28 Dec 10:00 UTC | Mythic Plus"),
+    ({**ON_SALE, "price_eu": 0, "price_us": 0}, "0g EU / 0g US, was 100,000g / 90,000g until 28 Dec 10:00 UTC | Mythic Plus"),
+    ({"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}, "Not sold in EU or US | Mythic Plus"),
+    ({"price_eu": 1234567, "full_price_eu": 1234567}, "1,234,567g EU / 90,000g US | Mythic Plus"),  # it is what they pay
+], ids=["no sale", "sale", "one region", "the whole price off", "nowhere", "over a million"])
+@pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
+async def test_the_menu_says_the_old_price_the_new_one_and_until_when(sells, open_menu, command, service, shown):
+    sells(listed_service(**service))
+
+    menu, _ = await open_menu(command)
+
+    assert menu.children[0].options[0].description == shown
+
+
+async def test_the_longest_prices_fit_in_the_menu(sells, open_menu):
+    most = {f"{full}price_{region}": 999_999_999 for full in ("", "full_") for region in ("eu", "us")}
+    sells(listed_service(**most, sale=WEEKEND))
+
+    menu, _ = await open_menu()
+
+    description = menu.children[0].options[0].description
+    assert len(description) <= 100 and "until 28 Dec 10:00 UTC" in description
+
+
+async def test_the_button_of_the_channel_shows_the_sales_too(sells, fake_bot, interact):  # noqa: F811
+    sells(listed_service(**ON_SALE))
+    event = interact()
+
+    await CreateOrderView(OrdersCog(fake_bot)).create_order_button.callback(event)
+
+    assert "80,000g EU" in event.said[0]["view"].children[0].options[0].description
+
+
+# ----------------------------------------------------------------------------------------- the order
+
+
+@pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
+@pytest.mark.parametrize("service, region, price", [
+    ({}, "EU", 100000), (ON_SALE, "EU", 80000), (ON_SALE, "us", 72000), ({**ON_SALE, "price_eu": 0}, "EU", 0),
+])
+async def test_the_bot_sends_the_price_it_showed(
+    sells, open_form, backend, interact, tickets_opened, command, service, region, price,  # noqa: F811
+):
+    sells(listed_service(**service))
+    form = await open_form(command)
+    backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": price})
+    when = {"schedule_time": "2090-01-01 20:00"} if form.schedule_time else {}
+
+    (message,) = await send_form(form, interact(), **{**THRALL, "region": region}, **when)
+
+    path, order = backend.asked[-1]
+    assert (path, order["service_id"], order["total_gold"]) == ("/bot/orders", "s-1", price)
+    assert embed_fields(message["embed"])["Total"] == f"{price:,}g"
+    assert tickets_opened == ["WOW-0001"]
+
+
+@pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
+async def test_a_sale_that_ended_is_told_and_the_customer_can_order_at_the_new_price(
+    sells, open_form, backend, interact, tickets_opened, command,  # noqa: F811
+):
+    """The menu that they used keeps the old price: every order from it would be refused again."""
+    sells(listed_service(**ON_SALE), listed_service(**RAID))
+    form = await open_form(command)
+    values = {**THRALL, "schedule_time": "2090-01-01 20:00"} if form.schedule_time else THRALL
+    new_price = "The price is now 100,000g. Please check it and order again."
+    sells(listed_service(), listed_service(**RAID))
+    backend.answers["/bot/orders"] = (409, {"detail": new_price})
+    refused = interact()
+
+    assert await send_form(form, refused, **values) == [new_price]
+    assert tickets_opened == []
+
+    (menu,) = refused.menus
+    assert [option.description for option in menu.children[0].options] == ["100,000g EU / 90,000g US | Mythic Plus"]
+    backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "total_gold": 100000})
+    again = interact(data={"values": ["s-1"]})
+    await menu.children[0].callback(again)
+    await send_form(again.forms[0], again, **values)
+
+    _, order = backend.asked[-1]
+    assert order["total_gold"] == 100000 and ("scheduled_for" in order) == (form.schedule_time is not None)
+    assert tickets_opened == ["WOW-0001"]
+
+
+@pytest.mark.parametrize("services", [[listed_service(**ON_SALE)], []], ids=["the same price", "no longer sold"])
+async def test_another_refusal_brings_no_menu(sells, open_form, backend, interact, services):  # noqa: F811
+    sells(listed_service(**ON_SALE))
+    form = await open_form(OrdersCog.create_order)
+    sells(*services)
+    reason = "Your order WOW-0001 already has the price of this sale and its payment is not confirmed yet."
+    backend.answers["/bot/orders"] = (400, {"detail": reason})
+    refused = interact()
+
+    assert await send_form(form, refused, **THRALL) == [reason]
+    assert refused.menus == []
+
+
+async def test_a_region_where_it_is_not_sold(sells, open_form, backend, interact):  # noqa: F811
+    sells(listed_service(**ON_SALE))
+    form = await open_form(OrdersCog.create_order)
+
+    assert await send_form(form, interact(), **{**THRALL, "region": "KR"}) == [
+        "This service is unavailable in your region."
+    ]
+    assert "/bot/orders" not in [path for path, _ in backend.asked]
+
+
+@pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
+async def test_a_service_with_options_to_choose_is_ordered_on_the_web(sells, open_menu, backend, command):  # noqa: F811
+    sells(listed_service(required_options=["Runs", "Key Level"]))
+    menu, event = await open_menu(command)
+    told = []
+
+    async def send_message(content, *, ephemeral):
+        assert ephemeral
+        told.append(content)
+
+    event.response.send_message = send_message
+    await menu.children[0].callback(event)
+
+    assert event.forms == []  # no form: it would end in a price without them
+    assert told == [
+        "**Mythic+ 10** has options to choose (Runs, Key Level). Please order it on its page: "
+        "https://app.test/service/s-1"
+    ]
+
+
+# ----------------------------------------------------------------------------------------- /services
+
+
+async def test_the_catalogue_crosses_out_the_old_price(fake_bot, sells, backend):  # noqa: F811
+    sells(listed_service(**ON_SALE), listed_service(name="Plain", price_us=0, full_price_us=0))
+    shown = []
+
+    async def edit_message(*, embed, view):
+        shown.append(embed)
+
+    await ServiceCategoryView(ServicesCog(fake_bot), game_id="g-1").children[0].callback(
+        SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
+    )
+
+    assert embed_fields(shown[0]) == {
+        "Mythic+ 10": (
+            "~~100,000g~~ **80,000g** EU / ~~90,000g~~ **72,000g** US\n"
+            f"🔥 Weekend, until <t:{ENDS_AT}:f>\n_A key in time_"
+        ),
+        "Plain": "**100,000g** EU\n_A key in time_",
+    }
+    assert backend.params[-1] == {"category": "MYTHIC_PLUS", "game_id": "g-1"}
+
+
+async def test_a_full_page_of_the_catalogue_fits_in_its_message(fake_bot, sells):
+    sale = {**ON_SALE, "sale": {**WEEKEND, "name": LONG_NAME}}
+    sells(*(listed_service(name=f"Service number {n:02} of a raid", description="Long " * 30, **sale) for n in range(25)))
+    shown = []
+
+    async def edit_message(*, embed, view):
+        shown.append(embed)
+
+    await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+        SimpleNamespace(data={"values": ["MYTHIC_PLUS"]}, response=SimpleNamespace(edit_message=edit_message))
+    )
+
+    assert len(shown[0]) <= 6000  # the limit of Discord for an embed
+    assert "🔥 The longest weekend of the whole season…, until" in shown[0].fields[0].value
+
+
+# ------------------------------------------------------------------ /macro-export and /announce-prices
+
+
+@pytest.fixture
+def staff(fake_guild):
+    """An admin runs the command in a channel. Tells what only they read, and what everybody does."""
+    async def run(command, fake_bot):
+        private, channel = [], FakeChannel(id=77, name="advertisers")
+
+        async def defer(**kwargs):
+            return None
+
+        async def send(content=None, **kwargs):
+            assert kwargs["ephemeral"]
+            private.append(content or kwargs["embed"])
+
+        await command.callback(MacroExportCog(fake_bot), SimpleNamespace(
+            guild=fake_guild, channel=channel, user=FakeMember(1, "Admin", role_ids=(Config.ADMIN_ROLE_ID,)),
+            response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=send),
+        ))
+        return private, channel.sent
+    return run
+
+
+def _macros(embed) -> list[str]:
+    text = embed_fields(embed)["Import String"].strip("`\n").removeprefix("[IBDiscord:1]")
+    return [macro["macrotext"] for macro in json.loads(base64.b64decode(text))["macros"]]
+
+
+NOTICE = (
+    f"**Weekend** ends <t:{ENDS_AT}:f> (<t:{ENDS_AT}:R>)\n"
+    "The macros keep the price of the sale, so export them again after that."
+)
+
+
+async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
+    sells(listed_service(**ON_SALE), listed_service(**RAID, **ON_SALE))
+
+    (embed,), _ = await staff(MacroExportCog.macro_export, fake_bot)
+
+    first, _ = _macros(embed)
+    assert first == (
+        "WTS [M+] Mythic+ 10! EU: 80kg | US: 72kg | Fast & Safe! discord.gg/infinityboost Whisper ..pname.. on ..realm..!"
+    )
+    assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
+
+
+async def test_the_export_names_the_first_sales_to_end_and_counts_the_rest(fake_bot, sells, staff):
+    sells(*(
+        listed_service(id=f"s-{n}", **{**ON_SALE, "sale": {"name": f"{n} {LONG_NAME}"[:100], "ends_at": f"2099-12-2{n}T10:00:00"}})
+        for n in range(7)
+    ))
+
+    (embed,), _ = await staff(MacroExportCog.macro_export, fake_bot)
+
+    notice = embed_fields(embed)["Sales in These Prices"]
+    assert [line[2] for line in notice.split("\n")[:5]] == ["0", "1", "2", "3", "4"]
+    assert "\nAnd 2 more that end later.\n" in notice
+    assert len(notice) <= 1024  # the limit of Discord for a field
+
+
+async def test_the_announcement_says_it_only_to_who_posts_it(fake_bot, sells, staff):
+    sells(listed_service(**ON_SALE))
+
+    private, (posted,) = await staff(MacroExportCog.announce_prices, fake_bot)
+
+    assert private == [f"Price announcement posted.\n\n{NOTICE}"]
+    assert "Weekend" not in str(posted.embed.to_dict())
+    assert "EU: 80kg" in _macros(posted.embed)[0]
+
+
+async def test_without_sales_both_say_what_they_did_before(fake_bot, sells, staff):
+    sells(listed_service())
+
+    (embed,), _ = await staff(MacroExportCog.macro_export, fake_bot)
+    private, _ = await staff(MacroExportCog.announce_prices, fake_bot)
+
+    assert list(embed_fields(embed)) == ["How to Import", "Import String"]
+    assert private == ["Price announcement posted."]
+
+
+@pytest.mark.parametrize("gold, text", [
+    (500, "500"), (50000, "50k"), (46500, "46.5k"), (46555, "46.555k"), (999999, "999.999k"),
+    (1000000, "1.0M"), (1200000, "1.2M"), (2115000, "2.115M"), (12000000, "12.0M"),
+])
+def test_the_macros_never_announce_another_price(gold, text):
+    """A sale leaves amounts that are not round. 46,500 was announced as 46k."""
+    assert _format_gold(gold) == text

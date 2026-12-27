@@ -42,6 +42,11 @@ from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
+from app.services.marketing_service import marketing_service
+from app.services.order_service import (
+    charge_order_total, generate_order_number, refuse_another_price, refuse_options_to_choose, required_options,
+    service_price,
+)
 from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
 from app.websocket import manager
 from app.services.team_sync import refresh_team
@@ -88,6 +93,58 @@ async def confirm_bot_refund(order_number: str, data: BotReceipt, db: AsyncSessi
     return await confirm_discord(db, order_number, data)
 
 
+class BotSale(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    ends_at: datetime
+
+
+class BotService(BaseModel):
+    """A service at the price of an order made now. full_price is the one without its sale, 0 where it is not sold."""
+    id: str
+    name: str
+    category: str
+    description: str
+    price_eu: int
+    price_us: int
+    price_kr: int
+    price_tw: int
+    full_price_eu: int
+    full_price_us: int
+    full_price_kr: int
+    full_price_tw: int
+    sale: BotSale | None
+    required_options: list[str]
+
+
+@router.get("/services", response_model=list[BotService])
+async def list_bot_services(
+    category: ServiceCategory | None = None,
+    game_id: UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    _: bool = Depends(verify_bot_key),
+):
+    """What Discord sells now. Not GET /services: that one is cached for an hour, and a sale can end in a minute."""
+    query = select(Service).options(selectinload(Service.options)).where(Service.is_active.is_(True))
+    if category:
+        query = query.where(Service.category == category)
+    if game_id:
+        query = query.where(Service.game_id == game_id)
+    services = (await db.scalars(query.order_by(Service.sort_order, Service.name))).all()
+    sales = await marketing_service.get_flash_sales_of(db, services)
+    return [
+        BotService(
+            id=str(service.id), name=service.name, category=service.category.value, description=service.description,
+            **{f"price_{region.value}": service_price(service, region.value, sales[service.id]) for region in Region},
+            **{f"full_price_{region.value}": service.get_price(region.value) for region in Region},
+            sale=sales[service.id],
+            required_options=required_options(service),
+        )
+        for service in services
+    ]
+
+
 class BotOrderCreate(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -101,7 +158,8 @@ class BotOrderCreate(BaseModel):
     region: str = Field(..., max_length=10)
     faction: str = Field("horde", max_length=10)
     notes: str | None = Field(None, max_length=2000)
-    total_gold: int = Field(..., le=999_999_999)  # the route says why it refuses a price that is too low
+    # The price the customer read. For a service of the catalogue the route works it out and refuses another one.
+    total_gold: int = Field(..., le=999_999_999)
     advertiser_discord_id: str | None = Field(None, max_length=50)
     scheduled_for: str | None = Field(None, max_length=50)
 
@@ -156,9 +214,6 @@ async def create_bot_order(
     """Create an order from the Discord bot."""
     if data.total_gold < 0:
         raise HTTPException(422, "The price cannot be negative")
-    # An admin sets the price of a custom request later, as on the web.
-    if data.total_gold == 0 and not data.service_name.startswith("[CUSTOM]"):
-        raise HTTPException(422, "This order needs a price. Only a custom request can wait for one.")
 
     scheduled_for = None
     if data.scheduled_for is not None:
@@ -173,11 +228,72 @@ async def create_bot_order(
             raise HTTPException(422, f"Provide a time within the next {days} day{'' if days == 1 else 's'}")
         scheduled_for = requested.astimezone(timezone.utc).replace(tzinfo=None)
 
-    # Get or create user
+    # Validate region and faction -- reject invalid values instead of silently
+    # defaulting to EU/Horde which would place orders in the wrong region.
+    region = validate_enum(data.region.lower(), Region, "region")
+    faction = validate_enum(data.faction.lower(), Faction, "faction")
+
+    # Check if this is a custom order (no service required)
+    is_custom_order = data.service_name and (data.service_name.startswith("[CUSTOM]") or data.service_name.startswith("[ADVERTISER]"))
+
+    # Find service by ID or name (unless custom order)
+    service = None
+
+    if not is_custom_order:
+        if data.service_id:
+            # Use provided service ID. Invalid UUIDs fall through to the
+            # name-based lookup below -- this is intentional since callers
+            # may pass a service name where a UUID is expected.
+            from uuid import UUID as _UUID
+            try:
+                result = await db.execute(
+                    select(Service).options(selectinload(Service.options)).where(Service.id == _UUID(data.service_id))
+                )
+                service = result.scalar_one_or_none()
+            except ValueError:
+                logger.debug("service_id %s is not a valid UUID, falling back to name lookup", data.service_id)
+
+        if not service:
+            # Fallback: try to find by name
+            result = await db.execute(
+                select(Service).options(selectinload(Service.options)).where(Service.name == data.service_name)
+            )
+            service = result.scalar_one_or_none()
+
+        if not service:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Service not found. Please select a valid service from the list."
+            )
+
+        if not service.is_active:
+            raise HTTPException(400, "Service is not available")
+
+    # Whatever an advertiser books has the price that they agreed with the customer.
+    from_catalogue = service is not None and not data.advertiser_discord_id
+    # An admin sets the price of a custom request later, as on the web, and a sale can take the whole price off.
+    is_sold_here = from_catalogue and service.get_price(region.value) > 0
+    if data.total_gold == 0 and not is_sold_here and not data.service_name.startswith("[CUSTOM]"):
+        raise HTTPException(422, "This order needs a price. Only a custom request can wait for one.")
+    if scheduled_for is not None and not service:
+        raise HTTPException(422, "Select an active service at its current regional price")
+
     result = await db.execute(
         select(User).where(User.discord_id == data.discord_id)
     )
     user = result.scalar_one_or_none()
+
+    total_gold, sale = data.total_gold, None
+    if from_catalogue:
+        refuse_options_to_choose(service)
+        try:
+            price = await charge_order_total(
+                db, service, region.value, None, customer_id=user.id if user else None
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        refuse_another_price(data.total_gold, price.total)
+        total_gold, sale = price.total, price.sale
 
     if not user:
         user = User(
@@ -189,9 +305,6 @@ async def create_bot_order(
         )
         db.add(user)
         await db.flush()
-
-    # Check if this is a custom order (no service required)
-    is_custom_order = data.service_name and (data.service_name.startswith("[CUSTOM]") or data.service_name.startswith("[ADVERTISER]"))
 
     # Get advertiser user if advertiser_discord_id provided
     advertiser = None
@@ -211,47 +324,8 @@ async def create_bot_order(
             db.add(advertiser)
             await db.flush()
 
-    # Find service by ID or name (unless custom order)
-    service = None
-
-    if not is_custom_order:
-        if data.service_id:
-            # Use provided service ID. Invalid UUIDs fall through to the
-            # name-based lookup below -- this is intentional since callers
-            # may pass a service name where a UUID is expected.
-            from uuid import UUID as _UUID
-            try:
-                result = await db.execute(
-                    select(Service).where(Service.id == _UUID(data.service_id))
-                )
-                service = result.scalar_one_or_none()
-            except ValueError:
-                logger.debug("service_id %s is not a valid UUID, falling back to name lookup", data.service_id)
-
-        if not service:
-            # Fallback: try to find by name
-            result = await db.execute(
-                select(Service).where(Service.name == data.service_name)
-            )
-            service = result.scalar_one_or_none()
-
-        if not service:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Service not found. Please select a valid service from the list."
-            )
-
     # Generate order number (centralised helper, uses MAX to avoid race conditions)
-    from app.services.order_service import generate_order_number
     order_number = await generate_order_number(db)
-
-    # Validate region and faction -- reject invalid values instead of silently
-    # defaulting to EU/Horde which would place orders in the wrong region.
-    region = validate_enum(data.region.lower(), Region, "region")
-    faction = validate_enum(data.faction.lower(), Faction, "faction")
-    if scheduled_for is not None:
-        if not service or not service.is_active or service.get_price(region.value) != data.total_gold:
-            raise HTTPException(422, "Select an active service at its current regional price")
 
     # For custom orders, include the service description in notes
     notes = data.notes
@@ -280,7 +354,8 @@ async def create_bot_order(
         role_template_override=service.role_template if service else None,
         advertiser_id=advertiser.id if advertiser else None,
         advertiser_commission_rate_bp=commission_rate_bp,
-        total_gold=data.total_gold,
+        total_gold=total_gold,
+        flash_sale_id=sale.id if sale else None,
         character_name=data.character_name,
         character_realm=data.character_realm,
         region=region,

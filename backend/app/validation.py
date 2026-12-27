@@ -5,7 +5,19 @@ All user-facing validators live here to avoid duplication across schema files.
 import html
 import json
 import re
+from datetime import datetime, timezone
+from typing import Annotated
 from urllib.parse import urlparse
+
+from pydantic import AfterValidator
+
+
+def _to_utc(value: datetime) -> datetime:
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+# A time that somebody sends to be stored: it can have a zone, and the database only takes UTC without one.
+UtcDateTime = Annotated[datetime, AfterValidator(_to_utc)]
 
 
 def sanitize_string(value: str, max_length: int = 500) -> str:

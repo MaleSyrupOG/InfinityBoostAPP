@@ -94,6 +94,37 @@ test('the order window asks for no gold when the balance pays everything', async
   await expect(page.getByText('Payment Confirmed', { exact: true })).toBeVisible();
 });
 
+// The loyalty discount comes off the whole price, whatever the balance: 5% of 100,000 is always 5,000.
+for (const { name, affiliate, milestones, lines } of [
+  { name: 'no balance', affiliate: 0, milestones: 0, lines: ['Service price:100,000g', 'Silver discount (5%):-5,000g', 'You pay:95,000g'] },
+  { name: 'part of it with affiliate balance', affiliate: 40000, milestones: 0,
+    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-40,000g', 'You pay:55,000g'] },
+  { name: 'affiliate balance for more than the discounted price', affiliate: 100000, milestones: 0,
+    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-95,000g', 'You pay:0g'] },
+  { name: 'part of it with milestone balance', affiliate: 0, milestones: 40000,
+    lines: ['Service price:100,000g', 'Silver discount (5%):-5,000g', 'Milestone balance:-40,000g', 'You pay:55,000g'] },
+  { name: 'more balance than the price', affiliate: 60000, milestones: 90000,
+    lines: ['Original price:100,000g', 'Silver discount (5%):-5,000g', 'Affiliate credit:-60,000g', 'Milestone balance:-35,000g', 'You pay:0g'] },
+]) {
+  test(`the order window takes the loyalty discount off the whole price with ${name}`, async ({ page }) => {
+    await open(page, 'customer', `/service/${SERVICE.id}`, {
+      [`/services/${SERVICE.id}`]: SERVICE,
+      [`/services/${SERVICE.id}/price`]: { total_gold: 100000, full_price: 100000, sale_name: null },
+      '/customer/discount-preview': { tier: 'silver', tier_display: 'Silver', discount_percentage: 5, color: '#C0C0C0' },
+      '/marketing/affiliate/balance': { balance: affiliate, has_balance: affiliate > 0 },
+      '/customer/loyalty-balance': { balance: milestones, has_balance: milestones > 0 },
+    });
+    await page.getByRole('button', { name: /order now/i }).click();
+    if (affiliate) await page.getByRole('switch', { name: /affiliate/i }).click();
+    if (milestones) await page.getByRole('switch', { name: /milestone/i }).click();
+
+    const pay = lines[lines.length - 1].split(':')[1];
+    await expect(page.getByRole('button', { name: /^order for/i })).toHaveText(`Order for ${pay}`);
+    const breakdown = page.getByText('You pay:').locator('../..').locator(':scope > div');
+    await expect(breakdown).toHaveText(lines);
+  });
+}
+
 for (const status of ['pending', 'confirmed']) {
   test(`the staff can confirm an order that a balance pays only while it is ${status}`, async ({ page }) => {
     const order = { ...ORDER, status };

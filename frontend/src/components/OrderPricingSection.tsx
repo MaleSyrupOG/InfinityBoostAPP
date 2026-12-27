@@ -123,6 +123,12 @@ export default function OrderPricingSection({
                 <span>Original price:</span>
                 <span>{formatGold(basePrice)}</span>
               </div>
+              {loyaltyDiscountGold > 0 && (
+                <div className="flex justify-between text-green-400">
+                  <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
+                  <span>-{formatGold(loyaltyDiscountGold)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-green-400">
                 <span>Affiliate credit:</span>
                 <span>-{formatGold(discountAmount)}</span>
@@ -131,12 +137,6 @@ export default function OrderPricingSection({
                 <div className="flex justify-between text-purple-400">
                   <span>Milestone balance:</span>
                   <span>-{formatGold(loyaltyBalanceDiscount)}</span>
-                </div>
-              )}
-              {loyaltyDiscountGold > 0 && (
-                <div className="flex justify-between text-green-400">
-                  <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
-                  <span>-{formatGold(loyaltyDiscountGold)}</span>
                 </div>
               )}
               <div className="flex justify-between font-bold text-wow-gold mt-1">
@@ -190,16 +190,16 @@ export default function OrderPricingSection({
             <span>Service price:</span>
             <span>{formatGold(basePrice)}</span>
           </div>
-          {loyaltyBalanceDiscount > 0 && (
-            <div className="flex justify-between text-purple-400">
-              <span>Milestone balance:</span>
-              <span>-{formatGold(loyaltyBalanceDiscount)}</span>
-            </div>
-          )}
           {loyaltyDiscountGold > 0 && (
             <div className="flex justify-between text-green-400">
               <span>{loyaltyTierDisplay} discount ({loyaltyDiscount}%):</span>
               <span>-{formatGold(loyaltyDiscountGold)}</span>
+            </div>
+          )}
+          {loyaltyBalanceDiscount > 0 && (
+            <div className="flex justify-between text-purple-400">
+              <span>Milestone balance:</span>
+              <span>-{formatGold(loyaltyBalanceDiscount)}</span>
             </div>
           )}
           <div className="flex justify-between font-bold text-wow-gold mt-1">

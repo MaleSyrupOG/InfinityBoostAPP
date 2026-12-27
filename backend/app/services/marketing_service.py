@@ -2,6 +2,7 @@
 import logging
 import uuid
 import secrets
+from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
@@ -284,11 +285,8 @@ class MarketingService:
         sales = await self.get_active_flash_sales(db)
         return [s for s in sales if s.show_on_homepage]
 
-    async def get_flash_sale_for_service(
-        self, db: AsyncSession, service_id: uuid.UUID, category: str | None = None
-    ) -> FlashSale | None:
-        """Check if a service has an active flash sale."""
-        sales = await self.get_active_flash_sales(db)
+    @staticmethod
+    def _sale_of(sales: list[FlashSale], service_id: uuid.UUID, category: str | None) -> FlashSale | None:
         for sale in sales:
             if sale.applies_to == "all":
                 return sale
@@ -298,6 +296,17 @@ class MarketingService:
                 if str(service_id) in sale.service_ids:
                     return sale
         return None
+
+    async def get_flash_sale_for_service(
+        self, db: AsyncSession, service_id: uuid.UUID, category: str | None = None
+    ) -> FlashSale | None:
+        """Check if a service has an active flash sale."""
+        return self._sale_of(await self.get_active_flash_sales(db), service_id, category)
+
+    async def get_flash_sales_of(self, db: AsyncSession, services: Sequence[Service]) -> dict[uuid.UUID, FlashSale | None]:
+        """The sale of each service, with one query for the whole catalogue."""
+        sales = await self.get_active_flash_sales(db)
+        return {service.id: self._sale_of(sales, service.id, service.category.value) for service in services}
 
     async def get_all_flash_sales(self, db: AsyncSession) -> list[FlashSale]:
         """Get all flash sales (including inactive/expired) for admin."""
@@ -336,7 +345,7 @@ class MarketingService:
             service_ids=service_ids,
             starts_at=starts_at,
             ends_at=ends_at,
-            max_uses=max_uses,
+            max_uses=max_uses or None,  # 0: without a limit, as the form says
             show_on_homepage=show_on_homepage,
             homepage_priority=homepage_priority,
             created_by=created_by
@@ -398,7 +407,7 @@ class MarketingService:
         if is_active is not None:
             sale.is_active = is_active
         if max_uses is not None:
-            sale.max_uses = max_uses
+            sale.max_uses = max_uses or None
         if show_on_homepage is not None:
             sale.show_on_homepage = show_on_homepage
         if homepage_priority is not None:

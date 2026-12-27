@@ -109,7 +109,13 @@ async def check_status_embed():
     print("OK /my-status, /my-orders and private refund receipt")
 
 
+async def price_now():
+    """The catalog price is not enough: a sale may cover this service."""
+    return next(item for item in await bot.shared_api.fetch_services() if item["id"] == SERVICE)["price_eu"]
+
+
 async def checkout(name):
+    price = await price_now()
     event = await invoke(name)
     view = event.followup.send.call_args.kwargs["view"]
     assert SERVICE in [o.value for o in view.children[0].options]
@@ -141,7 +147,7 @@ async def checkout(name):
         embed = event.followup.send.call_args.kwargs["embed"]
         assert "ticket has been created" not in str(embed.to_dict())
         item = await api.get_order(created[0])
-        assert item["total_gold"] == 50000 and item["status"] == "pending"
+        assert item["total_gold"] == price and item["status"] == "pending"
         assert item["customer_discord_id"] == str(event.user.id)
         if name == "schedule":
             assert item["scheduled_for"].startswith(when.strftime("%Y-%m-%dT%H:%M"))
@@ -367,14 +373,15 @@ async def check_solo_discord():
         page = await web.ws_connect("/ws/orders")
         await page.send_json({"type": "auth", "token": token})
 
+        price = await price_now()
         order = await api.create_order({
             "discord_id": str(customer.id), "discord_username": customer.name,
-            "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": 50000,
+            "service_id": SERVICE, "service_name": "Mythic+ 10", "total_gold": price,
             "character_name": "Rollcheck", "character_realm": "Silvermoon", "region": "eu",
         })
         number, order_id = order["order_number"], order["id"]
         gold = {
-            "order_number": number, "gold_amount": 50000, "character_received": "Localtest",
+            "order_number": number, "gold_amount": price, "character_received": "Localtest",
             "realm_received": "Silvermoon", "confirmed_by_discord_id": "900000000000000004",
         }
         try:
@@ -489,7 +496,7 @@ async def main():
         services.data = {"values": ["MYTHIC_PLUS"]}
         await view.children[0].callback(services)
         result = services.response.edit_message.call_args.kwargs["embed"]
-        assert any("Mythic+ 10" in f.name and "50K" in f.value for f in result.fields)
+        assert any("Mythic+ 10" in f.name and "50,000g" in f.value for f in result.fields)
         print("OK /ping, /help, /services")
         await checkout("order")
         await checkout("schedule")

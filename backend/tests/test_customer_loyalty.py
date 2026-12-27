@@ -635,12 +635,12 @@ class TestLoyaltyDiscountOnOrderCreation:
         self, test_app, gold_customer, test_service, db_session,
         seed_loyalty_tier_configs,
     ):
-        """Affiliate balance deducted first, then loyalty discount on remainder.
+        """Loyalty discount on the whole price, then the affiliate balance pays part of the rest.
 
         GOLD tier (5%), affiliate balance 10,000g, service 50,000g (EU):
-        1. After affiliate: 50,000 - 10,000 = 40,000g
-        2. Loyalty discount: 40,000 * 5 // 100 = 2,000g
-        3. Final: 40,000 - 2,000 = 38,000g
+        1. Loyalty discount: 50,000 * 5 // 100 = 2,500g
+        2. After the discount: 50,000 - 2,500 = 47,500g
+        3. Final: 47,500 - 10,000 = 37,500g
         """
         from app.models.marketing import Affiliate
 
@@ -667,27 +667,23 @@ class TestLoyaltyDiscountOnOrderCreation:
             assert resp.status_code == 200, resp.text
             data = resp.json()
 
-            # Affiliate balance was applied first
             assert data["affiliate_balance_used"] == 10000
-            # Loyalty discount applied on remaining amount (40,000g)
+            # Loyalty discount applied on the whole price, not on what the balance leaves
             assert data["loyalty_discount_percentage"] == 5
             assert data["loyalty_tier_at_creation"] == "gold"
-            post_affiliate = 50000 - 10000  # 40,000
-            expected_loyalty = post_affiliate * 5 // 100  # 2,000
-            assert data["loyalty_discount_gold"] == expected_loyalty
+            assert data["loyalty_discount_gold"] == 2500
             # Final total
-            assert data["total_gold"] == post_affiliate - expected_loyalty  # 38,000
+            assert data["total_gold"] == 37500
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_total_gold_never_below_zero(
         self, test_app, diamond_customer, test_service, db_session,
         seed_loyalty_tier_configs,
     ):
-        """Verify server-side max(total_gold, 0) guard via API call.
+        """The balance never takes more than what the loyalty discount leaves.
 
-        Create an affiliate with huge balance for diamond customer so affiliate
-        eats most of the price, then loyalty discount on the tiny remainder
-        should not go negative.
+        The diamond customer has nearly the whole price in balance, which is more
+        than the discounted price: the total is 0 and never negative.
         """
         from app.models.marketing import Affiliate
 
@@ -720,8 +716,7 @@ class TestLoyaltyDiscountOnOrderCreation:
             })
             assert resp.status_code == 200, resp.text
             data = resp.json()
-            assert data["total_gold"] >= 0
-            assert data["affiliate_balance_used"] > 0
+            assert (data["total_gold"], data["affiliate_balance_used"]) == (0, 44000)  # 12 % less than 50,000
 
     @pytest.mark.asyncio(loop_scope="session")
     async def test_existing_order_creation_still_works_without_tier(

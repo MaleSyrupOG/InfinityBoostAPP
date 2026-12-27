@@ -81,6 +81,17 @@ test('a sale keeps its price and its countdown until it ends', async ({ page }) 
   await expect(page.locator('.font-mono').filter({ hasText: '30' })).toHaveText(/00\s*:?\s*30\s*:?\s*00/);
 });
 
+test('a bundle says the day on which it ends in Spain', async ({ page }) => {
+  await mockApi(page, 'customer', { '/marketing/bundles/bundle-1': {
+    id: 'bundle-1', name: 'Weekly Pack', description: 'Two keys.', discount_type: 'flat', discount_value: 100, price: 1000, price_eu: 1000,
+    price_us: 1000, price_kr: 0, price_tw: 0, image_url: null, is_active: true, starts_at: null, ends_at: '2027-03-28T22:30:00',
+    max_purchases: null, times_purchased: 0, items: [], is_available: true, game_id: null,
+  } });
+  await page.goto('/bundle/bundle-1');
+
+  await expect(page.getByText('Available until 3/29/2027')).toBeVisible();
+});
+
 test('a sale that is running is active in the admin catalog', async ({ page }) => {
   await mockApi(page, 'admin', { '/services': [SERVICE], '/marketing/flash-sales/all': { flash_sales: [SALE] }, '/marketing/bundles/all': { bundles: [] } });
   await page.goto('/admin/catalog/services');

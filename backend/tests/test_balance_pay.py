@@ -4,6 +4,7 @@ The balance (affiliate or milestone) only changes what the customer still has to
 """
 import asyncio
 import uuid
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -11,10 +12,11 @@ from sqlalchemy import delete, select
 
 from app.database import get_db
 from app.models.audit import AuditAction, AuditLog
-from app.models.marketing import Affiliate
+from app.models.marketing import Affiliate, CustomerLoyaltyTier, CustomerLoyaltyTierConfig, FlashSale
 from app.models.notification import Notification
 from app.models.order import (
     AssemblyStatus, BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory, Region,
+    _utc_now_naive,
 )
 from app.models.service import Service
 from app.models.transaction import Transaction
@@ -397,14 +399,11 @@ async def test_a_notice_that_fails_does_not_fail_the_checkout(
 
 
 async def test_a_service_that_costs_nothing_is_not_paid_with_balance(
-    customer_client, admin_client, bot_client, customer_user, db_session, test_service, ticket_calls,
+    customer_client, admin_client, bot_client, customer_user, db_session, on_sale, ticket_calls,
 ):
     """A sale can take the whole price off. No balance paid it, so the staff still has to look at it."""
     await _wallet(db_session, customer_user, affiliate=60000)
-    service = await db_session.get(Service, test_service.id)
-    service.price_eu = 0
-    await db_session.commit()
-    order = await _buy(customer_client, service)
+    order = await _buy(customer_client, await on_sale(100))
     in_discord = await _ok(bot_client.get(f"/bot/orders/{order['order_number']}"))
     listing = await _ok(bot_client.get("/bot/orders", params={"status": "pending"}))
     listed = next(o for o in listing["orders"] if o["id"] == order["id"])
@@ -567,3 +566,94 @@ async def test_two_purchases_at_once_do_not_spend_the_same_balance_twice(
             await session.execute(delete(Affiliate).where(Affiliate.user_id == buyer_id))
             await session.execute(delete(User).where(User.id == buyer_id))
             await session.commit()
+
+
+# ------------------------------------------------------------------ the loyalty discount and the balance
+
+
+@pytest.fixture
+async def on_sale(db_session, test_service):
+    """100,000 for the service. `await on_sale(20)` takes 20 % off."""
+    test_service = await db_session.get(Service, test_service.id)
+    test_service.price_eu = 100000
+
+    async def start(percentage):
+        if percentage:
+            now = _utc_now_naive()
+            db_session.add(FlashSale(
+                name="Weekend", discount_type="percentage", discount_value=percentage, applies_to="all", is_active=True,
+                starts_at=now - timedelta(hours=1), ends_at=now + timedelta(hours=1), times_used=0,
+            ))
+        await db_session.commit()
+        return test_service
+    return start
+
+
+@pytest.fixture
+async def with_tier(db_session, customer_user):
+    """The tier of the customer takes this percentage off."""
+    async def give(percentage):
+        user = await db_session.get(User, customer_user.id)
+        user.customer_loyalty_tier = CustomerLoyaltyTier.SILVER.value
+        await db_session.execute(delete(CustomerLoyaltyTierConfig))
+        db_session.add(CustomerLoyaltyTierConfig(
+            tier_level=CustomerLoyaltyTier.SILVER, display_name="Silver", min_completed_orders=5,
+            discount_percentage=percentage, color="#C0C0C0", sort_order=2,
+        ))
+        await db_session.commit()
+    return give
+
+
+@pytest.mark.parametrize("sale, tier, price", [
+    (0, 0, 100000), (0, 5, 95000), (20, 0, 80000), (20, 5, 76000),
+], ids=["whole price", "loyalty", "sale", "sale and loyalty"])
+@pytest.mark.parametrize("affiliate, milestones", [
+    (0, 0), (40000, 0), (0, 40000), (30000, 30000), (500000, 0), (0, 500000), (50000, 500000),
+])
+async def test_the_discount_is_the_same_whatever_the_balance(
+    sale, tier, price, affiliate, milestones, on_sale, with_tier, customer_client, booster_client, admin_client,
+    bot_client, customer_user, db_session, ticket_calls,
+):
+    """The loyalty discount comes off the whole price and the balance pays what is left, never more."""
+    service = await on_sale(sale)
+    await with_tier(tier)
+    user, account = await _wallet(db_session, customer_user, affiliate, milestones)
+
+    order = await _buy(customer_client, service)
+
+    left = max(0, price - affiliate - milestones)
+    assert order["total_gold"] == left
+    saved = await db_session.get(Order, uuid.UUID(order["id"]), populate_existing=True)
+    whole = price * 100 // (100 - tier)
+    assert (saved.loyalty_discount_gold or 0) == whole - price
+    assert saved.booster_pay_base == price and saved.balance_used == price - left
+    await db_session.refresh(account)
+    await db_session.refresh(user)
+    assert account.available_balance + user.loyalty_balance == affiliate + milestones - (price - left)
+    assert [call[3] for call in ticket_calls] == ([left] if left else [])  # what the payment ticket asks for
+
+    await _pay(customer_client, admin_client, order)
+    assert set((await _shown_before_the_roll(booster_client, bot_client, order)).values()) == {price * 65 // 100}
+
+    await _ok(bot_client.patch(f"/bot/orders/{order['order_number']}", json={"status": "cancelled"}))
+    await db_session.refresh(account)
+    await db_session.refresh(user)
+    assert (account.available_balance, user.loyalty_balance) == (affiliate, milestones)
+    refund = (await _ok(bot_client.get(f"/bot/orders/{order['order_number']}")))["refund"]
+    assert (refund["amount"] if refund else 0) == left
+
+
+async def test_an_order_made_before_keeps_its_figures(customer_client, customer_user, with_tier, db_session):
+    """100,000 with 40,000 of balance, and then 5 % off the rest: 57,000. Reading it does not work it out again."""
+    await with_tier(5)
+    order = _order(
+        customer_user, 57000, affiliate_balance_used=40000, loyalty_discount_percentage=5,
+        loyalty_tier_at_creation="silver", loyalty_discount_gold=3000,
+    )
+    db_session.add(order)
+    await db_session.commit()
+
+    shown = await _ok(customer_client.get(f"/orders/{order.id}"))
+
+    assert (shown["total_gold"], shown["loyalty_discount_display"]) == (57000, "5% Silver tier discount (-3,000g)")
+    assert order.booster_pay_base == 97000

@@ -27,6 +27,16 @@ def iso_in(seconds: float) -> str:
     return moment.replace(tzinfo=None).isoformat()
 
 
+def listed_service(**changes) -> dict:
+    """A service as GET /bot/services lists it (backend/tests/test_sales_everywhere.py), without a sale."""
+    return {
+        "id": "s-1", "name": "Mythic+ 10", "category": "MYTHIC_PLUS", "description": "A key in time",
+        "price_eu": 100000, "price_us": 90000, "price_kr": 0, "price_tw": 0,
+        "full_price_eu": 100000, "full_price_us": 90000, "full_price_kr": 0, "full_price_tw": 0,
+        "sale": None, "required_options": [], **changes,
+    }
+
+
 def forbidden() -> discord.Forbidden:
     """What discord.py raises when a member has DMs closed."""
     return discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "Cannot send messages to this user")

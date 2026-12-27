@@ -96,7 +96,7 @@ async def test_bot_schedule_uses_real_service_and_persists_utc(bot_client, test_
     dashboard = await admin_client.get("/orders/" + order["id"])
     assert dashboard.json()["scheduled_for"] == order["scheduled_for"]
     repriced = await bot_client.post("/bot/orders", json={**payload, "total_gold": test_service.price_eu + 1})
-    assert repriced.status_code == 422
+    assert repriced.status_code == 409 and f"{test_service.price_eu:,}g" in repriced.json()["detail"]
     for invalid in ("tomorrow", "2020-01-01T10:00:00+00:00", "2050-01-01T10:00:00"):
         result = await bot_client.post("/bot/orders", json={**payload, "scheduled_for": invalid})
         assert result.status_code == 422

@@ -159,7 +159,7 @@ async def test_an_order_at_a_price_nobody_saw_is_refused(customer_client, db_ses
     assert await _uses(db_session, sale) == 1
 
 
-async def test_balances_and_loyalty_come_after_the_sale(customer_client, db_session, silver_customer, service, running):
+async def test_loyalty_and_then_the_balances_come_after_the_sale(customer_client, db_session, silver_customer, service, running):
     await running()
     silver_customer.loyalty_balance = 200
     db_session.add(Affiliate(
@@ -172,7 +172,7 @@ async def test_balances_and_loyalty_come_after_the_sale(customer_client, db_sess
     )
 
     assert order.status_code == 200, order.text
-    assert order.json()["total_gold"] == 485  # 800 - 100 - 200 = 500, and 3 % less
+    assert order.json()["total_gold"] == 476  # 800 less 3 % is 776, and then 100 and 200 of balance
 
 
 async def test_a_favourite_costs_what_its_options_cost(customer_client, db_session, customer_user, service, running):

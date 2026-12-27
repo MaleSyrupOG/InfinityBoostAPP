@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from uuid import UUID
 from datetime import datetime, timezone
 
+from app.config import get_settings
 from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
@@ -59,7 +60,7 @@ async def find_or_create_customer(db: AsyncSession, discord_id: str, username: s
 
 @dataclass(frozen=True)
 class OrderPrice:
-    """What a service costs before balances and the loyalty discount."""
+    """What a service costs before the loyalty discount and the balances, in this order."""
     total: int
     full: int  # the same choice without the sale
     sale: FlashSale | None
@@ -71,6 +72,12 @@ def _sale_price(price: int, sale: FlashSale) -> int:
     return max(0, price - sale.discount_value)
 
 
+def service_price(service: Service, region: str, sale: FlashSale | None) -> int:
+    """The service without options, at the price of its sale: what a catalogue shows."""
+    price = service.get_price(region)
+    return _sale_price(price, sale) if sale else price
+
+
 async def calculate_order_total(
     db: AsyncSession, service: Service, region: str, selected_options: dict | None
 ) -> OrderPrice:
@@ -80,21 +87,24 @@ async def calculate_order_total(
     multiplies the reduced price, and runs or extras add their own.
     """
     sale = await marketing_service.get_flash_sale_for_service(db, service.id, service.category.value)
-    price = service.get_price(region)
-    full = _add_options(price, service, selected_options)
-    total = _add_options(_sale_price(price, sale), service, selected_options) if sale else full
+    full = _add_options(service.get_price(region), service, selected_options)
+    total = _add_options(service_price(service, region, sale), service, selected_options) if sale else full
     return OrderPrice(total=total, full=full, sale=sale)
 
 
 async def charge_order_total(
-    db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID
+    db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID | None
 ) -> OrderPrice:
     """The price of an order that is being created. Counts the use of the sale in its transaction.
+
+    customer_id is None for somebody who has no account yet.
 
     A customer holds one unpaid order of a limited sale, or a few orders nobody pays would empty it for
     everybody. The next one is refused, not charged at the normal price: the window shows the price of
     the sale to all, so the customer would be asked for more than they saw without knowing why.
     """
+    if service.get_price(region) <= 0:  # not a free order: a sale is the only thing that can leave it at 0
+        raise ValueError(f"This service is not available in {region.upper()}")
     check_options(service, selected_options)
     while True:
         price = await calculate_order_total(db, service, region, selected_options)
@@ -119,6 +129,12 @@ async def charge_order_total(
         return price
 
 
+def refuse_another_price(expected: int, total: int) -> None:
+    """A sale can end, or a price change, while the customer has the order window or the menu of Discord open."""
+    if expected != total:
+        raise HTTPException(409, f"The price is now {total:,}g. Please check it and order again.")
+
+
 @dataclass(frozen=True)
 class TierDiscount:
     percentage: int
@@ -127,7 +143,11 @@ class TierDiscount:
 
 
 async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: int) -> TierDiscount | None:
-    """What the loyalty tier takes off an order, on what is left after the sale and the balances."""
+    """What the loyalty tier takes off an order: off its whole price, after the sale and the options.
+
+    Take it off before the balances. They only pay what is left, so using them changes neither the discount
+    nor the price that the boosters are paid on.
+    """
     if not customer.customer_loyalty_tier:
         return None
     tier = normalize_customer_tier(customer.customer_loyalty_tier)
@@ -147,6 +167,20 @@ def check_options(service: Service, selected_options: dict | None) -> None:
     for option in service.options:
         if option.is_required and not _is_answered(option, (selected_options or {}).get(option.name)):
             raise ValueError(f"Option '{option.name}' is required")
+
+
+def required_options(service: Service) -> list[str]:
+    return [option.name for option in service.options if option.is_required]
+
+
+def refuse_options_to_choose(service: Service) -> None:
+    """For who sells without asking for options, Discord and the partners: what they show is not the whole price."""
+    required = required_options(service)
+    if required:
+        page = f"{get_settings().frontend_url.rstrip('/')}/service/{service.id}"
+        raise HTTPException(
+            400, f"{service.name} has options to choose ({', '.join(required)}). Please order it on its page: {page}"
+        )
 
 
 def check_choices(service: Service, selected_options: dict | None) -> None:

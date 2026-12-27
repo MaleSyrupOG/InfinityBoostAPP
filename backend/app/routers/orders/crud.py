@@ -30,7 +30,9 @@ from app.services.auth import get_current_user, get_booster_or_admin, has_role
 from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
-from app.services.order_service import charge_order_total, generate_order_number, loyalty_tier_discount
+from app.services.order_service import (
+    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price,
+)
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
 from app.services.payment_confirmation import confirm_payment
@@ -387,12 +389,13 @@ async def create_order(
         if original_order.status != OrderStatus.COMPLETED:
             raise HTTPException(status_code=400, detail="Can only reorder completed orders")
 
-    # A sale can end, or a price change, while the customer has the order window open
-    if data.expected_price is not None and data.expected_price != total_gold:
-        raise HTTPException(
-            status_code=409,
-            detail=f"The price is now {total_gold:,}g. Please check it and order again.",
-        )
+    if data.expected_price is not None:
+        refuse_another_price(data.expected_price, total_gold)
+
+    # On the whole price, before the balances: they pay what is left
+    loyalty = await loyalty_tier_discount(db, user, total_gold)
+    if loyalty:
+        total_gold -= loyalty.gold
 
     # Handle affiliate balance discount
     affiliate_balance_used = 0
@@ -438,11 +441,6 @@ async def create_order(
             if loyalty_balance_used > 0:
                 fresh_user.loyalty_balance -= loyalty_balance_used
                 total_gold -= loyalty_balance_used
-
-    # Apply loyalty tier discount (after affiliate balance, on remaining amount)
-    loyalty = await loyalty_tier_discount(db, user, total_gold)
-    if loyalty:
-        total_gold -= loyalty.gold
 
     # Generate order number
     order_number = await generate_order_number(db)

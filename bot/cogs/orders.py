@@ -9,6 +9,7 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
+from service_prices import menu_price, options_notice
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -1094,13 +1095,11 @@ class ServiceSelectView(discord.ui.View):
         # Create select options (max 25)
         options = []
         for service in services[:25]:
-            price_eu = service.get("price_eu", 0)
-            price_str = f"{price_eu:,}g" if price_eu < 1000000 else f"{price_eu/1000000:.1f}M"
             options.append(
                 discord.SelectOption(
                     label=service["name"][:100],
                     value=service["id"],
-                    description=f"{price_str} EU | {service.get('category', 'other').replace('_', ' ').title()}"[:100]
+                    description=f"{menu_price(service)} | {service['category'].replace('_', ' ').title()}"[:100]
                 )
             )
 
@@ -1118,6 +1117,11 @@ class ServiceSelectView(discord.ui.View):
 
         if not service:
             await interaction.response.send_message("Service not found.", ephemeral=True)
+            return
+
+        notice = options_notice(service)
+        if notice:
+            await interaction.response.send_message(notice, ephemeral=True)
             return
 
         modal = OrderModalWithService(self.cog, service, scheduled=self.scheduled)
@@ -1171,6 +1175,15 @@ class OrderModalWithService(discord.ui.Modal):
         max_length=500
     )
 
+    async def menu_of_now(self, price: str) -> ServiceSelectView | None:
+        """A menu to order the service again if its price is another one now. The menu that they used keeps the
+        old price, so every order from it would be refused."""
+        services = await self.cog.api.fetch_services()
+        now = next((service for service in services if service["id"] == self.service["id"]), None)
+        if now is None or now[price] == self.service[price]:
+            return None
+        return ServiceSelectView(self.cog, [now], scheduled=self.schedule_time is not None)
+
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
@@ -1183,10 +1196,10 @@ class OrderModalWithService(discord.ui.Modal):
             )
             return
 
-        # Get price based on region
-        price_key = f"price_{region.lower()}"
-        total_gold = self.service.get(price_key)
-        if not total_gold or total_gold < 0:
+        # The price of the menu, which can be 0 in a sale. If it is no longer that one the API refuses the
+        # order and says the new price.
+        total_gold = self.service[f"price_{region.lower()}"]
+        if self.service[f"full_price_{region.lower()}"] <= 0:
             await interaction.followup.send("This service is unavailable in your region.", ephemeral=True)
             return
 
@@ -1222,9 +1235,10 @@ class OrderModalWithService(discord.ui.Modal):
         result = await self.cog.api.create_order(order_data)
 
         if not result or "error" in result:
+            menu = await self.menu_of_now(f"price_{region.lower()}") if result else None
             await interaction.followup.send(
                 result["error"] if result else "Failed to create order. Please try again later.",
-                ephemeral=True
+                ephemeral=True, **({"view": menu} if menu else {})
             )
             return
 

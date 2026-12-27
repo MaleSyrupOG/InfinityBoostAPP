@@ -19,6 +19,7 @@ from app.permissions import require_permission, MANAGE_CATALOG
 from app.services.marketing_service import marketing_service
 from app.models.user import User
 from app.models.marketing import AFFILIATE_TIERS
+from app.validation import UtcDateTime
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +46,8 @@ class BundleCreate(BaseModel):
     price_kr: int = Field(0, ge=0)
     price_tw: int = Field(0, ge=0)
     image_url: Optional[str] = Field(None, max_length=500)
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
     max_purchases: Optional[int] = Field(None, ge=0)
     game_id: Optional[str] = Field(None, max_length=100)
 
@@ -63,8 +64,8 @@ class BundleUpdate(BaseModel):
     price_tw: Optional[int] = Field(None, ge=0)
     image_url: Optional[str] = Field(None, max_length=500)
     is_active: Optional[bool] = None
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
     max_purchases: Optional[int] = Field(None, ge=0)
     game_id: Optional[str] = Field(None, max_length=100)
 
@@ -99,25 +100,34 @@ class BundleResponse(BaseModel):
 
 
 # Flash Sale schemas
+def _check_sale(starts_at: datetime, ends_at: datetime, discount_type: str, discount_value: int) -> None:
+    if ends_at <= starts_at:
+        raise ValueError("The sale must end after it starts")
+    if discount_type == "percentage" and discount_value > 100:
+        raise ValueError("Percentage discount cannot exceed 100")
+
+
+_MAX_NUMBER = 999_999_999  # as the prices: a larger one does not fit in its column
+
+
 class FlashSaleCreate(BaseModel):
-    name: str = Field(..., max_length=200)
+    name: str = Field(..., max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: str = Field(..., pattern="^(percentage|flat)$")
-    discount_value: int = Field(..., ge=1)
+    discount_value: int = Field(..., ge=1, le=_MAX_NUMBER)
     applies_to: str = Field(default="all", pattern="^(all|category|services)$")
     category: Optional[str] = Field(None, max_length=100)
     service_ids: Optional[list[str]] = None
-    starts_at: datetime
-    ends_at: datetime
-    max_uses: Optional[int] = Field(None, ge=0)
+    starts_at: UtcDateTime
+    ends_at: UtcDateTime
+    max_uses: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)  # 0 or none: without a limit
     show_on_homepage: bool = True
-    homepage_priority: int = Field(0, ge=0)
+    homepage_priority: int = Field(0, ge=0, le=_MAX_NUMBER)
 
     @model_validator(mode="after")
-    def validate_percentage_range(self):
-        if self.discount_type == "percentage" and self.discount_value > 100:
-            raise ValueError("Percentage discount cannot exceed 100")
+    def validate_sale(self):
+        _check_sale(self.starts_at, self.ends_at, self.discount_type, self.discount_value)
         return self
 
 
@@ -143,26 +153,20 @@ class FlashSaleResponse(BaseModel):
 
 
 class FlashSaleUpdate(BaseModel):
-    name: Optional[str] = Field(None, max_length=200)
+    name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=2000)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
-    discount_value: Optional[int] = Field(None, ge=1)
+    discount_value: Optional[int] = Field(None, ge=1, le=_MAX_NUMBER)
     applies_to: Optional[str] = Field(None, pattern="^(all|category|services)$")
     category: Optional[str] = Field(None, max_length=100)
     service_ids: Optional[list[str]] = None
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
+    starts_at: Optional[UtcDateTime] = None
+    ends_at: Optional[UtcDateTime] = None
     is_active: Optional[bool] = None
-    max_uses: Optional[int] = Field(None, ge=0)
+    max_uses: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)  # 0: without a limit. None: as it was
     show_on_homepage: Optional[bool] = None
-    homepage_priority: Optional[int] = Field(None, ge=0)
-
-    @model_validator(mode="after")
-    def validate_percentage_range(self):
-        if self.discount_type == "percentage" and self.discount_value is not None and self.discount_value > 100:
-            raise ValueError("Percentage discount cannot exceed 100")
-        return self
+    homepage_priority: Optional[int] = Field(None, ge=0, le=_MAX_NUMBER)
 
 
 # Affiliate schemas
@@ -205,8 +209,8 @@ class EventCreate(BaseModel):
     theme: str = Field(..., max_length=100)
     banner_image_url: Optional[str] = Field(None, max_length=500)
     theme_colors: Optional[dict] = None
-    starts_at: datetime
-    ends_at: datetime
+    starts_at: UtcDateTime
+    ends_at: UtcDateTime
     global_discount_type: Optional[str] = Field(None, max_length=20)
     global_discount_value: Optional[int] = Field(None, ge=0)
 
@@ -513,7 +517,7 @@ async def update_bundle(
     changes: dict[str, dict] = {}
 
     def _json_safe(v: object) -> object:
-        if isinstance(v, uuid.UUID):
+        if isinstance(v, (uuid.UUID, datetime)):
             return str(v)
         return v
 
@@ -939,6 +943,18 @@ async def update_flash_sale(
     effective_category = data.category if data.category is not None else existing.category
     effective_service_ids = data.service_ids if data.service_ids is not None else existing.service_ids
 
+    # On the whole sale: an edit can bring only one of its dates. Not if none of this changes, so that a wrong
+    # sale from before this rule can still be disabled. The panel sends all of it every time.
+    terms = (
+        effective_starts, effective_ends,
+        data.discount_type or existing.discount_type, data.discount_value or existing.discount_value,
+    )
+    if terms != (existing.starts_at, existing.ends_at, existing.discount_type, existing.discount_value):
+        try:
+            _check_sale(*terms)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
     # Overlap check (exclude self)
     conflict = await _check_flash_sale_overlap(
         db, effective_starts, effective_ends,
@@ -963,6 +979,8 @@ async def update_flash_sale(
     update_data = data.model_dump(exclude_unset=True)
     changes: dict[str, dict] = {}
     for field, new_value in update_data.items():
+        if field == "max_uses":
+            new_value = new_value or None
         old_value = getattr(existing, field, None)
         if old_value != new_value:
             changes[field] = {"old": old_value, "new": new_value}

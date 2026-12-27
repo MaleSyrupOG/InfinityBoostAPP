@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import { Service, FlashSale } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
-import type { Toast } from '../../../components/admin/shared'
 import { marketingApi } from '../../../services/api'
+import { deadline } from '../../booster/shared/RollCountdown'
+import { flashSaleError } from './useServicesTabMutations'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -11,6 +13,10 @@ const DEFAULT_CATEGORIES = [
   { value: 'ACHIEVEMENT', label: 'Achievements' },
 ]
 
+interface SaveOptions {
+  onError: (error: unknown) => void
+}
+
 interface FlashSaleFormProps {
   isOpen: boolean
   editingFlashSale: FlashSale | null
@@ -18,13 +24,18 @@ interface FlashSaleFormProps {
   onClose: () => void
   createFlashSaleMutation: {
     isPending: boolean
-    mutate: (data: Parameters<typeof marketingApi.createFlashSale>[0]) => void
+    mutate: (data: Parameters<typeof marketingApi.createFlashSale>[0], options: SaveOptions) => void
   }
   updateFlashSaleMutation: {
     isPending: boolean
-    mutate: (args: { id: string; data: Parameters<typeof marketingApi.updateFlashSale>[1] }) => void
+    mutate: (args: { id: string; data: Parameters<typeof marketingApi.updateFlashSale>[1] }, options: SaveOptions) => void
   }
-  addToast: (toast: Omit<Toast, 'id'>) => void
+}
+
+/** A time of the API as a date field takes it, on the clock of whoever reads it. */
+function fieldTime(value: string): string {
+  const time = deadline(value)
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 export default function FlashSaleForm({
@@ -34,8 +45,12 @@ export default function FlashSaleForm({
   onClose,
   createFlashSaleMutation,
   updateFlashSaleMutation,
-  addToast,
 }: FlashSaleFormProps) {
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setError(null), [isOpen])
+  const showsOnHomepage = editingFlashSale?.show_on_homepage ?? true
+  const saveOptions: SaveOptions = { onError: (err) => setError(flashSaleError(err)) }
+
   return (
     <SlidePanel
       isOpen={isOpen}
@@ -49,22 +64,29 @@ export default function FlashSaleForm({
           const form = e.target as HTMLFormElement
           const formData = new FormData(form)
 
-          const startsAtLocal = formData.get('starts_at') as string
-          const endsAtLocal = formData.get('ends_at') as string
-          if (!startsAtLocal || !endsAtLocal) {
-            addToast({ type: 'error', title: 'Start and end times are required' })
+          setError(null)
+
+          if (!formData.get('starts_at') || !formData.get('ends_at')) {
+            setError('Start and end times are required')
             return
           }
-          const startsAt = new Date(startsAtLocal).toISOString()
-          const endsAt = new Date(endsAtLocal).toISOString()
-          if (new Date(endsAt) <= new Date(startsAt)) {
-            addToast({ type: 'error', title: 'End time must be after start time' })
+          // A date that nobody touched goes back as it came. The field does not say it whole: it has no
+          // seconds, and one hour in October happens twice.
+          const readTime = (field: 'starts_at' | 'ends_at') => {
+            const value = formData.get(field) as string
+            const saved = editingFlashSale?.[field]
+            return saved && value === fieldTime(saved) ? saved : new Date(value).toISOString()
+          }
+          const startsAt = readTime('starts_at')
+          const endsAt = readTime('ends_at')
+          if (deadline(endsAt) <= deadline(startsAt)) {
+            setError('End time must be after start time')
             return
           }
 
           const discountValue = parseFloat(formData.get('discount_value') as string) || 0
           if (discountValue <= 0) {
-            addToast({ type: 'error', title: 'Discount value must be greater than 0' })
+            setError('Discount value must be greater than 0')
             return
           }
 
@@ -75,15 +97,15 @@ export default function FlashSaleForm({
             : undefined
 
           if (appliesTo === 'category' && !category) {
-            addToast({ type: 'error', title: 'Select a category for category-scoped sale' })
+            setError('Select a category for category-scoped sale')
             return
           }
           if (appliesTo === 'services' && (!serviceIds || serviceIds.length === 0)) {
-            addToast({ type: 'error', title: 'Select at least one service for service-scoped sale' })
+            setError('Select at least one service for service-scoped sale')
             return
           }
 
-          const maxUses = parseInt(formData.get('max_uses') as string) || undefined
+          const maxUses = parseInt(formData.get('max_uses') as string) || 0
           const showOnHomepage = (formData.get('show_on_homepage') as string) === 'true'
           const homepagePriority = showOnHomepage ? (parseInt(formData.get('homepage_priority') as string) || 0) : undefined
 
@@ -106,7 +128,7 @@ export default function FlashSaleForm({
                 show_on_homepage: showOnHomepage,
                 homepage_priority: homepagePriority,
               },
-            })
+            }, saveOptions)
           } else {
             createFlashSaleMutation.mutate({
               name: formData.get('name') as string,
@@ -122,7 +144,7 @@ export default function FlashSaleForm({
               max_uses: maxUses,
               show_on_homepage: showOnHomepage,
               homepage_priority: homepagePriority,
-            })
+            }, saveOptions)
           }
         }}
         className="space-y-4"
@@ -207,7 +229,7 @@ export default function FlashSaleForm({
               type="datetime-local"
               id="sale-starts_at" name="starts_at"
               className="input"
-              defaultValue={editingFlashSale ? editingFlashSale.starts_at.slice(0, 16) : ''}
+              defaultValue={editingFlashSale ? fieldTime(editingFlashSale.starts_at) : ''}
               required
             />
           </div>
@@ -217,19 +239,22 @@ export default function FlashSaleForm({
               type="datetime-local"
               id="sale-ends_at" name="ends_at"
               className="input"
-              defaultValue={editingFlashSale ? editingFlashSale.ends_at.slice(0, 16) : ''}
+              defaultValue={editingFlashSale ? fieldTime(editingFlashSale.ends_at) : ''}
               required
             />
           </div>
+          <p className="col-span-2 text-xs text-gray-400">
+            In your local time: {Intl.DateTimeFormat().resolvedOptions().timeZone}
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="sale-max_uses" className="block text-sm mb-1">Max Uses (0 = unlimited)</label>
-            <input type="number" id="sale-max_uses" name="max_uses" className="input" defaultValue={0} min={0} />
+            <input type="number" id="sale-max_uses" name="max_uses" className="input" defaultValue={editingFlashSale?.max_uses ?? 0} min={0} />
           </div>
           <div>
             <label htmlFor="sale-show_on_homepage" className="block text-sm mb-1">Show on Homepage</label>
-            <select id="sale-show_on_homepage" name="show_on_homepage" className="select" defaultValue="true"
+            <select id="sale-show_on_homepage" name="show_on_homepage" className="select" defaultValue={showsOnHomepage ? 'true' : 'false'}
               onChange={(e) => {
                 const form = e.target.form
                 if (!form) return
@@ -242,9 +267,9 @@ export default function FlashSaleForm({
             </select>
           </div>
         </div>
-        <div data-field="priority-field">
+        <div data-field="priority-field" style={{ display: showsOnHomepage ? '' : 'none' }}>
           <label htmlFor="sale-homepage_priority" className="block text-sm mb-1">Homepage Priority (higher = shown first)</label>
-          <input type="number" id="sale-homepage_priority" name="homepage_priority" className="input" defaultValue={0} />
+          <input type="number" id="sale-homepage_priority" name="homepage_priority" className="input" defaultValue={editingFlashSale?.homepage_priority ?? 0} />
         </div>
         {editingFlashSale && (
           <div>
@@ -258,6 +283,11 @@ export default function FlashSaleForm({
         <div className="text-xs text-gray-500 bg-wow-accent/20 rounded p-2">
           Overlapping flash sales with the same scope will be rejected. Reduce scope or adjust timing to avoid conflicts.
         </div>
+        {error && (
+          <div role="alert" className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded p-2">
+            {error}
+          </div>
+        )}
         <div className="flex space-x-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel

@@ -13,11 +13,14 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.partner import ApiPartner
+from app.models.marketing import FlashSale
 from app.models.order import Order, OrderStatus
 from app.models.service import Service
 from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.routers.orders._helpers import announce_new_order
+from app.services.marketing_service import marketing_service
+from app.services.order_service import charge_order_total, refuse_options_to_choose, service_price
 
 logger = logging.getLogger(__name__)
 
@@ -68,17 +71,30 @@ router = APIRouter(prefix="/partner", tags=["Partner API"])
 
 # --- Catalog ---
 
+_PRICE_NOW = "What an order costs now, in gold, with the flash sale that applies to the service."
+
+
 class CatalogServiceResponse(BaseModel):
     id: UUID
     name: str
     category: str
     description: str | None
     plain_description: str | None
-    price_eu: int
-    price_us: int
+    price_eu: int = Field(..., description=_PRICE_NOW)
+    price_us: int = Field(..., description=_PRICE_NOW)
     image_url: str | None
     estimated_minutes: int | None
     game_id: UUID | None
+
+
+def _catalog_entry(service: Service, sale: FlashSale | None) -> CatalogServiceResponse:
+    return CatalogServiceResponse(
+        id=service.id, name=service.name, category=service.category.value,
+        description=service.description, plain_description=service.plain_description,
+        price_eu=service_price(service, "eu", sale), price_us=service_price(service, "us", sale),
+        image_url=service.image_url, estimated_minutes=service.estimated_minutes,
+        game_id=service.game_id,
+    )
 
 
 @router.get("/catalog", response_model=list[CatalogServiceResponse])
@@ -87,7 +103,11 @@ async def partner_catalog(
     partner: ApiPartner = require_scope("catalog:read"),
     db: AsyncSession = Depends(get_db),
 ):
-    """List active services (partner catalog view)."""
+    """List active services at the price of an order made now, with the flash sales applied.
+
+    A service with options that the customer must choose is listed at its base price, and it is only sold on
+    its page: POST /partner/orders refuses it.
+    """
     query = select(Service).where(Service.is_active.is_(True))
     if game_id:
         query = query.where(Service.game_id == game_id)
@@ -95,17 +115,8 @@ async def partner_catalog(
 
     result = await db.execute(query)
     services = result.scalars().all()
-
-    return [
-        CatalogServiceResponse(
-            id=s.id, name=s.name, category=s.category.value,
-            description=s.description, plain_description=s.plain_description,
-            price_eu=s.price_eu, price_us=s.price_us,
-            image_url=s.image_url, estimated_minutes=s.estimated_minutes,
-            game_id=s.game_id,
-        )
-        for s in services
-    ]
+    sales = await marketing_service.get_flash_sales_of(db, services)
+    return [_catalog_entry(service, sales[service.id]) for service in services]
 
 
 @router.get("/catalog/{service_id}", response_model=CatalogServiceResponse)
@@ -114,7 +125,11 @@ async def partner_catalog_detail(
     partner: ApiPartner = require_scope("catalog:read"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get single service detail."""
+    """Get single service detail, at the price of an order made now.
+
+    If the customer must choose options, it is the base price, and the service is only sold on its page:
+    POST /partner/orders refuses it.
+    """
     result = await db.execute(
         select(Service).where(Service.id == service_id, Service.is_active.is_(True))
     )
@@ -122,13 +137,8 @@ async def partner_catalog_detail(
     if not service:
         raise HTTPException(404, "Service not found")
 
-    return CatalogServiceResponse(
-        id=service.id, name=service.name, category=service.category.value,
-        description=service.description, plain_description=service.plain_description,
-        price_eu=service.price_eu, price_us=service.price_us,
-        image_url=service.image_url, estimated_minutes=service.estimated_minutes,
-        game_id=service.game_id,
-    )
+    sales = await marketing_service.get_flash_sales_of(db, [service])
+    return _catalog_entry(service, sales[service.id])
 
 
 # --- Orders ---
@@ -149,7 +159,7 @@ class PartnerOrderResponse(BaseModel):
     order_number: str
     status: str
     service_name: str
-    total_gold: int
+    total_gold: int = Field(..., description="The price the customer pays, in gold, with the flash sale of that moment.")
     verification_code: str
     created_at: datetime
 
@@ -160,7 +170,11 @@ async def partner_create_order(
     partner: ApiPartner = require_scope("orders:create"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create an order on behalf of a customer (partner-sourced)."""
+    """Create an order on behalf of a customer (partner-sourced), at the price of this moment.
+
+    The answer says the price: a flash sale can start or end after reading the catalog. 400 if the service has
+    options that the customer must choose, or if they have an unpaid order of the same limited sale.
+    """
     # Resolve customer by discord_id
     cust_result = await db.execute(
         select(User).where(User.discord_id == data.customer_discord_id)
@@ -171,15 +185,18 @@ async def partner_create_order(
 
     # Validate service
     svc_result = await db.execute(
-        select(Service).where(Service.id == data.service_id, Service.is_active.is_(True))
+        select(Service).options(selectinload(Service.options))
+        .where(Service.id == data.service_id, Service.is_active.is_(True))
     )
     service = svc_result.scalar_one_or_none()
     if not service:
         raise HTTPException(400, "Service not found or inactive")
 
-    price = service.get_price(data.region)
-    if price <= 0:
-        raise HTTPException(400, f"Service not available in region {data.region}")
+    refuse_options_to_choose(service)
+    try:
+        price = await charge_order_total(db, service, data.region, None, customer_id=customer.id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     # Generate order number + verification code
     order_number = f"PTR-{secrets.token_hex(5).upper()}"
@@ -192,7 +209,8 @@ async def partner_create_order(
         service_id=service.id,
         game_id=service.game_id,
         partner_id=partner.id,
-        total_gold=price,
+        total_gold=price.total,
+        flash_sale_id=price.sale.id if price.sale else None,
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,
@@ -212,7 +230,7 @@ async def partner_create_order(
         order_number=order.order_number,
         status=order.status.value,
         service_name=service.name,
-        total_gold=price,
+        total_gold=order.total_gold,
         verification_code=order.verification_code,
         created_at=order.created_at,
     )

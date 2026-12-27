@@ -11,6 +11,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import RegionSelector from '../components/RegionSelector'
 import { Shield, Zap, MessageCircle } from 'lucide-react'
 import { SEO } from '../components/SEO'
+import { deadline } from './booster/shared/RollCountdown'
 
 function resolveImageUrl(url: string | null): string | null {
   if (!url) return null
@@ -236,7 +237,7 @@ function BundleDetail() {
                     <span className="font-semibold">Limited Time Offer</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Available until {new Date(bundle.ends_at).toLocaleDateString('en-US')}
+                    Available until {deadline(bundle.ends_at).toLocaleDateString('en-US')}
                   </p>
                 </div>
               )}

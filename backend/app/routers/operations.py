@@ -22,6 +22,7 @@ from app.models.operations import (
 from app.services.auth import get_admin_user, get_current_user, has_role
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.services.operations_service import operations_service
+from app.validation import UtcDateTime
 
 router = APIRouter(prefix="/operations", tags=["Operations"])
 
@@ -29,16 +30,16 @@ router = APIRouter(prefix="/operations", tags=["Operations"])
 # ==================== SCHEMAS ====================
 
 class ShiftCreate(BaseModel):
-    start_time: datetime
-    end_time: datetime
+    start_time: UtcDateTime
+    end_time: UtcDateTime
     specialties: list[str] = Field(default=[], max_length=20)
     max_orders: int = Field(3, ge=1, le=50)
     notes: Optional[str] = Field(None, max_length=1000)
 
 
 class ShiftUpdate(BaseModel):
-    start_time: Optional[datetime] = None
-    end_time: Optional[datetime] = None
+    start_time: Optional[UtcDateTime] = None
+    end_time: Optional[UtcDateTime] = None
     status: Optional[ShiftStatus] = None
     specialties: Optional[list[str]] = Field(None, max_length=20)
     max_orders: Optional[int] = Field(None, ge=1, le=50)

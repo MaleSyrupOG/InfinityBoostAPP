@@ -619,7 +619,6 @@ export default function ServicesTab() {
         onClose={() => { setIsCreatingFlashSale(false); setEditingFlashSale(null) }}
         createFlashSaleMutation={mutations.createFlashSaleMutation}
         updateFlashSaleMutation={mutations.updateFlashSaleMutation}
-        addToast={addToast}
       />
 
       {/* Delete Flash Sale Confirmation */}
