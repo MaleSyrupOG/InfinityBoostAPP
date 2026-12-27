@@ -446,13 +446,12 @@ async def handle_new_application(request):
                 # Create review buttons using the applications cog
                 applications_cog = _bot.get_cog("ApplicationsCog")
                 if applications_cog:
-                    from cogs.applications import ApplicationReviewView, APIClient
-                    api_client = APIClient(_bot)
-                    view = ApplicationReviewView(application_id, api_client)
+                    from cogs.applications import ApplicationReviewView
+                    view = ApplicationReviewView(application_id)
                     message = await channel.send(embed=embed, view=view)
 
                     # Save message ID for later deletion when reviewed
-                    await api_client.update_message_id(application_id, str(message.id))
+                    await _bot.applications_api.update_booster_message_id(application_id, str(message.id))
                     logger.info("[Webhook] Saved message ID %s for application %s", message.id, application_id)
                 else:
                     await channel.send(embed=embed)

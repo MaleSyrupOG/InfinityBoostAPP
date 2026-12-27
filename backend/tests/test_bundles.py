@@ -18,6 +18,8 @@ import pytest
 from sqlalchemy import select
 
 from app.models.audit import AuditLog, AuditAction
+from app.models.game import Game
+from app.models.marketing import Bundle
 from app.models.service import Service, ServiceCategory
 
 
@@ -158,6 +160,21 @@ class TestGetBundles:
         assert body["name"] == "Detail Bundle"
         assert len(body["items"]) == 1
 
+    async def test_the_page_says_the_limit_the_purchases_and_the_dates(self, admin_client, client, db_session):
+        """As the catalogue does: the page has a place for each of them."""
+        svc = await _create_test_service(admin_client)
+        dates = {"starts_at": "2026-01-01T10:00:00", "ends_at": "2099-01-01T10:00:00"}
+        payload = _bundle_payload([svc["id"]], max_purchases=9, **dates)
+        bundle_id = (await admin_client.post("/marketing/bundles", json=payload)).json()["id"]
+        (await db_session.get(Bundle, uuid.UUID(bundle_id))).times_purchased = 6
+        await db_session.commit()
+
+        page = (await client.get(f"/marketing/bundles/{bundle_id}")).json()
+        card = next(row for row in (await client.get("/marketing/bundles")).json()["bundles"] if row["id"] == bundle_id)
+
+        said = {"max_purchases": 9, "times_purchased": 6, **dates}
+        assert said.items() <= page.items() and said.items() <= card.items()
+
     async def test_admin_get_all_bundles(self, admin_client):
         """Admin endpoint returns all bundles including inactive."""
         svc = await _create_test_service(admin_client, name="All Bundles Svc")
@@ -283,6 +300,50 @@ class TestUpdateBundle:
         detail = await admin_client.get("/marketing/bundles/all")
         found = [b for b in detail.json()["bundles"] if b["id"] == bundle_id]
         assert found[0]["name"] == "Updated Name"
+
+    async def test_a_limit_a_date_and_a_game_can_be_taken_off(self, admin_client, client, db_session):
+        """The form sends 0 and nothing: 0 purchases is without a limit, as it says."""
+        game = Game(name="Bundled game", slug=f"bundled-{uuid.uuid4().hex[:6]}")
+        db_session.add(game)
+        await db_session.commit()
+        svc = await _create_test_service(admin_client)
+        dates = {"starts_at": "2026-01-01T10:00:00", "ends_at": "2099-01-01T10:00:00"}
+        payload = _bundle_payload([svc["id"]], max_purchases=3, game_id=str(game.id), **dates)
+        bundle_id = (await admin_client.post("/marketing/bundles", json=payload)).json()["id"]
+
+        async def stored() -> dict:
+            rows = (await admin_client.get("/marketing/bundles/all")).json()["bundles"]
+            row = next(row for row in rows if row["id"] == bundle_id)
+            return {key: row[key] for key in ("starts_at", "ends_at", "max_purchases", "game_id")}
+
+        limits = {**dates, "max_purchases": 3, "game_id": str(game.id)}
+        assert await stored() == limits
+
+        # Whatever is not sent stays: the button of the list only sends whether it is active.
+        assert (await admin_client.put(f"/marketing/bundles/{bundle_id}", json={"is_active": True})).status_code == 200
+        assert await stored() == limits
+
+        none = {"starts_at": None, "ends_at": None, "max_purchases": 0, "game_id": None}
+        assert (await admin_client.put(f"/marketing/bundles/{bundle_id}", json=none)).status_code == 200
+
+        assert await stored() == dict.fromkeys(limits)
+        assert (await client.get(f"/marketing/bundles/{bundle_id}")).json()["is_available"] is True
+
+        # Saving it again changes nothing, and the audit log says nothing.
+        await admin_client.put(f"/marketing/bundles/{bundle_id}", json={**none, "name": "Renamed"})
+        logs = await db_session.scalars(
+            select(AuditLog).where(AuditLog.resource_id == bundle_id, AuditLog.action == AuditAction.BUNDLE_UPDATED)
+        )
+        assert [set(log.details["changes"]) for log in logs][-1] == {"name"}
+
+    async def test_a_new_bundle_with_a_limit_of_zero_has_none(self, admin_client, client):
+        svc = await _create_test_service(admin_client)
+        payload = _bundle_payload([svc["id"]], max_purchases=0, starts_at=None, ends_at=None)
+
+        bundle_id = (await admin_client.post("/marketing/bundles", json=payload)).json()["id"]
+
+        page = (await client.get(f"/marketing/bundles/{bundle_id}")).json()
+        assert (page["max_purchases"], page["is_available"]) == (None, True)
 
     async def test_update_bundle_not_found(self, admin_client):
         """Updating a non-existent bundle returns 404."""

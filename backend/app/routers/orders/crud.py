@@ -31,7 +31,7 @@ from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
 from app.services.order_service import (
-    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, team_for,
+    charge_order_total, generate_order_number, loyalty_tier_discount, refuse_another_price, sell_bundle, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -302,10 +302,6 @@ async def create_order(
             raise HTTPException(status_code=404, detail="Bundle not found")
 
         total_gold = bundle.get_price(data.region.value)
-        if total_gold <= 0:
-            raise HTTPException(
-                status_code=400, detail=f"This bundle is not available in {data.region.value.upper()}"
-            )
         service_name = f"[BUNDLE] {bundle.name}"
 
         # A bundle is sold as it is: the booster would read anything else in the order, which nobody paid.
@@ -330,7 +326,7 @@ async def create_order(
             data.notes = bundle_note
 
         try:
-            await marketing_service.purchase_bundle(db, bundle.id)
+            await sell_bundle(db, bundle, data.region.value, customer_id=user.id)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -423,7 +419,7 @@ async def create_order(
     if data.use_loyalty_balance and total_gold > 0:
         # Re-read user with row lock to prevent race conditions. The session already holds this
         # user: without populate_existing it keeps the balance from before the wait. key_share: see
-        # settle_cancellation, which can be waiting for the sale of this order.
+        # settle_cancellation, which can be waiting for the sale or the bundle of this order.
         user_result = await db.execute(
             select(User).where(User.id == user.id).with_for_update(key_share=True)
             .execution_options(populate_existing=True)
@@ -473,6 +469,7 @@ async def create_order(
         role_template_override=team.roles,
         reorder_from_id=data.reorder_from_id,
         flash_sale_id=sale.id if sale else None,
+        bundle_id=bundle.id if bundle else None,
     )
 
     db.add(order)

@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
 import { formatGold } from '../../../utils/format'
 import { Service, Game, API_URL } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
+import { deadline } from '../../booster/shared/RollCountdown'
+import { fieldTime, readFieldTime } from './fieldTime'
 
 interface BundleFormProps {
   isOpen: boolean
@@ -42,6 +45,9 @@ export default function BundleForm({
   deleteBundleImageMutation,
   setEditingBundle,
 }: BundleFormProps) {
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => setError(null), [isOpen])
+
   return (
     <SlidePanel
       isOpen={isOpen}
@@ -58,6 +64,18 @@ export default function BundleForm({
             service_id: id,
             quantity: 1
           }))
+          // An empty date or a limit of 0 is sent too: it takes off the one that the bundle had.
+          const readDate = (field: 'starts_at' | 'ends_at') => {
+            const value = formData.get(field) as string
+            return value ? readFieldTime(value, editingBundle?.[field]) : null
+          }
+          const startsAt = readDate('starts_at')
+          const endsAt = readDate('ends_at')
+          if (startsAt && endsAt && deadline(endsAt) <= deadline(startsAt)) {
+            setError('End time must be after start time')
+            return
+          }
+          setError(null)
           const bundleData = {
             name: formData.get('name') as string,
             description: formData.get('description') as string,
@@ -68,7 +86,9 @@ export default function BundleForm({
             price_us: parseInt(formData.get('price_us') as string) || 0,
             price_kr: parseInt(formData.get('price_kr') as string) || 0,
             price_tw: parseInt(formData.get('price_tw') as string) || 0,
-            max_purchases: parseInt(formData.get('max_purchases') as string) || undefined,
+            starts_at: startsAt,
+            ends_at: endsAt,
+            max_purchases: parseInt(formData.get('max_purchases') as string) || 0,
             game_id: bundleFormGameId || null,
           }
           if (editingBundle) {
@@ -197,17 +217,40 @@ export default function BundleForm({
               </select>
             </div>
             <div>
-              <label className="block text-sm mb-1">Max Purchases (0 = unlimited)</label>
-              <input type="number" name="max_purchases" className="input" defaultValue={editingBundle.max_purchases || 0} />
+              <label htmlFor="bundle-max_purchases" className="block text-sm mb-1">Max Purchases (0 = unlimited)</label>
+              <input type="number" id="bundle-max_purchases" name="max_purchases" className="input" defaultValue={editingBundle.max_purchases || 0} min={0} />
             </div>
           </div>
         )}
         {!editingBundle && (
           <div>
-            <label className="block text-sm mb-1">Max Purchases (optional, leave 0 for unlimited)</label>
-            <input type="number" name="max_purchases" className="input" defaultValue="0" />
+            <label htmlFor="bundle-max_purchases" className="block text-sm mb-1">Max Purchases (optional, leave 0 for unlimited)</label>
+            <input type="number" id="bundle-max_purchases" name="max_purchases" className="input" defaultValue="0" min={0} />
           </div>
         )}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="bundle-starts_at" className="block text-sm mb-1">Start Time (optional)</label>
+            <input
+              type="datetime-local"
+              id="bundle-starts_at" name="starts_at"
+              className="input"
+              defaultValue={editingBundle?.starts_at ? fieldTime(editingBundle.starts_at) : ''}
+            />
+          </div>
+          <div>
+            <label htmlFor="bundle-ends_at" className="block text-sm mb-1">End Time (optional)</label>
+            <input
+              type="datetime-local"
+              id="bundle-ends_at" name="ends_at"
+              className="input"
+              defaultValue={editingBundle?.ends_at ? fieldTime(editingBundle.ends_at) : ''}
+            />
+          </div>
+          <p className="col-span-2 text-xs text-gray-400">
+            In your local time: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Leave them empty to sell it at any time.
+          </p>
+        </div>
         <div className="text-xs text-gray-500 bg-wow-accent/20 rounded p-2">
           Tip: Bundle price should be less than the sum of included service prices to offer a real discount.
           The backend will warn if bundle price is not a discount for any region.
@@ -284,6 +327,11 @@ export default function BundleForm({
             })()}
           </div>
         </div>
+        {error && (
+          <div role="alert" className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded p-2">
+            {error}
+          </div>
+        )}
         <div className="flex space-x-3 pt-2">
           <button type="button" onClick={onClose} className="btn-secondary flex-1">
             Cancel

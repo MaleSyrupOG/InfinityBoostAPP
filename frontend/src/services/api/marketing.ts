@@ -157,8 +157,8 @@ export const marketingApi = {
     price_kr?: number
     price_tw?: number
     image_url?: string
-    starts_at?: string
-    ends_at?: string
+    starts_at?: string | null
+    ends_at?: string | null
     max_purchases?: number
     game_id?: string | null
   }) => api.post('/marketing/bundles', data),

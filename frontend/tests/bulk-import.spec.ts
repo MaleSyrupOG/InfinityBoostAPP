@@ -147,6 +147,26 @@ test('a file that is refused shows the reason and not the result of the one befo
   await expect(results(page)).toHaveCount(0);
 });
 
+test('the reason of a refused file stays, whole, until another one is chosen', async ({ page }) => {
+  // It says how to correct the first row: whoever does it needs more than the seconds that a notice lasts.
+  const reason = 'Nothing was imported. These columns are not known: Precio, Prioridad, '
+    + `${'a'.repeat(39)}…. The valid ones are: service_name, character_name, character_realm, region, faction, customer_discord_id, customer_name, notes, total_gold`;
+  await page.clock.install();
+  await open(page, [says({ detail: reason }, 400), says(ALL_RIGHT)]);
+  await choose(page);
+  await expect(notice(page, 'The valid ones are')).toHaveText(new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+  await page.clock.runFor(60_000);
+
+  const shown = notice(page, reason);
+  await expect(shown).toBeVisible();
+  expect(await shown.evaluate((box) => [box.scrollWidth <= box.clientWidth, box.scrollHeight <= box.clientHeight])).toEqual([true, true]);
+
+  await choose(page, CSV);
+  await expect(results(page)).toBeVisible();
+  await expect(shown).toHaveCount(0);
+});
+
 test('a file that the page does not send does not keep the result of the one before', async ({ page }) => {
   const files = await open(page, [says(MIXED)]);
   await choose(page);

@@ -34,6 +34,7 @@ export interface Order {
   booster_id: string | null
   advertiser_id: string | null
   service_id: string | null
+  bundle_id?: string | null
   status: 'pending' | 'confirmed' | 'rolling' | 'in_progress' | 'completed' | 'cancelled'
   total_gold: number
   needs_price: boolean

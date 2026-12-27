@@ -9,7 +9,7 @@ from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 from roll_embed import order_price
-from service_prices import add_team, menu_price, options_notice, with_team
+from service_prices import add_team, add_total, loyalty_notice, menu_price, options_notice, with_team
 from validation import validate_order_number
 
 logger = logging.getLogger(__name__)
@@ -417,7 +417,9 @@ class OrdersCog(BaseCog):
         if not games or len(games) <= 1:
             # No games or single game: go straight to service selection
             game_id = games[0]["id"] if games else None
-            services = await self.api.fetch_services(game_id=game_id)
+            services = await self.api.fetch_services(
+                game_id=game_id, customer_discord_id=str(interaction.user.id)
+            )
 
             if not services:
                 await interaction.followup.send(
@@ -426,13 +428,7 @@ class OrdersCog(BaseCog):
                 )
                 return
 
-            view = ServiceSelectView(self, services, scheduled=scheduled)
-            embed = discord.Embed(
-                title="Select a Service",
-                description="Choose the service you want to order:",
-                color=discord.Color.gold()
-            )
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            await interaction.followup.send(**service_menu(self, services, scheduled=scheduled), ephemeral=True)
             return
 
         # Multiple games: show game selection first
@@ -843,7 +839,9 @@ class CreateOrderView(discord.ui.View):
         if not games or len(games) <= 1:
             # No games or single game: go straight to service selection
             game_id = games[0]["id"] if games else None
-            services = await self.cog.api.fetch_services(game_id=game_id)
+            services = await self.cog.api.fetch_services(
+                game_id=game_id, customer_discord_id=str(interaction.user.id)
+            )
 
             if not services:
                 await interaction.followup.send(
@@ -852,13 +850,7 @@ class CreateOrderView(discord.ui.View):
                 )
                 return
 
-            view = ServiceSelectView(self.cog, services)
-            embed = discord.Embed(
-                title="Select a Service",
-                description="Choose the service you want to order:",
-                color=discord.Color.gold()
-            )
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            await interaction.followup.send(**service_menu(self.cog, services), ephemeral=True)
             return
 
         # Multiple games: show game selection first
@@ -1064,7 +1056,7 @@ class GameSelectForOrderView(discord.ui.View):
 
     async def game_selected(self, interaction: discord.Interaction):
         game_id = interaction.data["values"][0]
-        services = await self.cog.api.fetch_services(game_id=game_id)
+        services = await self.cog.api.fetch_services(game_id=game_id, customer_discord_id=str(interaction.user.id))
 
         if not services:
             embed = discord.Embed(
@@ -1075,13 +1067,17 @@ class GameSelectForOrderView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=None)
             return
 
-        view = ServiceSelectView(self.cog, services, scheduled=self.scheduled)
-        embed = discord.Embed(
-            title="Select a Service",
-            description="Choose the service you want to order:",
-            color=discord.Color.gold(),
-        )
-        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.response.edit_message(**service_menu(self.cog, services, scheduled=self.scheduled))
+
+
+def service_menu(cog, services: list, *, scheduled: bool = False) -> dict:
+    """The message where a customer chooses a service. Only they see it: the prices are the ones that they pay."""
+    embed = discord.Embed(
+        title="Select a Service",
+        description="\n".join(filter(None, ("Choose the service you want to order:", loyalty_notice(services)))),
+        color=discord.Color.gold(),
+    )
+    return {"embed": embed, "view": ServiceSelectView(cog, services, scheduled=scheduled)}
 
 
 class ServiceSelectView(discord.ui.View):
@@ -1176,14 +1172,18 @@ class OrderModalWithService(discord.ui.Modal):
         max_length=500
     )
 
-    async def menu_of_now(self, price: str) -> ServiceSelectView | None:
-        """A menu to order the service again if its price is another one now. The menu that they used keeps the
-        old price, so every order from it would be refused."""
-        services = await self.cog.api.fetch_services()
+    async def refusal(self, reason: str, price: str, customer_discord_id: str) -> dict:
+        """The reason and, if the service has another price now, a menu to order it again. The menu that they used
+        keeps the old price, so every order from it would be refused."""
+        services = await self.cog.api.fetch_services(customer_discord_id=customer_discord_id)
         now = next((service for service in services if service["id"] == self.service["id"]), None)
         if now is None or now[price] == self.service[price]:
-            return None
-        return ServiceSelectView(self.cog, [now], scheduled=self.schedule_time is not None)
+            return {"content": reason}
+        return {
+            # The reason has the price without their discount, and the menu the one with it.
+            "content": "\n".join(filter(None, (reason, loyalty_notice([now])))),
+            "view": ServiceSelectView(self.cog, [now], scheduled=self.schedule_time is not None),
+        }
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -1197,9 +1197,9 @@ class OrderModalWithService(discord.ui.Modal):
             )
             return
 
-        # The price of the menu, which can be 0 in a sale. If it is no longer that one the API refuses the
-        # order and says the new price.
-        total_gold = self.service[f"price_{region.lower()}"]
+        # The price of the service when the menu was opened, which can be 0 in a sale. If it is no longer that
+        # one the API refuses the order and says the new price. It takes the loyalty discount off itself.
+        price = self.service[f"price_{region.lower()}"]
         if self.service[f"full_price_{region.lower()}"] <= 0:
             await interaction.followup.send("This service is unavailable in your region.", ephemeral=True)
             return
@@ -1216,7 +1216,7 @@ class OrderModalWithService(discord.ui.Modal):
             "region": region.lower(),
             "faction": "horde",
             "notes": self.notes.value or None,
-            "total_gold": total_gold
+            "total_gold": price
         }
 
         if self.schedule_time is not None:
@@ -1236,11 +1236,12 @@ class OrderModalWithService(discord.ui.Modal):
         result = await self.cog.api.create_order(order_data)
 
         if not result or "error" in result:
-            menu = await self.menu_of_now(f"price_{region.lower()}") if result else None
-            await interaction.followup.send(
-                result["error"] if result else "Failed to create order. Please try again later.",
-                ephemeral=True, **({"view": menu} if menu else {})
-            )
+            answer = {"content": "Failed to create order. Please try again later."}
+            if result:
+                answer = await self.refusal(
+                    result["error"], f"price_{region.lower()}", str(interaction.user.id)
+                )
+            await interaction.followup.send(**answer, ephemeral=True)
             return
 
         order_number = result["order_number"]
@@ -1253,7 +1254,7 @@ class OrderModalWithService(discord.ui.Modal):
         )
 
         embed.add_field(name="Service", value=self.service["name"], inline=True)
-        embed.add_field(name="Total", value=f"{total_gold:,}g", inline=True)
+        add_total(embed, result)
         embed.add_field(name="Status", value="⏳ Pending Payment", inline=True)
         add_team(embed, result)
 
@@ -1274,7 +1275,7 @@ class OrderModalWithService(discord.ui.Modal):
                 order_number=order_number,
                 customer=interaction.user,
                 service_name=self.service["name"],
-                total_gold=total_gold,
+                total_gold=result["total_gold"],
                 character_name=self.character.value,
                 character_realm=self.realm.value,
                 region=region

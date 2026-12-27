@@ -58,6 +58,7 @@ function BundleDetail() {
       region: Region
       faction: 'horde' | 'alliance'
       notes?: string
+      expected_price: number
     }) => ordersApi.create(orderData),
     onSuccess: (response) => {
       navigate(`/dashboard?order=${response.data.order_number}`)
@@ -65,8 +66,8 @@ function BundleDetail() {
     onError: (error: any) => {
       const message = error.response?.data?.detail || error.message || 'Unknown error'
       toast.error(`Failed to create order: ${message}`)
-      // It may have ended or been sold out since the page was opened.
-      if (error.response?.status === 400) refetch()
+      // It may have ended, been sold out or changed its price since the page was opened.
+      if ([400, 409].includes(error.response?.status)) refetch()
     },
   })
 
@@ -94,6 +95,7 @@ function BundleDetail() {
       region: region,
       faction: faction,
       notes: notes || undefined,
+      expected_price: bundle.price,
     })
   }
 
@@ -232,7 +234,7 @@ function BundleDetail() {
                     <span className="font-semibold">Limited Availability</span>
                   </div>
                   <p className="text-sm text-gray-400 mt-1">
-                    Only {bundle.max_purchases - bundle.times_purchased} of {bundle.max_purchases} bundles remaining!
+                    Only {Math.max(0, bundle.max_purchases - bundle.times_purchased)} of {bundle.max_purchases} bundles remaining!
                   </p>
                 </div>
               )}
@@ -296,7 +298,7 @@ function BundleDetail() {
                 </div>
                 <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-3 text-center pulse-glow">
                   <span className="text-green-400 font-bold text-lg">
-                    You save {formatGold(savings)} ({bundle.discount_value}% off)!
+                    You save {formatGold(savings)}{bundle.discount_type === 'percentage' && ` (${bundle.discount_value}% off)`}!
                   </span>
                 </div>
                 {loyaltyDiscount > 0 && (

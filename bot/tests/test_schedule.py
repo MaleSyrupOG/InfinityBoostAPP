@@ -163,7 +163,9 @@ async def test_the_customer_reads_why_the_time_was_refused(
 
 async def test_an_accepted_time_is_confirmed_as_before(open_form, backend, interact, tickets_opened):
     form = await open_form()
-    backend.answers["/bot/orders"] = (200, {"order_number": "WOW-0001", "scheduled_for": "2090-01-01T20:00:00"})
+    backend.answers["/bot/orders"] = (
+        200, {"order_number": "WOW-0001", "total_gold": 100000, "scheduled_for": "2090-01-01T20:00:00"},
+    )
 
     (message,) = await send_form(form, interact(), schedule_time="2090-01-01 20:00", **THRALL)
 

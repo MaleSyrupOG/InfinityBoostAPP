@@ -10,7 +10,7 @@ from uuid import UUID
 from datetime import datetime, timezone
 
 from app.config import get_settings
-from app.models.marketing import CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
+from app.models.marketing import Bundle, CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
 from app.models.order import Order, OrderStatus
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
@@ -111,6 +111,19 @@ async def calculate_order_total(
     return OrderPrice(total=total, full=full, sale=sale)
 
 
+async def _unpaid_order(db: AsyncSession, customer_id: UUID | None, bought) -> str | None:
+    """The number of the order without a confirmed payment that this customer has of something with a limit.
+
+    A customer holds one of them, or a few orders nobody pays would empty it for everybody. Call it after
+    counting, which locks the sale or the bundle: of two orders at once, the second sees the first.
+    """
+    return await db.scalar(
+        select(Order.order_number).where(
+            Order.customer_id == customer_id, bought, Order.status == OrderStatus.PENDING,
+        ).limit(1)
+    )
+
+
 async def charge_order_total(
     db: AsyncSession, service: Service, region: str, selected_options: dict | None, *, customer_id: UUID | None
 ) -> OrderPrice:
@@ -118,9 +131,8 @@ async def charge_order_total(
 
     customer_id is None for somebody who has no account yet.
 
-    A customer holds one unpaid order of a limited sale, or a few orders nobody pays would empty it for
-    everybody. The next one is refused, not charged at the normal price: the window shows the price of
-    the sale to all, so the customer would be asked for more than they saw without knowing why.
+    The second unpaid order of a limited sale is refused, not charged at the normal price: the window shows
+    the price of the sale to all, so the customer would be asked for more than they saw without knowing why.
     """
     if service.get_price(region) <= 0:  # not a free order: a sale is the only thing that can leave it at 0
         raise ValueError(f"This service is not available in {region.upper()}")
@@ -132,20 +144,38 @@ async def charge_order_total(
         if not await marketing_service.use_flash_sale(db, price.sale.id):
             continue  # somebody took the last use just now, so the sale no longer applies
         if price.sale.max_uses is not None:
-            # After counting, which locks the sale: of two orders at once, the second sees the first.
-            unpaid = await db.scalar(
-                select(Order.order_number).where(
-                    Order.customer_id == customer_id,
-                    Order.flash_sale_id == price.sale.id,
-                    Order.status == OrderStatus.PENDING,
-                ).limit(1)
-            )
+            unpaid = await _unpaid_order(db, customer_id, Order.flash_sale_id == price.sale.id)
             if unpaid:
                 raise ValueError(
                     f"Your order {unpaid} already has the price of this sale and its payment is not confirmed yet. "
                     "You can order again when it is, or if you cancel that order."
                 )
         return price
+
+
+async def sell_bundle(
+    db: AsyncSession, bundle: Bundle, region: str, *, customer_id: UUID, by_advertiser: bool = False
+) -> None:
+    """Count the purchase of an order of this bundle, in its transaction. Whoever calls it saves Order.bundle_id.
+
+    Raises ValueError with the reason if it is not for sale there, or if the customer cannot have another one.
+    """
+    if bundle.get_price(region) <= 0:
+        raise ValueError(f"This bundle is not available in {region.upper()}")
+    await marketing_service.purchase_bundle(db, bundle.id)
+    if bundle.max_purchases is None:
+        return
+    unpaid = await _unpaid_order(db, customer_id, Order.bundle_id == bundle.id)
+    if unpaid and by_advertiser:
+        raise ValueError(
+            f"The order {unpaid} of this customer already has this bundle and its payment is not confirmed yet. "
+            "They can order again when it is, or if that order is cancelled."
+        )
+    if unpaid:
+        raise ValueError(
+            f"Your order {unpaid} already has this bundle and its payment is not confirmed yet. "
+            "You can order again when it is, or if you cancel that order."
+        )
 
 
 def refuse_another_price(expected: int, total: int) -> None:
@@ -161,12 +191,17 @@ class TierDiscount:
     gold: int
 
 
-async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: int) -> TierDiscount | None:
-    """What the loyalty tier takes off an order: off its whole price, after the sale and the options.
+@dataclass(frozen=True)
+class LoyaltyTier:
+    """The tier of a customer that takes something off their orders."""
+    percentage: int
+    tier: str
 
-    Take it off before the balances. They only pay what is left, so using them changes neither the discount
-    nor the price that the boosters are paid on.
-    """
+    def discount(self, total_gold: int) -> int:
+        return min(total_gold * self.percentage // 100, total_gold)
+
+
+async def loyalty_tier_of(db: AsyncSession, customer: User) -> LoyaltyTier | None:
     if not customer.customer_loyalty_tier:
         return None
     tier = normalize_customer_tier(customer.customer_loyalty_tier)
@@ -175,9 +210,19 @@ async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: in
             CustomerLoyaltyTierConfig.tier_level == tier,
             CustomerLoyaltyTierConfig.is_active == True,  # noqa: E712
         )
-    ) or 0
-    gold = min(total_gold * percentage // 100, total_gold)
-    return TierDiscount(percentage, tier.value, gold) if gold > 0 else None
+    )
+    return LoyaltyTier(percentage, tier.value) if percentage else None
+
+
+async def loyalty_tier_discount(db: AsyncSession, customer: User, total_gold: int) -> TierDiscount | None:
+    """What the loyalty tier takes off an order: off its whole price, after the sale and the options.
+
+    Take it off before the balances. They only pay what is left, so using them changes neither the discount
+    nor the price that the boosters are paid on.
+    """
+    tier = await loyalty_tier_of(db, customer)
+    gold = tier.discount(total_gold) if tier else 0
+    return TierDiscount(tier.percentage, tier.tier, gold) if gold > 0 else None
 
 
 def check_options(service: Service, selected_options: dict | None) -> None:

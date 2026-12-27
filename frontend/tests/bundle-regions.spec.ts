@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-/** A bundle has a price for each region, and is not sold where it has none or when it is over. The API is mocked. */
+/** A bundle has a price for each region, and is not sold where it has none or when it is over. Its page says what it
+ *  has and orders it at the price that it shows. The API is mocked. */
 
 const PRICES: Record<string, number> = { eu: 120000, us: 108000, kr: 0, tw: 0 };
 const BUNDLE = {
@@ -14,15 +15,26 @@ const USER = {
 };
 const GAME = { id: 'game-1', name: 'Retail', slug: 'retail', subtitle: null, is_active: true, sort_order: 1, service_count: 1, image_url: null };
 
-async function open(page: Page, path: string, { soldOut = false } = {}) {
+async function open(page: Page, path: string, { soldOut = false, bundle: changes = {}, newPrice }: {
+  soldOut?: boolean; bundle?: object; newPrice?: number;
+} = {}) {
+  const sent: Record<string, unknown>[] = [];
   let left = true;
+  let price: number | undefined;
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => localStorage.setItem('token', 'fake-jwt-token'));
   await page.route((url) => url.origin === 'http://localhost:8000', async (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
     // As the API: the price is the one of the region that was asked for.
-    const bundle = { ...BUNDLE, price: PRICES[searchParams.get('region') ?? 'eu'], is_available: left };
-    if (soldOut && pathname === '/orders/' && route.request().method() === 'POST') {
+    const bundle = { ...BUNDLE, ...changes, price: price ?? PRICES[searchParams.get('region') ?? 'eu'], is_available: left };
+    const isOrder = pathname === '/orders/' && route.request().method() === 'POST';
+    if (isOrder) sent.push(route.request().postDataJSON());
+    if (isOrder && newPrice && !price) {
+      price = newPrice;
+      await route.fulfill({ status: 409, json: { detail: `The price is now ${newPrice.toLocaleString('en-US')}g. Please check it and order again.` } });
+      return;
+    }
+    if (soldOut && isOrder) {
       left = false;
       await route.fulfill({ status: 400, json: { detail: 'This bundle is sold out' } });
       return;
@@ -35,6 +47,13 @@ async function open(page: Page, path: string, { soldOut = false } = {}) {
     await route.fulfill({ json: answers[pathname] ?? [] });
   });
   await page.goto(path);
+  return sent;
+}
+
+async function fillCharacter(page: Page) {
+  await order(page).click();
+  await page.getByPlaceholder('Your character name').fill('Thrall');
+  await page.getByPlaceholder('e.g., Illidan, Ragnaros').fill('Illidan');
 }
 
 const region = (page: Page, name: string) => page.getByRole('button', { name: `${name} region` });
@@ -91,6 +110,44 @@ test('a bundle that somebody else bought while the form was open is no longer of
   await expect(page.getByText('Failed to create order: This bundle is sold out')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Currently Unavailable' })).toBeDisabled();
   await expect(order(page)).toHaveCount(0);
+});
+
+for (const { discount, text } of [
+  { discount: { discount_type: 'flat', discount_value: 20000 }, text: 'You save 20,000g!' },
+  { discount: { discount_type: 'percentage', discount_value: 20 }, text: 'You save 30,000g (20% off)!' },
+]) {
+  test(`the page says a ${discount.discount_type} discount as what it is`, async ({ page }) => {
+    await open(page, '/bundle/bundle-1', { bundle: discount });
+
+    await expect(page.getByText(/You save/)).toHaveText(text);
+  });
+}
+
+test('the page says how many are left, until when, and how many were sold', async ({ page }) => {
+  await open(page, '/bundle/bundle-1', { bundle: { max_purchases: 9, times_purchased: 6, ends_at: '2099-01-15T12:00:00' } });
+
+  await expect(page.getByText('Only 3 of 9 bundles remaining!')).toBeVisible();
+  await expect(page.getByText('Available until 1/15/2099')).toBeVisible();
+  await expect(page.getByText('6 players bought this bundle')).toBeVisible();
+});
+
+test('a limit that was lowered under what was sold does not say less than none', async ({ page }) => {
+  await open(page, '/bundle/bundle-1', { bundle: { max_purchases: 4, times_purchased: 6 } });
+
+  await expect(page.getByText('Only 0 of 4 bundles remaining!')).toBeVisible();
+});
+
+test('a price that changed while the form was open is told, not charged', async ({ page }) => {
+  const sent = await open(page, '/bundle/bundle-1', { newPrice: 130000 });
+  await fillCharacter(page);
+  await page.getByRole('button', { name: 'Order for 120,000g' }).click();
+
+  await expect(page.getByText('The price is now 130,000g. Please check it and order again.')).toBeVisible();
+  await page.getByRole('button', { name: 'Order for 130,000g' }).click();
+
+  await expect.poll(() => sent.map(({ bundle_id, expected_price }) => [bundle_id, expected_price])).toEqual([
+    ['bundle-1', 120000], ['bundle-1', 130000],
+  ]);
 });
 
 for (const path of ['/bundles', '/services?game=game-1&category=bundles']) {

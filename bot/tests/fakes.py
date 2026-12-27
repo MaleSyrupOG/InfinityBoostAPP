@@ -28,13 +28,17 @@ def iso_in(seconds: float) -> str:
 
 
 def listed_service(**changes) -> dict:
-    """A service as GET /bot/services lists it (backend/tests/test_sales_everywhere.py), without a sale."""
-    return {
+    """A service as GET /bot/services lists it (backend/tests/test_sales_everywhere.py), without a sale.
+
+    A customer without a loyalty discount pays its price.
+    """
+    service = {
         "id": "s-1", "name": "Mythic+ 10", "category": "MYTHIC_PLUS", "description": "A key in time",
         "price_eu": 100000, "price_us": 90000, "price_kr": 0, "price_tw": 0,
         "full_price_eu": 100000, "full_price_us": 90000, "full_price_kr": 0, "full_price_tw": 0,
-        "sale": None, "required_options": [], "required_boosters": 1, **changes,
+        "sale": None, "loyalty": None, "required_options": [], "required_boosters": 1, **changes,
     }
+    return {**{f"customer_price_{region}": service[f"price_{region}"] for region in ("eu", "us", "kr", "tw")}, **service}
 
 
 def forbidden() -> discord.Forbidden:

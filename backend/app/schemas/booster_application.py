@@ -6,7 +6,7 @@ from app.validation import sanitize_string, validate_discord_id, validate_url
 
 
 class BoosterApplicationCreate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict()  # strict=True removed: has PaymentPreference enum that fails FastAPI validate_python in strict mode
 
     discord_id: str
     discord_username: str

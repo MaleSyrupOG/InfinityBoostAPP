@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { AxiosError } from 'axios'
 import { customerExperienceApi, CreateFavoriteData } from '../services/api'
 
 interface SaveAsFavoriteProps {
@@ -52,6 +53,9 @@ export default function SaveAsFavorite({
     })
   }
 
+  // A limit, or an option that the service asks for since then: trying again does not help, so they read the reason.
+  const detail = (saveMutation.error as AxiosError<{ detail?: unknown }> | null)?.response?.data?.detail
+
   if (saved) {
     return (
       <button disabled className="text-green-400 text-sm flex items-center gap-1">
@@ -90,6 +94,7 @@ export default function SaveAsFavorite({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={`${serviceName} - ${characterName}`}
+                maxLength={100}
                 className="input w-full"
                 autoFocus
               />
@@ -120,8 +125,8 @@ export default function SaveAsFavorite({
             </div>
 
             {saveMutation.isError && (
-              <div className="text-red-400 text-sm mt-3">
-                Failed to save. Please try again.
+              <div className="text-red-400 text-sm mt-3" role="alert">
+                {typeof detail === 'string' ? detail : 'Failed to save. Please try again.'}
               </div>
             )}
           </div>

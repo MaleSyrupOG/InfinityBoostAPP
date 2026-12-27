@@ -162,7 +162,7 @@ class BoosterApplicationModal(ui.Modal, title="Booster Application"):
 
         # Create review buttons
         try:
-            view = ApplicationReviewView(application["id"], self.api)
+            view = ApplicationReviewView(application["id"])
             message = await channel.send(embed=embed, view=view)
             logger.info("[Applications] Successfully posted application to %s", channel.name)
 

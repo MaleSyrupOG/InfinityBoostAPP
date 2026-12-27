@@ -44,8 +44,8 @@ from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
-    charge_order_total, generate_order_number, refuse_another_price, refuse_options_to_choose, required_options,
-    service_price, team_for,
+    charge_order_total, generate_order_number, loyalty_tier_discount, loyalty_tier_of, refuse_another_price,
+    refuse_options_to_choose, required_options, service_price, team_for,
 )
 from app.services.payment_deadline import latest_schedule, payment_expired, restart_period, set_price
 from app.websocket import manager
@@ -100,8 +100,19 @@ class BotSale(BaseModel):
     ends_at: datetime
 
 
+class BotLoyalty(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    tier: str
+    percentage: int
+
+
 class BotService(BaseModel):
-    """A service at the price of an order made now. full_price is the one without its sale, 0 where it is not sold."""
+    """A service at the price of an order made now. full_price is the one without its sale, 0 where it is not sold.
+
+    customer_price is what the customer who asks would pay: the price less the discount of their loyalty tier. An
+    order is sent with the price without it, as on the web.
+    """
     id: str
     name: str
     category: str
@@ -114,6 +125,11 @@ class BotService(BaseModel):
     full_price_us: int
     full_price_kr: int
     full_price_tw: int
+    customer_price_eu: int
+    customer_price_us: int
+    customer_price_kr: int
+    customer_price_tw: int
+    loyalty: BotLoyalty | None  # none for a customer without a discount, or if the bot does not say who asks
     sale: BotSale | None
     required_options: list[str]
     required_boosters: int  # the price is for all of them
@@ -123,6 +139,7 @@ class BotService(BaseModel):
 async def list_bot_services(
     category: ServiceCategory | None = None,
     game_id: UUID | None = None,
+    customer_discord_id: str | None = Query(None, max_length=50),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(verify_bot_key),
 ):
@@ -134,17 +151,28 @@ async def list_bot_services(
         query = query.where(Service.game_id == game_id)
     services = (await db.scalars(query.order_by(Service.sort_order, Service.name))).all()
     sales = await marketing_service.get_flash_sales_of(db, services)
-    return [
-        BotService(
+    customer = None
+    if customer_discord_id:
+        customer = await db.scalar(select(User).where(User.discord_id == customer_discord_id))
+    loyalty = await loyalty_tier_of(db, customer) if customer else None
+
+    def listed(service: Service) -> BotService:
+        prices = {region.value: service_price(service, region.value, sales[service.id]) for region in Region}
+        return BotService(
             id=str(service.id), name=service.name, category=service.category.value, description=service.description,
-            **{f"price_{region.value}": service_price(service, region.value, sales[service.id]) for region in Region},
-            **{f"full_price_{region.value}": service.get_price(region.value) for region in Region},
+            **{f"price_{region}": price for region, price in prices.items()},
+            **{f"full_price_{region}": service.get_price(region) for region in prices},
+            **{
+                f"customer_price_{region}": price - loyalty.discount(price) if loyalty else price
+                for region, price in prices.items()
+            },
+            loyalty=loyalty,
             sale=sales[service.id],
             required_options=required_options(service),
             required_boosters=team_for(service).boosters,
         )
-        for service in services
-    ]
+
+    return [listed(service) for service in services]
 
 
 class BotOrderCreate(BaseModel):
@@ -160,7 +188,7 @@ class BotOrderCreate(BaseModel):
     region: str = Field(..., max_length=10)
     faction: str = Field("horde", max_length=10)
     notes: str | None = Field(None, max_length=2000)
-    # The price the customer read. For a service of the catalogue the route works it out and refuses another one.
+    # The price of the service, before the loyalty discount: the route works it out and refuses another one.
     total_gold: int = Field(..., le=999_999_999)
     advertiser_discord_id: str | None = Field(None, max_length=50)
     scheduled_for: str | None = Field(None, max_length=50)
@@ -175,6 +203,8 @@ class BotOrderResponse(BaseModel):
     total_gold: int
     needs_price: bool = False
     paid_with_balance: bool = False
+    loyalty_discount_gold: int | None = None
+    loyalty_discount_display: str | None = None
     gold_paid: int = 0
     customer_discord_id: str
     booster_discord_id: str | None = None
@@ -285,7 +315,7 @@ async def create_bot_order(
     )
     user = result.scalar_one_or_none()
 
-    total_gold, sale = data.total_gold, None
+    total_gold, sale, loyalty = data.total_gold, None, None
     if from_catalogue:
         refuse_options_to_choose(service)
         try:
@@ -296,6 +326,10 @@ async def create_bot_order(
             raise HTTPException(400, str(e))
         refuse_another_price(data.total_gold, price.total)
         total_gold, sale = price.total, price.sale
+        # As the order window of the web: off the price with the sale.
+        loyalty = await loyalty_tier_discount(db, user, total_gold) if user else None
+        if loyalty:
+            total_gold -= loyalty.gold
 
     if not user:
         user = User(
@@ -355,6 +389,9 @@ async def create_bot_order(
         advertiser_id=advertiser.id if advertiser else None,
         advertiser_commission_rate_bp=commission_rate_bp,
         total_gold=total_gold,
+        loyalty_discount_percentage=loyalty.percentage if loyalty else None,
+        loyalty_tier_at_creation=loyalty.tier if loyalty else None,
+        loyalty_discount_gold=loyalty.gold if loyalty else None,
         flash_sale_id=sale.id if sale else None,
         character_name=data.character_name,
         character_realm=data.character_realm,
@@ -378,6 +415,8 @@ async def create_bot_order(
         total_gold=order.total_gold,
         needs_price=order.needs_price,
         paid_with_balance=order.paid_with_balance,
+        loyalty_discount_gold=order.loyalty_discount_gold,
+        loyalty_discount_display=order.loyalty_discount_display,
         customer_discord_id=data.discord_id,
         service_name=data.service_name,
         scheduled_for=order.scheduled_for,
@@ -442,6 +481,8 @@ async def get_bot_order(
         total_gold=order.total_gold,
         needs_price=order.needs_price,
         paid_with_balance=order.paid_with_balance,
+        loyalty_discount_gold=order.loyalty_discount_gold,
+        loyalty_discount_display=order.loyalty_discount_display,
         gold_paid=order.gold_paid,
         refund=order.refund,
         customer_discord_id=customer.discord_id,

@@ -209,7 +209,9 @@ function OrderLookup() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6">
               <div className="flex items-center gap-4">
                 <h2 className="text-xl sm:text-2xl font-bold">{order.order_number}</h2>
-                {order.service_id && (
+                {/* Not a bundle: a favorite is one service, and it would be charged at its own price.
+                    Without bundle_id (an older order, or a deleted bundle), only the notes say that it is one. */}
+                {order.service_id && !order.bundle_id && !order.notes?.startsWith('[BUNDLE ORDER:') && (
                   <SaveAsFavorite
                     serviceId={order.service_id}
                     serviceName={order.order_number}

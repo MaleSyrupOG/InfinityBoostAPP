@@ -170,20 +170,30 @@ class MarketingService:
             "This bundle is not available right now. Please try again",
         ))
 
+    async def give_back_bundle(self, db: AsyncSession, bundle_id: uuid.UUID) -> None:
+        """Uncount the purchase of an order that is cancelled. The caller commits."""
+        await db.execute(
+            update(Bundle)
+            .where(Bundle.id == bundle_id, Bundle.times_purchased > 0)
+            .values(times_purchased=Bundle.times_purchased - 1)
+            .execution_options(synchronize_session=False)
+        )
+
     async def update_bundle(
         self, db: AsyncSession, bundle_id: uuid.UUID,
         name: str | None = None, description: str | None = None,
         discount_type: str | None = None, discount_value: int | None = None,
         service_items: list[dict] | None = None, region_prices: dict | None = None,
         image_url: str | None = None, is_active: bool | None = None,
-        starts_at: datetime | None = None, ends_at: datetime | None = None,
-        max_purchases: int | None = None,
+        starts_at: datetime | str | None = "UNSET", ends_at: datetime | str | None = "UNSET",
+        max_purchases: int | str | None = "UNSET",
         game_id: uuid.UUID | str | None = "UNSET",
         commit: bool = True,
     ) -> Bundle | None:
         """Update an existing bundle.
 
         Args:
+            starts_at, ends_at, max_purchases, game_id: None takes them off the bundle.
             commit: When False, flushes but does not commit — caller is
                     responsible for committing (e.g. to include audit logs
                     in the same transaction).
@@ -204,11 +214,11 @@ class MarketingService:
             bundle.image_url = image_url
         if is_active is not None:
             bundle.is_active = is_active
-        if starts_at is not None:
+        if starts_at != "UNSET":
             bundle.starts_at = starts_at
-        if ends_at is not None:
+        if ends_at != "UNSET":
             bundle.ends_at = ends_at
-        if max_purchases is not None:
+        if max_purchases != "UNSET":
             bundle.max_purchases = max_purchases
         if game_id != "UNSET":
             bundle.game_id = uuid.UUID(game_id) if isinstance(game_id, str) and game_id else game_id

@@ -3,6 +3,7 @@ import { Service, FlashSale } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { marketingApi } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { fieldTime, readFieldTime } from './fieldTime'
 import { flashSaleError } from './useServicesTabMutations'
 
 const DEFAULT_CATEGORIES = [
@@ -30,12 +31,6 @@ interface FlashSaleFormProps {
     isPending: boolean
     mutate: (args: { id: string; data: Parameters<typeof marketingApi.updateFlashSale>[1] }, options: SaveOptions) => void
   }
-}
-
-/** A time of the API as a date field takes it, on the clock of whoever reads it. */
-function fieldTime(value: string): string {
-  const time = deadline(value)
-  return new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 export default function FlashSaleForm({
@@ -70,15 +65,8 @@ export default function FlashSaleForm({
             setError('Start and end times are required')
             return
           }
-          // A date that nobody touched goes back as it came. The field does not say it whole: it has no
-          // seconds, and one hour in October happens twice.
-          const readTime = (field: 'starts_at' | 'ends_at') => {
-            const value = formData.get(field) as string
-            const saved = editingFlashSale?.[field]
-            return saved && value === fieldTime(saved) ? saved : new Date(value).toISOString()
-          }
-          const startsAt = readTime('starts_at')
-          const endsAt = readTime('ends_at')
+          const startsAt = readFieldTime(formData.get('starts_at') as string, editingFlashSale?.starts_at)
+          const endsAt = readFieldTime(formData.get('ends_at') as string, editingFlashSale?.ends_at)
           if (deadline(endsAt) <= deadline(startsAt)) {
             setError('End time must be after start time')
             return

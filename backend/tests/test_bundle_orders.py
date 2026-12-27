@@ -1,27 +1,40 @@
-"""A bundle is only sold as the catalogue sells it: in its dates, within its limit and where it has a price."""
+"""A bundle is only sold as the catalogue sells it: in its dates, within its limit and where it has a price.
+
+Its order counts as a purchase until it is cancelled, and a customer holds one unpaid order of a bundle with a
+limit. The same for an advertiser who sells it.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
+from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 
+from app import database
 from app.database import get_db
 from app.models.audit import AuditLog
 from app.models.marketing import Bundle, BundleItem
-from app.models.order import Order, OrderTransitionHistory
+from app.models.notification import Notification
+from app.models.order import Order, OrderStatus, OrderTransitionHistory
 from app.models.service import Service, ServiceCategory
 from app.models.user import User, UserRole
 from app.routers.orders import crud
 from app.services.marketing_service import marketing_service
 from tests.conftest import make_token
-from tests.test_order_price import CHARACTER, _now
+from tests.test_order_price import CHARACTER, _now, _order
+from tests.test_price_guards import (  # noqa: F401  `clients` is a fixture
+    _by_discord, _by_the_customer, _by_the_deadline, _by_the_override, _by_the_status, clients,
+)
 
 HOUR = timedelta(hours=1)
+MIGRATION = Path(__file__).parent.parent / "alembic" / "versions" / "057_order_bundle.py"
 
 
 def _new_bundle(*services: Service, **changes) -> Bundle:
@@ -69,7 +82,7 @@ async def _can_be_ordered(client, bundle) -> bool:
     return page.status_code == 200 and page.json()["is_available"]
 
 
-@pytest.mark.parametrize("changes, reason", [
+not_for_sale = pytest.mark.parametrize("changes, reason", [
     ({"is_active": False}, "This bundle is not available"),
     ({"starts_at": HOUR}, "This bundle is not on sale yet"),
     ({"starts_at": -2 * HOUR, "ends_at": -HOUR}, "This bundle has ended"),
@@ -77,6 +90,9 @@ async def _can_be_ordered(client, bundle) -> bool:
     ({"retired": True}, "This bundle includes a service that is not available"),
     ({"region": "kr"}, "This bundle is not available in KR"),
 ], ids=["inactive", "not started", "ended", "sold out", "a service is inactive", "no price in the region"])
+
+
+@not_for_sale
 async def test_a_bundle_that_is_not_for_sale_is_not_sold(changes, reason, customer_client, client, db_session, on_sale):
     region = changes.get("region", "eu")
     bundle = await on_sale(**{name: value for name, value in changes.items() if name != "region"})
@@ -114,34 +130,242 @@ async def test_a_bundle_is_sold_in_its_dates_until_its_limit(customer_client, ad
     assert not await _can_be_ordered(client, bundle) and not await for_the_staff()
 
 
-# ------------------------------------------------------------------------ the last one, with real connections
+# ------------------------------------------------------------------------- the order remembers its bundle
+
+
+async def _sold(db_session, bundle) -> int:
+    return await db_session.scalar(select(Bundle.times_purchased).where(Bundle.id == bundle.id))
+
+
+async def _bought(client, db_session, bundle) -> Order:
+    answer = await _buy(client, bundle)
+    assert answer.status_code == 200, answer.text
+    return await db_session.get(Order, uuid.UUID(answer.json()["id"]))
+
+
+async def _pay(db_session, order) -> None:
+    order.status, order.gold_paid = OrderStatus.CONFIRMED, order.total_gold
+    await db_session.commit()
+
+
+@pytest.mark.parametrize("limit", [5, None], ids=["limited", "without a limit"])
+@pytest.mark.parametrize("cancel, paid", [
+    (_by_the_customer, False), (_by_the_status, False), (_by_the_override, False), (_by_discord, False),
+    (_by_the_deadline, False),
+    (_by_the_status, True), (_by_the_override, True), (_by_discord, True),
+])
+async def test_every_cancellation_gives_the_purchase_back(clients, db_session, on_sale, cancel, paid, limit):  # noqa: F811
+    bundle = await on_sale(max_purchases=limit, times_purchased=2)
+    order = await _bought(clients["customer"], db_session, bundle)
+    assert (order.bundle_id, order.total_gold, await _sold(db_session, bundle)) == (bundle.id, 500, 3)
+    if paid:
+        await _pay(db_session, order)
+
+    answer = await cancel(clients, db_session, order)
+
+    assert answer is None or answer.status_code == 200, answer.text
+    await db_session.refresh(order)
+    assert order.status == OrderStatus.CANCELLED
+    assert await _sold(db_session, bundle) == 2
+    # It is final: nothing cancels it again, so nothing gives it back twice.
+    await _by_the_status(clients, db_session, order)
+    assert await _sold(db_session, bundle) == 2
+
+
+async def test_the_last_one_is_sold_again_when_its_order_is_cancelled(clients, booster_client, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale(max_purchases=1)
+    order = await _bought(clients["customer"], db_session, bundle)
+    assert (await _buy(booster_client, bundle)).json()["detail"] == "This bundle is sold out"
+
+    await _by_the_customer(clients, db_session, order)
+
+    assert (await _bought(booster_client, db_session, bundle)).total_gold == 500
+
+
+async def test_the_order_of_a_service_gives_no_bundle_back(clients, db_session, on_sale, test_service):  # noqa: F811
+    bundle = await on_sale(times_purchased=1)
+    order_id = (await _order(clients["customer"], test_service)).json()["id"]
+    order = await db_session.get(Order, uuid.UUID(order_id))
+
+    assert (await _by_the_customer(clients, db_session, order)).status_code == 200
+
+    assert (order.bundle_id, await _sold(db_session, bundle)) == (None, 1)
+
+
+async def test_the_page_of_an_order_knows_if_it_is_of_a_bundle(clients, db_session, on_sale, test_service):  # noqa: F811
+    """OrderLookup.tsx reads it here to offer "Save as Favorite" or not. In the older orders, and in those of a
+    bundle that was deleted, only the notes say it."""
+    bundle = await on_sale()
+    bought = await _bought(clients["customer"], db_session, bundle)
+    of_a_service = (await _order(clients["customer"], test_service)).json()["order_number"]
+
+    async def read(number) -> tuple[str | None, bool]:
+        page = await clients["customer"].get(f"/orders/lookup/{number}")
+        assert page.status_code == 200, page.text
+        order = page.json()  # without the fields that are empty
+        return order.get("bundle_id"), order.get("notes", "").startswith("[BUNDLE ORDER: ")
+
+    assert await read(bought.order_number) == (str(bundle.id), True)
+    assert await read(of_a_service) == (None, False)
+
+    assert (await clients["admin"].delete(f"/marketing/bundles/{bundle.id}")).status_code == 200
+    await db_session.refresh(bought)
+    assert await read(bought.order_number) == (None, True)
+
+
+async def test_the_purchases_never_go_below_zero(clients, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale()
+    order = await _bought(clients["customer"], db_session, bundle)
+    await db_session.refresh(bundle)
+    bundle.times_purchased = 0
+    await db_session.commit()
+
+    assert (await _by_the_customer(clients, db_session, order)).status_code == 200
+
+    assert await _sold(db_session, bundle) == 0
+
+
+async def test_an_order_whose_bundle_was_deleted_can_be_cancelled(clients, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale(max_purchases=5)
+    order = await _bought(clients["customer"], db_session, bundle)
+    assert (await clients["admin"].delete(f"/marketing/bundles/{bundle.id}")).status_code == 200
+    await db_session.refresh(order)
+    assert order.bundle_id is None
+
+    assert (await _by_the_customer(clients, db_session, order)).status_code == 200
+
+
+# ------------------------------------------------------- one unpaid order of a limited bundle per customer
+
+
+async def test_a_second_unpaid_order_of_a_limited_bundle_is_refused(clients, booster_client, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale(max_purchases=5)
+    first = await _bought(clients["customer"], db_session, bundle)
+
+    refused = await _buy(clients["customer"], bundle)
+
+    assert (refused.status_code, refused.json()["detail"]) == (400, (
+        f"Your order {first.order_number} already has this bundle and its payment is not confirmed yet. "
+        "You can order again when it is, or if you cancel that order."
+    ))
+    assert (await _bought(booster_client, db_session, bundle)).total_gold == 500  # it is one per customer
+
+    await _pay(db_session, first)
+    assert (await _buy(clients["customer"], bundle)).status_code == 200
+
+
+async def test_a_cancelled_order_and_another_bundle_do_not_block_the_next(clients, db_session, on_sale):  # noqa: F811
+    bundle, other = await on_sale(max_purchases=5), await on_sale(max_purchases=5)
+    first = await _bought(clients["customer"], db_session, bundle)
+    assert (await _buy(clients["customer"], other)).status_code == 200
+
+    await _by_the_customer(clients, db_session, first)
+
+    assert (await _buy(clients["customer"], bundle)).status_code == 200
+
+
+async def test_a_bundle_without_a_limit_has_no_such_rule(clients, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale()
+
+    for _ in range(2):
+        await _bought(clients["customer"], db_session, bundle)
+
+    assert await _sold(db_session, bundle) == 2
+
+
+# ------------------------------------------------------------------------------ sold by an advertiser
 
 
 @pytest.fixture
-async def last_one(session_factory, test_service):
-    """A bundle with one purchase left, and two customers. Saved for every connection, so it is deleted after."""
-    bundle = _new_bundle(test_service, max_purchases=1)
-    buyers = [
-        User(
-            id=uuid.uuid4(), discord_id=f"bundle_{uuid.uuid4().hex[:12]}", discord_username="Buyer",
-            role=UserRole.CUSTOMER, roles=["customer"], is_guild_member=True,
-        ) for _ in range(2)
-    ]
+def book(advertiser_client, customer_user):
+    """For the customer of the other tests. The price is the one that they agreed."""
+    async def send(bundle, **more):
+        return await advertiser_client.post("/advertiser/orders", json={
+            **CHARACTER, "customer_discord_id": customer_user.discord_id, "bundle_id": str(bundle.id),
+            "service_name": f"[BUNDLE] {bundle.name}", "total_gold": 70000, **more,
+        })
+    return send
+
+
+@not_for_sale
+async def test_an_advertiser_does_not_sell_what_the_catalogue_does_not(changes, reason, book, db_session, on_sale):
+    bundle = await on_sale(**{name: value for name, value in changes.items() if name != "region"})
+    orders, purchases = await db_session.scalar(select(func.count(Order.id))), bundle.times_purchased
+
+    refused = await book(bundle, region=changes.get("region", "eu"))
+
+    assert (refused.status_code, refused.json().get("detail")) == (400, reason)
+    assert await db_session.scalar(select(func.count(Order.id))) == orders
+    assert await _sold(db_session, bundle) == purchases
+
+
+async def test_a_bundle_sold_by_an_advertiser_is_a_purchase_like_the_rest(clients, book, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale(max_purchases=5)
+
+    booked = await book(bundle)
+
+    assert booked.status_code == 200, booked.text
+    order = await db_session.get(Order, uuid.UUID(booked.json()["id"]))
+    assert (order.bundle_id, order.total_gold, await _sold(db_session, bundle)) == (bundle.id, 70000, 1)
+
+    await _by_the_customer(clients, db_session, order)
+    assert await _sold(db_session, bundle) == 0
+
+
+async def test_the_unpaid_order_of_a_customer_counts_whoever_sells(clients, book, db_session, on_sale):  # noqa: F811
+    bundle, other = await on_sale(max_purchases=5), await on_sale(max_purchases=5)
+    bought = await _bought(clients["customer"], db_session, bundle)
+
+    refused = await book(bundle)
+
+    # The advertiser reads it, and the order is not theirs.
+    assert (refused.status_code, refused.json()["detail"]) == (400, (
+        f"The order {bought.order_number} of this customer already has this bundle and its payment is not confirmed "
+        "yet. They can order again when it is, or if that order is cancelled."
+    ))
+
+    booked = (await book(other)).json()["order_number"]
+    again = await _buy(clients["customer"], other)
+    assert again.status_code == 400 and booked in again.json()["detail"]
+
+
+# ------------------------------------------------------------------------ the last one, with real connections
+
+
+def _new_buyer(**values) -> User:
+    return User(
+        id=uuid.uuid4(), discord_id=f"bundle_{uuid.uuid4().hex[:12]}", discord_username="Buyer",
+        role=UserRole.CUSTOMER, roles=["customer"], is_guild_member=True, **values,
+    )
+
+
+@asynccontextmanager
+async def _saved_for_all(session_factory, bundle, *buyers):
+    """For every connection, so it is deleted after."""
     async with session_factory() as session:
         session.add_all([bundle, *buyers])
         await session.commit()
     ids = [buyer.id for buyer in buyers]
     try:
-        yield bundle.id, buyers
+        yield
     finally:
         async with session_factory() as session:
             orders = select(Order.id).where(Order.customer_id.in_(ids))
+            await session.execute(delete(Notification).where(Notification.user_id.in_(ids)))
             await session.execute(delete(OrderTransitionHistory).where(OrderTransitionHistory.order_id.in_(orders)))
             await session.execute(delete(AuditLog).where(AuditLog.user_id.in_(ids)))
             await session.execute(delete(Order).where(Order.customer_id.in_(ids)))
             await session.execute(delete(User).where(User.id.in_(ids)))
             await session.execute(delete(Bundle).where(Bundle.id == bundle.id))
             await session.commit()
+
+
+@pytest.fixture
+async def last_one(session_factory, test_service):
+    """A bundle with one purchase left, and two customers."""
+    bundle, buyers = _new_bundle(test_service, max_purchases=1), [_new_buyer(), _new_buyer()]
+    async with _saved_for_all(session_factory, bundle, *buyers):
+        yield bundle.id, buyers
 
 
 async def _purchases(session_factory, bundle_id) -> int:
@@ -206,3 +430,145 @@ async def test_the_second_purchase_waits_for_the_first(session_factory, last_one
         await other.commit()
 
     assert await _purchases(session_factory, bundle_id) == 1
+
+
+# ------------------------------------------------ one customer, two requests at once, with real connections
+
+
+@pytest.fixture
+async def at_once(session_factory, test_app, test_service, monkeypatch):
+    """Tells how to put a bundle on sale, and gives the web of a customer who has some balance."""
+    monkeypatch.setattr(database, "async_session", session_factory)
+    test_app.dependency_overrides.pop(get_db)
+    buyer = _new_buyer(loyalty_balance=100)
+    headers = {"Authorization": f"Bearer {make_token(buyer.discord_id)}"}
+
+    @asynccontextmanager
+    async def shop(**changes):
+        bundle = _new_bundle(test_service, **changes)
+        async with _saved_for_all(session_factory, bundle, buyer), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=test_app), base_url="http://localhost", headers=headers,
+        ) as web:
+            yield web, bundle
+    return shop
+
+
+async def test_two_orders_at_once_take_one_purchase(session_factory, at_once):
+    """The second waits for the bundle and then sees the order of the first."""
+    async with at_once(max_purchases=5) as (web, bundle):
+        answers = await asyncio.gather(*(_buy(web, bundle) for _ in range(2)))
+
+        bought, refused = sorted(answers, key=lambda answer: answer.status_code)
+        assert (bought.status_code, refused.status_code) == (200, 400)
+        assert bought.json()["order_number"] in refused.json()["detail"]
+        assert await _purchases(session_factory, bundle.id) == 1
+
+
+async def test_a_bundle_is_not_sold_at_another_price(session_factory, at_once):
+    """Its page asks for the price that it shows. The purchase was already counted, so the refusal has to undo it."""
+    async with at_once(max_purchases=5) as (web, bundle):
+        async def buy_at(price):
+            return await web.post("/orders/", json={
+                **CHARACTER, "bundle_id": str(bundle.id), "expected_price": price,
+            })
+
+        refused = await buy_at(450)
+
+        assert (refused.status_code, refused.json()["detail"]) == (
+            409, "The price is now 500g. Please check it and order again.",
+        )
+        assert await _purchases(session_factory, bundle.id) == 0
+
+        # Only one unpaid order fits: it would be refused if the other one had been saved.
+        bought = await buy_at(500)
+        assert (bought.status_code, bought.json()["total_gold"]) == (200, 500)
+        assert await _purchases(session_factory, bundle.id) == 1
+
+
+async def test_two_cancellations_at_once_give_one_purchase_back(session_factory, at_once):
+    """Somebody else has the other one: it must still be counted."""
+    async with at_once(max_purchases=2, times_purchased=1) as (web, bundle):
+        order_id = (await _buy(web, bundle)).json()["id"]
+        assert await _purchases(session_factory, bundle.id) == 2
+
+        answers = await asyncio.gather(*(web.post(f"/orders/{order_id}/cancel") for _ in range(2)))
+
+        assert sorted(answer.status_code for answer in answers) == [200, 400]
+        assert await _purchases(session_factory, bundle.id) == 1
+
+
+async def test_buying_and_cancelling_do_not_block_each_other(session_factory, at_once, monkeypatch):
+    """The purchase has the bundle and asks for the balance. The cancellation has written in the history who
+    cancels, which locks that user, and waits for the bundle."""
+    sell, cancelling = crud.sell_bundle, []
+
+    async with at_once() as (web, bundle):
+        order_id = (await _buy(web, bundle)).json()["id"]
+
+        async def sell_while_it_cancels(*args, **kwargs):
+            await sell(*args, **kwargs)
+            cancelling.append(asyncio.create_task(web.post(f"/orders/{order_id}/cancel")))
+            done, _ = await asyncio.wait(cancelling, timeout=0.5)
+            assert not done
+
+        monkeypatch.setattr(crud, "sell_bundle", sell_while_it_cancels)
+        try:
+            bought = await web.post(
+                "/orders/", json={**CHARACTER, "bundle_id": str(bundle.id), "use_loyalty_balance": True}
+            )
+            assert (bought.status_code, bought.json()["total_gold"]) == (200, 400)
+            assert (await cancelling[0]).status_code == 200
+            assert await _purchases(session_factory, bundle.id) == 1
+        finally:
+            await asyncio.gather(*cancelling, return_exceptions=True)
+
+
+async def test_who_cancels_can_buy_again_without_waiting_for_the_answer(session_factory, at_once, monkeypatch):
+    """The purchase waits for the bundle, and then that order is no longer an unpaid one."""
+    settle, buying = crud.settle_cancellation, []
+
+    async with at_once(max_purchases=5) as (web, bundle):
+        order_id = (await _buy(web, bundle)).json()["id"]
+
+        async def settle_while_they_buy(*args):
+            await settle(*args)
+            buying.append(asyncio.create_task(_buy(web, bundle)))
+            done, _ = await asyncio.wait(buying, timeout=0.5)
+            assert not done
+
+        monkeypatch.setattr(crud, "settle_cancellation", settle_while_they_buy)
+        try:
+            assert (await web.post(f"/orders/{order_id}/cancel")).status_code == 200
+            assert (await buying[0]).status_code == 200
+            assert await _purchases(session_factory, bundle.id) == 1
+        finally:
+            await asyncio.gather(*buying, return_exceptions=True)
+
+
+# ----------------------------------------------------------------------------------- the migration
+
+
+def _in_migration(name: str) -> str:
+    return re.search(rf'^{name} = "(.+)"$', MIGRATION.read_text(encoding="utf-8"), re.MULTILINE).group(1)
+
+
+async def test_the_migration_adds_the_bundle_to_the_orders_that_exist(clients, db_session, on_sale):  # noqa: F811
+    bundle = await on_sale()
+    order = await _bought(clients["customer"], db_session, bundle)
+    stored = text("SELECT bundle_id FROM orders WHERE id = :id").bindparams(id=order.id)
+    await db_session.execute(text(_in_migration("DROP_BUNDLE")))
+
+    await db_session.execute(text(_in_migration("ADD_BUNDLE")))
+
+    assert await db_session.scalar(stored) is None
+    await db_session.execute(text("UPDATE orders SET bundle_id = :bundle WHERE id = :id"), {
+        "bundle": bundle.id, "id": order.id,
+    })
+    await db_session.execute(text("DELETE FROM bundles WHERE id = :bundle"), {"bundle": bundle.id})
+    assert await db_session.scalar(stored) is None
+
+
+def test_the_migration_comes_after_the_last_one():
+    assert _in_migration("down_revision") == "056_team_size_limits"
+    others = [f.read_text(encoding="utf-8") for f in MIGRATION.parent.glob("*.py") if f != MIGRATION]
+    assert not any('down_revision = "056_team_size_limits"' in other for other in others)

@@ -224,6 +224,53 @@ async def test_a_bundle_shows_no_price_where_it_is_not_sold(fake_bot, backend): 
     }
 
 
+@pytest.fixture
+def bundles_page(fake_bot, backend):  # noqa: F811
+    """What /services shows of these bundles."""
+    async def show(*bundles: dict):
+        plain = {
+            "description": "Two keys", "discount_type": "percentage", "discount_value": 10, "is_active": True,
+            "price_eu": 80000, "price_us": 72000, "required_boosters": 1,
+        }
+        backend.answers["/marketing/bundles"] = (200, {"bundles": [{**plain, **bundle} for bundle in bundles]})
+        fake_bot.api_client = SimpleNamespace(session=fake_bot.shared_api._session)
+        shown = []
+
+        async def edit_message(*, embed, view):
+            shown.append(embed)
+
+        await ServiceCategoryView(ServicesCog(fake_bot)).children[0].callback(
+            SimpleNamespace(data={"values": ["BUNDLES"]}, response=SimpleNamespace(edit_message=edit_message))
+        )
+        return shown[0]
+    return show
+
+
+async def test_a_bundle_says_its_discount_in_gold_or_in_percentage(bundles_page):
+    page = await bundles_page(
+        {"name": "Gold", "discount_type": "flat", "discount_value": 20000}, {"name": "Percentage"},
+    )
+
+    assert list(embed_fields(page)) == ["Gold (-20Kg)", "Percentage (-10%)"]
+
+
+@pytest.mark.parametrize("sold, bundle, shown", [
+    (25, {"name": "Pack"}, 25), (26, {"name": "Pack"}, 25),
+    # The longest that the API lets anybody write: they are over 6,000 characters before the 25th.
+    (30, {"name": "W" * 100, "description": "Long " * 30, "required_boosters": 40, "discount_type": "flat",
+          "discount_value": 999_999_999, "price_eu": 999_999_999, "price_us": 999_999_999}, None),
+], ids=["as many as fit", "one more", "long ones"])
+async def test_the_bundles_that_do_not_fit_are_on_the_web(bundles_page, sold, bundle, shown):
+    """Discord refuses a message with more than 25 fields or 6,000 characters: nobody could see any of them."""
+    page = await bundles_page(*({**bundle, "name": f"{n:02} {bundle['name']}"[:100]} for n in range(sold)))
+
+    assert len(page.fields) == (shown or len(page.fields)) <= 25 and len(page) <= 6000
+    assert [field.name[:2] for field in page.fields] == [f"{n:02}" for n in range(len(page.fields))]
+    assert len(page.fields) > 20
+    rest = f"These are the first {len(page.fields)} of {sold}. The others are on the website."
+    assert (rest in page.description) == (len(page.fields) < sold)
+
+
 async def test_a_full_page_of_the_catalogue_fits_in_its_message(fake_bot, sells):
     sale = {**ON_SALE, "sale": {**WEEKEND, "name": LONG_NAME}}
     sells(*(listed_service(name=f"Service number {n:02} of a raid", description="Long " * 30, **sale) for n in range(25)))

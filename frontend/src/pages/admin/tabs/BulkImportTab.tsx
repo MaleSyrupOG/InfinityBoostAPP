@@ -15,6 +15,7 @@ export default function BulkImportTab() {
   const { addToast } = useToast()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
 
   const { data: templateData } = useQuery({
     queryKey: ['import-template'],
@@ -42,12 +43,10 @@ export default function BulkImportTab() {
         message: `${res.data.successful} of ${res.data.total_rows} orders imported successfully`,
       })
     },
+    // Here and not in a notice that goes away: it says what to correct in the file.
     onError: (err: any) => {
-      addToast({
-        type: 'error',
-        title: 'Import failed',
-        message: err.response?.data?.detail || err.message,
-      })
+      const detail = err.response?.data?.detail
+      setRefusal(typeof detail === 'string' ? detail : err.message)
     },
   })
 
@@ -61,6 +60,7 @@ export default function BulkImportTab() {
     if (!file) return
     // Also for a file that is not sent: the old result would look like its own.
     setImportResult(null)
+    setRefusal(null)
     if (!file.name.toLowerCase().endsWith('.csv')) {
       addToast({ type: 'error', title: 'Invalid file', message: 'Please upload a CSV file' })
       return
@@ -117,6 +117,13 @@ export default function BulkImportTab() {
 
             {importMutation.isPending && (
               <div className="mt-4 text-center text-wow-gold">Importing orders...</div>
+            )}
+
+            {refusal && (
+              <div role="alert" className="mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-300 break-words">
+                <h4 className="font-medium text-red-400 mb-1">Import failed</h4>
+                <p>{refusal}</p>
+              </div>
             )}
 
             {importResult && (

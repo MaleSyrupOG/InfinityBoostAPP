@@ -135,21 +135,7 @@ export function useServicesTabMutations({
   })
 
   const createBundleMutation = useMutation({
-    mutationFn: (data: {
-      name: string
-      description: string
-      discount_type: string
-      discount_value: number
-      service_items: Array<{ service_id: string; quantity?: number }>
-      price_eu: number
-      price_us: number
-      price_kr?: number
-      price_tw?: number
-      image_url?: string
-      starts_at?: string
-      ends_at?: string
-      max_purchases?: number
-    }) => marketingApi.createBundle(data),
+    mutationFn: (data: Parameters<typeof marketingApi.createBundle>[0]) => marketingApi.createBundle(data),
     onSuccess: async (response) => {
       await refetchBundles()
       queryClient.invalidateQueries({ queryKey: ['bundles'] })

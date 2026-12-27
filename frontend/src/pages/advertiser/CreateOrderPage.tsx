@@ -1,5 +1,5 @@
 import { formatGold } from '../../utils/format'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { advertiserApi, servicesApi, marketingApi } from '../../services/api'
@@ -51,14 +51,24 @@ function CreateOrderPage() {
   })
 
   const services: Service[] = servicesData?.data || []
-  const bundles: Bundle[] = bundlesData?.data?.bundles || []
+  // One without a price in the region is not sold there, and the API refuses it.
+  const bundles: Bundle[] = (bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
   const currentRate = earningsData?.data?.current_rate ?? 0.25
+
+  // The list is of another region, or somebody else bought the last one: the order must not keep its name and price.
+  const chosenIsGone = !!createForm.bundle_id && !!bundlesData && !bundles.some((bundle) => bundle.id === createForm.bundle_id)
+  useEffect(() => {
+    if (!chosenIsGone) return
+    toast.error(`${createForm.service_name.replace('[BUNDLE] ', '')} is not for sale in ${createForm.region.toUpperCase()}`)
+    setCreateForm((form) => ({ ...form, bundle_id: '', service_name: '', total_gold: 0 }))
+  }, [chosenIsGone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const createOrderMutation = useMutation({
     mutationFn: advertiserApi.createOrder,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['advertiser-orders'] })
       queryClient.invalidateQueries({ queryKey: ['advertiser-earnings'] })
+      queryClient.invalidateQueries({ queryKey: ['bundles'] })
       setCreateForm({
         customer_discord_id: '',
         service_id: '',
@@ -76,6 +86,8 @@ function CreateOrderPage() {
     },
     onError: (error: any) => {
       toast.error(error.response?.data?.detail || 'Failed to create order')
+      // The bundle may have ended or been sold out since the page was opened.
+      if (error.response?.status === 400) queryClient.invalidateQueries({ queryKey: ['bundles'] })
     },
   })
 

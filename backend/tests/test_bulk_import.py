@@ -411,6 +411,48 @@ async def test_a_column_that_comes_twice_is_refused(admin_client, db_session):
     assert "region" in detail and "twice" in detail and "faction" not in detail
 
 
+@pytest.mark.parametrize("value", ["", "70000"], ids=["empty", "with values"])
+@pytest.mark.parametrize("names", [["Precio"], ["Precio", "priority"]], ids=["one", "two"])
+async def test_a_column_that_the_import_does_not_know_is_refused(names, value, admin_client, db_session):
+    """Without a word, the order would have the price of the service and not the one in "Precio"."""
+    header, row = _file(GOOD).splitlines()
+
+    detail = await _refused(
+        admin_client, db_session, f"{','.join([header, *names])}\n{','.join([row, *(value for _ in names)])}\n"
+    )
+
+    assert detail == (
+        f"Nothing was imported. These columns are not known: {', '.join(names)}. "
+        f"The valid ones are: {', '.join(COLUMNS)}"
+    )
+
+
+async def test_a_name_that_is_written_wrong_is_told_next_to_the_one_that_is_missing(admin_client, db_session):
+    detail = await _refused(admin_client, db_session, _file(GOOD).replace("faction", "Faccion", 1))
+
+    assert detail.startswith(
+        "Nothing was imported. These columns are missing from the first row: faction. "
+        "These columns are not known: Faccion. The valid ones are: service_name, "
+    )
+
+
+@pytest.mark.parametrize("separator", [",", ";"])
+async def test_empty_names_at_the_end_are_not_unknown_columns(separator, admin_client, db_session):
+    """A spreadsheet writes them for the columns that somebody emptied."""
+    lines = [line + separator * 2 for line in _file(GOOD, separator=separator).splitlines()]
+
+    result = await _import(admin_client, "\r\n".join(lines))
+
+    assert (result["successful"], result["errors"]) == (1, [])
+
+
+async def test_a_file_of_something_else_does_not_get_all_of_itself_back(admin_client, db_session):
+    detail = await _refused(admin_client, db_session, ",".join(f"{number} {'x' * 500}" for number in range(300)))
+
+    assert "0 xxx" in detail and "and 280 more. The valid ones are" in detail
+    assert len(detail) < 1500
+
+
 async def test_a_file_has_a_limit_of_rows(admin_client, db_session, monkeypatch):
     detail = await _refused(admin_client, db_session, _file(*[GOOD] * 501))
     assert "500" in detail

@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 
 from app import database
@@ -20,7 +19,6 @@ from app.models.order import Order, OrderStatus
 from app.models.partner import ApiPartner
 from app.models.service import OptionType, Service, ServiceCategory, ServiceOption
 from app.models.user import User
-from app.routers.customer_experience import OrderFavoriteCreate, create_favorite
 from tests.test_order_price import CHARACTER, _now, _order, _quote, _sale, _uses
 
 NEWCOMER = "900000000000000777"  # somebody in Discord who has no account yet
@@ -391,15 +389,15 @@ async def test_a_reorder_and_a_new_favourite_ask_for_what_is_required(clients, c
     async def again(options):
         return await _order(clients.customer, service, options, reorder_from_id=str(old.id))
 
-    async def favourite(options):  # not by HTTP: its schema refuses the id of any JSON body today
-        return await create_favorite(OrderFavoriteCreate(
-            **CHARACTER, service_id=service.id, name="Mine", selected_options=options,
-        ), clients.user, clients.db)
+    async def favourite(options):
+        return await clients.customer.post("/customer/favorites", json={
+            **CHARACTER, "service_id": str(service.id), "name": "Mine", "selected_options": options,
+        })
 
     refused = await again(missing)
     assert refused.status_code == 400 and "'Runs' is required" in refused.json()["detail"]
-    with pytest.raises(HTTPException, match="'Runs' is required"):
-        await favourite(missing)
+    unsaved = await favourite(missing)
+    assert unsaved.status_code == 400 and "'Runs' is required" in unsaved.json()["detail"]
     assert await _orders_of(clients.db, service) == 1
     assert (await again({"Runs": 2})).json()["total_gold"] == 1200
-    assert (await favourite({"Runs": 2})).selected_options == {"Runs": 2}
+    assert (await favourite({"Runs": 2})).json()["selected_options"] == {"Runs": 2}

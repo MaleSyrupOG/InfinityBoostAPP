@@ -7,14 +7,20 @@ from discord.ext import commands
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
-from service_prices import NOT_SOLD, REGIONS, WHOLE_TEAM, embed_price, with_team
+from service_prices import NOT_SOLD, REGIONS, TIER_DISCOUNT, WHOLE_TEAM, embed_price, with_team
 
 logger = logging.getLogger(__name__)
 
 
 def _footer(text: str, listed: list[dict]) -> str:
-    """Once for the page: in each service it would not fit."""
-    return f"{text} · {WHOLE_TEAM}" if any(sold["required_boosters"] > 1 for sold in listed) else text
+    """What is said once for the page: in each service it would not fit."""
+    notes = [WHOLE_TEAM] if any(sold["required_boosters"] > 1 for sold in listed) else []
+    return " · ".join([text, *notes, TIER_DISCOUNT])
+
+
+# Discord refuses an embed with more than 25 fields or 6,000 characters. The footer and the line that says how many
+# are left out are written after the list.
+MAX_FIELDS, MAX_LISTED = 25, 5600
 
 
 class ServicesCog(BaseCog):
@@ -209,13 +215,17 @@ class ServiceCategoryView(discord.ui.View):
                     discount = ""
                     if bundle.get("discount_type") == "percentage":
                         discount = f" (-{bundle.get('discount_value', 0)}%)"
-                    elif bundle.get("discount_type") == "fixed":
+                    elif bundle.get("discount_type") == "flat":
                         discount = f" (-{self.cog.format_gold(bundle.get('discount_value', 0))}g)"
-                    embed.add_field(
-                        name=with_team(f"{bundle['name']}{discount}", bundle),
-                        value=f"{price}\n_{bundle.get('description', '')[:60]}_",
-                        inline=False
-                    )
+                    name = with_team(f"{bundle['name']}{discount}", bundle)
+                    value = f"{price}\n_{bundle.get('description', '')[:60]}_"
+                    if len(embed.fields) == MAX_FIELDS or len(embed) + len(name) + len(value) > MAX_LISTED:
+                        embed.description += (
+                            f"\nThese are the first {len(embed.fields)} of {len(bundles)}. "
+                            "The others are on the website."
+                        )
+                        break
+                    embed.add_field(name=name, value=value, inline=False)
             else:
                 embed.description = "No bundles available at the moment."
             embed.set_footer(text=_footer("Visit infinityboost.me/bundles to order", bundles))

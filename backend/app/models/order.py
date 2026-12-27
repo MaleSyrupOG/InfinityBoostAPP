@@ -257,6 +257,11 @@ class Order(Base):
         UUID(as_uuid=True), ForeignKey("flash_sales.id", ondelete="SET NULL"), nullable=True
     )
 
+    # The same for a bundle. The orders made before migration 057 have none.
+    bundle_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bundles.id", ondelete="SET NULL"), nullable=True
+    )
+
     # Affiliate balance discount
     affiliate_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from affiliate balance
     loyalty_balance_used: Mapped[int] = mapped_column(BigInteger, default=0)  # Gold discount from milestone loyalty balance

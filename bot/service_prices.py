@@ -1,5 +1,7 @@
 """How Discord writes the price of a service. The API works it out (GET /bot/services): price_eu is what an order
-costs now and full_price_eu what it costs without the sale. A full price of 0 means that it is not sold there."""
+costs now and full_price_eu what it costs without the sale. A full price of 0 means that it is not sold there.
+customer_price_eu is what is left for the customer who asks after the discount of their loyalty tier: only they can
+read it, so it is for the menus and never for a message or an export for everybody."""
 from datetime import datetime, timezone
 
 import discord
@@ -9,6 +11,7 @@ from config import Config
 REGIONS = ("eu", "us")  # KR and TW have never been listed in Discord
 NOT_SOLD = "Not sold in EU or US"
 WHOLE_TEAM = "Team prices are for the whole team"
+TIER_DISCOUNT = "If your loyalty tier has a discount, it comes off when you order"
 
 
 def _sale_ends(service: dict) -> datetime:
@@ -39,12 +42,30 @@ def add_team(embed: discord.Embed, order: dict | None) -> None:
         )
 
 
+def add_total(embed: discord.Embed, order: dict) -> None:
+    """What is left to pay of an order that was just made and, if the customer has a discount, where it comes from."""
+    discount = order.get("loyalty_discount_gold")
+    if discount:
+        embed.add_field(name="Price", value=f"{order['total_gold'] + discount:,}g", inline=True)
+        embed.add_field(name="Discount", value=order["loyalty_discount_display"], inline=True)
+    embed.add_field(name="Total", value=f"{order['total_gold']:,}g", inline=True)
+
+
+def loyalty_notice(services: list[dict]) -> str | None:
+    """For the message of a menu: its prices are not the ones of the catalogue."""
+    loyalty = next((service["loyalty"] for service in services if service["loyalty"]), None)
+    if not loyalty:
+        return None
+    return f"Your {loyalty['tier'].title()} tier discount ({loyalty['percentage']}%) is already in these prices."
+
+
 def menu_price(service: dict) -> str:
-    """For the options of a menu, where Discord neither crosses out a price nor shows a local time."""
+    """What this customer pays, for the options of a menu, where Discord neither crosses out a price nor shows a
+    local time."""
     regions = _sold_in(service)
     if not regions:
         return NOT_SOLD
-    text = " / ".join(f"{service[f'price_{region}']:,}g {region.upper()}" for region in regions)
+    text = " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
     if service["sale"]:
         before = " / ".join(f"{service[f'full_price_{region}']:,}g" for region in regions)
         text += f", was {before} until {_sale_ends(service):%d %b %H:%M} UTC"

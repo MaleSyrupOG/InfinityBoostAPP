@@ -20,7 +20,7 @@ from app.middleware import rate_limit_orders, rate_limit_uploads
 from app.database import get_db
 from app.upload_validation import validate_image_upload
 from app.models.user import User, UserRole
-from app.models.order import Order, OrderStatus, BoostStep, ActorType
+from app.models.order import Order, OrderStatus, BoostStep, ActorType, Faction, Region
 from app.models.service import Service
 from app.models.customer_experience import OrderFavorite, OrderScreenshot
 from app.routers.orders._helpers import announce_new_order, notify_bot_order_created
@@ -29,6 +29,7 @@ from app.services.order_service import team_for
 from app.services.state_machine import execute_step_transition, record_transition
 from app.models.order import TransitionType
 from app.services.notification_service import notify_admins_order_ready_for_completion
+from app.validation import validate_dict_size, validate_wow_name
 from app.websocket import manager
 
 _settings = get_settings()
@@ -42,16 +43,27 @@ UPLOAD_DIR = "/app/uploads/screenshots"
 # ==================== SCHEMAS ====================
 
 class OrderFavoriteCreate(BaseModel):
-    model_config = ConfigDict(strict=True)
+    """What an order takes: a favorite cannot be edited, and ordering it again uses it as it is."""
+    model_config = ConfigDict()  # strict=True removed: same reason as OrderCreate
 
     name: str = Field(..., max_length=100)
     service_id: UUID
-    character_name: str = Field(..., max_length=50)
-    character_realm: str = Field(..., max_length=100)
-    character_class: str | None = Field(None, max_length=50)
-    faction: str = Field(..., max_length=10)
-    region: str = Field(..., max_length=10)
+    character_name: str
+    character_realm: str
+    character_class: str | None = None
+    faction: Faction
+    region: Region
     selected_options: dict | None = None
+
+    @field_validator('character_name', 'character_realm', 'character_class')
+    @classmethod
+    def validate_names(cls, v):
+        return v if v is None else validate_wow_name(v)
+
+    @field_validator('selected_options')
+    @classmethod
+    def validate_selected_options(cls, v):
+        return validate_dict_size(v, max_bytes=10240)
 
 
 class OrderFavoriteResponse(BaseModel):
@@ -227,8 +239,8 @@ async def create_favorite(
         character_name=data.character_name,
         character_realm=data.character_realm,
         character_class=data.character_class,
-        faction=data.faction.lower(),
-        region=data.region.lower(),
+        faction=data.faction.value,
+        region=data.region.value,
         selected_options=data.selected_options
     )
     db.add(favorite)
@@ -287,7 +299,6 @@ async def reorder_from_favorite(
     _rl=Depends(rate_limit_orders)  # the one of the order window: both create orders
 ):
     """Create a new order from a saved favorite."""
-    from app.models.order import Order, Faction, Region
     from app.services.order_service import (
         charge_order_total, check_options, generate_order_number, loyalty_tier_discount,
     )

@@ -1,11 +1,11 @@
 """Marketing router for bundles, flash sales, affiliates, and seasonal events."""
 import logging
 from datetime import date, datetime
-from typing import Optional
+from typing import Annotated, Optional
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +29,14 @@ router = APIRouter(prefix="/marketing", tags=["Marketing"])
 
 # ==================== SCHEMAS ====================
 
+_MAX_NUMBER = 999_999_999  # as the prices: a larger one does not fit in its column
+
+
 # Bundle schemas
+# 0 or none: without a limit, as the form says.
+PurchaseLimit = Annotated[Optional[int], Field(ge=0, le=_MAX_NUMBER), AfterValidator(lambda limit: limit or None)]
+
+
 class BundleItemCreate(BaseModel):
     service_id: str
     quantity: int = 1
@@ -49,11 +56,12 @@ class BundleCreate(BaseModel):
     image_url: Optional[str] = Field(None, max_length=500)
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
-    max_purchases: Optional[int] = Field(None, ge=0)
+    max_purchases: PurchaseLimit = None
     game_id: Optional[str] = Field(None, max_length=100)
 
 
 class BundleUpdate(BaseModel):
+    """What is not sent stays as it was. A date, a limit or a game that is sent empty is taken off."""
     name: Optional[str] = Field(None, max_length=200)
     description: Optional[str] = Field(None, max_length=2000)
     discount_type: Optional[str] = Field(None, pattern="^(percentage|flat)$")
@@ -67,7 +75,7 @@ class BundleUpdate(BaseModel):
     is_active: Optional[bool] = None
     starts_at: Optional[UtcDateTime] = None
     ends_at: Optional[UtcDateTime] = None
-    max_purchases: Optional[int] = Field(None, ge=0)
+    max_purchases: PurchaseLimit = None
     game_id: Optional[str] = Field(None, max_length=100)
 
 
@@ -106,9 +114,6 @@ def _check_sale(starts_at: datetime, ends_at: datetime, discount_type: str, disc
         raise ValueError("The sale must end after it starts")
     if discount_type == "percentage" and discount_value > 100:
         raise ValueError("Percentage discount cannot exceed 100")
-
-
-_MAX_NUMBER = 999_999_999  # as the prices: a larger one does not fit in its column
 
 
 class FlashSaleCreate(BaseModel):
@@ -447,6 +452,10 @@ async def get_bundle(
         "discount_type": bundle.discount_type,
         "discount_value": bundle.discount_value,
         "price": bundle.get_price(region),
+        "starts_at": bundle.starts_at,
+        "ends_at": bundle.ends_at,
+        "max_purchases": bundle.max_purchases,
+        "times_purchased": bundle.times_purchased,
         "is_available": bundle.id in for_sale,
         **_team_of(bundle),
         "game_id": str(bundle.game_id) if bundle.game_id else None,
@@ -568,7 +577,6 @@ async def update_bundle(
         }
         price_warning = await _check_bundle_price_vs_services(db, items_for_check, check_prices)
 
-    game_id_value = data.game_id if data.game_id is not None else "UNSET"
     bundle = await marketing_service.update_bundle(
         db=db,
         bundle_id=uuid.UUID(bundle_id),
@@ -580,10 +588,10 @@ async def update_bundle(
         region_prices=region_prices if region_prices else None,
         image_url=data.image_url,
         is_active=data.is_active,
-        starts_at=data.starts_at,
-        ends_at=data.ends_at,
-        max_purchases=data.max_purchases,
-        game_id=game_id_value,
+        **{
+            field: update_data[field]
+            for field in ("starts_at", "ends_at", "max_purchases", "game_id") if field in update_data
+        },
         commit=False,
     )
     if not bundle:

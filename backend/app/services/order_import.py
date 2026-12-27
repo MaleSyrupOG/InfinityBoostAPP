@@ -43,9 +43,10 @@ COLUMNS = [
     {"name": "total_gold", "required": False,
      "description": "Price in gold, digits only (uses the service price of the region if empty)"},
 ]
+NAMES = [column["name"] for column in COLUMNS]
 REQUIRED = [column["name"] for column in COLUMNS if column["required"]]
 EXAMPLE = (
-    ",".join(column["name"] for column in COLUMNS)
+    ",".join(NAMES)
     + "\nMythic+ 10 Key,Thrall,Illidan,us,horde,123456789012345678,JohnDoe,Rush order,200000"
 )
 
@@ -92,6 +93,12 @@ def _records(text: str, separator: str) -> Iterator[tuple[int, list[str] | None]
             yield number, None
 
 
+def _some(names: list[str]) -> str:
+    """The names in one text. Not all of a file that is something else."""
+    shown = [name if len(name) <= 40 else f"{name[:39]}…" for name in names[:20]]
+    return ", ".join(shown) + (f" and {len(names) - 20} more" if len(names) > 20 else "")
+
+
 def read_rows(content: bytes) -> list[ImportRow]:
     """The rows of the file that say something. Raises ImportFileError if it cannot be imported at all."""
     text = _decode(content)
@@ -103,15 +110,21 @@ def read_rows(content: bytes) -> list[ImportRow]:
     )
 
     _, header = next(records, (0, None))
-    names = [name.strip().lower() for name in header or []]
+    written = [name.strip() for name in header or []]
+    names = [name.lower() for name in written]
+    problems = []
     missing = [name for name in REQUIRED if name not in names]
     if missing:
-        raise ImportFileError(
-            f"Nothing was imported. These columns are missing from the first row: {', '.join(missing)}"
-        )
-    twice = [column["name"] for column in COLUMNS if names.count(column["name"]) > 1]
+        problems.append(f"These columns are missing from the first row: {', '.join(missing)}")
+    # Not one without a name: a spreadsheet leaves it at the end. _read_row looks at what is under it.
+    unknown = [name for name in dict.fromkeys(written) if name and name.lower() not in NAMES]
+    if unknown:
+        problems.append(f"These columns are not known: {_some(unknown)}. The valid ones are: {', '.join(NAMES)}")
+    twice = [name for name in NAMES if names.count(name) > 1]
     if twice:
-        raise ImportFileError(f"Nothing was imported. These columns are in the file twice: {', '.join(twice)}")
+        problems.append(f"These columns are in the file twice: {', '.join(twice)}")
+    if problems:
+        raise ImportFileError(f"Nothing was imported. {'. '.join(problems)}")
 
     rows = []
     for number, cells in records:

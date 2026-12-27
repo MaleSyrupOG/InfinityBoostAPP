@@ -11,6 +11,7 @@ from tests.test_schedule import THRALL, backend, interact, open_form, send_form,
 
 both_commands = pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
 FOOTER = "Use /order to place an order"
+DISCOUNT = "If your loyalty tier has a discount, it comes off when you order"
 WHOLE_TEAM = "Team prices are for the whole team"
 
 
@@ -69,13 +70,13 @@ async def test_the_catalogue_says_the_team(sells, catalogue):  # noqa: F811
     page = await catalogue()
 
     assert list(embed_fields(page)) == ["Heroic Raid · Team of 10", "Plain"]
-    assert page.footer.text == f"{FOOTER} · {WHOLE_TEAM}"
+    assert page.footer.text == f"{FOOTER} · {WHOLE_TEAM} · {DISCOUNT}"
 
 
 async def test_a_page_without_teams_does_not_mention_them(sells, catalogue):  # noqa: F811
     sells(listed_service())
 
-    assert (await catalogue()).footer.text == FOOTER
+    assert (await catalogue()).footer.text == f"{FOOTER} · {DISCOUNT}"
 
 
 async def test_a_bundle_says_its_team(fake_bot, backend, catalogue):  # noqa: F811
@@ -91,7 +92,7 @@ async def test_a_bundle_says_its_team(fake_bot, backend, catalogue):  # noqa: F8
     page = await catalogue("BUNDLES")
 
     assert list(embed_fields(page)) == ["Raids (-10%) · Team of 5", "Keys (-10%)"]
-    assert page.footer.text.endswith(WHOLE_TEAM)
+    assert WHOLE_TEAM in page.footer.text
 
 
 async def test_a_full_page_of_teams_fits_in_its_message(sells, catalogue):  # noqa: F811

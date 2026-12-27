@@ -17,7 +17,7 @@ from app.database import get_db
 from app.middleware import rate_limit_advertiser_orders
 from app.routers.orders._helpers import announce_new_order
 from app.services.auth import get_advertiser_or_admin
-from app.services.order_service import generate_order_number, team_for
+from app.services.order_service import generate_order_number, sell_bundle, team_for
 from app.models.user import User, UserRole
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region
 from app.models.service import Service
@@ -116,7 +116,9 @@ class CreateOrderRequest(BaseModel):
     customer_discord_id: str = Field(..., description="Customer's Discord ID")
     service_id: UUID | None = Field(None, description="Service ID (optional for custom orders)")
     service_name: str | None = Field(None, max_length=200, description="Custom service name if no service_id")
-    bundle_id: UUID | None = Field(None, description="Bundle sold: its services decide the boosters needed")
+    bundle_id: UUID | None = Field(
+        None, description="Bundle sold: its services decide the boosters needed, and it counts as a purchase"
+    )
     character_name: str = Field(..., max_length=50)
     character_realm: str = Field(..., max_length=100)
     character_class: str | None = None
@@ -649,6 +651,7 @@ async def create_order_for_customer(
     service = await db.get(Service, data.service_id) if data.service_id else None
     team = team_for(service)
     asked = " ".join((data.service_name or "").split())
+    bundle = None
     if data.bundle_id:
         bundle = await db.scalar(
             select(Bundle).where(Bundle.id == data.bundle_id)
@@ -656,6 +659,11 @@ async def create_order_for_customer(
         )
         if not bundle:
             raise HTTPException(status_code=404, detail="Bundle not found")
+        try:
+            # The price is the one that they agreed. The rest is as in the catalogue.
+            await sell_bundle(db, bundle, data.region.value, customer_id=customer.id, by_advertiser=True)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         team = team_for(service, *(item.service for item in bundle.sorted_items))
         asked = asked or f"[BUNDLE] {bundle.name}"
     notes = f"[Booked by advertiser: {user.discord_username}]\n{data.notes or ''}"
@@ -681,6 +689,7 @@ async def create_order_for_customer(
         customer_id=customer.id,
         advertiser_id=user.id,
         service_id=data.service_id,
+        bundle_id=bundle.id if bundle else None,
         status=OrderStatus.PENDING,
         total_gold=data.total_gold,
         gold_paid=0,

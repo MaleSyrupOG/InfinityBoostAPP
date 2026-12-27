@@ -99,10 +99,13 @@ async def settle_completion(db: AsyncSession, order: Order) -> None:
 async def settle_cancellation(
     db: AsyncSession, order: Order, actor: User | None, actor_name: str = "Discord bot"
 ) -> None:
-    # Before the balances, as an order that is being created does. The history has already locked the user who
-    # cancels, in a shared way: both lock the balance with key_share, or each would wait for the other.
+    # The sale, the bundle and then the balances, as an order that is being created does. The history has already
+    # locked the user who cancels, in a shared way: both lock the balance with key_share, or each would wait for
+    # the other.
     if order.flash_sale_id:
         await marketing_service.give_back_flash_sale(db, order.flash_sale_id)
+    if order.bundle_id:
+        await marketing_service.give_back_bundle(db, order.bundle_id)
     for source, amount, model, key, attr in (
         ("affiliate", order.affiliate_balance_used, Affiliate, Affiliate.user_id, "available_balance"),
         ("loyalty", order.loyalty_balance_used, User, User.id, "loyalty_balance"),

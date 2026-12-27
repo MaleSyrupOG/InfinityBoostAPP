@@ -8,14 +8,14 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 
 | Command | Description | Details |
 |---------|-------------|---------|
-| `/order` | Create a new boost order | Opens order flow with service selection. A service on sale shows the old price, the new one and until when. If the price changes before the order is sent, nothing is bought and a new menu shows the new price. A service with options to choose links to its page on the web. A service done by a team says how many boosters it has, and that the price is for all of them |
+| `/order` | Create a new boost order | Opens order flow with service selection. The menu shows what this customer pays: the discount of their loyalty tier is already in its prices, and it says which one. The answer lists the price, the discount and what is left to pay, which is what the payment ticket asks for. A service on sale shows the old price, the new one and until when. If the price changes before the order is sent, nothing is bought and a new menu shows the new price. A service with options to choose links to its page on the web. A service done by a team says how many boosters it has, and that the price is for all of them |
 | `/my-status` | Check status of your active order | Shows current order progress |
 | `/my-orders` | View your order history | Lists past and current orders |
 | `/profile` | View your customer profile and loyalty status | Shows tier, lifetime spend, milestones |
 | `/referral` | Get your referral code to share | Generates a shareable referral link |
 | `/apply-referral` | Apply a referral code from a friend | One-time use, links you to referrer |
-| `/schedule` | Schedule a boost for a specific time | Set a preferred date/time (UTC) for your order, up to 60 days ahead (`SCHEDULE_MAX_DAYS` in the backend). Same prices, teams and rules as `/order` |
-| `/services` | Browse available boosting services | View all services with the price of now: a sale crosses out the old price and says until when. A service or a bundle done by a team says how many boosters it has |
+| `/schedule` | Schedule a boost for a specific time | Set a preferred date/time (UTC) for your order, up to 60 days ahead (`SCHEDULE_MAX_DAYS` in the backend). Same prices, loyalty discount, teams and rules as `/order` |
+| `/services` | Browse available boosting services | View all services with the price of now: a sale crosses out the old price and says until when. The prices are the ones for everybody: a note says that the discount of a loyalty tier comes off when ordering. A service or a bundle done by a team says how many boosters it has. If there are more bundles than fit in the message, it says how many are left on the web |
 | `/link-character` | Quick-link your WoW character (unverified) | Basic character association |
 | `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |
 | `/my-character` | Show your linked character and verification status | Displays current link info |
@@ -54,7 +54,7 @@ All customer commands above are also available to advertisers.
 | `/book-order` | Book an order for a customer | Create orders on behalf of customers |
 | `/my-ad-orders` | View orders you've booked | Lists your advertiser order history |
 | `/ad-earnings` | View your advertiser earnings | Shows commission and earnings breakdown |
-| `/macro-export` | Generate addon import string with service prices | For in-game macro price lists. Uses the sale prices, and says when those sales end: the macros keep the price after that |
+| `/macro-export` | Generate addon import string with service prices | For in-game macro price lists. Uses the sale prices, without the loyalty discount of anybody, and says when those sales end: the macros keep the price after that |
 | `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings |
 | `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string |
 | `/whisper-export` | Export whisper templates for addon | Generates Buyer Whisperer import string |

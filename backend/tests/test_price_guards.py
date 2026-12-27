@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
 from sqlalchemy import delete, func, select, text, update
 
 from app import database, main
@@ -22,7 +21,6 @@ from app.models.notification import Notification
 from app.models.order import Order, OrderStatus
 from app.models.service import OptionType, Service, ServiceCategory, ServiceOption
 from app.models.user import User
-from app.routers.customer_experience import OrderFavoriteCreate, create_favorite
 from app.routers.orders import crud
 from app.routers.orders._settlement import settle_cancellation
 from app.services.order_service import charge_order_total
@@ -212,12 +210,10 @@ async def test_a_choice_that_does_not_exist_is_refused_everywhere(
         assert f"'{named}'" in answer.json()["detail"]
     # The last answer is of the favourite, which cannot be edited.
     assert answer.json()["detail"].endswith("Please order it again from its page.")
-    # Called here and not by HTTP: its schema refuses the id of any JSON body today.
-    with pytest.raises(HTTPException) as refused:
-        await create_favorite(OrderFavoriteCreate(
-            **CHARACTER, service_id=with_choices.id, name="New", selected_options=options,
-        ), customer_user, db_session)
-    assert refused.value.status_code == 400 and f"'{named}'" in refused.value.detail
+    saved = await customer_client.post("/customer/favorites", json={
+        **CHARACTER, "service_id": str(with_choices.id), "name": "New", "selected_options": options,
+    })
+    assert saved.status_code == 400 and f"'{named}'" in saved.json()["detail"], saved.text
     assert await _orders_of(db_session, with_choices) == 0
 
 
@@ -362,6 +358,36 @@ async def test_a_service_is_not_saved_or_imported_with_bad_limits(admin_client, 
     assert await _saved(db_session, bad["name"]) is None
     assert await _saved(db_session, good["name"]) == [("Runs", 1, 5, 100)]
     assert await db_session.scalar(select(Service.price_eu).where(Service.name == good["name"])) == 1000
+
+
+@pytest.mark.parametrize("option, field", [
+    ({"name": "x" * 101}, "name"),
+    ({"option_type": "select", "choices": ["10", "12"]}, "choices"),
+    ({"option_type": "select", "choices": {"items": [{"label": "+10"}]}}, "choices"),
+], ids=["a name that does not fit", "plain texts", "a choice without a value"])
+async def test_an_option_that_could_not_be_saved_or_priced_is_refused_with_its_reason(admin_client, option, field):
+    service_id = (await admin_client.post("/services", json=_payload({}))).json()["id"]
+
+    for answer, where in (
+        (await admin_client.post("/services", json=_payload(option)), ["body", "options", 0, field]),
+        (await admin_client.post(f"/services/{service_id}/options", json=_payload(option)["options"][0]), ["body", field]),
+    ):
+        assert answer.status_code == 422, answer.text
+        [problem] = answer.json()["detail"]
+        assert problem["loc"] == where and problem["msg"]
+
+
+async def test_a_name_of_a_service_that_does_not_fit_is_refused(admin_client):
+    service_id = (await admin_client.post("/services", json=_payload({}))).json()["id"]
+    named = {"name": "x" * 101}
+
+    for answer in (
+        await admin_client.post("/services", json={**_payload({}), **named}),
+        await admin_client.put(f"/services/{service_id}", json=named),
+    ):
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"][0]["msg"] == "String should have at most 100 characters"
+    assert (await admin_client.put(f"/services/{service_id}", json={"name": "x" * 100})).status_code == 200
 
 
 async def test_a_service_can_have_limits_over_the_general_maximum(admin_client):
