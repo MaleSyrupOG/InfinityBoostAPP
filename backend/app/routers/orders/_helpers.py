@@ -22,14 +22,15 @@ from app.models.order import (
 from app.models.service import Service
 from app.models.user import User
 from app.models.marketing import (
-    AdvertiserTier, TierChangeTrigger,
-    ADVERTISER_TIERS, TIER_ORDER, get_advertiser_rate,
-    CustomerLoyaltyTier, CUSTOMER_TIER_ORDER, normalize_customer_tier,
-    CUSTOMER_MILESTONES, CustomerMilestone, normalize_milestone,
+    AdvertiserTier, TierChangeTrigger, TIER_ORDER,
+    CUSTOMER_TIER_ORDER, CustomerMilestoneConfig, normalize_customer_tier, normalize_milestone,
 )
-from app.services.tier_service import evaluate_advertiser, assign_tier
-from app.services.customer_tier_service import evaluate_customer_loyalty, assign_customer_tier, get_customer_completed_count
-from app.services.customer_milestone_service import check_and_award_milestones, apply_milestone_reward
+from app.services.commission_service import order_rate_bp, tier_rate
+from app.services.tier_service import evaluate_advertiser, assign_tier, get_active_configs
+from app.services.customer_tier_service import (
+    evaluate_customer_loyalty, assign_customer_tier, get_active_loyalty_configs, get_customer_completed_count,
+)
+from app.services.customer_milestone_service import apply_milestone_reward, check_and_award_milestones
 from app.services.notification_service import notify_order_status_change
 from app.services.push_service import send_push_notification
 from app.services.recommendation_service import _compute_filled_roles
@@ -57,7 +58,7 @@ async def _process_advertiser_tier(
 ) -> None:
     """Evaluate and promote advertiser tier on order completion.
 
-    Snapshots the commission rate on the order, then evaluates tier
+    Writes down the rate that the order is paid at, then evaluates tier
     via tier_service (30-day metrics). Promotes if qualified for a higher tier.
     Wrapped in try/except -- order completion must never fail due to tier processing.
 
@@ -74,9 +75,8 @@ async def _process_advertiser_tier(
         if not advertiser:
             return
 
-        # Snapshot the current commission rate on the order
-        current_rate = get_advertiser_rate(advertiser.advertiser_tier)
-        order.commission_rate_at_completion = current_rate
+        # The one that it saved when it was made. Only an order without it takes the one of now.
+        order.commission_rate_at_completion = order_rate_bp(order, await tier_rate(db, advertiser.advertiser_tier)) / 10000
 
         # Evaluate tier based on 30-day metrics
         evaluated_tier = await evaluate_advertiser(db, order.advertiser_id)
@@ -100,7 +100,7 @@ async def _process_advertiser_tier(
             )
             # Notify via Discord bot webhook (fire-and-forget)
             try:
-                new_tier_info = ADVERTISER_TIERS.get(evaluated_tier, {})
+                new_tier = next(c for c in await get_active_configs(db) if c.tier_level == evaluated_tier)
                 async with httpx.AsyncClient() as client:
                     await client.post(
                         f"{BOT_WEBHOOK_URL}/webhook/advertiser-tier-upgrade",
@@ -109,8 +109,8 @@ async def _process_advertiser_tier(
                             "discord_username": advertiser.discord_username,
                             "old_tier": old_tier.value,
                             "new_tier": evaluated_tier.value,
-                            "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
-                            "new_rate": new_tier_info.get("rate", 0),
+                            "new_tier_label": new_tier.display_name,
+                            "new_rate": new_tier.commission_rate_bp / 10000,
                         },
                         headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
@@ -160,8 +160,7 @@ async def _process_customer_loyalty_tier(
             )
             # Notify via Discord bot webhook (fire-and-forget)
             try:
-                from app.models.marketing import CUSTOMER_LOYALTY_TIERS
-                new_tier_info = CUSTOMER_LOYALTY_TIERS.get(evaluated_tier, {})
+                new_tier = next(c for c in await get_active_loyalty_configs(db) if c.tier_level == evaluated_tier)
                 async with httpx.AsyncClient() as client:
                     await client.post(
                         f"{BOT_WEBHOOK_URL}/webhook/customer-tier-upgrade",
@@ -170,8 +169,8 @@ async def _process_customer_loyalty_tier(
                             "discord_username": customer.discord_username,
                             "old_tier": current_tier.value,
                             "new_tier": evaluated_tier.value,
-                            "new_tier_label": new_tier_info.get("label", evaluated_tier.value),
-                            "discount_percentage": new_tier_info.get("discount_percentage", 0),
+                            "new_tier_label": new_tier.display_name,
+                            "discount_percentage": new_tier.discount_percentage,
                         },
                         headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
@@ -211,13 +210,22 @@ async def _process_customer_milestones(
             db, order.customer_id, completed_count, order_id=order.id,
         )
 
+        if not new_achievements:
+            return
+
+        # What each one says is in its settings, next to the reward: an admin changes both. One that has just been turned
+        # off is here too, because it was given.
+        settings_of = {config.milestone: config for config in await db.scalars(select(CustomerMilestoneConfig).where(
+            CustomerMilestoneConfig.milestone.in_([achievement.milestone for achievement in new_achievements]),
+        ))}
         milestone_data = []
         for achievement in new_achievements:
             await apply_milestone_reward(db, achievement)
 
             milestone_val = normalize_milestone(achievement.milestone)
-            milestone_enum = CustomerMilestone(milestone_val)
-            milestone_info = CUSTOMER_MILESTONES.get(milestone_enum, {})
+            config = settings_of[achievement.milestone]
+            label, icon = config.label, config.icon or ""
+            description = config.description or f"You achieved the {label} milestone!"
 
             # In-app notification
             try:
@@ -227,8 +235,8 @@ async def _process_customer_milestones(
                     db=db,
                     user_id=order.customer_id,
                     notification_type=NotificationType.MILESTONE_ACHIEVED,
-                    title=f"Milestone Achieved: {milestone_info.get('label', milestone_val)}",
-                    message=milestone_info.get("description", f"You achieved the {milestone_val} milestone!"),
+                    title=f"Milestone Achieved: {label}",
+                    message=description,
                     order_id=order.id,
                 )
             except Exception as e:
@@ -241,11 +249,11 @@ async def _process_customer_milestones(
                         "type": "milestone",
                         "data": {
                             "milestone": milestone_val,
-                            "label": milestone_info.get("label", milestone_val),
-                            "icon": milestone_info.get("icon", ""),
+                            "label": label,
+                            "icon": icon,
                             "reward_type": achievement.reward_type or "recognition",
                             "reward_value": achievement.reward_value or 0,
-                            "description": milestone_info.get("description", ""),
+                            "description": description,
                         },
                     },
                     customer.discord_id,
@@ -261,11 +269,11 @@ async def _process_customer_milestones(
                         json={
                             "discord_id": customer.discord_id,
                             "discord_username": customer.discord_username,
-                            "milestone_label": milestone_info.get("label", milestone_val),
+                            "milestone_label": label,
                             "reward_type": achievement.reward_type or "recognition",
                             "reward_value": achievement.reward_value or 0,
-                            "description": milestone_info.get("description", ""),
-                            "icon": milestone_info.get("icon", ""),
+                            "description": description,
+                            "icon": icon,
                         },
                         headers={"X-Bot-Key": get_settings().bot_api_key},
                         timeout=10.0,
@@ -280,9 +288,9 @@ async def _process_customer_milestones(
 
             milestone_data.append({
                 "val": milestone_val,
-                "label": milestone_info.get("label", milestone_val),
-                "icon": milestone_info.get("icon", ""),
-                "description": milestone_info.get("description", f"You achieved the {milestone_val} milestone!"),
+                "label": label,
+                "icon": icon,
+                "description": description,
                 "reward_type": achievement.reward_type or "recognition",
                 "reward_value": achievement.reward_value or 0,
             })

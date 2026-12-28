@@ -55,11 +55,11 @@ export default function StatsTab() {
         ))}
       </div>
       <div className="card p-4 sm:p-6">
-        <h2 className="text-lg sm:text-xl font-bold mb-4">Revenue</h2>
+        <h2 className="text-lg sm:text-xl font-bold mb-4">Platform Earnings</h2>
         <div className="text-2xl sm:text-4xl font-bold text-wow-gold mb-2">
           {formatGold(stats.total_gold_earned)}
         </div>
-        <p className="text-sm sm:text-base text-gray-400">Total gold from completed orders</p>
+        <p className="text-sm sm:text-base text-gray-400">Gold paid in completed orders, less what their boosters and advertisers earn</p>
       </div>
     </div>
   )

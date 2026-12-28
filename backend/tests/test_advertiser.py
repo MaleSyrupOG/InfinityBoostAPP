@@ -40,7 +40,7 @@ async def test_advertiser_order_snapshots_bp(
     body = resp.json()
     assert "order_number" in body
 
-    # Verify the bp field was set (default tier is BRONZE = 2500 bp = 25%)
+    # Verify the bp field was set (default tier is BRONZE = 1500 bp = 15%)
     order_id = body["id"]
     # Check via the order listing endpoint
     list_resp = await advertiser_client.get("/advertiser/orders")
@@ -48,9 +48,9 @@ async def test_advertiser_order_snapshots_bp(
     orders = list_resp.json()["orders"]
     our_order = next((o for o in orders if o["id"] == order_id), None)
     assert our_order is not None
-    # Bronze rate = 25%, commission on 50000g = 50000 * 2500 // 10000 = 12500g
-    assert our_order["advertiser_cut"] == 12500
-    assert our_order["commission_rate_display"] == "25.00%"
+    # Bronze rate = 15%, commission on 50000g = 50000 * 1500 // 10000 = 7500g
+    assert our_order["advertiser_cut"] == 7500
+    assert our_order["commission_rate_display"] == "15.00%"
 
 
 async def test_non_advertiser_order_no_bp(
@@ -101,8 +101,8 @@ async def test_order_listing_commission_bp(
     assert list_resp.status_code == 200
     our_order = next((o for o in list_resp.json()["orders"] if o["id"] == order_id), None)
     assert our_order is not None
-    # 10000 * 2500 // 10000 = 2500 (integer division, no float)
-    assert our_order["advertiser_cut"] == 2500
+    # 10000 * 1500 // 10000 = 1500 (integer division, no float)
+    assert our_order["advertiser_cut"] == 1500
 
 
 async def test_commission_rate_display(
@@ -130,8 +130,8 @@ async def test_commission_rate_display(
     assert our_order is not None
     assert "commission_rate_display" in our_order
     assert "%" in our_order["commission_rate_display"]
-    # Bronze = 25.00%
-    assert our_order["commission_rate_display"] == "25.00%"
+    # Bronze = 15.00%
+    assert our_order["commission_rate_display"] == "15.00%"
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +148,7 @@ async def test_commission_pipeline_structure(advertiser_client):
     assert "confirmed" in body
     assert "paid" in body
     assert body["current_tier"] == "Bronze"
-    assert body["current_rate_display"] == "25.00%"
+    assert body["current_rate_display"] == "15.00%"
     for section_key in ("pending", "confirmed", "paid"):
         section = body[section_key]
         assert "count" in section
@@ -220,9 +220,9 @@ async def test_commission_pipeline_pending(advertiser_client, test_service):
     pending_entries = body["pending"]["entries"]
     our_entry = next((e for e in pending_entries if e["order_id"] == order_id), None)
     assert our_entry is not None, "New order should appear in pending pipeline"
-    # Bronze = 25%, commission on 100000g = 100000 * 2500 // 10000 = 25000g
-    assert our_entry["commission_gold"] == 25000
-    assert our_entry["commission_rate_display"] == "25.00%"
+    # Bronze = 15%, commission on 100000g = 100000 * 1500 // 10000 = 15000g
+    assert our_entry["commission_gold"] == 15000
+    assert our_entry["commission_rate_display"] == "15.00%"
     assert our_entry["order_gold"] == 100000
     assert our_entry["status"] == "pending"
 
@@ -270,8 +270,8 @@ async def test_commission_pipeline_completed(
     our_entry = next((e for e in confirmed_entries if e["order_id"] == order_id), None)
     assert our_entry is not None, "Completed order should appear in confirmed pipeline"
     assert our_entry["status"] == "completed"
-    # 80000 * 2500 // 10000 = 20000g
-    assert our_entry["commission_gold"] == 20000
+    # 80000 * 1500 // 10000 = 12000g
+    assert our_entry["commission_gold"] == 12000
 
 
 async def test_commission_pipeline_display_fields(advertiser_client, test_service):
@@ -300,11 +300,11 @@ async def test_commission_pipeline_display_fields(advertiser_client, test_servic
     pending_entries = body["pending"]["entries"]
     our_entry = next((e for e in pending_entries if e["order_id"] == order_id), None)
     assert our_entry is not None
-    assert our_entry["commission_rate_display"] == "25.00%"
+    assert our_entry["commission_rate_display"] == "15.00%"
     assert "%" in our_entry["commission_rate_display"]
 
     # Also check top-level display field
-    assert body["current_rate_display"] == "25.00%"
+    assert body["current_rate_display"] == "15.00%"
 
 
 async def test_commission_pipeline_non_advertiser_rejected(customer_client):
@@ -322,7 +322,7 @@ async def test_earnings_uses_bp_math(
     advertiser_client, test_service
 ):
     """Earnings endpoint uses basis-point math with current_rate_display."""
-    # Create an order (Bronze tier = 25%)
+    # Create an order (Bronze tier = 15%)
     resp = await advertiser_client.post(
         "/advertiser/orders",
         json={
@@ -340,55 +340,33 @@ async def test_earnings_uses_bp_math(
     earn_resp = await advertiser_client.get("/advertiser/earnings")
     assert earn_resp.status_code == 200
     body = earn_resp.json()
-    assert body["current_rate_display"] == "25.00%"
-    assert body["current_rate"] == 0.25
+    assert body["current_rate_display"] == "15.00%"
+    assert body["current_rate"] == 0.15
 
 
 # ---------------------------------------------------------------------------
 # Story 6.4: Admin Tier Management Endpoints
 # ---------------------------------------------------------------------------
 
-import uuid
-from app.models.marketing import TierConfig, AdvertiserTier
+from app.models.marketing import AdvertiserTier
 
 
-async def _seed_tier_configs_if_needed(db_session):
-    """Ensure tier configs exist in DB for admin endpoint tests."""
-    from datetime import datetime, timezone
-    result = await db_session.execute(select(TierConfig))
-    existing = result.scalars().all()
-    if existing:
-        return
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    configs = [
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.BRONZE, display_name="Bronze",
-                   min_orders_30d=0, min_completion_rate=0.0, commission_rate_bp=2500,
-                   color="#CD7F32", sort_order=1, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.SILVER, display_name="Silver",
-                   min_orders_30d=10, min_completion_rate=0.80, commission_rate_bp=3000,
-                   color="#C0C0C0", sort_order=2, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.GOLD, display_name="Gold",
-                   min_orders_30d=25, min_completion_rate=0.85, commission_rate_bp=3500,
-                   color="#FFD700", sort_order=3, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.PLATINUM, display_name="Platinum",
-                   min_orders_30d=50, min_completion_rate=0.90, commission_rate_bp=3800,
-                   color="#E5E4E2", sort_order=4, created_at=now, updated_at=now),
-    ]
-    db_session.add_all(configs)
-    await db_session.commit()
+async def _read(admin_client, tier: str) -> dict:
+    """What the page sends back with a change: when the settings that it shows were saved."""
+    configs = (await admin_client.get("/admin/tiers")).json()
+    return {"updated_at": next(c["updated_at"] for c in configs if c["tier_level"] == tier)}
 
 
 async def test_admin_get_tier_configs(admin_client, db_session):
     """GET /admin/tiers returns seeded tier configs with correct rates."""
-    await _seed_tier_configs_if_needed(db_session)
     resp = await admin_client.get("/admin/tiers")
     assert resp.status_code == 200
     configs = resp.json()
     assert len(configs) >= 4
     # Check Bronze config
     bronze = next(c for c in configs if c["tier_level"] == "bronze")
-    assert bronze["commission_rate_bp"] == 2500
-    assert bronze["commission_rate_display"] == "25.00%"
+    assert bronze["commission_rate_bp"] == 1500
+    assert bronze["commission_rate_display"] == "15.00%"
     assert bronze["min_orders_30d"] == 0
     # Check ordering
     sort_orders = [c["sort_order"] for c in configs]
@@ -397,10 +375,10 @@ async def test_admin_get_tier_configs(admin_client, db_session):
 
 async def test_admin_update_tier_config(admin_client, db_session):
     """PUT /admin/tiers/{tier_level} updates threshold and rate, persists correctly."""
-    await _seed_tier_configs_if_needed(db_session)
     resp = await admin_client.put(
         "/admin/tiers/silver",
         json={
+            **await _read(admin_client, "silver"),
             "min_orders_30d": 15,
             "min_completion_rate": 0.85,
             "commission_rate_bp": 3200,
@@ -417,48 +395,48 @@ async def test_admin_update_tier_config(admin_client, db_session):
     await admin_client.put(
         "/admin/tiers/silver",
         json={
+            **await _read(admin_client, "silver"),
             "min_orders_30d": 10,
             "min_completion_rate": 0.80,
-            "commission_rate_bp": 3000,
+            "commission_rate_bp": 2000,
         },
     )
 
 
 async def test_admin_update_tier_config_monotonicity_rejected(admin_client, db_session):
     """Non-monotonic update returns 422."""
-    await _seed_tier_configs_if_needed(db_session)
     # Try to set Gold's min_orders_30d below Silver's (10)
     resp = await admin_client.put(
         "/admin/tiers/gold",
         json={
+            **await _read(admin_client, "gold"),
             "min_orders_30d": 5,  # Less than Silver's 10
             "min_completion_rate": 0.85,
-            "commission_rate_bp": 3500,
+            "commission_rate_bp": 2500,
         },
     )
     assert resp.status_code == 422
-    assert "strictly increasing" in resp.json()["detail"]
+    assert resp.json()["detail"] == "Gold has to ask for more completed orders than Silver: 5 is not more than 10"
 
 
 async def test_admin_update_tier_config_completion_rate_rejected(admin_client, db_session):
     """Non-monotonic completion rate update returns 422."""
-    await _seed_tier_configs_if_needed(db_session)
     # Try to set Gold's min_completion_rate below Silver's (0.80)
     resp = await admin_client.put(
         "/admin/tiers/gold",
         json={
+            **await _read(admin_client, "gold"),
             "min_orders_30d": 25,
             "min_completion_rate": 0.50,  # Less than Silver's 0.80
-            "commission_rate_bp": 3500,
+            "commission_rate_bp": 2500,
         },
     )
     assert resp.status_code == 422
-    assert "non-decreasing" in resp.json()["detail"]
+    assert resp.json()["detail"] == "Gold cannot ask for a lower completion rate than Silver: 50% is less than 80%"
 
 
 async def test_admin_evaluate_advertiser(admin_client, advertiser_user, db_session):
     """Manual evaluation returns correct result."""
-    await _seed_tier_configs_if_needed(db_session)
     resp = await admin_client.post(f"/admin/tiers/evaluate/{advertiser_user.id}")
     assert resp.status_code == 200
     data = resp.json()
@@ -469,8 +447,6 @@ async def test_admin_evaluate_advertiser(admin_client, advertiser_user, db_sessi
 
 async def test_admin_tier_history_paginated(admin_client, advertiser_user, db_session):
     """History endpoint returns tier changes with pagination metadata."""
-    await _seed_tier_configs_if_needed(db_session)
-
     # Create a tier change so there's at least one entry
     from app.models.user import User
     result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
@@ -516,8 +492,6 @@ async def test_admin_tier_history_paginated(admin_client, advertiser_user, db_se
 
 async def test_admin_tier_override(admin_client, advertiser_user, db_session):
     """Override sets tier + writes history with ADMIN_OVERRIDE trigger."""
-    await _seed_tier_configs_if_needed(db_session)
-
     # Reset advertiser to Bronze first
     from app.models.user import User
     result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
@@ -561,8 +535,6 @@ async def test_get_tier_progress_bronze_default(
     db_session, test_app, advertiser_user
 ):
     """New advertiser returns Bronze tier, 0 orders, next tier = Silver."""
-    await _seed_tier_configs_if_needed(db_session)
-
     # Reset advertiser to Bronze for a clean test
     from app.models.user import User
     result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
@@ -584,8 +556,8 @@ async def test_get_tier_progress_bronze_default(
     body = resp.json()
     assert body["current_tier"] == "bronze"
     assert body["current_tier_display"] == "Bronze"
-    assert body["current_rate_bp"] == 2500
-    assert body["current_rate_display"] == "25.00%"
+    assert body["current_rate_bp"] == 1500
+    assert body["current_rate_display"] == "15.00%"
     assert body["next_tier"] == "silver"
     assert body["next_tier_display"] == "Silver"
     assert body["grace_period_active"] is False
@@ -597,7 +569,6 @@ async def test_get_tier_progress_with_orders(
     advertiser_client, test_service, db_session
 ):
     """Advertiser with completed orders returns correct 30-day metrics and progress."""
-    await _seed_tier_configs_if_needed(db_session)
     from app.models.order import Order, OrderStatus
 
     # Create orders and mark them as completed so they count in completed_orders_30d
@@ -644,8 +615,6 @@ async def test_get_tier_progress_max_tier(
     db_session, test_app
 ):
     """Platinum advertiser (max active tier) returns null next_tier, full benefits list."""
-    await _seed_tier_configs_if_needed(db_session)
-
     from app.models.user import User, UserRole
     max_adv = User(
         discord_id="max_tier_adv_65",
@@ -683,8 +652,6 @@ async def test_get_tier_progress_grace_period(
     db_session, test_app
 ):
     """Advertiser below current tier threshold returns grace warning active."""
-    await _seed_tier_configs_if_needed(db_session)
-
     from app.models.user import User, UserRole
     # Create a Silver-tier advertiser with 0 orders (below Silver threshold)
     grace_adv = User(
@@ -720,8 +687,6 @@ async def test_get_tier_history_empty(
     db_session, test_app
 ):
     """New advertiser returns empty tier history."""
-    await _seed_tier_configs_if_needed(db_session)
-
     from app.models.user import User, UserRole
     fresh_adv = User(
         discord_id="fresh_history_adv_65",
@@ -754,8 +719,6 @@ async def test_get_tier_history_with_entries(
     admin_client, advertiser_client, advertiser_user, db_session
 ):
     """Advertiser with tier changes returns chronological entries."""
-    await _seed_tier_configs_if_needed(db_session)
-
     # Reset to Bronze then override to Silver to create a history entry
     from app.models.user import User
     result = await db_session.execute(select(User).where(User.id == advertiser_user.id))
@@ -785,8 +748,6 @@ async def test_get_tier_history_pagination(
     advertiser_client, admin_client, advertiser_user, db_session
 ):
     """Pagination params work correctly."""
-    await _seed_tier_configs_if_needed(db_session)
-
     resp = await advertiser_client.get("/advertiser/tier/history?page=1&page_size=1")
     assert resp.status_code == 200
     body = resp.json()

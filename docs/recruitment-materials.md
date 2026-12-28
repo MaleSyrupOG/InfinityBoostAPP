@@ -44,11 +44,14 @@ Infinity Boost is looking for advertisers — people who find customers and earn
 • You find customers who need WoW services (M+, PvP, leveling, etc.)
 • You submit orders through our platform
 • The customer pays in gold, booster completes the service
-• You earn a commission on every order (tiered system — the more you sell, the higher your rate)
+• You earn a commission on every order: a part of the gold paid, by your tier
 
 **Commission tiers:**
-• Bronze: Starting rate
-• Silver → Gold → Platinum → Diamond: Increasing commission %
+• Bronze: 15%, from the start
+• Silver: 20%, with 10 completed orders in 30 days and a completion rate of 80%
+• Gold: 25%, with 25 completed orders in 30 days and a completion rate of 85%
+• Platinum: 30%, with 50 completed orders in 30 days and a completion rate of 90%
+• Diamond: 32%, given by an admin
 
 **Requirements:**
 • Active in WoW communities (Discord servers, guilds, trade chat)

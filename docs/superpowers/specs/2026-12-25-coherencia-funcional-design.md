@@ -10,7 +10,7 @@ Complementa el [diseño visual](2026-12-25-base-visual-design.md). Los hallazgos
 
 | N.º | Problema | Decisión |
 |---|---|---|
-| 15 ✓ | `order_service.py:104-118` fija el 65 % y el 25 % al calcular «Platform Earnings». Los pagos usan `booster_earnings_rate_bp` | Usar siempre la tarifa configurada y los importes ya fijados en el pedido |
+| 15 ✓ | **Hecho (2026-12-28).** Antes: `order_service.py:104-118` fija el 65 % y el 25 % al calcular «Platform Earnings». Los pagos usan `booster_earnings_rate_bp` | Usar siempre la tarifa configurada y los importes ya fijados en el pedido |
 | 16 ✓ | `bot/cogs/tickets.py:951-952` anuncia el 65 % del total sin dividir por plazas | Mostrar el importe que devuelve la API |
 | 17 | `analytics_service.py:221` y `:843` suman `gold_paid`. `analytics.py:132` y «Platform Earnings» usan `total_gold` | «Ingresos» es el oro cobrado. El contratado se muestra aparte y con su nombre |
 | 18 | `/admin payout` (`bot/cogs/admin.py:764`) registra un pago sin confirmación del booster | Se mantiene como excepción con motivo obligatorio y registro de auditoría |
@@ -29,7 +29,7 @@ Complementa el [diseño visual](2026-12-25-base-visual-design.md). Los hallazgos
 | 8 | `/booster track` (`tickets.py:1541-1545`) no ofrece `waiting_completion` | Añadir la etapa y el cierre por el booster |
 | 9 | `boostSteps.ts:7` dice que solo cierra el administrador. La API permite al booster | «Ready to be marked complete» |
 | 10 | Una página cambia de nombre entre menú, título y ruta (Payments/Earnings, Available Queue/Queue, Tier Progress/History) | Una sola lista de rutas en el armazón común |
-| 11 | `MilestonesTab.tsx` no tiene ruta | Añadir ruta y menú con `MANAGE_TIERS` |
+| 11 | **Hecho (2026-12-28)**: la página «Rates & Rewards» sustituye a la pestaña. Antes: `MilestonesTab.tsx` no tiene ruta | Añadir ruta y menú con `MANAGE_TIERS` |
 | 12 | `advertiser/MyOrdersPage.tsx:50-55` dice que no hay pedidos cuando un filtro no encuentra resultados | Separar vacío, sin resultados y error |
 | 13 | El README cita comandos que no coinciden con el bot | Enlazar a `docs/discord-bot-commands.md` tras contrastarlo |
 | 14 | `NotificationToast.tsx` y `Reviews.tsx` no se usan. `/admin/system/services` solo redirige | Retirar los dos componentes y los títulos sobrantes |

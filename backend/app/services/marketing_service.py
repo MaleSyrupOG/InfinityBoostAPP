@@ -559,12 +559,12 @@ class MarketingService:
 
     async def _check_affiliate_tier_upgrade(self, db: AsyncSession, affiliate: Affiliate):
         """Check if affiliate qualifies for tier upgrade."""
-        current_tier = affiliate.tier
+        order = list(AffiliateTier)  # their names in alphabetical order are not the order of the tiers
         for tier in reversed(list(AffiliateTier)):  # Check from highest to lowest
             tier_def = AFFILIATE_TIERS[tier]
             if (affiliate.successful_referrals >= tier_def["min_referrals"] and
                 affiliate.total_gold_generated >= tier_def["min_total_gold"]):
-                if tier.value > current_tier.value:
+                if order.index(tier) > order.index(affiliate.tier):
                     affiliate.tier = tier
                     affiliate.tier_updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
                 break

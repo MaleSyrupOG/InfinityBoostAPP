@@ -76,6 +76,39 @@ export interface AdminOrderResponse {
   payout_per_booster: number
 }
 
+type TierLevel = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond'
+
+/** What an advertiser earns in a tier. Rates are in basis points: 100 of them are 1%. */
+export interface AdvertiserTier {
+  id: string
+  tier_level: TierLevel
+  display_name: string
+  /** Null: no orders lead to it, and only an admin gives it. */
+  min_orders_30d: number | null
+  min_completion_rate: number
+  how_to_reach: string
+  commission_rate_bp: number
+  booster_rate_bp: number
+  platform_rate_bp: number
+  color: string
+  updated_at: string
+}
+
+/** updated_at is the one that was read: the API refuses the change if somebody else came first. */
+export type AdvertiserTierUpdate = Pick<AdvertiserTier, 'updated_at' | 'min_orders_30d' | 'min_completion_rate' | 'commission_rate_bp'>
+
+export interface LoyaltyTier {
+  id: string
+  tier_level: TierLevel
+  display_name: string
+  min_completed_orders: number
+  discount_percentage: number
+  color: string
+  updated_at: string
+}
+
+export type LoyaltyTierUpdate = Pick<LoyaltyTier, 'updated_at' | 'min_completed_orders' | 'discount_percentage'>
+
 export interface MilestoneConfig {
   id: string
   milestone: string
@@ -92,6 +125,7 @@ export interface MilestoneConfig {
 }
 
 export interface MilestoneConfigUpdate {
+  updated_at: string
   label?: string
   order_threshold?: number
   reward_type?: string
@@ -192,7 +226,15 @@ export const adminApi = {
   partialApproveAssembly: (orderId: string) =>
     api.post(`/admin/orders/${orderId}/assembly/partial-approve`),
 
-  // Milestone configs
+  // Rates & Rewards
+  getAdvertiserTiers: () =>
+    api.get<AdvertiserTier[]>('/admin/tiers'),
+  updateAdvertiserTier: (tier: TierLevel, data: AdvertiserTierUpdate) =>
+    api.put<AdvertiserTier>(`/admin/tiers/${tier}`, data),
+  getLoyaltyTiers: () =>
+    api.get<LoyaltyTier[]>('/admin/loyalty-tiers'),
+  updateLoyaltyTier: (tier: TierLevel, data: LoyaltyTierUpdate) =>
+    api.put<LoyaltyTier>(`/admin/loyalty-tiers/${tier}`, data),
   getMilestoneConfigs: () =>
     api.get<MilestoneConfig[]>('/admin/milestone-configs'),
   updateMilestoneConfig: (milestone: string, data: MilestoneConfigUpdate) =>

@@ -394,6 +394,8 @@ class UtilitiesCog(BaseCog):
     @app_commands.guild_only()
     async def recruit(self, interaction: discord.Interaction, target: app_commands.Choice[str]):
         """Generate a copyable recruitment message for pasting in other servers/DMs."""
+        await interaction.response.defer(ephemeral=True)
+        rates = await self.api.get_advertiser_rates() if target.value == "advertiser" else ""
         messages = {
             "booster": (
                 "**Infinity Boost — Recruiting Boosters**\n\n"
@@ -409,7 +411,8 @@ class UtilitiesCog(BaseCog):
                 "**Infinity Boost — Earn Gold Without Boosting**\n\n"
                 "Looking for advertisers — find customers, earn commission on every sale.\n\n"
                 "- No boosting required, just find people who need services\n"
-                "- Tiered commission (Bronze to Diamond — the more you sell, the higher your rate)\n"
+                "- Tiered commission" + (f": {rates}" if rates else "") + "\n"
+                "- The more orders you complete in 30 days, the higher your tier\n"
                 "- Professional platform with tracked orders\n\n"
                 "Apply: https://infinityboost.me/become-advertiser\n"
                 "Discord: https://discord.gg/sNNhdhGRXB"
@@ -427,7 +430,7 @@ class UtilitiesCog(BaseCog):
         }
         text = messages[target.value]
         plain = text.replace('**', '').replace('*', '')
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Select the text below and copy it:\n```\n{plain}\n```",
             ephemeral=True,
         )

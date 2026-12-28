@@ -11,9 +11,11 @@ from datetime import datetime, timezone
 
 from app.config import get_settings
 from app.models.marketing import Affiliate, Bundle, CustomerLoyaltyTierConfig, FlashSale, normalize_customer_tier
-from app.models.order import Order, OrderStatus, loyalty_discount_text
+from app.models.order import Order, OrderBooster, OrderBoosterStatus, OrderStatus, loyalty_discount_text
 from app.models.service import MAX_QUANTITY, OptionType, Service, ServiceOption
 from app.models.user import User, UserRole
+from app.services.assembly_service import estimated_share
+from app.services.commission_service import order_rate_column
 from app.services.marketing_service import marketing_service
 from app.utils.code_generation import generate_payment_code
 
@@ -460,23 +462,19 @@ async def get_order_stats(db: AsyncSession) -> dict:
         if status_name not in status_counts:
             status_counts[status_name] = 0
 
-    # Net gold earned (server cut from completed orders)
-    # Booster gets 65%. Advertiser gets dynamic rate (stored in commission_rate_at_completion).
-    # Platform gets remainder: 1 - 0.65 - advertiser_rate (or 35% if no advertiser).
-    net_gold_result = await db.execute(
-        text("""
-            SELECT COALESCE(SUM(
-                CASE
-                    WHEN advertiser_id IS NOT NULL THEN
-                        total_gold * (1.0 - 0.65 - COALESCE(commission_rate_at_completion, 0.25))
-                    ELSE
-                        total_gold * 0.35
-                END
-            ), 0)
-            FROM orders WHERE status::text = 'COMPLETED'
-        """)
+    # What the platform keeps of the completed orders: the gold paid, less what their boosters and advertisers earn.
+    share = estimated_share()  # of an order older than the shares that are saved
+    places = (
+        select(func.sum(func.coalesce(OrderBooster.payout_amount, share)))
+        .where(OrderBooster.order_id == Order.id, OrderBooster.status == OrderBoosterStatus.COMPLETED)
+        .correlate(Order).scalar_subquery()
     )
-    net_gold = int(net_gold_result.scalar() or 0)
+    boosters = func.coalesce(places, share * func.greatest(Order.required_boosters, 1))
+    advertiser = func.coalesce(func.floor(Order.gold_paid * order_rate_column() / 10000), 0)  # none without one
+    net_gold = int(await db.scalar(
+        select(func.coalesce(func.sum(Order.gold_paid - boosters - advertiser), 0))
+        .where(Order.status == OrderStatus.COMPLETED)
+    ))
 
     # Orders today (using date comparison)
     # Use naive UTC datetimes because created_at is TIMESTAMP WITHOUT TIME ZONE

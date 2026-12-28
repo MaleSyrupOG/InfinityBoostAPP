@@ -22,7 +22,7 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 | `/set-payment-alt` | Set a different character for gold payouts | For receiving gold on an alt |
 | `/ticket` | Create a support ticket | Opens a private support channel. If the staff has answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript, and whoever asked is mentioned 24 hours before. While they wait for an answer it stays open, and the admins are called after 24 hours. The ticket of an order or of a dispute never closes for being quiet: it ends when the order is cancelled, when it is completed and everybody in it is paid (at once if there is nothing to pay), or when the dispute is resolved |
 | `/apply-booster` | Apply to become a booster | Submit a booster application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. Those buttons need the permission to manage recruitment of the account on the web, as the panel does. The result is a private message, with the notes of the staff if it is a no |
-| `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. Those buttons need the permission to manage recruitment of the account on the web, as the panel does. The result is a private message, with the notes of the staff if it is a no |
+| `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application. It says what each tier earns now. The staff gets it in their channel with Approve and Reject, like the ones sent from the web. Those buttons need the permission to manage recruitment of the account on the web, as the panel does. The result is a private message, with the notes of the staff if it is a no |
 
 ---
 
@@ -55,9 +55,9 @@ All customer commands above are also available to advertisers.
 
 | Command | Description | Details |
 |---------|-------------|---------|
-| `/book-order` | Book an order for a customer | Create orders on behalf of customers. It is refused if the account of the customer, or your own, is suspended |
-| `/my-ad-orders` | View orders you've booked | Lists your advertiser order history |
-| `/ad-earnings` | View your advertiser earnings | Shows commission and earnings breakdown |
+| `/book-order` | Book an order for a customer | Create orders on behalf of customers. The answer says your cut and the rate that the order keeps. It is refused if the account of the customer, or your own, is suspended |
+| `/my-ad-orders` | View orders you've booked | Lists your advertiser order history, with your cut of each order and its rate |
+| `/ad-earnings` | View your advertiser earnings | Shows your earnings, your rate and tier, and what leads to the next one. The rates are the ones of Rates & Rewards in the panel |
 | `/macro-export` | Generate addon import string with service prices | For in-game macro price lists. Uses the sale prices, without the loyalty discount of anybody, and says when those sales end: the macros keep the price after that. Each macro names only the regions where its service is sold, and a service that is sold in none is left out. If the string does not fit in the message, it comes in a file |
 | `/order-export` | Export order data for addon | Generates Group Inviter + Whisper import strings. If it does not fit in the message, it comes in a file |
 | `/roster-export` | Export booster roster for addon | Generates Group Inviter roster import string. If it does not fit in the message, it comes in a file |

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from urllib.parse import urlparse
 
@@ -930,8 +931,10 @@ class AdvertiserApplicationsCog(BaseCog):
     @app_commands.checks.cooldown(1, 120.0)
     async def apply_advertiser(self, interaction: discord.Interaction):
         """Start the advertiser application process."""
-        # Check if already applied
-        status = await self.api.check_advertiser_status(str(interaction.user.id))
+        # Check if already applied. At the same time: Discord waits three seconds for the answer.
+        status, rates = await asyncio.gather(
+            self.api.check_advertiser_status(str(interaction.user.id)), self.bot.shared_api.get_advertiser_rates(),
+        )
 
         if status and status.get("is_advertiser"):
             embed = discord.Embed(
@@ -981,7 +984,7 @@ class AdvertiserApplicationsCog(BaseCog):
             description=(
                 "Welcome! We're excited you want to become an advertiser.\n\n"
                 "**Benefits:**\n"
-                "- Gold commission on every order\n"
+                "- Gold commission on every order" + (f": {rates}" if rates else "") + "\n"
                 "- No boosting skills required\n"
                 "- Work whenever you want\n"
                 "- Top advertisers earn 200K+ gold/week\n\n"

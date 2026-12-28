@@ -96,16 +96,18 @@ function CustomerTierCard() {
           </div>
         </div>
 
-        {/* Right: Progress bar */}
-        <div className="flex-1 md:max-w-md space-y-3">
-          <TierProgressBar
-            label="Orders"
-            current={tier.completed_orders}
-            target={tier.next_tier_orders_required ?? 0}
-            percentage={tier.orders_progress_pct}
-            color={tier.current_color}
-          />
-        </div>
+        {/* Right: Progress bar, if there is another tier */}
+        {!isMaxTier && (
+          <div className="flex-1 md:max-w-md space-y-3">
+            <TierProgressBar
+              label="Orders"
+              current={tier.completed_orders}
+              target={tier.next_tier_orders_required ?? 0}
+              percentage={tier.orders_progress_pct}
+              color={tier.current_color}
+            />
+          </div>
+        )}
       </div>
 
       {/* Next tier info or max tier */}

@@ -22,6 +22,7 @@ const ORDER = {
   gold_paid: 50000,
   advertiser_cut: 5000,
   commission_rate: 0.1,
+  commission_rate_display: '10.00%',
   character_name: 'Testchar',
   character_realm: 'Silvermoon',
   region: 'eu',

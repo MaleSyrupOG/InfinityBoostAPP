@@ -54,7 +54,8 @@ function CreateOrderPage() {
   const services: Service[] = servicesData?.data || []
   // One without a price in the region is not sold there, and the API refuses it.
   const bundles: Bundle[] = (bundlesData?.data?.bundles || []).filter((bundle: Bundle) => bundle.price > 0)
-  const currentRate = earningsData?.data?.current_rate ?? 0.25
+  // The rate that the order will save. Until the API says it, no earnings are shown.
+  const earnings = earningsData?.data
 
   // The list is of another region, or somebody else bought the last one: the order must not keep its name and price.
   const chosenIsGone = !!createForm.bundle_id && !!bundlesData && !bundles.some((bundle) => bundle.id === createForm.bundle_id)
@@ -268,9 +269,11 @@ function CreateOrderPage() {
           >
             {createOrderMutation.isPending ? 'Creating...' : 'Create Order'}
           </button>
-          {createForm.total_gold > 0 && (
+          {createForm.total_gold > 0 && earnings && (
             <span className="ml-4 text-gray-400">
-              Your earnings: <span className="text-green-400 font-bold">{formatGold(Math.floor(createForm.total_gold * currentRate))}</span>
+              Your earnings: <span className="text-green-400 font-bold">
+                {formatGold(Math.floor(createForm.total_gold * Math.round(earnings.current_rate * 10_000) / 10_000))}
+              </span> ({earnings.current_rate_display}, {earnings.current_tier})
             </span>
           )}
         </div>

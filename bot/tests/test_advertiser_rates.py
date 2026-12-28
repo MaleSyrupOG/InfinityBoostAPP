@@ -1,0 +1,173 @@
+"""What an advertiser earns is told by the API, in every command: it knows their tier and what each order saved."""
+import asyncio
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from api_client import BackendAPIClient
+from cogs.advertiser import Advertiser, BookOrderModal
+from cogs.applications import AdvertiserApplicationsCog
+from cogs.utilities import UtilitiesCog
+from config import Config
+from shared_api import SharedAPIClient
+from tests.fakes import FakeMember, embed_fields
+from tests.test_who_does_what import backend  # noqa: F401  a fixture
+
+NUMBER, ADVERTISER_ROLE = "WOW-0001", 70
+COGS = Path(__file__).resolve().parents[1] / "cogs"
+RATES = {"advertiser_rates": [
+    {"tier": tier.lower(), "name": tier, "rate_display": rate, "how_to_reach": "x"}
+    for tier, rate in (("Bronze", "15%"), ("Silver", "20%"), ("Diamond", "32%"))
+]}
+
+
+@pytest.fixture
+def seller(fake_guild, fake_bot, monkeypatch):
+    monkeypatch.setattr(Config, "ADVERTISER_ROLE_ID", ADVERTISER_ROLE)
+    monkeypatch.setattr(Config, "ADMIN_ROLE_ID", 40)
+    return FakeMember(111, "Ana", role_ids=(ADVERTISER_ROLE,))
+
+
+@pytest.fixture
+def ask(seller, fake_guild):
+    """Runs a command or sends a form as the advertiser. What they read: a text or an embed."""
+    async def run(call, *args):
+        said = []
+
+        async def answer(content=None, *, ephemeral=False, **kwargs):
+            assert ephemeral
+            said.append(content or kwargs["embed"])
+
+        async def defer(*, ephemeral=False):
+            assert ephemeral
+
+        await call(*args, SimpleNamespace(
+            user=seller, guild=fake_guild, followup=SimpleNamespace(send=answer),
+            response=SimpleNamespace(defer=defer, send_message=answer),
+        ))
+        [only] = said
+        return only
+    return run
+
+
+def test_no_command_has_a_rate_of_its_own():
+    fixed = re.compile(r"current_rate\"?, 0\.|ad_rate|the more you sell")
+
+    assert [path.name for path in COGS.glob("*.py") if fixed.search(path.read_text(encoding="utf-8"))] == []
+
+
+async def test_a_booked_order_says_the_cut_that_it_saved(ask, backend, fake_bot):  # noqa: F811
+    backend.answers["post", "/bot/orders"] = (200, {
+        "order_number": NUMBER, "advertiser_cut": 160000, "commission_rate_display": "32.00%",
+    })
+    form = BookOrderModal(SimpleNamespace(api=fake_bot.shared_api, bot=fake_bot))
+    for name, value in {
+        "customer_discord_id": "222", "service_description": "A raid", "character_info": "Thrall - Draenor", "total_gold": "500000",
+        "notes": "",
+    }.items():
+        getattr(form, name)._value = value
+
+    embed = await ask(form.on_submit)
+
+    assert embed_fields(embed)["Your Cut"] == "160,000g (32.00%)"
+    assert [path for _, path, _ in backend.asked] == ["/bot/orders"]
+
+
+async def test_my_orders_say_the_cut_of_each_one(ask, backend, fake_bot):  # noqa: F811
+    order = {"service_name": "A raid", "status": "pending", "total_gold": 100000}
+    backend.answers["get", "/bot/advertiser/orders/111"] = (200, {"orders": [
+        {**order, "order_number": "WOW-0002", "advertiser_cut": 15000, "commission_rate_display": "15.00%"},
+        {**order, "order_number": "WOW-0001", "advertiser_cut": 38000, "commission_rate_display": "38.00%"},
+        {**order, "order_number": "WOW-0003", "status": "cancelled", "advertiser_cut": 0, "commission_rate_display": "15.00%"},
+    ]})
+
+    embed = await ask(Advertiser.my_ad_orders.callback, Advertiser(fake_bot))
+
+    assert [field.value.splitlines()[1] for field in embed.fields] == [
+        "Total: 100,000g | Your cut: 15,000g (15.00%)", "Total: 100,000g | Your cut: 38,000g (38.00%)",
+        "Total: 100,000g | Your cut: 0g",
+    ]
+
+
+@pytest.mark.parametrize("above, said", [
+    ({"name": "Silver", "rate_display": "20.00%", "how_to_reach": "10 completed orders in 30 days, with a completion rate of 80%"},
+     "Silver (20.00%): 10 completed orders in 30 days, with a completion rate of 80%"),
+    (None, None),
+], ids=["another tier", "no other"])
+async def test_my_earnings_say_the_tier_and_how_to_go_up(ask, backend, fake_bot, above, said):  # noqa: F811
+    backend.answers["get", "/bot/advertiser/earnings/111"] = (200, {
+        "total_orders": 3, "completed_orders": 1, "total_earnings": 15000, "pending_earnings": 20000, "unpaid": 15000,
+        "current_tier": "Bronze", "current_rate_display": "15.00%", "next_tier": above,
+    })
+
+    fields = embed_fields(await ask(Advertiser.ad_earnings.callback, Advertiser(fake_bot)))
+
+    assert fields["Your Rate"] == "15.00% of the gold paid (Bronze)"
+    assert fields.get("Next Tier") == said
+
+
+async def _apply(ask, fake_bot):
+    fake_bot.applications_api = SimpleNamespace(check_advertiser_status=_nothing)
+    cog = AdvertiserApplicationsCog(fake_bot)
+
+    async def command(interaction):
+        interaction.response.send_message = _without_view(interaction.response.send_message)
+        await AdvertiserApplicationsCog.apply_advertiser.callback(cog, interaction)
+    return (await ask(command)).description
+
+
+def _without_view(send):
+    async def answer(*, view, **kwargs):
+        await send(**kwargs)
+    return answer
+
+
+async def _nothing(discord_id):
+    return None
+
+
+async def _recruit(ask, fake_bot):
+    cog = SimpleNamespace(api=fake_bot.shared_api)
+
+    async def command(interaction):
+        await UtilitiesCog.recruit.callback(cog, interaction, SimpleNamespace(value="advertiser"))
+    return await ask(command)
+
+
+@pytest.mark.parametrize("said_by", [_apply, _recruit], ids=["/apply-advertiser", "/recruit"])
+@pytest.mark.parametrize("config, says", [
+    ((200, RATES), "Bronze 15%, Silver 20%, Diamond 32%"), ((500, {}), None), (None, None),
+], ids=["with rates", "error", "no connection"])
+async def test_who_may_become_an_advertiser_reads_the_rates_of_now(ask, backend, fake_bot, said_by, config, says):  # noqa: F811
+    backend.answers["get", "/config"] = config
+
+    text = await said_by(ask, fake_bot)
+
+    assert "commission" in text and ("%" in text) == bool(says)
+    assert says is None or says in text
+
+
+async def test_the_application_does_not_wait_for_rates_that_take_long(ask, fake_bot):
+    """Discord waits three seconds for the first answer, and this one can be given without them."""
+    stop = asyncio.Event()
+
+    async def slow(request):
+        await stop.wait()
+        return web.json_response(RATES)
+    api = web.Application()
+    api.router.add_get("/config", slow)
+    async with TestServer(api) as server:
+        client = BackendAPIClient(str(server.make_url("/")), "test-key")
+        await client.start()
+        fake_bot.api_client, fake_bot.shared_api = client, SharedAPIClient(fake_bot)
+        try:
+            text = await asyncio.wait_for(_apply(ask, fake_bot), 2.5)
+        finally:
+            stop.set()
+            await client.close()
+
+    assert "commission" in text and "%" not in text

@@ -45,6 +45,7 @@ from app.models.customer_experience import OrderScreenshot
 from app.models.transaction import Transaction, TransactionType, PaymentMethod
 from app.services.notification_service import notify_order_status_change, notify_price_set, notify_booster_assigned, notify_admins_order_ready_for_completion
 from app.services.analytics_service import analytics_service
+from app.services.commission_service import advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
     balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
@@ -56,6 +57,7 @@ from app.services.operations_service import open_dispute
 from app.services.payment_deadline import cancelled_since, latest_schedule, payment_expired, restart_period, set_price
 from app.validation import CharacterName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 from app.websocket import manager
+from app.services.tier_service import get_active_configs, get_tier_config, how_to_reach, next_by_orders
 from app.services.team_sync import (
     TEAM, announce_status, announce_team, refresh_team, refuse_unless_admin, refuse_unless_builder,
     refuse_unless_leader, refuse_unless_replacer, team_state, tell_invited,
@@ -300,6 +302,9 @@ class BotOrderResponse(BaseModel):
     scheduled_for: datetime | None = None
     pending_acceptance: bool = False
     invitation_expires_at: datetime | None = None
+    # Of an order that an advertiser has just booked.
+    advertiser_cut: int = 0
+    commission_rate_display: str | None = None
 
 
 class BotOrderUpdate(BaseModel):
@@ -317,6 +322,7 @@ class BotOrderUpdate(BaseModel):
 
 
 def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
+    rate_bp = order.advertiser_commission_rate_bp
     return BotOrderResponse(
         id=str(order.id),
         order_number=order.order_number,
@@ -340,6 +346,8 @@ def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
         assembly_status=order.assembly_status.value if order.assembly_status else None,
         created_at=order.created_at,
         payment_due_at=order.payment_due_at,
+        advertiser_cut=order_commission(order, 0) if rate_bp is not None else 0,
+        commission_rate_display=format_rate_display(rate_bp) if rate_bp is not None else None,
     )
 
 
@@ -493,11 +501,7 @@ async def create_bot_order(
         notes = CUSTOM_REQUEST + custom_desc + (f"\n\n{notes}" if notes else "")
 
     # Snapshot advertiser commission rate at creation time (basis points)
-    commission_rate_bp = None
-    if advertiser:
-        from app.models.marketing import get_advertiser_rate
-        rate = get_advertiser_rate(advertiser.advertiser_tier)
-        commission_rate_bp = int(rate * 10000)
+    commission_rate_bp = await tier_rate(db, advertiser.advertiser_tier) if advertiser else None
 
     # Create order
     team = team_for(service)
@@ -2114,6 +2118,7 @@ async def bot_get_advertiser_orders(
         .limit(20)
     )
     orders = orders_result.scalars().all()
+    current_rate_bp = await tier_rate(db, user.advertiser_tier)
 
     response = []
     for order in orders:
@@ -2122,6 +2127,8 @@ async def bot_get_advertiser_orders(
         service_name = order.sold_as(service) or "[Unknown]"
 
         response.append({
+            "advertiser_cut": order_commission(order, current_rate_bp),
+            "commission_rate_display": format_rate_display(order_rate_bp(order, current_rate_bp)),
             "order_number": order.order_number,
             "status": order.status.value,
             "service_name": service_name,
@@ -2149,68 +2156,16 @@ async def bot_get_advertiser_earnings(
     if not user:
         return None
 
-    # Count total orders
-    total_orders_result = await db.execute(
-        select(func.count(Order.id)).where(Order.advertiser_id == user.id)
-    )
-    total_orders = total_orders_result.scalar() or 0
-
-    # Count completed orders
-    completed_result = await db.execute(
-        select(func.count(Order.id)).where(
-            Order.advertiser_id == user.id,
-            Order.status == OrderStatus.COMPLETED
-        )
-    )
-    completed_orders = completed_result.scalar() or 0
-
-    # Calculate earnings using actual tier rate (basis points)
-    from app.services.commission_service import calculate_commission, get_rate_bp
-    current_rate_bp = get_rate_bp(user.advertiser_tier)
-
-    # Completed orders — use per-order snapshot if available, else current rate
-    completed_orders_result = await db.execute(
-        select(Order).where(
-            Order.advertiser_id == user.id,
-            Order.status == OrderStatus.COMPLETED,
-        )
-    )
-    total_earnings = 0
-    for o in completed_orders_result.scalars().all():
-        if o.advertiser_commission_rate_bp is not None:
-            total_earnings += calculate_commission(o.gold_paid, o.advertiser_commission_rate_bp)
-        elif o.commission_rate_at_completion is not None:
-            total_earnings += calculate_commission(o.gold_paid, int(o.commission_rate_at_completion * 10000))
-        else:
-            total_earnings += calculate_commission(o.gold_paid, current_rate_bp)
-
-    # Pending earnings — use current rate
-    pending_result = await db.execute(
-        select(func.sum(Order.total_gold)).where(
-            Order.advertiser_id == user.id,
-            Order.status.in_([OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.ROLLING])
-        )
-    )
-    pending_gold = pending_result.scalar() or 0
-    pending_earnings = calculate_commission(pending_gold, current_rate_bp)
-
-    # Get unpaid amount from AdvertiserPayment
-    from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
-    paid_result = await db.execute(
-        select(func.sum(AdvertiserPayment.amount)).where(
-            AdvertiserPayment.advertiser_id == user.id,
-            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
-        )
-    )
-    total_paid = paid_result.scalar() or 0
-    unpaid = max(0, total_earnings - total_paid)
-
+    configs = await get_active_configs(db)
+    tier = await get_tier_config(db, user.advertiser_tier)
+    above = next_by_orders(configs, tier)
     return {
-        "total_orders": total_orders,
-        "completed_orders": completed_orders,
-        "total_earnings": total_earnings,
-        "pending_earnings": pending_earnings,
-        "unpaid": unpaid
+        **await advertiser_totals(db, user),
+        "current_tier": tier.display_name,
+        "current_rate_display": tier.commission_rate_display,
+        "next_tier": {
+            "name": above.display_name, "rate_display": above.commission_rate_display, "how_to_reach": how_to_reach(above),
+        } if above else None,
     }
 
 

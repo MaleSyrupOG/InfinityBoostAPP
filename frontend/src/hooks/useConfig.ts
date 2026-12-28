@@ -3,11 +3,13 @@ import { api } from '../services/api'
 
 interface PublicConfig {
   booster_earnings_rate: number
+  /** What an advertiser earns in each tier, from the lowest. */
+  advertiser_rates?: { tier: string; name: string; rate_display: string; how_to_reach: string }[]
 }
 
 const FALLBACK_EARNINGS_RATE = 0.65
 
-export function useBoosterEarningsRate(): number {
+function usePublicConfig(): PublicConfig | undefined {
   const { data } = useQuery({
     queryKey: ['config'],
     queryFn: async () => {
@@ -19,7 +21,16 @@ export function useBoosterEarningsRate(): number {
     retry: 1,
   })
 
-  return data?.booster_earnings_rate ?? FALLBACK_EARNINGS_RATE
+  return data
+}
+
+export function useBoosterEarningsRate(): number {
+  return usePublicConfig()?.booster_earnings_rate ?? FALLBACK_EARNINGS_RATE
+}
+
+/** Empty until the API says them: a page never guesses what somebody will earn. */
+export function useAdvertiserRates() {
+  return usePublicConfig()?.advertiser_rates ?? []
 }
 
 export function calculatePayout(totalGold: number, rate: number, boosters: number = 1): number {

@@ -1035,7 +1035,7 @@ async def tier_demotion_evaluation_task():
     from app.models.user import User, UserRole
     from app.models.marketing import AdvertiserTier, TierChangeTrigger, TIER_ORDER
     from app.services.tier_service import (
-        evaluate_advertiser, assign_tier, get_grace_period_entry,
+        evaluate_advertiser, assign_tier, get_grace_period_entry, get_tier_config,
         create_grace_marker, is_in_grace_period, _utc_now_naive,
     )
 
@@ -1057,6 +1057,9 @@ async def tier_demotion_evaluation_task():
 
                         # Bronze can never be demoted
                         if current_tier == AdvertiserTier.BRONZE:
+                            continue
+                        # Nor can anybody in a tier that only an admin gives: it asks for no orders
+                        if (await get_tier_config(db, current_tier)).min_orders_30d is None:
                             continue
 
                         evaluated_tier = await evaluate_advertiser(db, advertiser.id)

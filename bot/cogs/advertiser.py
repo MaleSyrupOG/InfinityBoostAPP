@@ -109,11 +109,6 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
         result = await self.cog.api.create_order(order_data)
 
         if result and "order_number" in result:
-            # Get advertiser cut from earnings API (actual tier rate, not hardcoded)
-            earnings = await self.cog.api.get_advertiser_earnings(str(interaction.user.id))
-            ad_rate = earnings.get("current_rate", 0.25) if earnings else 0.25
-            advertiser_cut = int(total_gold * ad_rate)
-
             # Create payment ticket for the customer
             payment_channel = None
             try:
@@ -144,6 +139,8 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             except Exception as e:
                 logger.error("[Advertiser] Could not create payment ticket: %s", e)
 
+            # The rate that the order saved: the tier of the advertiser can change before they are paid.
+            cut = f"{result['advertiser_cut']:,}g ({result['commission_rate_display']})"
             embed = discord.Embed(
                 title="Order Booked Successfully",
                 color=discord.Color.green(),
@@ -151,7 +148,7 @@ class BookOrderModal(discord.ui.Modal, title="Book Order for Customer"):
             )
             embed.add_field(name="Order Number", value=result["order_number"], inline=True)
             embed.add_field(name="Total Gold", value=f"{total_gold:,}g", inline=True)
-            embed.add_field(name="Your Cut", value=f"{advertiser_cut:,}g", inline=True)
+            embed.add_field(name="Your Cut", value=cut, inline=True)
             embed.add_field(name="Customer ID", value=self.customer_discord_id.value, inline=True)
             embed.add_field(name="Service", value=self.service_description.value[:100], inline=False)
             embed.add_field(name="Character", value=f"{character_name} - {character_realm} ({region.upper()}/{faction.capitalize()})", inline=False)
@@ -241,11 +238,13 @@ class Advertiser(BaseCog):
                 "cancelled": "❌"
             }.get(order.get("status", ""), "⚪")
 
-            cut = order.get("advertiser_cut", 0)
+            cut = f"{order['advertiser_cut']:,}g"
+            if order["status"] != "cancelled":
+                cut += f" ({order['commission_rate_display']})"
             embed.add_field(
                 name=f"{status_emoji} {order['order_number']}",
                 value=f"**{order.get('service_name', '[Custom]')[:50]}**\n"
-                      f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut:,}g",
+                      f"Total: {order.get('total_gold', 0):,}g | Your cut: {cut}",
                 inline=False
             )
 
@@ -289,7 +288,15 @@ class Advertiser(BaseCog):
         embed.add_field(name="Pending", value=f"{earnings.get('pending_earnings', 0):,}g", inline=True)
         embed.add_field(name="Unpaid", value=f"{earnings.get('unpaid', 0):,}g", inline=True)
 
-        embed.set_footer(text="Earnings are calculated from completed order payments")
+        embed.add_field(
+            name="Your Rate", value=f"{earnings['current_rate_display']} of the gold paid ({earnings['current_tier']})", inline=False,
+        )
+        if above := earnings["next_tier"]:
+            embed.add_field(
+                name="Next Tier", value=f"{above['name']} ({above['rate_display']}): {above['how_to_reach']}", inline=False,
+            )
+
+        embed.set_footer(text="Each order keeps the rate of the day it was booked")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 

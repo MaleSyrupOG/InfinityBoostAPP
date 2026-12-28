@@ -27,7 +27,7 @@ from app.schemas.transaction import TransactionCreate, TransactionResponse
 from app.permissions import require_permission, MANAGE_PAYMENTS
 from app.services.marketing_service import marketing_service
 from app.services.notification_service import notify_gift_card_delivered
-from app.services.commission_service import calculate_commission, order_rate_bp
+from app.services.commission_service import calculate_commission, order_rate_bp, tier_rates
 from app.services.payment_deadline import restart_period
 from app.services.assembly_service import booster_share, estimate_payout_per_booster
 from app.services.team_sync import announce_status
@@ -420,6 +420,7 @@ async def get_advertiser_earnings(
         paid_map[payment.advertiser_id] += payment.amount
 
     # Build response with advertiser earnings
+    rates = await tier_rates(db)
     earnings = []
     advertiser_totals = {}  # Track totals by advertiser
 
@@ -430,7 +431,7 @@ async def get_advertiser_earnings(
 
         service = order.service  # Already loaded via selectinload
 
-        rate_bp = order_rate_bp(order, advertiser.advertiser_tier)
+        rate_bp = order_rate_bp(order, rates[advertiser.advertiser_tier])
         rate = rate_bp / 10000
         advertiser_earnings = calculate_commission(order.gold_paid, rate_bp)
 

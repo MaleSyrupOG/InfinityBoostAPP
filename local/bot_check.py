@@ -1211,6 +1211,64 @@ async def check_advertiser_application():
     print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel")
 
 
+async def check_advertiser_rates():
+    """A rate that an admin changes is the one of the next order, in Discord and on the web, and that order keeps it."""
+    from cogs.advertiser import BookOrderModal
+
+    async with web_client() as web:
+        (boss, _), (seller, _) = [await sign_in(web, profile) for profile in ("admin", "advertiser")]
+
+        async def tier(name):
+            async with web.get("/admin/tiers", headers=boss) as response:
+                response.raise_for_status()
+                return next(one for one in await response.json() if one["display_name"] == name)
+
+        async def set_rate(name, rate_bp):
+            read = await tier(name)
+            fields = ("updated_at", "min_orders_30d", "min_completion_rate")
+            async with web.put(f"/admin/tiers/{read['tier_level']}", headers=boss, json={
+                **{field: read[field] for field in fields}, "commission_rate_bp": rate_bp,
+            }) as response:
+                assert response.status == 200, await response.text()
+
+        async def shown(command):
+            event = await invoke(command, "advertiser")
+            return {field.name: field.value for field in event.followup.send.call_args.kwargs["embed"].fields}
+
+        name = (await shown("ad-earnings"))["Your Rate"].partition("(")[2].rstrip(")")
+        before, number = (await tier(name))["commission_rate_bp"], None
+        try:
+            await set_rate(name, 1234)
+            # The one of /apply-advertiser and /recruit, which leave the rates out if they do not find them
+            assert f"{name} 12.34%" in await bot.shared_api.get_advertiser_rates()
+            assert (await shown("ad-earnings"))["Your Rate"] == f"12.34% of the gold paid ({name})"
+            form, event = BookOrderModal(bot.get_cog("Advertiser")), interaction()
+            event.user.id, event.user.name = 900000000000000003, "Local Advertiser"
+            for field, value in (
+                ("customer_discord_id", str(interaction().user.id)), ("service_description", "Rate check"),
+                ("character_info", "Localcheck - Silvermoon (EU/Horde)"), ("total_gold", "100000"), ("notes", ""),
+            ):
+                getattr(form, field)._value = value
+            with patch.object(bot.get_cog("OrdersCog"), "create_payment_ticket", AsyncMock(return_value=None)):
+                await form.on_submit(event)
+            booked = {f.name: f.value for f in event.followup.send.call_args.kwargs["embed"].fields}
+            number = booked["Order Number"]
+            assert booked["Your Cut"] == "12,340g (12.34%)", booked
+        finally:
+            await set_rate(name, before)
+
+        try:
+            assert (await shown("ad-earnings"))["Your Rate"] == f"{before / 100:.2f}% of the gold paid ({name})"
+            listed = next(value for title, value in (await shown("my-ad-orders")).items() if number in title)
+            assert listed.endswith("Total: 100,000g | Your cut: 12,340g (12.34%)"), listed
+            async with web.get("/advertiser/orders", headers=seller) as response:
+                order = next(one for one in (await response.json())["orders"] if one["order_number"] == number)
+            assert (order["advertiser_cut"], order["commission_rate_display"]) == (12340, "12.34%"), order
+        finally:
+            assert await bot.shared_api.update_order(number, {"status": "cancelled"})
+    print("OK The rate of an advertiser comes from the panel, in Discord and on the web, and an order keeps its own")
+
+
 async def main():
     if Config.BOT_TOKEN or Config.GUILD_ID or Config.API_URL != "http://backend:8000" or not Config.BOT_API_KEY:
         raise RuntimeError("The offline local bot is required")
@@ -1221,6 +1279,7 @@ async def main():
         await check_solo_discord()
         await check_screenshots()
         await check_advertiser_application()
+        await check_advertiser_rates()
         await check_status_embed()
         ping = await invoke("ping")
         assert ping.response.send_message.call_args.kwargs.get("ephemeral")

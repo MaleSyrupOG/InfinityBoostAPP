@@ -1,7 +1,6 @@
 """Tests for the Advertiser Tier System.
 
 Covers:
-- Tier definitions and helper functions (unit)
 - Dynamic commission calculation on orders
 - Tier upgrade on order completion
 - Commission rate snapshot (commission_rate_at_completion)
@@ -16,14 +15,11 @@ from datetime import datetime, timezone
 
 import pytest
 import httpx
+from sqlalchemy import update
 
 from app.models.marketing import (
     AdvertiserTier,
     TierConfig,
-    ADVERTISER_TIERS,
-    get_tier_for_gold,
-    get_advertiser_rate,
-    get_next_tier,
 )
 from app.models.user import User, UserRole
 from app.models.order import Order, OrderStatus, Faction, Region
@@ -33,77 +29,6 @@ from app.utils.code_generation import generate_payment_code
 
 def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-# ============================= UNIT TESTS =============================
-
-
-class TestTierDefinitions:
-    """Pure unit tests for tier helper functions — no DB needed."""
-
-    def test_get_tier_for_gold_bronze(self):
-        assert get_tier_for_gold(0) == AdvertiserTier.BRONZE
-        assert get_tier_for_gold(499_999) == AdvertiserTier.BRONZE
-
-    def test_get_tier_for_gold_silver(self):
-        assert get_tier_for_gold(500_000) == AdvertiserTier.SILVER
-        assert get_tier_for_gold(1_999_999) == AdvertiserTier.SILVER
-
-    def test_get_tier_for_gold_gold(self):
-        assert get_tier_for_gold(2_000_000) == AdvertiserTier.GOLD
-        assert get_tier_for_gold(4_999_999) == AdvertiserTier.GOLD
-
-    def test_get_tier_for_gold_platinum(self):
-        assert get_tier_for_gold(5_000_000) == AdvertiserTier.PLATINUM
-        assert get_tier_for_gold(14_999_999) == AdvertiserTier.PLATINUM
-
-    def test_get_tier_for_gold_diamond(self):
-        assert get_tier_for_gold(15_000_000) == AdvertiserTier.DIAMOND
-        assert get_tier_for_gold(100_000_000) == AdvertiserTier.DIAMOND
-
-    def test_get_tier_for_gold_exact_thresholds(self):
-        for tier, info in ADVERTISER_TIERS.items():
-            assert get_tier_for_gold(info["threshold"]) == tier
-
-    def test_get_advertiser_rate(self):
-        assert get_advertiser_rate(AdvertiserTier.BRONZE) == 0.25
-        assert get_advertiser_rate(AdvertiserTier.SILVER) == 0.30
-        assert get_advertiser_rate(AdvertiserTier.GOLD) == 0.35
-        assert get_advertiser_rate(AdvertiserTier.PLATINUM) == 0.38
-        assert get_advertiser_rate(AdvertiserTier.DIAMOND) == 0.40
-
-    def test_get_next_tier(self):
-        assert get_next_tier(AdvertiserTier.BRONZE) == AdvertiserTier.SILVER
-        assert get_next_tier(AdvertiserTier.SILVER) == AdvertiserTier.GOLD
-        assert get_next_tier(AdvertiserTier.GOLD) == AdvertiserTier.PLATINUM
-        assert get_next_tier(AdvertiserTier.PLATINUM) == AdvertiserTier.DIAMOND
-        assert get_next_tier(AdvertiserTier.DIAMOND) is None
-
-    def test_tier_thresholds_ascending(self):
-        """Thresholds must be strictly increasing from Bronze to Diamond."""
-        tiers = [
-            AdvertiserTier.BRONZE,
-            AdvertiserTier.SILVER,
-            AdvertiserTier.GOLD,
-            AdvertiserTier.PLATINUM,
-            AdvertiserTier.DIAMOND,
-        ]
-        thresholds = [ADVERTISER_TIERS[t]["threshold"] for t in tiers]
-        for i in range(1, len(thresholds)):
-            assert thresholds[i] > thresholds[i - 1]
-
-    def test_tier_rates_ascending(self):
-        """Rates must be strictly increasing from Bronze to Diamond."""
-        tiers = [
-            AdvertiserTier.BRONZE,
-            AdvertiserTier.SILVER,
-            AdvertiserTier.GOLD,
-            AdvertiserTier.PLATINUM,
-            AdvertiserTier.DIAMOND,
-        ]
-        rates = [ADVERTISER_TIERS[t]["rate"] for t in tiers]
-        for i in range(1, len(rates)):
-            assert rates[i] > rates[i - 1]
 
 
 # ========================= INTEGRATION TESTS ==========================
@@ -177,11 +102,9 @@ class TestAdvertiserEarningsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert data["current_tier"] == "Bronze"
-        assert data["current_rate"] == 0.25
-        assert data["next_tier_threshold"] == 500_000
-        assert data["progress_percentage"] == 0.0
+        assert data["current_rate"] == 0.15
 
-    async def test_earnings_diamond_shows_max_tier(self, test_app, db_session, customer_user, advertiser_discord_id):
+    async def test_earnings_of_a_diamond_advertiser(self, test_app, db_session, customer_user, advertiser_discord_id):
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.DIAMOND, total_gold=20_000_000)
         await db_session.commit()
 
@@ -193,10 +116,7 @@ class TestAdvertiserEarningsEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert data["current_tier"] == "Diamond"
-        assert data["current_rate"] == 0.40
-        assert data["next_tier_threshold"] is None
-        assert data["gold_to_next_tier"] is None
-        assert data["progress_percentage"] == 100.0
+        assert data["current_rate"] == 0.32
 
     async def test_earnings_uses_snapshot_rate_for_completed_orders(self, test_app, db_session, customer_user, advertiser_discord_id):
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.GOLD, total_gold=3_000_000)
@@ -211,7 +131,7 @@ class TestAdvertiserEarningsEndpoint:
 
         assert resp.status_code == 200
         data = resp.json()
-        # Completed order uses 0.27 (snapshot), not 0.30 (current)
+        # Completed order uses 0.27 (snapshot), not 0.25 (current)
         assert data["total_earnings"] == int(100_000 * 0.27)
 
 
@@ -232,8 +152,8 @@ class TestAdvertiserOrdersEndpoint:
         data = resp.json()
         assert len(data["orders"]) >= 1
         order = data["orders"][0]
-        assert order["commission_rate"] == 0.30
-        assert order["advertiser_cut"] == int(200_000 * 0.30)
+        assert order["commission_rate"] == 0.20
+        assert order["advertiser_cut"] == 40_000
 
 
 class TestTierUpgradeOnCompletion:
@@ -253,15 +173,13 @@ class TestTierUpgradeOnCompletion:
         assert resp.status_code == 200
         # Verify the commission rate was snapshotted
         await db_session.refresh(order)
-        assert order.commission_rate_at_completion == 0.25
+        assert order.commission_rate_at_completion == 0.15
 
     async def test_completion_accumulates_gold_and_upgrades_tier(self, test_app, db_session, customer_user, booster_user, admin_token, advertiser_discord_id):
         # The 30-day configuration determines promotion, independent of lifetime gold.
-        db_session.add(TierConfig(
-            tier_level=AdvertiserTier.SILVER, display_name="Silver",
-            min_orders_30d=1, min_completion_rate=1.0, commission_rate_bp=3000,
-            color="#C0C0C0", sort_order=2,
-        ))
+        await db_session.execute(
+            update(TierConfig).where(TierConfig.tier_level == AdvertiserTier.SILVER).values(min_orders_30d=1, min_completion_rate=1.0)
+        )
         advertiser = await _create_advertiser(db_session, advertiser_discord_id, tier=AdvertiserTier.BRONZE, total_gold=490_000)
         order = await _create_order(db_session, customer_user.id, advertiser.id, 20_000, OrderStatus.IN_PROGRESS)
         order.booster_id = booster_user.id

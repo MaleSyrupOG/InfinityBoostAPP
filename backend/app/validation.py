@@ -92,6 +92,16 @@ DiscordId = Annotated[str, AfterValidator(validate_discord_id)]
 OrderNotes = Annotated[str, AfterValidator(refuse_bundle_mark)]
 
 
+def refuse_out_of_order(steps: list[tuple[str, int]]) -> None:
+    """Each tier, or milestone, asks for more completed orders than the one before. steps: the name and the orders of each.
+
+    Raises ValueError with the reason, for the admin who changes them.
+    """
+    for (lower, fewer), (name, orders) in zip(steps, steps[1:]):
+        if orders <= fewer:
+            raise ValueError(f"{name} has to ask for more completed orders than {lower}: {orders} is not more than {fewer}")
+
+
 def validate_url(value: str, allowed_domains: list[str] | None = None) -> str:
     """Validate a URL via urlparse and optional domain whitelist."""
     if not value:

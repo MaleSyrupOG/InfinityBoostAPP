@@ -137,18 +137,3 @@ async def apply_milestone_reward(
 
     achievement.reward_applied = True
     await db.flush()
-
-
-def validate_milestone_configs(configs: list[dict]) -> None:
-    """Validate milestone configs for monotonically increasing order_threshold.
-
-    Raises ValueError if order_threshold is not strictly increasing
-    in the caller's canonical milestone order.
-    """
-    for i in range(1, len(configs)):
-        if configs[i]["order_threshold"] <= configs[i - 1]["order_threshold"]:
-            raise ValueError(
-                f"order_threshold must be strictly increasing across milestones. "
-                f"Milestone at threshold {configs[i]['order_threshold']} "
-                f"must be greater than {configs[i - 1]['order_threshold']}"
-            )

@@ -22,7 +22,7 @@ def _utc_now_naive() -> datetime:
 # ==================== ADVERTISER TIERS ====================
 
 class AdvertiserTier(str, enum.Enum):
-    """Advertiser commission tiers based on total gold generated."""
+    """Advertiser commission tiers. What each one earns, and how it is reached, is in TierConfig."""
     BRONZE = "bronze"
     SILVER = "silver"
     GOLD = "gold"
@@ -38,39 +38,6 @@ class TierChangeTrigger(str, enum.Enum):
     SYSTEM_MIGRATION = "system_migration"
 
 
-ADVERTISER_TIERS = {
-    AdvertiserTier.BRONZE: {
-        "rate": 0.25,
-        "threshold": 0,
-        "label": "Bronze",
-        "color": "#CD7F32",
-    },
-    AdvertiserTier.SILVER: {
-        "rate": 0.30,
-        "threshold": 500_000,
-        "label": "Silver",
-        "color": "#C0C0C0",
-    },
-    AdvertiserTier.GOLD: {
-        "rate": 0.35,
-        "threshold": 2_000_000,
-        "label": "Gold",
-        "color": "#FFD700",
-    },
-    AdvertiserTier.PLATINUM: {
-        "rate": 0.38,
-        "threshold": 5_000_000,
-        "label": "Platinum",
-        "color": "#E5E4E2",
-    },
-    AdvertiserTier.DIAMOND: {
-        "rate": 0.40,
-        "threshold": 15_000_000,
-        "label": "Diamond",
-        "color": "#B9F2FF",
-    },
-}
-
 # Canonical tier ordering (lowest to highest) — use this instead of inline lists
 TIER_ORDER = [
     AdvertiserTier.BRONZE,
@@ -79,32 +46,6 @@ TIER_ORDER = [
     AdvertiserTier.PLATINUM,
     AdvertiserTier.DIAMOND,
 ]
-
-# Ordered list for threshold lookups (highest first)
-_TIER_ORDER_DESC = list(reversed(TIER_ORDER))
-
-
-def get_tier_for_gold(total_gold: int) -> AdvertiserTier:
-    """Return the appropriate tier for the given total advertised gold."""
-    for tier in _TIER_ORDER_DESC:
-        if total_gold >= ADVERTISER_TIERS[tier]["threshold"]:
-            return tier
-    return AdvertiserTier.BRONZE
-
-
-def get_advertiser_rate(tier: AdvertiserTier) -> float:
-    """Return the commission rate for a given tier."""
-    return ADVERTISER_TIERS[tier]["rate"]
-
-
-def get_next_tier(current_tier: AdvertiserTier) -> AdvertiserTier | None:
-    """Return the next tier above the current one, or None if at max."""
-    order = list(reversed(_TIER_ORDER_DESC))  # BRONZE -> DIAMOND
-    idx = order.index(current_tier)
-    if idx + 1 < len(order):
-        return order[idx + 1]
-    return None
-
 
 # ==================== CUSTOMER LOYALTY TIERS ====================
 
@@ -116,39 +57,6 @@ class CustomerLoyaltyTier(str, enum.Enum):
     PLATINUM = "platinum"
     DIAMOND = "diamond"
 
-
-CUSTOMER_LOYALTY_TIERS = {
-    CustomerLoyaltyTier.BRONZE: {
-        "label": "Bronze",
-        "min_completed_orders": 0,
-        "discount_percentage": 0,
-        "color": "#CD7F32",
-    },
-    CustomerLoyaltyTier.SILVER: {
-        "label": "Silver",
-        "min_completed_orders": 5,
-        "discount_percentage": 3,
-        "color": "#C0C0C0",
-    },
-    CustomerLoyaltyTier.GOLD: {
-        "label": "Gold",
-        "min_completed_orders": 15,
-        "discount_percentage": 5,
-        "color": "#FFD700",
-    },
-    CustomerLoyaltyTier.PLATINUM: {
-        "label": "Platinum",
-        "min_completed_orders": 30,
-        "discount_percentage": 8,
-        "color": "#E5E4E2",
-    },
-    CustomerLoyaltyTier.DIAMOND: {
-        "label": "Diamond",
-        "min_completed_orders": 50,
-        "discount_percentage": 12,
-        "color": "#B9F2FF",
-    },
-}
 
 CUSTOMER_TIER_ORDER = [
     CustomerLoyaltyTier.BRONZE,
@@ -187,7 +95,7 @@ class TierConfig(Base):
         nullable=False,
     )
     display_name: Mapped[str] = mapped_column(String(50), nullable=False)
-    min_orders_30d: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_orders_30d: Mapped[int | None] = mapped_column(Integer, nullable=True)  # none: only an admin gives this tier
     min_completion_rate: Mapped[float] = mapped_column(Float, nullable=False)
     commission_rate_bp: Mapped[int] = mapped_column(Integer, nullable=False)
     color: Mapped[str] = mapped_column(String(10), nullable=False)
@@ -335,58 +243,6 @@ class CustomerMilestone(str, enum.Enum):
     TWENTY_FIFTH_ORDER = "twenty_fifth_order"
     FIFTIETH_ORDER = "fiftieth_order"
     HUNDREDTH_ORDER = "hundredth_order"
-
-
-CUSTOMER_MILESTONES = {
-    CustomerMilestone.FIRST_ORDER: {
-        "label": "First Order!",
-        "order_threshold": 1,
-        "reward_type": "recognition",
-        "reward_value": 0,
-        "description": "Welcome to Infinity Boost!",
-        "icon": "\U0001f389",
-    },
-    CustomerMilestone.FIFTH_ORDER: {
-        "label": "Regular!",
-        "order_threshold": 5,
-        "reward_type": "bonus_gold",
-        "reward_value": 25000,
-        "description": "You've completed 5 orders! 25,000 gold bonus credited to your account.",
-        "icon": "\u2b50",
-    },
-    CustomerMilestone.TENTH_ORDER: {
-        "label": "Dedicated!",
-        "order_threshold": 10,
-        "reward_type": "bonus_gold",
-        "reward_value": 75000,
-        "description": "You've completed 10 orders! 75,000 gold bonus credited to your account.",
-        "icon": "\U0001f31f",
-    },
-    CustomerMilestone.TWENTY_FIFTH_ORDER: {
-        "label": "Loyal!",
-        "order_threshold": 25,
-        "reward_type": "bonus_gold",
-        "reward_value": 200000,
-        "description": "You've completed 25 orders! 200,000 gold bonus credited to your account.",
-        "icon": "\U0001f48e",
-    },
-    CustomerMilestone.FIFTIETH_ORDER: {
-        "label": "Champion!",
-        "order_threshold": 50,
-        "reward_type": "bonus_gold",
-        "reward_value": 500000,
-        "description": "You've completed 50 orders! 500,000 gold bonus credited to your account.",
-        "icon": "\U0001f3c6",
-    },
-    CustomerMilestone.HUNDREDTH_ORDER: {
-        "label": "Legend!",
-        "order_threshold": 100,
-        "reward_type": "bonus_gold",
-        "reward_value": 1500000,
-        "description": "You've completed 100 orders! 1,500,000 gold bonus credited to your account.",
-        "icon": "\U0001f451",
-    },
-}
 
 
 def normalize_milestone(raw: object) -> str:

@@ -269,19 +269,29 @@ class SharedAPIClient:
             logger.error("API connection error (fetch_services): %s", e)
             return []
 
-    async def get_schedule_max_days(self) -> int | None:
-        """GET /config: how many days ahead an order can be asked for. None if the API does not say."""
+    async def _get_config(self, **limits) -> dict:
+        """GET /config: the settings that the web shows too. Empty if the API does not say them."""
         try:
-            async with self._session.get("/config") as resp:
-                if resp.status == 200:
-                    return (await resp.json()).get("schedule_max_days")
-                return None
+            async with self._session.get("/config", **limits) as resp:
+                return await resp.json() if resp.status == 200 else {}
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_schedule_max_days): %s", e)
-            return None
+            logger.warning("API connection error (get_config): %s", e)
+            return {}
         except Exception as e:
-            logger.error("API connection error (get_schedule_max_days): %s", e)
-            return None
+            logger.error("API connection error (get_config): %s", e)
+            return {}
+
+    async def get_schedule_max_days(self) -> int | None:
+        """How many days ahead an order can be asked for. None if the API does not say."""
+        return (await self._get_config()).get("schedule_max_days")
+
+    async def get_advertiser_rates(self) -> str:
+        """What an advertiser earns in each tier: "Bronze 15%, Silver 20%...". Empty if the API does not say it soon.
+
+        Discord waits three seconds for the first answer to a command, and no message needs the rates to be sent.
+        """
+        rates = (await self._get_config(timeout=aiohttp.ClientTimeout(total=1.5))).get("advertiser_rates", [])
+        return ", ".join(f"{tier['name']} {tier['rate_display']}" for tier in rates)
 
     # ======================== Boosters ========================
 

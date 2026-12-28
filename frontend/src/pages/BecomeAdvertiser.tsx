@@ -9,6 +9,7 @@ import InfinityLoader from '../components/InfinityLoader'
 import { apiReason } from '../utils/apiError'
 import { buildOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
+import { useAdvertiserRates } from '../hooks/useConfig'
 
 const DISCORD_CLIENT_ID = import.meta.env.VITE_DISCORD_CLIENT_ID || ''
 const getDiscordRedirectUri = () => {
@@ -41,6 +42,7 @@ const availabilityOptions = [
 
 function BecomeAdvertiser() {
   const { user, isAuthenticated } = useAuth()
+  const rates = useAdvertiserRates()
   const [submitted, setSubmitted] = useState(false)
   const [formData, setFormData] = useState<CreateAdvertiserApplication>({
     discord_id: '',
@@ -267,7 +269,7 @@ function BecomeAdvertiser() {
               <div className="text-4xl mb-3">💰</div>
               <h3 className="text-xl font-bold mb-2 text-purple-400">Competitive Commission</h3>
               <p className="text-gray-400 text-sm">
-                Earn a generous commission on every order you bring in. Top advertisers earn substantial gold weekly.
+                Earn a part of the gold paid in every order you bring in. The better your tier, the more you earn.
               </p>
             </div>
             <div className="card p-6 text-center border border-purple-500/30 bg-gradient-to-b from-purple-500/10 to-transparent">
@@ -285,6 +287,24 @@ function BecomeAdvertiser() {
               </p>
             </div>
           </div>
+
+          {rates.length > 0 && (
+            <section aria-labelledby="advertiser-rates" className="card p-6 mb-8">
+              <h2 id="advertiser-rates" className="text-2xl font-bold mb-6 text-center">What You Earn</h2>
+              <ul className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                {rates.map(({ tier, name, rate_display, how_to_reach }) => (
+                  <li key={tier} className="rounded-lg border border-purple-500/30 p-4 text-center">
+                    <div className="font-bold">{name}</div>
+                    <div className="text-2xl font-bold text-wow-gold my-1">{rate_display}</div>
+                    <p className="text-gray-400 text-sm">{how_to_reach}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-gray-400 text-sm text-center mt-4">
+                Of the gold paid in each order. An order keeps the rate of the day it was booked.
+              </p>
+            </section>
+          )}
 
           {/* How It Works */}
           <div className="card p-6 mb-8">
@@ -526,8 +546,8 @@ function BecomeAdvertiser() {
               <div className="card p-4">
                 <h3 className="font-bold text-purple-400 mb-2">How much can I earn?</h3>
                 <p className="text-gray-400 text-sm">
-                  Earnings depend on your activity. Active advertisers earn substantial gold per week.
-                  You get a competitive commission on every order.
+                  It depends on the orders you bring and on your tier. You get a part of the gold paid in every
+                  order that is completed.
                 </p>
               </div>
               <div className="card p-4">

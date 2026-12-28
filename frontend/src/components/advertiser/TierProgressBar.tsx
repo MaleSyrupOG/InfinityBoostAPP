@@ -10,7 +10,6 @@ interface TierProgressBarProps {
 }
 
 function TierProgressBar({ label, current, target, percentage, color, unit = '' }: TierProgressBarProps) {
-  const isMaxTier = target === 0
   const fmt = (v: number) => unit ? `${v}${unit}` : String(v)
 
   return (
@@ -18,7 +17,7 @@ function TierProgressBar({ label, current, target, percentage, color, unit = '' 
       <div className="flex items-center justify-between text-sm">
         <span className="text-gray-400">{label}</span>
         <span className="text-gray-300 font-medium">
-          {isMaxTier ? 'Maximum tier reached' : `${fmt(current)} of ${fmt(target)} ${label.toLowerCase()}`}
+          {fmt(current)} of {fmt(target)} {label.toLowerCase()}
         </span>
       </div>
       <div
@@ -33,7 +32,7 @@ function TierProgressBar({ label, current, target, percentage, color, unit = '' 
           className="h-full rounded-full"
           style={{ backgroundColor: color }}
           initial={{ width: 0 }}
-          animate={{ width: `${isMaxTier ? 100 : Math.min(percentage, 100)}%` }}
+          animate={{ width: `${Math.min(percentage, 100)}%` }}
           transition={{ duration: 0.8, ease: 'easeOut' }}
         />
       </div>

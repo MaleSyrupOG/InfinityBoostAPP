@@ -31,13 +31,16 @@ Todo está en `codex/entorno-local-aislado`. No hay PR hacia `main`. El detalle 
 - **Tickets**: el de un pedido acaba cuando acaba el pedido, y nunca por estar callado. Solo caducan los de soporte, y no mientras alguien espera respuesta.
 - **Capturas**: la imagen que sube un booster llega al ticket del pedido y se ve en la web, en directo. `/booster progress` admite una imagen, que sale en los dos sitios.
 - **Pagar con saldo desde Discord**, con el mismo saldo de la web y la misma cuenta.
+- **Comisiones de los anunciantes**: 15, 20, 25, 30 y 32 %, leídas de una sola tabla en la web, en el panel, en las estadísticas y en Discord. Un pedido conserva la que guardó. El nivel lo deciden los pedidos completados en 30 días, y todas las páginas lo dicen así; Diamond lo da un administrador.
+- **Página «Rates & Rewards»** en el panel, para quien tiene `MANAGE_TIERS`: tarifas de los anunciantes, con lo que queda para la plataforma, niveles de fidelidad e hitos. Dice qué cambia antes de guardar, no deja pisar lo que otro acaba de guardar y queda en el registro.
+- **Afiliados**: suben a cualquier nivel superior y nunca bajan.
 - **Runs de raid**: diseño aprobado, en `docs/superpowers/specs/2026-12-27-runs-de-raid-design.md`. Sin construir.
 
 La demo local se actualiza al terminar cada bloque.
 
 ## Siguiente, en este orden
 
-1. Cabos sueltos que han salido en las revisiones (`loose-ends`), y comisiones de los anunciantes del 15 al 32 % (`advertiser-rates`).
+1. Cabos sueltos que han salido en las revisiones (`loose-ends`).
 2. Repasar una a una las filas de la lista de coherencia que no están marcadas como hechas (`coherence-rest`), y lo que hace falta antes de vender plazas (`before-raids`).
 3. Runs de raid, en cinco partes: precios y calendario, boosters, plazas, la noche y el oro, y remates. Las plazas no se venden hasta la cuarta.
 4. Revisión completa de los paneles de administración, boosters y anunciantes: quitar lo repetido o innecesario y dejar la app coherente también a nivel visual. La lista se enseña antes de quitar o mover nada.
@@ -64,3 +67,4 @@ Los encargos, la revisión de los grupos y los scripts están fuera del reposito
 
 1. **Comisiones de anunciantes y referidos:** se calculan sobre el precio ya descontado el saldo. Sin cambios hasta que se decida.
 2. Sin respuesta desde antes: rangos de `/profile`, permisos y registro de los comandos de administración (R9, R10), que `/admin assign` da el rol de booster a cualquiera (R1) y la recompensa por referido que no se paga.
+3. **Diamond:** cuántos pedidos en 30 días llevan a ese nivel, o si lo sigue dando solo un administrador. Se escribe en «Rates & Rewards».

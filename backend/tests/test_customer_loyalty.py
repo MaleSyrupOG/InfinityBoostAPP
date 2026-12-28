@@ -2,7 +2,7 @@
 
 Covers:
 - Service layer: get_customer_completed_count, evaluate_customer_loyalty,
-  assign_customer_tier, validate_loyalty_configs
+  assign_customer_tier
 - Integration: GET /customer/tier, GET /customer/tier/history,
   GET /admin/loyalty-tiers, PUT /admin/loyalty-tiers/{tier},
   POST /admin/loyalty-tiers/evaluate/{user_id},
@@ -30,7 +30,6 @@ from app.services.customer_tier_service import (
     get_customer_completed_count,
     evaluate_customer_loyalty,
     assign_customer_tier,
-    validate_loyalty_configs,
     get_active_loyalty_configs,
 )
 from app.utils.code_generation import generate_payment_code
@@ -270,25 +269,6 @@ class TestAssignCustomerTier:
         await db_session.commit()
 
 
-class TestValidateLoyaltyConfigs:
-    def test_accepts_valid_configs(self):
-        configs = [
-            {"sort_order": 1, "min_completed_orders": 0},
-            {"sort_order": 2, "min_completed_orders": 5},
-            {"sort_order": 3, "min_completed_orders": 15},
-        ]
-        validate_loyalty_configs(configs)  # No exception
-
-    def test_rejects_non_monotonic(self):
-        configs = [
-            {"sort_order": 1, "min_completed_orders": 0},
-            {"sort_order": 2, "min_completed_orders": 10},
-            {"sort_order": 3, "min_completed_orders": 10},  # Not strictly increasing
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_loyalty_configs(configs)
-
-
 # ---------------------------------------------------------------------------
 # Integration tests: API endpoints
 # ---------------------------------------------------------------------------
@@ -346,7 +326,9 @@ class TestAdminLoyaltyTierEndpoints:
         self, admin_client, seed_loyalty_tier_configs,
     ):
         # Try to set Silver's min_completed_orders to 0 (same as Bronze) — should fail
+        silver = (await admin_client.get("/admin/loyalty-tiers")).json()[1]
         resp = await admin_client.put("/admin/loyalty-tiers/silver", json={
+            "updated_at": silver["updated_at"],
             "min_completed_orders": 0,
             "discount_percentage": 3,
         })

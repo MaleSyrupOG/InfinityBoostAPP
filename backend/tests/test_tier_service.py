@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
-from app.models.marketing import AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory
+from app.models.marketing import AdvertiserTier, TierChangeTrigger, TierHistory
 from app.models.order import Order, OrderStatus, Region, Faction
 from app.models.audit import AuditLog, AuditAction
 from app.models.user import User
@@ -26,30 +26,8 @@ def _utc_now_naive():
 
 @pytest_asyncio.fixture(loop_scope="session")
 async def tier_configs(db_session):
-    """Seed tier configs for tests (idempotent — checks before inserting)."""
-    result = await db_session.execute(select(TierConfig))
-    existing = result.scalars().all()
-    if existing:
-        return existing
-
-    now = _utc_now_naive()
-    configs = [
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.BRONZE, display_name="Bronze",
-                   min_orders_30d=0, min_completion_rate=0.0, commission_rate_bp=2500,
-                   color="#CD7F32", sort_order=1, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.SILVER, display_name="Silver",
-                   min_orders_30d=10, min_completion_rate=0.80, commission_rate_bp=3000,
-                   color="#C0C0C0", sort_order=2, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.GOLD, display_name="Gold",
-                   min_orders_30d=25, min_completion_rate=0.85, commission_rate_bp=3500,
-                   color="#FFD700", sort_order=3, created_at=now, updated_at=now),
-        TierConfig(id=uuid.uuid4(), tier_level=AdvertiserTier.PLATINUM, display_name="Platinum",
-                   min_orders_30d=50, min_completion_rate=0.90, commission_rate_bp=3800,
-                   color="#E5E4E2", sort_order=4, created_at=now, updated_at=now),
-    ]
-    db_session.add_all(configs)
-    await db_session.commit()
-    return configs
+    """The tiers that conftest.py saves."""
+    return await tier_service.get_active_configs(db_session)
 
 
 def _make_order(advertiser_id, service_id, status, created_at=None):
@@ -292,10 +270,10 @@ async def test_assign_tier_updates_user(db_session, tier_configs):
 def test_validate_configs_monotonic():
     """Valid configs pass validation."""
     configs = [
-        {"sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
-        {"sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
-        {"sort_order": 3, "min_orders_30d": 25, "min_completion_rate": 0.85},
-        {"sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
+        {"name": "Bronze", "sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
+        {"name": "Silver", "sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
+        {"name": "Gold", "sort_order": 3, "min_orders_30d": 25, "min_completion_rate": 0.85},
+        {"name": "Platinum", "sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
     ]
     tier_service.validate_configs(configs)  # Should not raise
 
@@ -303,24 +281,24 @@ def test_validate_configs_monotonic():
 def test_validate_configs_non_monotonic_rejected():
     """Non-monotonic min_orders_30d raises ValueError."""
     configs = [
-        {"sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
-        {"sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
-        {"sort_order": 3, "min_orders_30d": 8, "min_completion_rate": 0.85},  # Less than Silver's 10
-        {"sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
+        {"name": "Bronze", "sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
+        {"name": "Silver", "sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
+        {"name": "Gold", "sort_order": 3, "min_orders_30d": 8, "min_completion_rate": 0.85},  # Less than Silver's 10
+        {"name": "Platinum", "sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
     ]
-    with pytest.raises(ValueError, match="strictly increasing"):
+    with pytest.raises(ValueError, match="Gold has to ask for more completed orders than Silver: 8 is not more than 10"):
         tier_service.validate_configs(configs)
 
 
 def test_validate_configs_completion_rate_non_monotonic_rejected():
     """Non-monotonic min_completion_rate raises ValueError."""
     configs = [
-        {"sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
-        {"sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
-        {"sort_order": 3, "min_orders_30d": 25, "min_completion_rate": 0.50},  # Less than Silver's 0.80
-        {"sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
+        {"name": "Bronze", "sort_order": 1, "min_orders_30d": 0, "min_completion_rate": 0.0},
+        {"name": "Silver", "sort_order": 2, "min_orders_30d": 10, "min_completion_rate": 0.80},
+        {"name": "Gold", "sort_order": 3, "min_orders_30d": 25, "min_completion_rate": 0.50},  # Less than Silver's 0.80
+        {"name": "Platinum", "sort_order": 4, "min_orders_30d": 50, "min_completion_rate": 0.90},
     ]
-    with pytest.raises(ValueError, match="non-decreasing"):
+    with pytest.raises(ValueError, match="Gold cannot ask for a lower completion rate than Silver: 50% is less than 80%"):
         tier_service.validate_configs(configs)
 
 

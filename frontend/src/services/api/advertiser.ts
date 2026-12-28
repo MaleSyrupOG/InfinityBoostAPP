@@ -11,6 +11,7 @@ export interface AdvertiserOrder {
   gold_paid: number
   advertiser_cut: number
   commission_rate: number
+  commission_rate_display: string
   character_name: string
   character_realm: string
   region: string
@@ -30,9 +31,6 @@ export interface AdvertiserEarnings {
   current_tier: string
   current_rate: number
   current_rate_display: string
-  next_tier_threshold: number | null
-  gold_to_next_tier: number | null
-  progress_percentage: number
 }
 
 export interface CreateAdvertiserOrderData {
@@ -80,6 +78,7 @@ export interface TierBenefitInfo {
   tier: string
   display_name: string
   commission_rate_display: string
+  how_to_reach: string
   color: string
   is_current: boolean
   is_next: boolean

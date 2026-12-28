@@ -7,6 +7,9 @@ import { advertiserApi } from '../../services/api'
 import TierBadge from './TierBadge'
 import TierProgressBar from './TierProgressBar'
 
+/** A part of one as a percentage, with the decimals that an admin can write in the rule. */
+const percentage = (part: number) => Math.round(part * 10_000) / 100
+
 function TierCardSkeleton() {
   return (
     <div className="card p-6 animate-pulse space-y-4">
@@ -97,6 +100,8 @@ function TierCard() {
   if (!tier) return null
 
   const isMaxTier = tier.next_tier === null
+  const benefits = tier.tier_benefits ?? []
+  const isHighest = benefits[benefits.length - 1]?.is_current
 
   return (
     <div role="region" aria-label="Your tier status" className="card p-6 space-y-4">
@@ -111,24 +116,28 @@ function TierCard() {
           </div>
         </div>
 
-        {/* Right: Progress bars */}
-        <div className="flex-1 md:max-w-md space-y-3">
-          <TierProgressBar
-            label="Orders"
-            current={tier.orders_30d}
-            target={tier.next_tier_orders_required ?? 0}
-            percentage={tier.orders_progress_pct}
-            color={tier.current_color}
-          />
-          <TierProgressBar
-            label="Completion rate"
-            current={Math.round(tier.completion_rate * 100)}
-            target={tier.next_tier_completion_required ? Math.round(tier.next_tier_completion_required * 100) : 0}
-            percentage={tier.completion_progress_pct}
-            color={tier.current_color}
-            unit="%"
-          />
-        </div>
+        {/* Right: Progress bars, if orders lead to another tier */}
+        {!isMaxTier && (
+          <div className="flex-1 md:max-w-md space-y-3">
+            <TierProgressBar
+              label="Orders"
+              current={tier.orders_30d}
+              target={tier.next_tier_orders_required ?? 0}
+              percentage={tier.orders_progress_pct}
+              color={tier.current_color}
+            />
+            {!!tier.next_tier_completion_required && (
+              <TierProgressBar
+                label="Completion rate"
+                current={percentage(tier.completion_rate)}
+                target={percentage(tier.next_tier_completion_required)}
+                percentage={tier.completion_progress_pct}
+                color={tier.current_color}
+                unit="%"
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Grace period warning */}
@@ -144,14 +153,15 @@ function TierCard() {
       {/* Next tier info or max tier */}
       {isMaxTier ? (
         <div className="text-center text-gray-400 text-sm py-2">
-          You have reached the highest tier. Keep up the great work!
+          {isHighest
+            ? 'You have reached the highest tier. Keep up the great work!'
+            : 'You have reached the highest tier that orders lead to. An admin gives the ones above.'}
         </div>
       ) : (
         <div className="text-sm text-gray-400">
           Next tier: <span className="text-white font-medium">{tier.next_tier_display}</span>
           {' — '}
-          {tier.next_tier_orders_required} orders,{' '}
-          {tier.next_tier_completion_required ? `${Math.round(tier.next_tier_completion_required * 100)}%` : '0%'} completion rate
+          {benefits.find((b) => b.is_next)?.how_to_reach}
         </div>
       )}
 
@@ -167,7 +177,7 @@ function TierCard() {
 
       {showBenefits && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-          {tier.tier_benefits.map((b) => (
+          {benefits.map((b) => (
             <div
               key={b.tier}
               className={`rounded-lg p-3 border text-center ${
@@ -186,6 +196,7 @@ function TierCard() {
                 {b.display_name}
               </div>
               <div className="text-gray-300 text-sm mt-1">{b.commission_rate_display}</div>
+              <div className="text-xs text-gray-500 mt-1">{b.how_to_reach}</div>
               {b.is_current && <div className="text-xs text-gray-400 mt-1">Current</div>}
               {b.is_next && <div className="text-xs text-gray-400 mt-1">Next</div>}
             </div>

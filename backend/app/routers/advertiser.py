@@ -25,12 +25,11 @@ from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region
 from app.models.service import Service
 from app.utils.code_generation import generate_payment_code
 from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
-from app.models.marketing import (
-    AdvertiserTier, Bundle, BundleItem, ADVERTISER_TIERS, get_advertiser_rate, get_next_tier,
-    TierConfig, TierHistory, TierChangeTrigger,
+from app.models.marketing import AdvertiserTier, Bundle, BundleItem, TierHistory, TierChangeTrigger
+from app.services.tier_service import get_active_configs, get_advertiser_metrics, get_tier_config, how_to_reach, next_by_orders
+from app.services.commission_service import (
+    advertiser_totals, format_rate_display, order_commission, order_rate_bp, tier_rate,
 )
-from app.services.tier_service import get_active_configs, get_advertiser_metrics
-from app.services.commission_service import format_rate_display
 from app.validation import MAX_NUMBER, CharacterName, ClassName, DiscordId, OrderNotes, RealmName, refuse_bundle_mark
 
 _settings = get_settings()
@@ -81,9 +80,6 @@ class AdvertiserEarningsResponse(BaseModel):
     current_tier: str
     current_rate: float
     current_rate_display: str
-    next_tier_threshold: int | None
-    gold_to_next_tier: int | None
-    progress_percentage: float
 
 
 class CommissionEntry(BaseModel):
@@ -145,6 +141,7 @@ class TierBenefitInfo(BaseModel):
     tier: str
     display_name: str
     commission_rate_display: str
+    how_to_reach: str
     color: str
     is_current: bool
     is_next: bool
@@ -222,31 +219,11 @@ async def list_my_orders(
     result = await db.execute(query)
     orders = result.scalars().all()
 
-    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
-
-    current_rate = get_advertiser_rate(user.advertiser_tier)
-    current_rate_bp = get_rate_bp(user.advertiser_tier)
+    current_rate_bp = await tier_rate(db, user.advertiser_tier)
 
     order_responses = []
     for o in orders:
-        # Use basis points field when available (new orders), fall back to legacy float
-        if o.advertiser_commission_rate_bp is not None:
-            rate_bp = o.advertiser_commission_rate_bp
-            gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
-            cut = calculate_commission(gold_base, rate_bp)
-            rate_float = rate_bp / 10000
-        elif o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
-            rate_float = o.commission_rate_at_completion
-            rate_bp = int(rate_float * 10000)
-            cut = calculate_commission(o.gold_paid, rate_bp)
-        else:
-            rate_float = current_rate
-            rate_bp = current_rate_bp
-            gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
-            cut = calculate_commission(gold_base, rate_bp)
-
-        rate_display = format_rate_display(rate_bp)
-
+        rate_bp = order_rate_bp(o, current_rate_bp)
         order_responses.append(AdvertiserOrderResponse(
             id=o.id,
             order_number=o.order_number,
@@ -256,9 +233,9 @@ async def list_my_orders(
             status=o.status.value,
             total_gold=o.total_gold,
             gold_paid=o.gold_paid,
-            advertiser_cut=cut,
-            commission_rate=rate_float,
-            commission_rate_display=rate_display,
+            advertiser_cut=order_commission(o, current_rate_bp),
+            commission_rate=rate_bp / 10000,
+            commission_rate_display=format_rate_display(rate_bp),
             character_name=o.character_name,
             character_realm=o.character_realm,
             region=o.region.value,
@@ -281,9 +258,8 @@ async def get_commission_pipeline(
     db: AsyncSession = Depends(get_db)
 ):
     """Get commission pipeline grouped by Pending, Confirmed, and Paid."""
-    from app.services.commission_service import calculate_commission, get_rate_bp, format_rate_display
-
-    current_rate_bp = get_rate_bp(user.advertiser_tier)
+    tier = await get_tier_config(db, user.advertiser_tier)
+    current_rate_bp = tier.commission_rate_bp
 
     # Determine which orders have been paid out via confirmed AdvertiserPayments
     # AdvertiserPayment.order_ids is a TEXT field containing JSON array of order IDs
@@ -318,22 +294,15 @@ async def get_commission_pipeline(
 
     # Helper to build commission entry from an Order
     def _build_entry(o: Order) -> CommissionEntry:
-        if o.advertiser_commission_rate_bp is not None:
-            rate_bp = o.advertiser_commission_rate_bp
-        elif o.status == OrderStatus.COMPLETED and o.commission_rate_at_completion is not None:
-            rate_bp = int(o.commission_rate_at_completion * 10000)
-        else:
-            rate_bp = current_rate_bp
-        gold_base = o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold
-        commission_gold = calculate_commission(gold_base, rate_bp)
+        rate_bp = order_rate_bp(o, current_rate_bp)
         return CommissionEntry(
             order_id=str(o.id),
             order_number=o.order_number,
             service_name=o.sold_as(o.service),
-            order_gold=gold_base,
+            order_gold=o.gold_paid if o.status == OrderStatus.COMPLETED else o.total_gold,
             commission_rate_bp=rate_bp,
             commission_rate_display=format_rate_display(rate_bp),
-            commission_gold=commission_gold,
+            commission_gold=order_commission(o, current_rate_bp),
             status=o.status.value,
             created_at=o.created_at,
             completed_at=o.completed_at,
@@ -356,13 +325,7 @@ async def get_commission_pipeline(
             select(Order)
             .where(Order.advertiser_id == user.id, Order.status.in_(pending_statuses))
         )
-        pending_commission_total = 0
-        for o in all_pending.scalars().all():
-            if o.advertiser_commission_rate_bp is not None:
-                rate_bp = o.advertiser_commission_rate_bp
-            else:
-                rate_bp = current_rate_bp
-            pending_commission_total += calculate_commission(o.total_gold, rate_bp)
+        pending_commission_total = sum(order_commission(o, current_rate_bp) for o in all_pending.scalars())
 
     # Confirmed/Paid entries: load all confirmed-status orders, split by paid_order_ids
     confirmed_paid_result = await db.execute(
@@ -386,8 +349,6 @@ async def get_commission_pipeline(
             confirmed_entries.append(entry)
             confirmed_commission_total += entry.commission_gold
 
-    tier_info = ADVERTISER_TIERS[user.advertiser_tier]
-
     return CommissionPipelineResponse(
         pending=PipelineSection(
             count=pending_count,
@@ -404,7 +365,7 @@ async def get_commission_pipeline(
             total_commission_gold=paid_commission_total,
             entries=paid_entries[:ENTRIES_CAP],
         ),
-        current_tier=tier_info["label"],
+        current_tier=tier.display_name,
         current_rate_display=format_rate_display(current_rate_bp),
     )
 
@@ -415,71 +376,12 @@ async def get_my_earnings(
     db: AsyncSession = Depends(get_db)
 ):
     """Get earnings summary for this advertiser with tier info."""
-    # Stream all rows so lifetime totals include the same period as payments.
-    from app.services.commission_service import (
-        calculate_commission, get_rate_bp, format_rate_display, order_rate_bp,
-    )
-
-    current_rate = get_advertiser_rate(user.advertiser_tier)
-    current_rate_bp = get_rate_bp(user.advertiser_tier)
-    total_orders = completed_orders = total_gold_generated = 0
-    total_earnings = pending_earnings = 0
-    rows = await db.stream(
-        select(
-            Order.status, Order.total_gold, Order.gold_paid,
-            Order.advertiser_commission_rate_bp, Order.commission_rate_at_completion,
-        ).where(Order.advertiser_id == user.id).execution_options(yield_per=500)
-    )
-    async for order in rows:
-        total_orders += 1
-        total_gold_generated += order.total_gold
-        rate = order_rate_bp(order, user.advertiser_tier)
-        if order.status == OrderStatus.COMPLETED:
-            completed_orders += 1
-            total_earnings += calculate_commission(order.gold_paid, rate)
-        elif order.status in (OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED):
-            pending_earnings += calculate_commission(order.total_gold, rate)
-
-    # Get confirmed payments
-    payment_result = await db.execute(
-        select(func.sum(AdvertiserPayment.amount))
-        .where(
-            AdvertiserPayment.advertiser_id == user.id,
-            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value
-        )
-    )
-    paid_out = payment_result.scalar() or 0
-
-    unpaid = total_earnings - paid_out
-
-    # Tier progression info
-    next_tier = get_next_tier(user.advertiser_tier)
-    tier_info = ADVERTISER_TIERS[user.advertiser_tier]
-    next_threshold = ADVERTISER_TIERS[next_tier]["threshold"] if next_tier else None
-    gold_to_next = max(0, next_threshold - user.total_advertised_gold) if next_threshold is not None else None
-
-    if next_threshold is not None:
-        current_threshold = tier_info["threshold"]
-        tier_range = next_threshold - current_threshold
-        progress_in_tier = user.total_advertised_gold - current_threshold
-        progress_percentage = min(100.0, (progress_in_tier / tier_range) * 100) if tier_range > 0 else 100.0
-    else:
-        progress_percentage = 100.0
-
+    tier = await get_tier_config(db, user.advertiser_tier)
     return AdvertiserEarningsResponse(
-        total_orders=total_orders,
-        completed_orders=completed_orders,
-        total_gold_generated=total_gold_generated,
-        total_earnings=total_earnings,
-        pending_earnings=pending_earnings,
-        paid_out=paid_out,
-        unpaid=max(0, unpaid),
-        current_tier=ADVERTISER_TIERS[user.advertiser_tier]["label"],
-        current_rate=current_rate,
-        current_rate_display=format_rate_display(current_rate_bp),
-        next_tier_threshold=next_threshold,
-        gold_to_next_tier=gold_to_next,
-        progress_percentage=round(progress_percentage, 1),
+        **await advertiser_totals(db, user),
+        current_tier=tier.display_name,
+        current_rate=tier.commission_rate_bp / 10000,
+        current_rate_display=tier.commission_rate_display,
     )
 
 
@@ -504,10 +406,7 @@ async def get_tier_progress(
     if not current_config:
         raise HTTPException(status_code=500, detail="Current tier config not found")
 
-    next_config = next(
-        (c for c in configs if c.sort_order == current_config.sort_order + 1),
-        None,
-    )
+    next_config = next_by_orders(configs, current_config)
 
     orders_30d = metrics["completed_orders_30d"]
     completion_rate = metrics["completion_rate"]
@@ -523,14 +422,14 @@ async def get_tier_progress(
     # Grace period detection
     grace_period_active = False
     grace_period_message = None
-    if current_tier != AdvertiserTier.BRONZE:
+    if current_tier != AdvertiserTier.BRONZE and current_config.min_orders_30d is not None:
         below_orders = orders_30d < current_config.min_orders_30d
         below_completion = completion_rate < current_config.min_completion_rate
         if below_orders or below_completion:
             grace_period_active = True
+            rate_needed = f"{current_config.min_completion_rate * 100:g}%"  # as in how_to_reach
             if below_orders and below_completion:
                 needed = max(0, current_config.min_orders_30d - orders_30d)
-                rate_needed = f"{current_config.min_completion_rate * 100:.0f}%"
                 grace_period_message = (
                     f"Complete {needed} more order{'s' if needed != 1 else ''} "
                     f"and reach {rate_needed} completion rate "
@@ -543,7 +442,6 @@ async def get_tier_progress(
                     f"in the next 30 days to maintain {current_config.display_name}"
                 )
             else:
-                rate_needed = f"{current_config.min_completion_rate * 100:.0f}%"
                 grace_period_message = (
                     f"Reach {rate_needed} completion rate "
                     f"in the next 30 days to maintain {current_config.display_name}"
@@ -555,6 +453,7 @@ async def get_tier_progress(
             tier=c.tier_level.value,
             display_name=c.display_name,
             commission_rate_display=c.commission_rate_display,
+            how_to_reach=how_to_reach(c),
             color=c.color,
             is_current=(c.tier_level == current_tier),
             is_next=(next_config is not None and c.tier_level == next_config.tier_level),
@@ -682,10 +581,6 @@ async def create_order_for_customer(
     # Generate order number (centralised helper, uses MAX to avoid race conditions)
     order_number = await generate_order_number(db)
 
-    # Snapshot advertiser's current commission rate as basis points at creation time
-    current_rate = get_advertiser_rate(user.advertiser_tier)
-    commission_rate_bp = int(current_rate * 10000)
-
     # Create order with advertiser_id and commission rate snapshot
     order = Order(
         order_number=order_number,
@@ -705,7 +600,7 @@ async def create_order_for_customer(
         notes=notes,
         required_boosters=team.boosters,
         role_template_override=team.roles,
-        advertiser_commission_rate_bp=commission_rate_bp,
+        advertiser_commission_rate_bp=await tier_rate(db, user.advertiser_tier),  # a later change does not touch it
     )
 
     db.add(order)

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import delete
 
-from app.models.marketing import CUSTOMER_LOYALTY_TIERS, CustomerLoyaltyTier, CustomerLoyaltyTierConfig
+from app.models.marketing import CustomerLoyaltyTier, CustomerLoyaltyTierConfig
 from app.models.order import Order
 from app.models.user import User
 from tests.test_sales_everywhere import (  # noqa: F401  `clients`, `catalogue` and `running` are fixtures
@@ -22,6 +22,11 @@ from tests.test_sales_everywhere import (  # noqa: F401  `clients`, `catalogue` 
     running,
 )
 
+# The orders that lead to each tier, and what it takes off, as the migrations save them.
+TIERS = {
+    CustomerLoyaltyTier.BRONZE: (0, 0), CustomerLoyaltyTier.SILVER: (5, 3), CustomerLoyaltyTier.GOLD: (15, 5),
+    CustomerLoyaltyTier.PLATINUM: (30, 8), CustomerLoyaltyTier.DIAMOND: (50, 12),
+}
 NONE = (None, None, None)
 every_command = pytest.mark.parametrize("order", [_from_discord, _scheduled], ids=["/order", "/schedule"])
 
@@ -31,11 +36,11 @@ def with_tier(clients):  # noqa: F811
     """The tiers as they come, and the customer in this one. `percentage` changes what it takes off."""
     async def give(tier: CustomerLoyaltyTier, percentage: int | None = None) -> None:
         await clients.db.execute(delete(CustomerLoyaltyTierConfig))
-        for number, (level, values) in enumerate(CUSTOMER_LOYALTY_TIERS.items()):
-            taken_off = percentage if level == tier and percentage is not None else values["discount_percentage"]
+        for number, (level, (orders, discount)) in enumerate(TIERS.items()):
+            taken_off = percentage if level == tier and percentage is not None else discount
             clients.db.add(CustomerLoyaltyTierConfig(
-                tier_level=level, display_name=values["label"], min_completed_orders=values["min_completed_orders"],
-                discount_percentage=taken_off, color=values["color"], sort_order=number,
+                tier_level=level, display_name=level.value.capitalize(), min_completed_orders=orders,
+                discount_percentage=taken_off, color="#CD7F32", sort_order=number,
             ))
         customer = await clients.db.get(User, clients.user.id)
         customer.customer_loyalty_tier = tier.value
@@ -75,7 +80,7 @@ async def test_an_order_is_the_same_on_the_web_and_in_discord(
     if sale:
         await running(**sale)
     await with_tier(tier)
-    percentage = CUSTOMER_LOYALTY_TIERS[tier]["discount_percentage"]
+    percentage = TIERS[tier][1]
     gold = price * percentage // 100
 
     menu = await _menu(clients, service)

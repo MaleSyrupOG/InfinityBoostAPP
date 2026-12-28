@@ -31,7 +31,7 @@ async function open(page: Page, { refuse }: { refuse?: string } = {}) {
       '/marketing/bundles': { bundles: sold.map((name) => ({
         id: name, name, description: 'Keys', discount_type: 'flat', discount_value: 1, price: PRICES[name][region], items: [], is_available: true,
       })) },
-      '/advertiser/earnings': { current_rate: 0.25 },
+      '/advertiser/earnings': { current_rate: 0.15, current_rate_display: '15.00%', current_tier: 'Bronze' },
     };
     await route.fulfill({ json: answers[pathname] ?? null });
   });

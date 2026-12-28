@@ -200,5 +200,11 @@ export const QUERY_KEYS = {
     page !== undefined
       ? (['customer-tier-history', page] as const)
       : (['customer-tier-history'] as const),
+
+  // ---------------------------------------------------------------------------
+  // Rates & Rewards
+  // ---------------------------------------------------------------------------
+  adminAdvertiserTiers: ['admin-advertiser-tiers'] as const,
   adminLoyaltyTiers: ['admin-loyalty-tiers'] as const,
+  adminMilestones: ['admin-milestones'] as const,
 } as const;

@@ -21,14 +21,16 @@ from app.models.audit import AuditAction
 from app.services.audit_service import log_audit_event
 
 
-async def get_active_loyalty_configs(db: AsyncSession) -> list[CustomerLoyaltyTierConfig]:
-    """Load all active customer loyalty tier configs ordered by sort_order."""
-    result = await db.execute(
+async def get_active_loyalty_configs(db: AsyncSession, *, lock: bool = False) -> list[CustomerLoyaltyTierConfig]:
+    """Load all active customer loyalty tier configs ordered by sort_order. lock: for who is going to change one."""
+    query = (
         select(CustomerLoyaltyTierConfig)
         .where(CustomerLoyaltyTierConfig.is_active.is_(True))
         .order_by(CustomerLoyaltyTierConfig.sort_order)
     )
-    return list(result.scalars().all())
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return list(await db.scalars(query))
 
 
 async def get_customer_completed_count(db: AsyncSession, user_id: UUID) -> int:
@@ -121,22 +123,3 @@ async def assign_customer_tier(
     )
 
     return history
-
-
-def validate_loyalty_configs(configs: list[dict]) -> None:
-    """Validate customer loyalty tier configs for monotonicity.
-
-    min_completed_orders must be strictly increasing by sort_order.
-
-    Raises ValueError if constraint is violated.
-    """
-    sorted_configs = sorted(configs, key=lambda c: c["sort_order"])
-    for i in range(1, len(sorted_configs)):
-        if sorted_configs[i]["min_completed_orders"] <= sorted_configs[i - 1]["min_completed_orders"]:
-            raise ValueError(
-                f"min_completed_orders must be strictly increasing across tiers. "
-                f"sort_order {sorted_configs[i]['sort_order']} "
-                f"({sorted_configs[i]['min_completed_orders']}) must be greater than "
-                f"sort_order {sorted_configs[i-1]['sort_order']} "
-                f"({sorted_configs[i-1]['min_completed_orders']})"
-            )

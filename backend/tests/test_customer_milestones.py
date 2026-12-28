@@ -2,7 +2,7 @@
 
 Covers:
 - Service layer: check_and_award_milestones, apply_milestone_reward,
-  get_active_milestone_configs, get_customer_achievements, validate_milestone_configs
+  get_active_milestone_configs, get_customer_achievements
 - Integration: GET /customer/milestones, GET /admin/milestone-configs,
   PUT /admin/milestone-configs/{milestone}
 - Auth: unauthenticated access returns 401
@@ -32,7 +32,6 @@ from app.services.customer_milestone_service import (
     apply_milestone_reward,
     get_active_milestone_configs,
     get_customer_achievements,
-    validate_milestone_configs,
 )
 from app.utils.code_generation import generate_payment_code
 
@@ -344,33 +343,6 @@ class TestApplyMilestoneReward:
         assert achievement.reward_applied is True
 
 
-class TestValidateMilestoneConfigs:
-    def test_valid_configs_pass(self):
-        configs = [
-            {"order_threshold": 1},
-            {"order_threshold": 5},
-            {"order_threshold": 10},
-        ]
-        validate_milestone_configs(configs)
-
-    def test_non_increasing_thresholds_fail(self):
-        configs = [
-            {"order_threshold": 5},
-            {"order_threshold": 5},
-            {"order_threshold": 10},
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_milestone_configs(configs)
-
-    def test_decreasing_thresholds_fail(self):
-        configs = [
-            {"order_threshold": 10},
-            {"order_threshold": 5},
-        ]
-        with pytest.raises(ValueError, match="strictly increasing"):
-            validate_milestone_configs(configs)
-
-
 # ---------------------------------------------------------------------------
 # Integration tests: API endpoints
 # ---------------------------------------------------------------------------
@@ -397,6 +369,12 @@ class TestCustomerMilestonesEndpoint:
         assert resp.status_code == 401
 
 
+async def _read(admin_client, milestone: str) -> dict:
+    """What the page sends back with a change: when the settings that it shows were saved."""
+    configs = (await admin_client.get("/admin/milestone-configs")).json()
+    return {"updated_at": next(c["updated_at"] for c in configs if c["milestone"] == milestone)}
+
+
 class TestAdminMilestoneConfigEndpoints:
     @pytest.mark.asyncio(loop_scope="session")
     async def test_get_milestone_configs(
@@ -414,7 +392,7 @@ class TestAdminMilestoneConfigEndpoints:
     ):
         resp = await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"label": "Welcome!"},
+            json={**await _read(admin_client, "first_order"), "label": "Welcome!"},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -423,7 +401,7 @@ class TestAdminMilestoneConfigEndpoints:
         # Reset
         await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"label": "First Order!"},
+            json={**await _read(admin_client, "first_order"), "label": "First Order!"},
         )
 
     @pytest.mark.asyncio(loop_scope="session")
@@ -433,7 +411,7 @@ class TestAdminMilestoneConfigEndpoints:
         """Setting first_order threshold to 10 should fail (same as tenth_order)."""
         resp = await admin_client.put(
             "/admin/milestone-configs/first_order",
-            json={"order_threshold": 10},
+            json={**await _read(admin_client, "first_order"), "order_threshold": 10},
         )
         assert resp.status_code == 422
 
@@ -445,7 +423,7 @@ class TestAdminMilestoneConfigEndpoints:
         """Enabling retroactive should trigger background award."""
         resp = await admin_client.put(
             "/admin/milestone-configs/fifth_order",
-            json={"retroactive": True},
+            json={**await _read(admin_client, "fifth_order"), "retroactive": True},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -454,7 +432,7 @@ class TestAdminMilestoneConfigEndpoints:
         # Reset retroactive to False
         await admin_client.put(
             "/admin/milestone-configs/fifth_order",
-            json={"retroactive": False},
+            json={**await _read(admin_client, "fifth_order"), "retroactive": False},
         )
 
 

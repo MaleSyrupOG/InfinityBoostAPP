@@ -36,13 +36,14 @@ A complete Point of Sale system for World of Warcraft boosting services with Dis
 
 ### Advertiser Features
 - Advertiser dashboard for booking orders
-- Competitive commission on orders they bring in
+- Commission on the gold paid in the orders they bring in, from 15% to 32% by tier
 - Payment confirmation with secure codes
 - Earnings tracking and history
 
 ### Admin Features
 - Full admin dashboard with 15+ tabs
 - Order management and booster assignment
+- Rates & Rewards: advertiser rates, loyalty tiers and milestones in one page
 - Booster recommendation algorithm with weighted scoring
 - Dispute resolution with Discord integration
 - Gift card management

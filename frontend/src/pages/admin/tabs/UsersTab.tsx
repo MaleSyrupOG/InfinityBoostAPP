@@ -410,7 +410,7 @@ export default function UsersTab() {
                   </span>
                 </div>
                 <div className="text-xs text-gray-400">
-                  Total Gold: {formatGold((selectedUser.total_advertised_gold ?? 0))}
+                  Gold sold: {formatGold((selectedUser.total_advertised_gold ?? 0))}. The tier depends on their orders of the last 30 days, not on it.
                 </div>
                 <div className="flex items-center gap-2">
                   <select

@@ -102,7 +102,7 @@ const TABS: Tab[] = [
     api: /\/admin\/stats$/,
     okBody: STATS,
     what: 'the statistics',
-    emptyText: 'Total gold from completed orders',
+    emptyText: 'Gold paid in completed orders, less what their boosters and advertisers earn',
     loadedText: '40,625g',
   },
 ];

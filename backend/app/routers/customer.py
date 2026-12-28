@@ -627,8 +627,9 @@ async def get_customer_milestones(
             label=config.label,
             icon=config.icon or "",
             order_threshold=config.order_threshold,
-            reward_type=config.reward_type,
-            reward_value=config.reward_value,
+            # What they got: an admin can have changed it since.
+            reward_type=(achievement.reward_type or "recognition") if is_achieved else config.reward_type,
+            reward_value=(achievement.reward_value or 0) if is_achieved else config.reward_value,
             description=config.description,
             is_achieved=is_achieved,
             achieved_at=achievement.achieved_at if is_achieved else None,

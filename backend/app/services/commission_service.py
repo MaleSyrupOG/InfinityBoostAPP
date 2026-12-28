@@ -1,12 +1,18 @@
-"""Commission calculation functions.
+"""What an advertiser earns with the orders that they bring.
 
-calculate_commission() and format_rate_display() are pure functions with no
-app imports. get_rate_bp() is a bridge helper that imports from app.models.marketing
-to convert tier float rates to integer basis points.
+The rate of each tier is in tier_configs and nowhere else: an admin changes it in the panel. An order saves the one of
+the day it was made, and keeps it whatever changes later.
 """
 
+import sqlalchemy as sa
 from sqlalchemy import select
-from app.models.marketing import get_advertiser_rate, TierConfig
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.models.advertiser_payment import AdvertiserPayment, AdvertiserPaymentStatus
+from app.models.marketing import AdvertiserTier, TierConfig
+from app.models.order import Order, OrderStatus
+from app.models.user import User
 
 
 def calculate_commission(gold: int, rate_bp: int) -> int:
@@ -20,41 +26,96 @@ def calculate_commission(gold: int, rate_bp: int) -> int:
     return gold * rate_bp // 10000
 
 
-def get_rate_bp(tier, config_rate_bp: int | None = None) -> int:
-    """Return the commission rate in basis points for a tier.
+async def tier_rates(db: AsyncSession) -> dict[AdvertiserTier, int]:
+    """What an advertiser earns now in each tier, in basis points."""
+    rows = await db.execute(select(TierConfig.tier_level, TierConfig.commission_rate_bp))
+    return {tier: rate_bp for tier, rate_bp in rows}
 
-    If config_rate_bp is provided (from tier_configs table), use it directly.
-    Otherwise fall back to the hardcoded ADVERTISER_TIERS dict.
+
+async def tier_rate(db: AsyncSession, tier: AdvertiserTier | str) -> int:
+    """What an advertiser of this tier earns now: the rate that their next order saves."""
+    return (await tier_rates(db))[AdvertiserTier(tier)]
+
+
+def order_rate_bp(order, current_rate_bp: int) -> int:
+    """The rate that an order saved: when it was made or, for the oldest ones, when it was completed.
+
+    current_rate_bp is what its advertiser earns now, for an order that saved none.
     """
-    if config_rate_bp is not None:
-        return config_rate_bp
-    return int(get_advertiser_rate(tier) * 10000)
-
-
-def order_rate_bp(order, tier) -> int:
-    """Prefer the agreed rate at creation, then the legacy completion snapshot."""
     if order.advertiser_commission_rate_bp is not None:
         return order.advertiser_commission_rate_bp
     if order.commission_rate_at_completion is not None:
         return round(order.commission_rate_at_completion * 10000)
-    return get_rate_bp(tier)
+    return current_rate_bp
 
 
-async def get_rate_bp_from_config(db, tier) -> int:
-    """Read commission rate from tier_configs table, falling back to ADVERTISER_TIERS dict.
-
-    Primary source: tier_configs table (DB).
-    Fallback: ADVERTISER_TIERS dict (hardcoded).
-    """
-    result = await db.execute(
-        select(TierConfig.commission_rate_bp)
-        .where(TierConfig.tier_level == tier)
-        .where(TierConfig.is_active.is_(True))
+def order_rate_column():
+    """What order_rate_bp gives. Column for a query on Order."""
+    current = (
+        select(TierConfig.commission_rate_bp).join(User, User.advertiser_tier == TierConfig.tier_level)
+        .where(User.id == Order.advertiser_id).correlate(Order).scalar_subquery()
     )
-    rate_bp = result.scalar()
-    if rate_bp is not None:
-        return rate_bp
-    return get_rate_bp(tier)
+    return sa.func.coalesce(
+        Order.advertiser_commission_rate_bp,
+        sa.cast(sa.func.round(Order.commission_rate_at_completion * 10000), sa.BigInteger), current,
+    )
+
+
+def order_commission(order, current_rate_bp: int) -> int:
+    """What an order gives its advertiser: a part of the gold paid once it is completed, and of its price until then."""
+    if order.status == OrderStatus.CANCELLED:
+        return 0
+    gold = order.gold_paid if order.status == OrderStatus.COMPLETED else order.total_gold
+    return calculate_commission(gold, order_rate_bp(order, current_rate_bp))
+
+
+async def advertiser_totals(db: AsyncSession, advertiser: User) -> dict[str, int]:
+    """What an advertiser has earned, for the web and for Discord."""
+    current_rate_bp = await tier_rate(db, advertiser.advertiser_tier)
+    totals = dict.fromkeys(
+        ("total_orders", "completed_orders", "total_gold_generated", "total_earnings", "pending_earnings"), 0
+    )
+    # Stream all rows so lifetime totals include the same period as payments.
+    rows = await db.stream(
+        select(
+            Order.status, Order.total_gold, Order.gold_paid,
+            Order.advertiser_commission_rate_bp, Order.commission_rate_at_completion,
+        ).where(Order.advertiser_id == advertiser.id).execution_options(yield_per=500)
+    )
+    async for order in rows:
+        totals["total_orders"] += 1
+        totals["total_gold_generated"] += order.total_gold
+        if order.status == OrderStatus.COMPLETED:
+            totals["completed_orders"] += 1
+            totals["total_earnings"] += order_commission(order, current_rate_bp)
+        elif order.status in (OrderStatus.IN_PROGRESS, OrderStatus.ROLLING, OrderStatus.CONFIRMED):
+            totals["pending_earnings"] += order_commission(order, current_rate_bp)
+
+    paid_out = await db.scalar(
+        select(sa.func.sum(AdvertiserPayment.amount)).where(
+            AdvertiserPayment.advertiser_id == advertiser.id,
+            AdvertiserPayment.status == AdvertiserPaymentStatus.CONFIRMED.value,
+        )
+    )
+    totals["paid_out"] = int(paid_out or 0)
+    totals["unpaid"] = max(0, totals["total_earnings"] - totals["paid_out"])
+    return totals
+
+
+def platform_rate_bp(rate_bp: int) -> int:
+    """What is left for the platform of the price of an order, once the boosters and its advertiser have their parts."""
+    return 10000 - get_settings().booster_earnings_rate_bp - rate_bp
+
+
+def refuse_rate_at_a_loss(rate_bp: int) -> None:
+    """Raise ValueError if the boosters and an advertiser with this rate would get more than the whole price."""
+    left = platform_rate_bp(rate_bp)
+    if left < 0:
+        raise ValueError(
+            f"The boosters get {format_rate_display(get_settings().booster_earnings_rate_bp)} of the price, so an "
+            f"advertiser can get {format_rate_display(rate_bp + left)} at most: with {format_rate_display(rate_bp)} "
+            f"the platform would lose {format_rate_display(-left)} of each order"
+        )
 
 
 def format_rate_display(rate_bp: int) -> str:

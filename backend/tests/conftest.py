@@ -52,7 +52,7 @@ _test_settings.bot_api_key = "test-bot-api-key-12345"
 
 from app.database import Base, get_db
 import app.models  # noqa: F401 — import all models to register with Base.metadata
-from app.models import User, UserRole, Service, ServiceCategory
+from app.models import AdvertiserTier, TierConfig, User, UserRole, Service, ServiceCategory
 from app.models.game import Game
 from app.services.auth import create_access_token
 
@@ -67,6 +67,13 @@ def _utc_now_naive() -> datetime:
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
+
+# What an advertiser earns in each tier (basis points), the orders in 30 days that lead to it and the part of them that
+# is completed. A real database gets these rows from its migrations, and the tests make their tables without them.
+ADVERTISER_TIER_ROWS = {
+    AdvertiserTier.BRONZE: (1500, 0, 0.0), AdvertiserTier.SILVER: (2000, 10, 0.80), AdvertiserTier.GOLD: (2500, 25, 0.85),
+    AdvertiserTier.PLATINUM: (3000, 50, 0.90), AdvertiserTier.DIAMOND: (3200, None, 0.90),
+}
 
 # ---------------------------------------------------------------------------
 # Database engine (session-scoped: created once, shared across all tests)
@@ -259,8 +266,15 @@ async def _seed_data(session_factory):
         created_at=now,
     )
 
+    tiers = [
+        TierConfig(
+            tier_level=tier, display_name=tier.value.capitalize(), commission_rate_bp=rate, min_orders_30d=orders,
+            min_completion_rate=completed, color="#CD7F32", sort_order=number, created_at=now, updated_at=now,
+        ) for number, (tier, (rate, orders, completed)) in enumerate(ADVERTISER_TIER_ROWS.items(), 1)
+    ]
+
     async with session_factory() as session:
-        session.add_all([customer, booster, booster2, admin, advertiser, game])
+        session.add_all([customer, booster, booster2, admin, advertiser, game, *tiers])
         await session.flush()
         session.add(service)
         await session.commit()

@@ -41,6 +41,7 @@ export const ROUTES = {
   adminPaymentsBooster: '/admin/payments/booster',
   adminPaymentsAdvertiser: '/admin/payments/advertiser',
   adminPaymentsTransactions: '/admin/payments/transactions',
+  adminPaymentsRates: '/admin/payments/rates',
   adminPeopleUsers: '/admin/people/users',
   adminPeopleApplications: '/admin/people/applications',
   adminPeopleReviews: '/admin/people/reviews',

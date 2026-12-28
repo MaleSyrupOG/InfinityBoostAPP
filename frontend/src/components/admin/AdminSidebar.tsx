@@ -20,6 +20,7 @@ import {
   X,
   Gamepad2,
   KeyRound,
+  Percent,
   type LucideIcon,
 } from 'lucide-react'
 import { useActionableCounts } from '../../hooks/useActionableCounts'
@@ -40,12 +41,13 @@ interface NavItem {
   icon: LucideIcon
   end?: boolean
   badge?: number
+  permission?: string // when it is not the one of its section
 }
 
 interface NavSection {
   title: string
   items: NavItem[]
-  permission?: string // required permission to see this section
+  permission?: string // required permission to see its items
   helpText?: string
 }
 
@@ -70,11 +72,12 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'PAYMENTS',
     permission: 'MANAGE_PAYMENTS',
-    helpText: 'Process booster payouts and advertiser commissions.',
+    helpText: 'Process booster payouts and advertiser commissions, and set the rates and rewards.',
     items: [
       { label: 'Booster Pays', to: '/admin/payments/booster', icon: Wallet },
       { label: 'Advertiser Pays', to: '/admin/payments/advertiser', icon: CreditCard },
       { label: 'Transactions', to: '/admin/payments/transactions', icon: ArrowLeftRight },
+      { label: 'Rates & Rewards', to: '/admin/payments/rates', icon: Percent, permission: 'MANAGE_TIERS' },
     ],
   },
   {
@@ -218,14 +221,17 @@ function AdminSidebar({
   const { user } = useAuth()
 
   const sections: NavSection[] = NAV_SECTIONS
-    .filter((section) => !section.permission || hasPermission(user, section.permission))
     .map((section) => ({
       ...section,
-      items: section.items.map((item) => {
+      items: section.items.filter((item) => {
+        const permission = item.permission ?? section.permission
+        return !permission || hasPermission(user, permission)
+      }).map((item) => {
         const countKey = BADGE_ROUTE_MAP[item.to]
         return countKey ? { ...item, badge: counts[countKey] } : item
       }),
     }))
+    .filter((section) => section.items.length > 0)
 
   return (
     <>

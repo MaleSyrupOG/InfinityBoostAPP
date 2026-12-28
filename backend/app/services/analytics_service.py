@@ -6,11 +6,12 @@ from sqlalchemy.orm import selectinload
 from collections import defaultdict
 
 from app.models.order import Order, OrderStatus, OrderBooster, OrderBoosterStatus
-from app.models.marketing import AdvertiserTier, ADVERTISER_TIERS
+from app.models.marketing import TIER_ORDER
 from app.models.service import Service
 from app.models.user import User
 from app.services.assembly_service import estimated_share
 from app.services.booster_stats import counts_for_acceptance, minutes_to_answer
+from app.services.commission_service import format_rate_display, order_rate_column, tier_rates
 
 
 class AnalyticsService:
@@ -243,13 +244,7 @@ class AnalyticsService:
                 func.sum(case((Order.status == OrderStatus.COMPLETED, Order.gold_paid), else_=0)).label("total_gold"),
                 func.sum(
                     case(
-                        (
-                            and_(
-                                Order.status == OrderStatus.COMPLETED,
-                                Order.advertiser_commission_rate_bp.isnot(None),
-                            ),
-                            func.floor(Order.gold_paid * Order.advertiser_commission_rate_bp / 10000),
-                        ),
+                        (Order.status == OrderStatus.COMPLETED, func.floor(Order.gold_paid * order_rate_column() / 10000)),
                         else_=0,
                     )
                 ).label("total_commission"),
@@ -328,21 +323,10 @@ class AnalyticsService:
             tier_groups[t]["orders"] += adv["orders_sourced"]
             tier_groups[t]["commission"] += adv["total_commission"]
 
-        # Derive tier rates from ADVERTISER_TIERS (source of truth)
-        tier_rate_display = {}
-        for tier_enum, tier_info in ADVERTISER_TIERS.items():
-            tier_rate_display[tier_enum.value] = f"{tier_info['rate'] * 100:.2f}%"
-
+        rates = await tier_rates(db)
         tier_summary = [
-            {
-                "tier": tier,
-                "count": data["count"],
-                "orders": data["orders"],
-                "commission": data["commission"],
-                "rate_display": tier_rate_display.get(tier, "N/A"),
-            }
-            for tier, data in sorted(tier_groups.items())
-            if data["count"] > 0
+            {"tier": tier.value, **tier_groups[tier.value], "rate_display": format_rate_display(rates[tier])}
+            for tier in TIER_ORDER if tier.value in tier_groups
         ]
 
         return {

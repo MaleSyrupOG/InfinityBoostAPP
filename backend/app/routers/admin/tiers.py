@@ -11,19 +11,19 @@ from uuid import UUID
 
 from app.database import get_db
 from app.models.user import User
-from app.models.audit import AuditAction
 from app.models.marketing import (
     AdvertiserTier, TierChangeTrigger, TierConfig, TierHistory,
-    CustomerLoyaltyTier, CustomerLoyaltyTierConfig, CustomerTierHistory,
+    CustomerLoyaltyTier, CustomerTierHistory,
     CUSTOMER_TIER_ORDER, normalize_customer_tier,
 )
+from app.config import get_settings
+from app.routers.admin._helpers import refuse_if_changed, save_settings
 from app.services.auth import has_role
 from app.services import tier_service
 from app.services import customer_tier_service
-from app.services.commission_service import format_rate_display
-from app.services.audit_service import log_audit_event
+from app.services.commission_service import platform_rate_bp, refuse_rate_at_a_loss
 from app.permissions import require_permission, MANAGE_TIERS
-from app.validation import MAX_NUMBER
+from app.validation import MAX_NUMBER, UtcDateTime, refuse_out_of_order
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +38,22 @@ class TierConfigResponse(BaseModel):
     id: UUID
     tier_level: AdvertiserTier
     display_name: str
-    min_orders_30d: int
+    min_orders_30d: int | None
     min_completion_rate: float
+    how_to_reach: str
     commission_rate_bp: int
     commission_rate_display: str
+    booster_rate_bp: int  # the parts of the boosters and of the platform in an order of this tier
+    platform_rate_bp: int
     color: str
     sort_order: int
     is_active: bool
+    updated_at: datetime
 
 
 class TierConfigUpdateRequest(BaseModel):
-    min_orders_30d: int = Field(..., ge=0, le=MAX_NUMBER)
+    updated_at: UtcDateTime  # the one that was read: see refuse_if_changed
+    min_orders_30d: int | None = Field(..., ge=0, le=MAX_NUMBER)  # none: only an admin gives this tier
     min_completion_rate: float = Field(..., ge=0.0, le=1.0)
     commission_rate_bp: int = Field(..., gt=0, le=MAX_NUMBER)
     display_name: str | None = Field(None, max_length=50)
@@ -92,9 +97,11 @@ class LoyaltyTierConfigResponse(BaseModel):
     color: str
     sort_order: int
     is_active: bool
+    updated_at: datetime
 
 
 class LoyaltyTierConfigUpdateRequest(BaseModel):
+    updated_at: UtcDateTime
     min_completed_orders: int = Field(..., ge=0, le=MAX_NUMBER)
     discount_percentage: int = Field(..., ge=0, le=100)
     display_name: str | None = Field(None, max_length=50)
@@ -108,14 +115,21 @@ class LoyaltyTierOverrideRequest(BaseModel):
 
 # ==================== ADVERTISER TIER ENDPOINTS ====================
 
+def _tier_response(config: TierConfig) -> TierConfigResponse:
+    columns = {column.key: getattr(config, column.key) for column in TierConfig.__table__.columns}
+    return TierConfigResponse(
+        **columns, how_to_reach=tier_service.how_to_reach(config), commission_rate_display=config.commission_rate_display,
+        booster_rate_bp=get_settings().booster_earnings_rate_bp, platform_rate_bp=platform_rate_bp(config.commission_rate_bp),
+    )
+
+
 @router.get("/tiers", response_model=list[TierConfigResponse])
 async def get_tier_configs(
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
     """Return all active tier configurations ordered by sort_order."""
-    configs = await tier_service.get_active_configs(db)
-    return [TierConfigResponse.model_validate(c) for c in configs]
+    return [_tier_response(config) for config in await tier_service.get_active_configs(db)]
 
 
 @router.put("/tiers/{tier_level}", response_model=TierConfigResponse)
@@ -126,64 +140,37 @@ async def update_tier_config(
     admin: User = require_permission(MANAGE_TIERS),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update thresholds and rates for a specific tier."""
-    result = await db.execute(
-        select(TierConfig).where(TierConfig.tier_level == tier_level)
-    )
-    config = result.scalar_one_or_none()
+    """Update the rate of a tier and what leads to it. The orders that exist keep the rate that they saved."""
+    # All of them: each one is compared with the others.
+    configs = await tier_service.get_active_configs(db, lock=True)
+    config = next((c for c in configs if c.tier_level == tier_level), None)
     if not config:
         raise HTTPException(status_code=404, detail=f"Tier config not found: {tier_level.value}")
+    refuse_if_changed(config, data.updated_at, config.display_name)
 
-    # Build config list for monotonicity validation
-    all_configs = await tier_service.get_active_configs(db)
-    validation_list = []
-    for c in all_configs:
-        if c.tier_level == tier_level:
-            validation_list.append({
-                "sort_order": c.sort_order,
-                "min_orders_30d": data.min_orders_30d,
-                "min_completion_rate": data.min_completion_rate,
-            })
-        else:
-            validation_list.append({
-                "sort_order": c.sort_order,
-                "min_orders_30d": c.min_orders_30d,
-                "min_completion_rate": c.min_completion_rate,
-            })
-
+    values = data.model_dump(exclude={"updated_at"})
+    for name in ("display_name", "color"):  # not sent
+        if values[name] is None:
+            del values[name]
+    if tier_level == AdvertiserTier.BRONZE and data.min_orders_30d != 0:
+        raise HTTPException(status_code=422, detail=f"Everybody starts in {config.display_name}: it needs 0 orders")
     try:
-        tier_service.validate_configs(validation_list)
+        refuse_rate_at_a_loss(data.commission_rate_bp)
+        tier_service.validate_configs([{
+            "name": c.display_name, "sort_order": c.sort_order,
+            "min_orders_30d": (data if c is config else c).min_orders_30d,
+            "min_completion_rate": (data if c is config else c).min_completion_rate,
+        } for c in configs])
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    config.min_orders_30d = data.min_orders_30d
-    config.min_completion_rate = data.min_completion_rate
-    config.commission_rate_bp = data.commission_rate_bp
-    if data.display_name is not None:
-        config.display_name = data.display_name
-    if data.color is not None:
-        config.color = data.color
-
-    await log_audit_event(
-        db=db,
-        action=AuditAction.ADMIN_SETTING_CHANGED,
-        user=admin,
-        resource_type="tier_config",
-        resource_id=str(config.id),
-        resource_name=config.display_name,
-        details={
-            "tier_level": tier_level.value,
-            "min_orders_30d": data.min_orders_30d,
-            "min_completion_rate": data.min_completion_rate,
-            "commission_rate_bp": data.commission_rate_bp,
-        },
-        ip_address=request.client.host if request.client else None,
+    await save_settings(
+        db, config, values, admin=admin, request=request, resource_type="tier_config", name=config.display_name,
+        about={"tier_level": tier_level.value},
     )
-
     await db.commit()
-
     await db.refresh(config)
-    return TierConfigResponse.model_validate(config)
+    return _tier_response(config)
 
 
 @router.post("/tiers/evaluate/{user_id}")
@@ -354,55 +341,25 @@ async def update_loyalty_tier_config(
     db: AsyncSession = Depends(get_db),
 ):
     """Update thresholds and discounts for a specific customer loyalty tier."""
-    result = await db.execute(
-        select(CustomerLoyaltyTierConfig).where(CustomerLoyaltyTierConfig.tier_level == tier_level)
-    )
-    config = result.scalar_one_or_none()
+    configs = await customer_tier_service.get_active_loyalty_configs(db, lock=True)
+    config = next((c for c in configs if c.tier_level == tier_level), None)
     if not config:
         raise HTTPException(status_code=404, detail=f"Loyalty tier config not found: {tier_level.value}")
+    refuse_if_changed(config, data.updated_at, config.display_name)
 
-    # Build config list for monotonicity validation
-    all_configs = await customer_tier_service.get_active_loyalty_configs(db)
-    validation_list = []
-    for c in all_configs:
-        if c.tier_level == tier_level:
-            validation_list.append({
-                "sort_order": c.sort_order,
-                "min_completed_orders": data.min_completed_orders,
-            })
-        else:
-            validation_list.append({
-                "sort_order": c.sort_order,
-                "min_completed_orders": c.min_completed_orders,
-            })
-
+    if tier_level == CustomerLoyaltyTier.BRONZE and data.min_completed_orders != 0:
+        raise HTTPException(status_code=422, detail=f"Everybody starts in {config.display_name}: it needs 0 orders")
     try:
-        customer_tier_service.validate_loyalty_configs(validation_list)
+        refuse_out_of_order([
+            (c.display_name, (data if c is config else c).min_completed_orders) for c in configs
+        ])
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    config.min_completed_orders = data.min_completed_orders
-    config.discount_percentage = data.discount_percentage
-    if data.display_name is not None:
-        config.display_name = data.display_name
-    if data.color is not None:
-        config.color = data.color
-
-    await log_audit_event(
-        db=db,
-        action=AuditAction.ADMIN_SETTING_CHANGED,
-        user=admin,
-        resource_type="customer_loyalty_tier_config",
-        resource_id=str(config.id),
-        resource_name=config.display_name,
-        details={
-            "tier_level": tier_level.value,
-            "min_completed_orders": data.min_completed_orders,
-            "discount_percentage": data.discount_percentage,
-        },
-        ip_address=request.client.host if request.client else None,
+    await save_settings(
+        db, config, data.model_dump(exclude={"updated_at"}, exclude_none=True), admin=admin, request=request,
+        resource_type="customer_loyalty_tier_config", name=config.display_name, about={"tier_level": tier_level.value},
     )
-
     await db.commit()
     await db.refresh(config)
     return LoyaltyTierConfigResponse.model_validate(config)
