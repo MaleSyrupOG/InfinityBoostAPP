@@ -4,6 +4,7 @@ object, so it refuses every request: "Save as Favorite" and the booster applicat
 from __future__ import annotations
 
 import enum
+import tracemalloc
 import typing
 import uuid
 from datetime import date
@@ -14,7 +15,7 @@ from pydantic import BaseModel
 
 from app.main import app
 from app.models.booster_application import BoosterApplication
-from app.validation import refuse_unsavable_text
+from app.validation import _unsavable, refuse_unsavable_text
 from tests.test_disputes import VALID_PNG
 from tests.test_order_price import CHARACTER
 
@@ -133,6 +134,27 @@ async def test_a_body_that_cannot_be_read_is_refused(admin_client, sent, kind):
 
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] and all("input" not in reason for reason in refused.json()["detail"])
+
+
+def test_looking_for_them_takes_no_more_memory_than_what_was_sent():
+    """Every value keeps the names that lead to it. With a list of its own for each one, this body of 300 KB took 100 MB."""
+    sent: dict = {f"key {number}": 1 for number in range(20_000)}
+    for _ in range(600):
+        sent = {"in": sent}
+
+    tracemalloc.start()
+    try:
+        assert _unsavable(sent) is None
+        _, most = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert most < 10_000_000
+
+
+def test_the_refusal_names_the_whole_way_to_the_text():
+    assert _unsavable({"first": 1, "options": [{"name": "Key"}, {"values": {"Key Level": ["+10", "\x00"]}}]}) == [
+        "options", "values", "Key Level",
+    ]
 
 
 def test_every_route_has_the_rule():

@@ -125,20 +125,28 @@ _UNSAVABLE = re.compile("[\x00\ud800-\udfff]")
 
 def _unsavable(sent: object) -> list[str] | None:
     """The names that lead to the first text that cannot be saved, in what somebody sent. None if all of it can."""
-    left: list[tuple[list[str], object]] = [([], sent)]
+    # The way to each value is a link, (way to what holds it, name), so what is inside the same shares it. A list for
+    # each value would take the size of the body times how deep it goes.
+    left: list[tuple[tuple | None, object]] = [(None, sent)]
     while left:
-        names, value = left.pop()
+        way, value = left.pop()
         if isinstance(value, str):
-            if _UNSAVABLE.search(value):
-                return names
-        elif isinstance(value, UploadFile):
-            left.append((names, value.filename))
+            found = _UNSAVABLE.search(value)
         elif isinstance(value, dict):
-            if any(map(_UNSAVABLE.search, value)):
-                return names
-            left.extend(([*names, key], inside) for key, inside in value.items())
-        elif isinstance(value, (list, tuple)):
-            left.extend((names, inside) for inside in value)
+            found = any(map(_UNSAVABLE.search, value))
+            left.extend(((way, name), inside) for name, inside in value.items())
+        else:
+            found = None
+            if isinstance(value, UploadFile):
+                left.append((way, value.filename))
+            elif isinstance(value, (list, tuple)):
+                left.extend((way, inside) for inside in value)
+        if found:
+            names = []
+            while way:
+                way, name = way
+                names.append(name)
+            return names[::-1]
     return None
 
 
