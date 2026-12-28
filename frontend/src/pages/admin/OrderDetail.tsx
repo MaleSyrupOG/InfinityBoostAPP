@@ -635,6 +635,9 @@ export default function OrderDetail() {
                   placeholder="Explain why this override is necessary..."
                   required
                 />
+                {overrideStatus === 'cancelled' && (
+                  <p className="text-xs text-gray-400 mt-1">The customer and the boosters of the order read this reason.</p>
+                )}
               </div>
               <div className="flex gap-2">
                 <button

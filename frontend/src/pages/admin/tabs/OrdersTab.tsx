@@ -17,6 +17,7 @@ import { sameTeam, teamProblem, teamToSave, type Team } from '../../../utils/tea
 import TeamFields from '../../../components/admin/TeamFields'
 import { Maximize2, UserPlus, CheckCircle, XCircle, CreditCard, Plus } from 'lucide-react'
 import CreateOrderModal from '../../../components/admin/CreateOrderModal'
+import { apiReason } from '../../../utils/apiError'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -222,7 +223,7 @@ export default function OrdersTab() {
       addToast({ type: 'success', title: 'Order completed' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Complete failed', message: error.message })
+      addToast({ type: 'error', title: 'Complete failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -235,7 +236,7 @@ export default function OrdersTab() {
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
-      addToast({ type: 'error', title: 'Payment failed', message: error.response?.data?.detail || error.message })
+      addToast({ type: 'error', title: 'Payment failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -246,7 +247,7 @@ export default function OrdersTab() {
       addToast({ type: 'success', title: 'Payment confirmed' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
+      addToast({ type: 'error', title: 'Confirm payment failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -259,7 +260,7 @@ export default function OrdersTab() {
       addToast({ type: 'success', title: 'Booster assigned' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Assign failed', message: error.message })
+      addToast({ type: 'error', title: 'Assign failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -272,7 +273,7 @@ export default function OrdersTab() {
       addToast({ type: 'success', title: 'Order cancelled' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Cancel failed', message: error.message })
+      addToast({ type: 'error', title: 'Cancel failed', message: apiReason(error, error.message) })
     },
   })
 

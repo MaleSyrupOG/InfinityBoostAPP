@@ -113,6 +113,11 @@ for (const heard of [true, false]) {
     await expect(promise(page)).toBeVisible();
     await page.waitForLoadState('networkidle');
 
+    const reason = 'The payment did not arrive in time';
+    await page.route('**/orders/order-001/history', (route) => route.fulfill({ json: [{
+      id: 'h1', order_id: order.id, transition_type: 'status', from_value: 'pending', to_value: 'cancelled', actor_type: 'system',
+      reason, created_at: '2126-12-27T18:31:00',
+    }] }));
     order.status = 'cancelled';
     if (heard) await send({ type: 'order_update', data: { id: order.id, order_number: order.order_number, status: 'cancelled' } });
     else await page.clock.fastForward(16000);
@@ -121,6 +126,7 @@ for (const heard of [true, false]) {
     await expect(promise(page)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Mark payment as submitted' })).toHaveCount(0);
     await expect(page.getByText('Cancelled', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(`Reason: ${reason}`)).toBeVisible();
   });
 }
 

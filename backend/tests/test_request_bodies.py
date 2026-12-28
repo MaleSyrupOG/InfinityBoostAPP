@@ -14,6 +14,9 @@ from pydantic import BaseModel
 
 from app.main import app
 from app.models.booster_application import BoosterApplication
+from app.validation import refuse_unsavable_text
+from tests.test_disputes import VALID_PNG
+from tests.test_order_price import CHARACTER
 
 
 def _types(annotation) -> typing.Iterator[type]:
@@ -75,3 +78,67 @@ async def test_an_application_with_another_payment_is_refused(client):
 
     assert sent.status_code == 422
     assert sent.json()["detail"][0]["loc"] == ["body", "payment_preference"]
+
+
+# ---------------------------------------------------------------------- what the database cannot save
+
+
+def _why(field: str | None) -> str:
+    return f"{f'The text in {field}' if field else 'A text'} has a character that cannot be saved. Write it again"
+
+
+ORDER = "/orders/00000000-0000-0000-0000-000000000001"
+
+
+@pytest.mark.parametrize("method, path, sent, field", [
+    ("POST", "/orders/", {"json": {**CHARACTER, "notes": "Hello\x00"}}, "notes"),
+    ("POST", "/orders/", {"json": {**CHARACTER, "selected_options": {"Key Level": ["\x00"]}}}, "selected_options.Key Level"),
+    ("POST", "/orders/", {"json": {**CHARACTER, "selected_options": {"\x00": 1}}}, "selected_options"),
+    ("POST", "/services", {"json": {
+        "name": "Raid", "category": "RAID", "description": "One", "options": [{"name": "\x00", "option_type": "boolean"}],
+    }}, "options.name"),
+    ("POST", "/orders/", {"content": rb'{"notes": "\ud83d"}', "headers": {"content-type": "application/json"}}, "notes"),
+    ("POST", "/orders/", {"json": ["\x00"]}, None),
+    ("GET", "/services", {"params": {"search": "raid\x00"}}, "search"),
+    ("GET", "/orders/lookup/WOW-%00", {}, "order_number"),
+    ("POST", f"{ORDER}/screenshots", {"files": {"file": ("a.png", VALID_PNG, "image/png")}, "data": {"caption": "\x00"}}, "caption"),
+    ("POST", "/bot/orders/WOW-1/progress/picture", {
+        "files": {"file": ("a.png", VALID_PNG, "image/png")}, "data": {"message": "\x00", "booster_discord_id": "1"},
+    }, "message"),
+], ids=["a text", "in a list", "the name of a key", "in an object of a list", "half an emoji", "alone", "a search", "the address",
+        "with a file", "in a form"])
+async def test_a_null_character_is_refused_wherever_it_comes(admin_client, method, path, sent, field):
+    """PostgreSQL has no way to save it, nor half of a character: each of these was an error that said nothing."""
+    refused = await admin_client.request(method, path, **sent)
+
+    assert refused.status_code == 422, refused.text
+    (reason,) = refused.json()["detail"]
+    assert (reason["type"], reason["msg"]) == ("value_error", _why(field))
+    assert "\\u0000" not in refused.text
+
+
+async def test_the_rest_of_the_alphabet_is_not_refused(admin_client):
+    made = await admin_client.post("/orders/", json={**CHARACTER, "notes": "Señor \U0001f409 \t 한국 \\u0000"})
+
+    assert made.status_code == 200 and "한국 \\u0000" in made.json()["notes"]
+
+
+@pytest.mark.parametrize("sent, kind", [
+    (b"{", "application/json"), (b"\xff\x00", "application/octet-stream"), (b"notes=Hello", "application/x-www-form-urlencoded"),
+    (b'{"notes": "\\ud83d"}', "application/json"), (b"[" * 200000, "text/plain"),
+], ids=["broken", "bytes", "a form", "half an emoji", "too deep"])
+async def test_a_body_that_cannot_be_read_is_refused(admin_client, sent, kind):
+    """The refusal repeated what it was sent, and some of it cannot be written in JSON: that was an error too."""
+    refused = await admin_client.post("/orders/", content=sent, headers={"content-type": kind})
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] and all("input" not in reason for reason in refused.json()["detail"])
+
+
+def test_every_route_has_the_rule():
+    """One for all of them: a new route or field does not have to remember it."""
+    without = [
+        route.path for route in app.routes if isinstance(route, APIRoute)
+        if refuse_unsavable_text not in [dependency.call for dependency in route.dependant.dependencies]
+    ]
+    assert without == []

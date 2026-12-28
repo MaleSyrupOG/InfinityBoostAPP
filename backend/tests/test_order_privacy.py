@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
 
+from app.models.audit import AuditAction, AuditLog
 from app.models.order import (
-    BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, PaymentStatus, Region,
+    ActorType, BoosterRole, Faction, Order, OrderBooster, OrderBoosterStatus, OrderStatus, OrderTransitionHistory,
+    PaymentStatus, Region, TransitionType,
 )
 from app.models.transaction import Transaction, TransactionType
 from app.models.user import User, UserRole
@@ -196,3 +199,97 @@ async def test_a_new_order_answers_with_its_code(client, order, test_service):
     assert answer.status_code == 200, answer.text
     assert answer.json()["verification_code"].startswith("PAY-")
     assert not {secret for secret in EVERYTHING if secret in answer.text}
+
+
+# ------------------------------------------------------------------------------ what happened to an order
+
+WHO_LEFT = "invited-name was taken out of the team: he shouts at the customer"
+WHY = "The raid is closed this week"
+HISTORY = ("GET", "/orders/{id}/history")
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def history(db_session, order):
+    """A team that lost somebody halfway, and an order that the admins cancelled in the end."""
+    people = order.people
+    steps = [
+        (TransitionType.STATUS, None, "pending", ActorType.CUSTOMER, people.customer, None),
+        (TransitionType.STEP, None, "waiting", ActorType.BOOSTER, people.lead, None),
+        (TransitionType.STATUS, "in_progress", "confirmed", ActorType.ADMIN, people.admin, WHO_LEFT),
+        (TransitionType.STATUS, "confirmed", "cancelled", ActorType.ADMIN, people.admin, WHY),
+    ]
+    db_session.add_all([
+        OrderTransitionHistory(
+            order_id=order.row.id, transition_type=kind, from_value=before, to_value=after, actor_type=actor,
+            actor_id=who.id, reason=reason, is_override=actor == ActorType.ADMIN,
+            created_at=datetime(2026, 12, 1) + timedelta(hours=hour),
+        ) for hour, (kind, before, after, actor, who, reason) in enumerate(steps)
+    ])
+    await db_session.commit()
+
+
+async def test_an_admin_reads_who_changed_an_order_and_what_they_wrote(client, order, history):
+    changes = (await _ask(client, order, "admin", *HISTORY)).json()
+
+    assert [change["actor_display_name"] for change in changes] == ["customer-name", "lead-name", "admin-name", "admin-name"]
+    assert [change["reason"] for change in changes] == [None, None, WHO_LEFT, WHY]
+    assert changes[2]["actor_id"] == str(order.people.admin.id) and changes[2]["is_override"] is True
+
+
+@pytest.mark.parametrize("who", ["customer", "lead", "advertiser"])
+async def test_everybody_else_reads_what_happened_and_why_it_ended(client, order, history, who):
+    """What an admin writes about a change is for the admins: it names who left a team, and why."""
+    answer = await _ask(client, order, who, *HISTORY)
+    of_the_admin = (await _ask(client, order, "admin", *HISTORY)).json()
+
+    everybody = ("id", "order_id", "transition_type", "from_value", "to_value", "actor_type", "created_at")
+    changes = answer.json()
+    assert [[change[field] for field in everybody] for change in changes] == [
+        [change[field] for field in everybody] for change in of_the_admin
+    ]
+    assert [change["reason"] for change in changes] == [None, None, None, WHY]
+    assert set(changes[0]) == {*everybody, "reason"}
+    assert not {name for name in ("admin-name", "lead-name", "invited-name", str(order.people.admin.id)) if name in answer.text}
+
+
+@pytest.mark.parametrize("notes, admin, customer", [
+    (f"Cancelled: {WHY}", WHY, WHY),
+    ("Cancelled", "Bot order update", None),
+    ("Cancelled: ", "Bot order update", None),
+    (None, "Bot order update", None),
+])
+async def test_an_order_cancelled_in_discord_says_why_if_somebody_wrote_it(client, bot_client, order, notes, admin, customer):
+    """/admin cancel sends the reason in the notes. What the bot writes by itself only says that the change came from
+    Discord: a customer would read it as why their order was cancelled."""
+    cancelled = await bot_client.patch(f"/bot/orders/{order.number}", json={"status": "cancelled", "notes": notes})
+    assert cancelled.status_code == 200, cancelled.text
+
+    reasons = {
+        who: (await _ask(client, order, who, *HISTORY)).json()[-1]["reason"] for who in ("admin", "customer")
+    }
+
+    assert reasons == {"admin": admin, "customer": customer}
+
+
+async def test_a_dispute_does_not_say_why_the_booster_was_changed(client, db_session, order):
+    """An admin writes that for the admins too, and the dispute keeps a copy."""
+    db_session.add(AuditLog(
+        action=AuditAction.ORDER_REASSIGNED, resource_id=order.id, details={"reason": WHO_LEFT, "old_booster_name": "lead-name"},
+    ))
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {make_token(order.people.customer.discord_id)}"}
+    opened = await client.post("/operations/disputes", headers=headers, json={
+        "order_id": order.id, "category": "behavior", "subject": "It is late", "description": "Nobody has started yet",
+    })
+    assert opened.status_code == 200, opened.text
+
+    read = {
+        who: (await _ask(client, order, who, "GET", f"/operations/disputes/{opened.json()['id']}")).json()["context"]
+        for who in ("admin", "customer", "lead")
+    }
+
+    (whole,) = read["admin"]["reassignment_history"]
+    assert whole["reason"] == WHO_LEFT
+    for who in ("customer", "lead"):
+        assert read[who]["reassignment_history"] == [{"created_at": whole["created_at"]}]
+        assert WHO_LEFT not in str(read[who])

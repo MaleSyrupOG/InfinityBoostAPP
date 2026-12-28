@@ -34,6 +34,21 @@ async def generate_order_number(db: AsyncSession) -> str:
     return f"WOW-{next_num:04d}"
 
 
+async def made_before(db: AsyncSession, order_id: UUID, discord_id: str) -> Order | None:
+    """The order of this id, if this customer asked for it before and did not get the answer.
+
+    Whoever asks at the same time waits here for the first one to end: later they would find the balance spent, and
+    the customer would read that an order that exists was refused.
+    """
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(str(order_id), 0))))
+    order = await db.get(Order, order_id)
+    if order and not await db.scalar(
+        select(User.id).where(User.id == order.customer_id, User.discord_id == discord_id)
+    ):
+        raise HTTPException(409, "This order was made for somebody else")
+    return order
+
+
 async def unique_verification_code(db: AsyncSession) -> str:
     """A payment code that no order has."""
     for _attempt in range(100):
@@ -43,9 +58,21 @@ async def unique_verification_code(db: AsyncSession) -> str:
     raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
 
+def refuse_suspended(customer: User | None, *, booked: bool = False) -> None:
+    """No order is made for a suspended account. On the web its session is refused before.
+
+    This is for who orders in Discord and, with `booked`, for the customer of an order that somebody else makes.
+    """
+    if customer and customer.is_banned:
+        if booked:
+            raise HTTPException(400, "The account of this customer is suspended")
+        raise HTTPException(403, "Your account has been suspended")
+
+
 async def find_or_create_customer(db: AsyncSession, discord_id: str, username: str | None = None) -> User:
-    """Whoever has this Discord ID. The name is only for an account that is created now."""
+    """Whoever has this Discord ID, to book an order for them. The name is only for an account that is created now."""
     customer = await db.scalar(select(User).where(User.discord_id == discord_id))
+    refuse_suspended(customer, booked=True)
     if not customer:
         customer = User(
             discord_id=discord_id,

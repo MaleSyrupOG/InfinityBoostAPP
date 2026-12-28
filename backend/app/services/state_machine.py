@@ -20,6 +20,9 @@ from app.services.booster_stats import refresh_completed_counts
 from app.services.payment_deadline import refuse_without_price
 
 
+# The reason of a change of the bot when nobody wrote one. It says where the change comes from, not why.
+FROM_DISCORD = "Bot order update"
+
 ALLOWED_STATUS_TRANSITIONS: dict[OrderStatus, list[OrderStatus]] = {
     OrderStatus.PENDING: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
     OrderStatus.CONFIRMED: [OrderStatus.ROLLING, OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED],
@@ -288,6 +291,14 @@ async def execute_step_transition(
         order.started_at = now
 
     return order
+
+
+def why_cancelled(change: OrderTransitionHistory) -> str | None:
+    """The reason that is for everybody in the order. An admin writes the others for the admins: one can name who
+    left a team, and say why."""
+    if change.transition_type != TransitionType.STATUS or change.to_value != OrderStatus.CANCELLED.value:
+        return None
+    return None if change.reason == FROM_DISCORD else change.reason
 
 
 async def get_transition_history(

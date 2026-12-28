@@ -104,11 +104,13 @@ export interface OrderTransitionHistory {
   from_value: string | null
   to_value: string
   actor_type: ActorType
-  actor_id: string | null
-  actor_display_name: string | null
+  /** Whoever is not an admin only reads why the order was cancelled. */
   reason: string | null
-  is_override: boolean
   created_at: string
+  // Only for the admins
+  actor_id?: string | null
+  actor_display_name?: string | null
+  is_override?: boolean
 }
 
 export interface QueueOrder {
@@ -286,6 +288,7 @@ export interface CreateOrderData {
   expected_to_pay?: number  // What the customer saw that is left to pay: the API refuses an order that asks for more
   reorder_from_id?: string  // Original order ID for one-click reorder tracking
   expected_price?: number  // The price the customer saw: the API refuses the order if it is no longer that
+  order_id?: string  // What the page calls it: asked twice with the same one, it is one order (useOrderId)
 }
 
 export interface UpdateOrderData {

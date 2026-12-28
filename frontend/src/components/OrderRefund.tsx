@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle, Copy, RotateCcw } from 'lucide-react'
 import { ordersApi, type Refund, type Order } from '../services/api/orders'
 import { formatUtcTime } from '../utils/orderTime'
+import { apiReason } from '../utils/apiError'
 
 const labels = {
   pending: 'Pending Refund',
@@ -56,9 +57,8 @@ export default function OrderRefund({ order, admin, onConfirmed }: Props) {
         setCode('')
       }
       setAccepted(false)
-    } catch (err: any) {
-      const detail = err.response?.data?.detail
-      setError(typeof detail === 'string' ? detail : 'Could not verify the refund. Refresh before trying again.')
+    } catch (err) {
+      setError(apiReason(err, 'Could not verify the refund. Refresh before trying again.'))
     } finally {
       setBusy(false)
       for (const key of ['admin-orders', 'order', 'my-orders', 'admin-transactions', 'admin-transaction-stats', 'order-lookup']) {

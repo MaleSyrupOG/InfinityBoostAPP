@@ -595,8 +595,8 @@ async def get_dispute(
 def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
     """Filter context snapshot for non-admin users.
 
-    Admins see full context. Customers/boosters see redacted booster
-    details in reassignment history.
+    Admins see full context. Customers/boosters see when the booster was
+    changed, not who they were nor what the admin wrote about it.
     """
     if not context:
         return None
@@ -606,14 +606,10 @@ def _filter_context(context: dict | None, is_admin: bool) -> dict | None:
 
     filtered = dict(context)
 
-    # Redact booster IDs and names from reassignment history
+    # Redact booster IDs and names from reassignment history, and the reasons, which an admin writes for the admins
     if filtered.get("reassignment_history"):
         filtered["reassignment_history"] = [
-            {
-                "reason": r.get("reason"),
-                "created_at": r.get("created_at"),
-            }
-            for r in filtered["reassignment_history"]
+            {"created_at": r.get("created_at")} for r in filtered["reassignment_history"]
         ]
 
     # Redact booster details from multi-booster status

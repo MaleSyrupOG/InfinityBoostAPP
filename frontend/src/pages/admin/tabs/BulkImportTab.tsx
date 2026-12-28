@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { useToast } from '../../../components/admin/shared'
+import { apiReason } from '../../../utils/apiError'
 
 interface ImportResult {
   total_rows: number
@@ -44,10 +45,7 @@ export default function BulkImportTab() {
       })
     },
     // Here and not in a notice that goes away: it says what to correct in the file.
-    onError: (err: any) => {
-      const detail = err.response?.data?.detail
-      setRefusal(typeof detail === 'string' ? detail : err.message)
-    },
+    onError: (err) => setRefusal(apiReason(err, err.message)),
   })
 
   const template = templateData?.data

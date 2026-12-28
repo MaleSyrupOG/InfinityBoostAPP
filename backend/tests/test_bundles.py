@@ -345,6 +345,18 @@ class TestUpdateBundle:
         page = (await client.get(f"/marketing/bundles/{bundle_id}")).json()
         assert (page["max_purchases"], page["is_available"]) == (None, True)
 
+    async def test_a_bundle_does_not_lose_all_its_services(self, admin_client, client):
+        """It answered that the bundle was updated, and the services were still there."""
+        service = await _create_test_service(admin_client)
+        bundle_id = (await admin_client.post("/marketing/bundles", json=_bundle_payload([service["id"]]))).json()["id"]
+
+        refused = await admin_client.put(f"/marketing/bundles/{bundle_id}", json={"service_items": [], "name": "Empty"})
+
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"][0]["msg"] == "Value error, A bundle needs at least one service"
+        page = (await client.get(f"/marketing/bundles/{bundle_id}")).json()
+        assert [item["service_id"] for item in page["items"]] == [service["id"]] and page["name"] != "Empty"
+
     async def test_update_bundle_not_found(self, admin_client):
         """Updating a non-existent bundle returns 404."""
         fake_id = str(uuid.uuid4())

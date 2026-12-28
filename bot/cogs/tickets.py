@@ -918,10 +918,10 @@ def _ended_embed(order: dict) -> tuple[discord.Embed, int, str]:
     number = order["order_number"]
     if order["status"] == "completed":
         return discord.Embed(
-            title="\U0001f512 All Payouts Confirmed",
-            description=f"All payouts for **{number}** are confirmed. This ticket will be deleted in 30 seconds.",
+            title="\U0001f512 Order Completed",  # everybody was paid, or the order had nothing to pay
+            description=f"Order **{number}** is completed, and nothing is left to pay. This ticket will be deleted in 30 seconds.",
             color=discord.Color.blue(),
-        ), 30, f"All payouts confirmed for {number}"
+        ), 30, f"Order {number} completed, with nothing left to pay"
     embed = discord.Embed(
         title="Order Cancelled",
         description=f"Order **{number}** has been cancelled.\n\nThis ticket will be deleted in 60 seconds.",
@@ -984,6 +984,7 @@ class BoosterCog(BaseCog):
             logger.info("[OrderCheck] Found %s confirmed orders", len(orders))
             await self.follow_pending_winners(orders)
 
+            waited = False  # for a payment ticket to close: the list is from before
             for order in orders:
                 guild = self.bot.get_guild(Config.GUILD_ID)
                 if not guild:
@@ -1001,29 +1002,18 @@ class BoosterCog(BaseCog):
                     # Skip if already processed, or if /admin assign is opening its ticket
                     if order["order_number"] in self.posted_orders or order["order_number"] in self._accepting:
                         continue
+                    if waited and not (order := await self._read_again(order)):
+                        continue
 
                     logger.info("[OrderCheck] Order %s has pre-assigned booster - starting order...", order["order_number"])
 
-                    # Delete payment ticket if exists
-                    if order.get("discord_channel_id"):
-                        try:
-                            payment_channel = guild.get_channel(int(order["discord_channel_id"]))
-                            if payment_channel and Config.WFPAYMENT_CATEGORY_ID and payment_channel.category_id == Config.WFPAYMENT_CATEGORY_ID:
-                                confirm_embed = discord.Embed(
-                                    title="✅ Payment Confirmed!",
-                                    description=f"Payment for order **{order['order_number']}** has been confirmed!\n\nYour booster has been notified and will start shortly.",
-                                    color=discord.Color.green()
-                                )
-                                await payment_channel.send(embed=confirm_embed)
-                                await asyncio.sleep(30)
-                                await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
-                                await self._forget_ticket(order["order_number"], payment_channel.id)
-                        except (discord.NotFound, discord.Forbidden) as e:
-                            logger.warning("[OrderCheck] Cannot delete payment ticket for pre-assigned order: %s", e)
-                        except discord.HTTPException as e:
-                            logger.error("[OrderCheck] Discord error deleting payment ticket: %s", e)
-                        except Exception as e:
-                            logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
+                    if order.get("discord_channel_id") and await self._close_payment_ticket(
+                        guild, order, "Your booster has been notified and will start shortly.",
+                    ):
+                        waited = True
+                        order = await self._read_again(order)
+                        if not order:
+                            continue
 
                     # Get booster member
                     booster = None
@@ -1108,35 +1098,20 @@ class BoosterCog(BaseCog):
                     continue
                 if order["order_number"] in (self._left_open or ()):
                     continue  # Its last round has to end first, or the channel would offer the order twice
+                if waited and not (order := await self._read_again(order)):
+                    continue
 
                 logger.info("[OrderCheck] Posting order %s for roll...", order["order_number"])
                 logger.debug("[OrderCheck] Guild found: %s, Channel ID: %s", guild.name, Config.ORDER_CHANNEL_ID)
 
-                # Delete payment ticket if exists (payment is now confirmed)
-                if order.get("discord_channel_id"):
-                    try:
-                        payment_channel = guild.get_channel(int(order["discord_channel_id"]))
-                        if payment_channel:
-                            # Check if it's a payment ticket (in WFPayment category)
-                            if Config.WFPAYMENT_CATEGORY_ID and payment_channel.category_id == Config.WFPAYMENT_CATEGORY_ID:
-                                # Send confirmation message before deleting
-                                confirm_embed = discord.Embed(
-                                    title="✅ Payment Confirmed!",
-                                    description=f"Payment for order **{order['order_number']}** has been confirmed!\n\nYour order is now being posted for boosters. A new ticket will be created when a booster is assigned.",
-                                    color=discord.Color.green()
-                                )
-                                await payment_channel.send(embed=confirm_embed)
-                                await asyncio.sleep(30)
-                                await payment_channel.delete(reason=f"Payment confirmed for {order['order_number']}")
-                                logger.info("[OrderCheck] Deleted payment ticket for %s", order["order_number"])
-
-                                await self._forget_ticket(order["order_number"], payment_channel.id)
-                    except (discord.NotFound, discord.Forbidden) as e:
-                        logger.warning("[OrderCheck] Cannot delete payment ticket for roll: %s", e)
-                    except discord.HTTPException as e:
-                        logger.error("[OrderCheck] Discord error deleting payment ticket for roll: %s", e)
-                    except Exception as e:
-                        logger.error("[OrderCheck] Error deleting payment ticket: %s", e)
+                if order.get("discord_channel_id") and await self._close_payment_ticket(
+                    guild, order,
+                    "Your order is now being posted for boosters. A new ticket will be created when a booster is assigned.",
+                ):
+                    waited = True
+                    order = await self._read_again(order)
+                    if not order:
+                        continue
 
                 async with self._publish_lock:
                     if await self.post_order_for_roll(guild, order):
@@ -1146,6 +1121,45 @@ class BoosterCog(BaseCog):
             logger.error("[OrderCheck] Discord error: %s", e, exc_info=True)
         except Exception as e:
             logger.error("[OrderCheck] Error: %s", e, exc_info=True)
+
+    async def _close_payment_ticket(self, guild: discord.Guild, order: dict, what_now: str) -> bool:
+        """The payment is confirmed: say it in its ticket, wait and delete it. True if it waited, also if it failed then."""
+        number, waited = order["order_number"], False
+        try:
+            channel = guild.get_channel(int(order["discord_channel_id"]))
+            if not channel or not Config.WFPAYMENT_CATEGORY_ID or channel.category_id != Config.WFPAYMENT_CATEGORY_ID:
+                return False  # it has no ticket any more, or it is the one of its booster
+            await channel.send(embed=discord.Embed(
+                title="✅ Payment Confirmed!",
+                description=f"Payment for order **{number}** has been confirmed!\n\n{what_now}",
+                color=discord.Color.green()
+            ))
+            waited = True
+            await asyncio.sleep(30)
+            await channel.delete(reason=f"Payment confirmed for {number}")
+            logger.info("[OrderCheck] Deleted payment ticket for %s", number)
+            await self._forget_ticket(number, channel.id)
+        except (discord.NotFound, discord.Forbidden) as e:
+            logger.warning("[OrderCheck] Cannot delete the payment ticket of %s: %s", number, e)
+        except discord.HTTPException as e:
+            logger.error("[OrderCheck] Discord error deleting the payment ticket of %s: %s", number, e)
+        except Exception as e:
+            logger.error("[OrderCheck] Error deleting the payment ticket of %s: %s", number, e)
+        return waited
+
+    async def _read_again(self, order: dict) -> dict | None:
+        """A confirmed order after a wait: an admin can have given it to somebody, or cancelled it, meanwhile.
+
+        None if it is not the same any more, or if it cannot be read: the next pass takes it up with what it is then.
+        """
+        number = order["order_number"]
+        now = await self.api.get_order(number)
+        same = (
+            now and now["status"] == "confirmed" and not now.get("pending_acceptance")
+            and now.get("booster_discord_id") == order.get("booster_discord_id")
+            and number not in self._accepting  # /admin assign is opening its ticket
+        )
+        return {**order, **now} if same else None
 
     @check_orders_task.before_loop
     async def before_check_orders(self):

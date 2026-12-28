@@ -7,6 +7,7 @@ import { boosterPaymentsApi, ordersApi } from '../../services/api'
 import type { EarningsEntry } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import { apiReason } from '../../utils/apiError'
 
 const HISTORY_PAGE_SIZE = 20
 
@@ -215,7 +216,7 @@ export default function EarningsPage() {
 
         {confirmPaymentMutation.isError && (
           <div className="mt-3 text-red-400 text-sm">
-            {(confirmPaymentMutation.error as any)?.response?.data?.detail || 'Failed to confirm payment'}
+            {apiReason(confirmPaymentMutation.error, 'Failed to confirm payment')}
           </div>
         )}
 
@@ -337,7 +338,7 @@ export default function EarningsPage() {
                     </div>
                     {flagAmountMutation.isError && (
                       <div className="text-xs text-red-400 mt-1">
-                        {(flagAmountMutation.error as any)?.response?.data?.detail || 'Failed to flag payment'}
+                        {apiReason(flagAmountMutation.error, 'Failed to flag payment')}
                       </div>
                     )}
                     {flagAmountMutation.isSuccess && (

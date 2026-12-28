@@ -14,6 +14,8 @@ interface ConfirmActionProps {
   variant?: 'danger' | 'warning'
   requireConfirmText?: string
   isPending?: boolean
+  /** There is nothing to confirm: only the button that closes it. */
+  isNotice?: boolean
 }
 
 export function ConfirmAction({
@@ -27,6 +29,7 @@ export function ConfirmAction({
   variant = 'danger',
   requireConfirmText,
   isPending = false,
+  isNotice = false,
 }: ConfirmActionProps) {
   const [confirmInput, setConfirmInput] = useState('')
 
@@ -135,18 +138,20 @@ export function ConfirmAction({
             >
               {cancelLabel}
             </button>
-            <button
-              type="button"
-              onClick={onConfirm}
-              disabled={confirmDisabled}
-              className={confirmButtonClass}
-            >
-              {isPending ? (
-                <Loader2 size={16} className="animate-spin mx-auto" />
-              ) : (
-                confirmLabel
-              )}
-            </button>
+            {!isNotice && (
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={confirmDisabled}
+                className={confirmButtonClass}
+              >
+                {isPending ? (
+                  <Loader2 size={16} className="animate-spin mx-auto" />
+                ) : (
+                  confirmLabel
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>

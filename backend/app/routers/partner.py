@@ -20,7 +20,9 @@ from app.models.user import User
 from app.permissions import require_permission, MANAGE_ORDERS
 from app.routers.orders._helpers import announce_new_order
 from app.services.marketing_service import marketing_service
-from app.services.order_service import charge_order_total, refuse_options_to_choose, service_price, team_for
+from app.services.order_service import (
+    charge_order_total, refuse_options_to_choose, refuse_suspended, service_price, team_for,
+)
 from app.validation import CharacterName, ClassName, DiscordId, OrderNotes, RealmName
 
 logger = logging.getLogger(__name__)
@@ -184,6 +186,7 @@ async def partner_create_order(
     customer = cust_result.scalar_one_or_none()
     if not customer:
         raise HTTPException(400, f"Customer with discord_id {data.customer_discord_id} not found on platform")
+    refuse_suspended(customer, booked=True)
 
     # Validate service
     svc_result = await db.execute(

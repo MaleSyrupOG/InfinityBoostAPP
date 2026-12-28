@@ -10,6 +10,7 @@ import { useScreenshots, useUploadScreenshot } from '../../hooks/useScreenshots'
 import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import { apiReason } from '../../utils/apiError'
 
 export default function MyOrdersPage() {
   const { user, isAuthenticated } = useAuth()
@@ -48,7 +49,7 @@ export default function MyOrdersPage() {
     .find(order => order.id === selectedOrderId)
   const startOrder = useMutation({
     mutationFn: (id: string) => ordersApi.acceptAssignment(id),
-    onError: (error: any) => toast.error(error.response?.data?.detail || 'Could not start this order.'),
+    onError: (error) => toast.error(apiReason(error, 'Could not start this order.')),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
       queryClient.invalidateQueries({ queryKey: ['orders', 'assigned'] })
@@ -77,10 +78,7 @@ export default function MyOrdersPage() {
       queryClient.invalidateQueries({ queryKey: ['tracking', selectedOrder?.id] })
       toast.success('Order marked as completed! Payout has been queued.')
     },
-    onError: (err: any) => {
-      const detail = err?.response?.data?.detail || 'Failed to complete order'
-      toast.error(detail)
-    },
+    onError: (err) => toast.error(apiReason(err, 'Failed to complete order')),
   })
 
   const tracking: LiveTracking | undefined = trackingData?.data

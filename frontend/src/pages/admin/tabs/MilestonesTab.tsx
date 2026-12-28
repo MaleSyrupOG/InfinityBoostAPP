@@ -6,6 +6,7 @@ import { adminApi } from '../../../services/api'
 import type { MilestoneConfig, MilestoneConfigUpdate } from '../../../services/api'
 import { SlidePanel } from '../../../components/admin/shared'
 import { toast } from 'sonner'
+import { apiReason } from '../../../utils/apiError'
 
 interface EditFormData {
   label: string
@@ -41,9 +42,7 @@ export default function MilestonesTab() {
       setSelectedConfig(null)
       setFormData(null)
     },
-    onError: (error: { response?: { data?: { detail?: string } } }) => {
-      toast.error(error.response?.data?.detail || 'Failed to update milestone config')
-    },
+    onError: (error) => toast.error(apiReason(error, 'Failed to update milestone config')),
   })
 
   const openEdit = (config: MilestoneConfig) => {

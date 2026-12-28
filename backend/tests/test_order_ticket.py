@@ -126,6 +126,33 @@ async def test_which_tickets_are_over(
     assert [ticket["status"] for ticket in answer["tickets"]] == ([says] if says else [])
 
 
+@pytest.mark.parametrize("changes, place, over", [
+    ({"total_gold": 0}, {"payout_amount": None}, True),
+    ({"total_gold": 0}, {"payout_amount": 0}, True),
+    ({"total_gold": 0}, {}, True),  # nobody has a place in it: there is still nothing to pay
+    # The balance of the customer paid it, and the boosters are paid on the whole price.
+    ({"total_gold": 0, "loyalty_balance_used": 100000}, {"payout_amount": 65000}, False),
+    ({"total_gold": 0, "affiliate_balance_used": 100000}, {}, False),
+    ({"total_gold": 100000}, {"payout_amount": None}, False),  # no share was saved: an admin pays it by hand
+], ids=["no share", "a share of 0", "no place", "paid with balance", "paid with balance, no place", "a share to pay by hand"])
+async def test_an_order_that_owes_nothing_is_over(changes, place, over, solo, ended, db_session, booster_user):  # noqa: F811
+    """A sale can take the whole price off. Nobody has anything to confirm, so its ticket would stay for ever."""
+    order = await solo(booster_user, **place)
+    for field, value in changes.items():
+        setattr(order, field, value)
+    await db_session.commit()
+
+    assert await ended(c5=order.order_number) == ({"c5": "completed"} if over else {})
+
+
+async def test_an_order_that_owes_nothing_ends_only_when_it_is_completed(solo, ended, db_session, booster_user):  # noqa: F811
+    order = await solo(booster_user, order_status=OrderStatus.IN_PROGRESS)
+    order.total_gold = 0
+    await db_session.commit()
+
+    assert await ended(c5=order.order_number) == {}
+
+
 async def test_a_team_is_over_when_everybody_is_paid(solo, ended, db_session, booster_user, booster2_user):  # noqa: F811
     order = await solo(booster_user, payout_amount=30000, payment_status=PaymentStatus.PAID)
     mate = OrderBooster(

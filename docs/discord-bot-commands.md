@@ -8,7 +8,7 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 
 | Command | Description | Details |
 |---------|-------------|---------|
-| `/order` | Create a new boost order | Opens order flow with service selection. The menu shows what this customer pays: the discount of their loyalty tier is already in its prices, and it says which one. The answer lists the price, the discount and what is left to pay, which is what the payment ticket asks for. Whoever has affiliate or milestone balance, the same one as on the web, gets one more step after the form: a private message with how much there is, where they choose each balance on its own, read the price, the discount, the balance used and what is left to pay, and confirm. Nothing is ordered or taken before that. If the balance covers everything, the order is confirmed on its own and has no payment ticket. If the balance changed meanwhile, the order is refused and the message shows the new figures. Cancelling the order gives the balance back. A service on sale shows the old price, the new one and until when. If the price changes before the order is sent, nothing is bought and a new menu shows the new price. A service with options to choose links to its page on the web. A service done by a team says how many boosters it has, and that the price is for all of them |
+| `/order` | Create a new boost order | Opens order flow with service selection. The menu shows what this customer pays: the discount of their loyalty tier is already in its prices, and it says which one. The answer lists the price, the discount and what is left to pay, which is what the payment ticket asks for. Whoever has affiliate or milestone balance, the same one as on the web, gets one more step after the form: a private message with how much there is, where they choose each balance on its own, read the price, the discount, the balance used and what is left to pay, and confirm. Nothing is ordered or taken before that. If the balance covers everything, the order is confirmed on its own and has no payment ticket. If the balance changed meanwhile, the order is refused and the message shows the new figures. Cancelling the order gives the balance back. A suspended account cannot order, here or with any other command. A service on sale shows the old price, the new one and until when. If the price changes before the order is sent, nothing is bought and a new menu shows the new price. A service with options to choose links to its page on the web. A service done by a team says how many boosters it has, and that the price is for all of them |
 | `/my-status` | Check status of your active order | Shows current order progress |
 | `/my-orders` | View your order history | Lists past and current orders |
 | `/profile` | View your customer profile and loyalty status | Shows tier, lifetime spend, milestones |
@@ -20,7 +20,7 @@ All commands are Discord slash commands. Type `/` in any server channel to see a
 | `/verify-character` | Verify your WoW character with addon token | Full verification via in-game addon |
 | `/my-character` | Show your linked character and verification status | Displays current link info |
 | `/set-payment-alt` | Set a different character for gold payouts | For receiving gold on an alt |
-| `/ticket` | Create a support ticket | Opens a private support channel. If the staff has answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript, and whoever asked is mentioned 24 hours before. While they wait for an answer it stays open, and the admins are called after 24 hours. The ticket of an order or of a dispute never closes for being quiet: it ends when the order is cancelled or everybody in it is paid, or when the dispute is resolved |
+| `/ticket` | Create a support ticket | Opens a private support channel. If the staff has answered and nobody writes for 48 hours (`TICKET_INACTIVE_HOURS`), it closes by itself with its transcript, and whoever asked is mentioned 24 hours before. While they wait for an answer it stays open, and the admins are called after 24 hours. The ticket of an order or of a dispute never closes for being quiet: it ends when the order is cancelled, when it is completed and everybody in it is paid (at once if there is nothing to pay), or when the dispute is resolved |
 | `/apply-booster` | Apply to become a booster | Submit a booster application |
 | `/apply-advertiser` | Apply to become an advertiser | Submit an advertiser application |
 
@@ -55,7 +55,7 @@ All customer commands above are also available to advertisers.
 
 | Command | Description | Details |
 |---------|-------------|---------|
-| `/book-order` | Book an order for a customer | Create orders on behalf of customers |
+| `/book-order` | Book an order for a customer | Create orders on behalf of customers. It is refused if the account of the customer, or your own, is suspended |
 | `/my-ad-orders` | View orders you've booked | Lists your advertiser order history |
 | `/ad-earnings` | View your advertiser earnings | Shows commission and earnings breakdown |
 | `/macro-export` | Generate addon import string with service prices | For in-game macro price lists. Uses the sale prices, without the loyalty discount of anybody, and says when those sales end: the macros keep the price after that |

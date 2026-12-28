@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAuth } from '../context/AuthContext'
 import { ordersApi } from '../services/api'
+import { useOrderId } from '../hooks/useOrderId'
 import RegionSelector from '../components/RegionSelector'
 import InfinityLoader from '../components/InfinityLoader'
 import type { Region } from '../types/region'
@@ -31,6 +32,7 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
   const [customOrderSubmitting, setCustomOrderSubmitting] = useState(false)
   const [customOrderSuccess, setCustomOrderSuccess] = useState(false)
 
+  const { orderId, orderMade } = useOrderId()
   const createCustomOrder = useMutation({
     mutationFn: (data: {
       service_id: null
@@ -39,8 +41,10 @@ export default function CustomOrderForm({ selectedRegion, onRegionChange }: Cust
       faction: 'alliance' | 'horde'
       region: Region
       notes: string
+      order_id?: string
     }) => ordersApi.create(data),
     onSuccess: () => {
+      orderMade()
       setCustomOrderSuccess(true)
       setCustomOrderForm({
         title: '',
@@ -86,6 +90,7 @@ ${customOrderForm.description}
       faction: customOrderForm.faction,
       region: selectedRegion,
       notes,
+      order_id: orderId,
     })
   }
 

@@ -7,6 +7,7 @@ import type { AdvertiserBulkInitiateResult } from '../../../services/api'
 import { DataTable, type Column, SlidePanel, DateRangePicker, type DateRange, useToast } from '../../../components/admin/shared'
 import { Copy, Check, Eye, Send } from 'lucide-react'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { apiReason } from '../../../utils/apiError'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -107,7 +108,7 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Payment initiation failed', message: error.message || 'Failed to initiate payment' })
+      addToast({ type: 'error', title: 'Payment initiation failed', message: apiReason(error, error.message || 'Failed to initiate payment') })
     },
   })
 
@@ -121,7 +122,7 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Mark-sent failed', message: error.message || 'Failed to mark as sent' })
+      addToast({ type: 'error', title: 'Mark-sent failed', message: apiReason(error, error.message || 'Failed to mark as sent') })
     },
   })
 
@@ -133,7 +134,7 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-payments'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Cancel failed', message: error.message })
+      addToast({ type: 'error', title: 'Cancel failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -147,7 +148,7 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Mark-sent failed', message: error.message })
+      addToast({ type: 'error', title: 'Mark-sent failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -160,7 +161,7 @@ export default function AdvertiserPaysTab() {
       setViewedCode({ paymentId, code: response.data.payment_code })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Failed to retrieve code', message: error.message })
+      addToast({ type: 'error', title: 'Failed to retrieve code', message: apiReason(error, error.message) })
     },
   })
 
@@ -177,7 +178,7 @@ export default function AdvertiserPaysTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-advertiser-earnings'] })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Bulk initiation failed', message: error.message })
+      addToast({ type: 'error', title: 'Bulk initiation failed', message: apiReason(error, error.message) })
     },
   })
 

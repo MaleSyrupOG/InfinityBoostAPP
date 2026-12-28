@@ -1,5 +1,6 @@
 """Exercise the actual slash command callbacks against the isolated API."""
 import asyncio
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -698,9 +699,13 @@ async def check_balance():
 
         gold = await balance(changed=False)
         assert gold > 0, "The commission of check_team_money did not arrive"
-        service = await call(  # all of it covers the price of Europe, and not the one of America
+        # All of it covers the price of Europe, and not the one of America. A service that was sold is not deleted, so
+        # the one of an earlier check comes back.
+        prices = {"price_eu": gold, "price_us": 3 * gold, "is_active": True}
+        sold = [one for one in await call(boss, "GET", "/services?active_only=false") if one["name"] == "Balance check"]
+        service = await call(boss, "PUT", f"/services/{sold[0]['id']}", **prices) if sold else await call(
             boss, "POST", "/services", name="Balance check", category="MYTHIC_PLUS", description="For the bot check",
-            price_eu=gold, price_us=3 * gold, game_id=(await api.fetch_games())[0]["id"],
+            game_id=(await api.fetch_games())[0]["id"], **prices,
         )
 
         async def mine():
@@ -766,12 +771,64 @@ async def check_balance():
             assert await balance() == gold
         finally:
             # Asked again, because a step can fail right after its order exists: that order keeps the gold of the
-            # customer, and the service cannot be deleted while it is open.
+            # customer.
             for order in await mine():
                 if order["service_name"] == service["name"] and order["status"] != "cancelled":
                     assert await api.update_order(order["order_number"], {"status": "cancelled"})
-            await call(boss, "DELETE", f"/services/{service['id']}")
+            await call(boss, "PUT", f"/services/{service['id']}", is_active=False)
+        why = (await call(boss, "GET", f"/services/{service['id']}/delete-check"))["refusal"]
+        async with web.delete(f"/services/{service['id']}", headers=boss) as response:
+            assert (response.status, (await response.json())["detail"]) == (409, why), await response.text()
     print("OK /order with balance: part of the price, all of it, refused when the web spent it, and given back")
+
+
+async def check_shared_rules():
+    """What both sides refuse or tell: an order asked twice, why one was cancelled, and a suspended account."""
+    api, customer = bot.shared_api, str(interaction().user.id)
+    async with web_client() as web:
+        (buyer, _), (boss, _) = [await sign_in(web, profile) for profile in ("customer", "admin")]
+
+        async def call(session, method, path, **sent):
+            async with web.request(method, path, headers=session, **sent) as response:
+                assert response.status == 200, (path, response.status, await response.text())
+                return await response.json()
+
+        # The answer was lost and the page asks again: one order, and one ticket for its payment.
+        before = await deliveries()
+        asked = {"service_id": SERVICE, "character_name": "Asktwice", "character_realm": "Silvermoon", "faction": "horde",
+                 "region": "eu", "order_id": str(uuid.uuid4())}
+        order, again = [await call(buyer, "POST", "/orders/", json=asked) for _ in range(2)]
+        assert order == again and order["id"] == asked["order_id"], again
+        async with asyncio.timeout(10):
+            while not (await deliveries() - before)["/webhook/order-created"]:
+                await asyncio.sleep(0.25)
+        assert (await deliveries() - before)["/webhook/order-created"] == 1
+
+        # The customer reads why, and not who wrote it.
+        why = "The raid is closed this week"
+        await call(boss, "POST", f"/admin/orders/{order['id']}/override-status", json={"status": "cancelled", "reason": why})
+        told, written = [(await call(session, "GET", f"/orders/{order['id']}/history"))[-1] for session in (buyer, boss)]
+        assert told["reason"] == written["reason"] == why and written["actor_display_name"], written
+        assert "actor_display_name" not in told and "actor_id" not in told, told
+
+        # What /admin cancel sends says why too.
+        request = {
+            "discord_id": customer, "discord_username": "Local Customer", "service_name": "[CUSTOM] A raid",
+            "total_gold": 0, "character_name": "Sharedrules", "character_realm": "Silvermoon", "region": "eu",
+        }
+        other = await api.create_order(request)
+        assert await api.update_order(other["order_number"], {"status": "cancelled", "notes": f"Cancelled: {why}"})
+        told = (await call(buyer, "GET", f"/orders/{other['id']}/history"))[-1]
+        assert (told["to_value"], told["reason"]) == ("cancelled", why), told
+
+        me = (await call(buyer, "GET", "/auth/me"))["id"]
+        await call(boss, "POST", f"/admin/users/{me}/ban", params={"ban": "true", "reason": "Bot check"})
+        try:
+            refused = await api.create_order(request)
+        finally:
+            await call(boss, "POST", f"/admin/users/{me}/ban", params={"ban": "false"})
+        assert refused == {"error": "Your account has been suspended"}, refused
+    print("OK An order asked twice is one, the customer reads why it was cancelled, and a suspended account orders nothing")
 
 
 def picture_form(**fields):
@@ -1146,6 +1203,7 @@ async def main():
         await refer_a_customer()
         await check_team_money()
         await check_balance()
+        await check_shared_rules()
         for role, command, title in (
             (None, "profile", "Customer Profile"),
             ("booster", "my-earnings", "Your Earnings"),

@@ -16,6 +16,7 @@ import PaymentDetailPanel from './PaymentDetailPanel'
 import type { PaymentRow } from './PaymentDetailPanel'
 import PayBoosterPanel from './PayBoosterPanel'
 import { deadline } from '../../booster/shared/RollCountdown'
+import { apiReason } from '../../../utils/apiError'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -122,9 +123,9 @@ export default function BoosterPaysTab() {
   const refresh = () => refreshPayouts(queryClient)
 
   function failed(error: unknown) {
-    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail
-    addToast({ type: 'error', title: 'Payout not updated', message:
-      typeof detail === 'string' ? detail : 'Review Active Payouts before trying again.' })
+    addToast({
+      type: 'error', title: 'Payout not updated', message: apiReason(error, 'Review Active Payouts before trying again.'),
+    })
     setPayBooster(null)
     setViewedCode(null)
   }

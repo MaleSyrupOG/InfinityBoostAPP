@@ -11,6 +11,7 @@ import RollCountdown, { deadline } from './shared/RollCountdown'
 import EmptyState from '../../components/EmptyState'
 import BoosterPageSkeleton from '../../components/booster/BoosterPageSkeleton'
 import { SEO } from '../../components/SEO'
+import { apiReason } from '../../utils/apiError'
 
 function isExpired(expiresAt: string | null): boolean {
   if (!expiresAt) return false
@@ -72,10 +73,7 @@ export default function AssignedPage() {
       queryClient.invalidateQueries({ queryKey: ['booster-orders'] })
       toast.success('Accepted. Open My Orders to follow the team.')
     },
-    onError: (err: any) => {
-      const msg = err.response?.data?.detail || 'Failed to accept assignment'
-      toast.error(msg)
-    },
+    onError: (err) => toast.error(apiReason(err, 'Failed to accept assignment')),
   })
 
   const declineMutation = useMutation({
@@ -86,9 +84,8 @@ export default function AssignedPage() {
       setShowDeclineConfirm(null)
       toast.info('Invitation declined.')
     },
-    onError: (err: any) => {
-      const msg = err.response?.data?.detail || 'Failed to decline assignment'
-      toast.error(msg)
+    onError: (err) => {
+      toast.error(apiReason(err, 'Failed to decline assignment'))
       setShowDeclineConfirm(null)
     },
   })

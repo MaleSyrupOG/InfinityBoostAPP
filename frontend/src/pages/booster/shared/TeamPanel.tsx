@@ -8,6 +8,7 @@ import { ConfirmAction } from '../../../components/admin/shared'
 import { GAME_ROLES, GAME_ROLE_LABELS } from '../../../utils/wow-constants'
 import { rolesText } from '../../../utils/team'
 import RollCountdown, { deadline } from './RollCountdown'
+import { apiReason } from '../../../utils/apiError'
 
 interface Team {
   leader: boolean
@@ -88,7 +89,7 @@ export default function TeamPanel({ order }: { order: Order }) {
       if (isInvitation || choosesLeader) clearChoice()
       setChoosesLeader(false)
     },
-    onError: (err: any) => toast.error(err.response?.data?.detail || 'Could not update team'),
+    onError: (err: any) => toast.error(apiReason(err, 'Could not update team')),
     onSettled: async (_, error, { isInvitation }) => {
       setQuestion(null)
       if (!error && isInvitation) {

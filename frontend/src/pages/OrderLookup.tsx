@@ -1,6 +1,7 @@
 import StatusBadge from '../components/ui/StatusBadge'
 import { formatGold, isPaidWithBalance, orderPrice } from '../utils/format'
 import { isBundleOrder } from '../utils/bundle'
+import { apiReason } from '../utils/apiError'
 import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -57,13 +58,12 @@ function OrderLookup() {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
     },
     onError: (err: any) => {
-      const detail = err.response?.data?.detail
       if (err.response?.status === 409) {
         setPaymentError('Payment has already been marked as submitted.')
       } else if (err.response?.status === 400) {
-        setPaymentError(detail || 'Order is not in a valid state for payment submission.')
+        setPaymentError(apiReason(err, 'Order is not in a valid state for payment submission.'))
       } else {
-        setPaymentError(detail || 'Failed to submit payment. Please try again.')
+        setPaymentError(apiReason(err, 'Failed to submit payment. Please try again.'))
       }
     },
   })
@@ -77,10 +77,7 @@ function OrderLookup() {
       queryClient.invalidateQueries({ queryKey: ['orders'] })
       toast.success('Order cancelled successfully')
     },
-    onError: (err: any) => {
-      const detail = err.response?.data?.detail
-      toast.error(detail || 'Failed to cancel order')
-    },
+    onError: (err) => toast.error(apiReason(err, 'Failed to cancel order')),
   })
 
   // Check if order already has a review
@@ -92,10 +89,13 @@ function OrderLookup() {
 
   const hasReview = hasReviewData?.data?.has_review ?? false
 
+  // With the status: a change that the page finds out by itself, without a live message, has a new line in the history.
+  // The lines of before stay while it is read.
   const { data: historyData } = useQuery({
-    queryKey: ['order-history', order?.id],
+    queryKey: ['order-history', order?.id, order?.status],
     queryFn: () => ordersApi.getHistory(order!.id),
     enabled: !!order && isAuthenticated,
+    placeholderData: (before, query) => (query?.queryKey[1] === order?.id ? before : undefined),
   })
   const transitionHistory: OrderTransitionHistory[] = historyData?.data || []
 

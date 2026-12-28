@@ -23,7 +23,7 @@ from app.errors import validate_enum
 from app.models.order import CUSTOM_REQUEST, Order, OrderStatus, Faction, Region, BoostStep, ActorType
 from app.models.order import FORMER_BOOSTER_STATUSES, Delivery, OrderBooster, BoosterRole, OrderBoosterStatus, AssemblyStatus
 from app.models.order import _utc_now_naive
-from app.services.state_machine import execute_step_transition, execute_status_transition
+from app.services.state_machine import FROM_DISCORD, execute_step_transition, execute_status_transition
 from app.services.assembly_service import (
     InvalidStateError,
     AssemblyRuleError,
@@ -47,8 +47,9 @@ from app.services.notification_service import notify_order_status_change, notify
 from app.services.analytics_service import analytics_service
 from app.services.marketing_service import marketing_service
 from app.services.order_service import (
-    balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, pay_with_balance,
-    refuse_another_price, refuse_options_to_choose, required_options, service_price, team_for,
+    balances_of, calculate_order_total, charge_order_total, generate_order_number, loyalty_tier_of, made_before,
+    pay_with_balance, refuse_another_price, refuse_options_to_choose, refuse_suspended, required_options, service_price,
+    team_for,
 )
 from app.services.payment_confirmation import confirm_payment
 from app.services.operations_service import open_dispute
@@ -195,12 +196,6 @@ async def list_bot_services(
     return [listed(service) for service in services]
 
 
-def _refuse_suspended(customer: User) -> None:
-    """The web refuses every request of a suspended account. No session does it for who uses their gold in Discord."""
-    if customer.is_banned:
-        raise HTTPException(403, "Your account has been suspended")
-
-
 class BotQuote(BaseModel):
     """What an order would be now, for the customer who asks. Reading it saves nothing and takes nothing."""
     price: int  # with its sale
@@ -240,7 +235,7 @@ async def quote_bot_order(
             price=price, loyalty_discount_gold=0, loyalty_discount_display=None, affiliate_balance=0,
             loyalty_balance=0, affiliate_balance_used=0, loyalty_balance_used=0, to_pay=price,
         )
-    _refuse_suspended(customer)
+    refuse_suspended(customer)
     affiliate, milestones = await balances_of(db, customer)
     payment = await pay_with_balance(
         db, customer, price, affiliate=affiliate if use_affiliate_balance else 0,
@@ -331,21 +326,6 @@ class BotOrderUpdate(BaseModel):
     notes: str | None = Field(None, max_length=2000)
 
 
-async def _already_made(db: AsyncSession, data: BotOrderCreate) -> Order | None:
-    """The order of this id, if the bot asked for it before and did not get the answer.
-
-    Whoever asks at the same time waits here for the first one to end: later they would find the balance spent, and
-    the customer would read that an order that exists was refused.
-    """
-    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(data.order_id, 0))))
-    order = await db.get(Order, UUID(data.order_id))
-    if order and not await db.scalar(
-        select(User.id).where(User.id == order.customer_id, User.discord_id == data.discord_id)
-    ):
-        raise HTTPException(409, "This order was made for somebody else")
-    return order
-
-
 def _made_order(order: Order, data: BotOrderCreate) -> BotOrderResponse:
     return BotOrderResponse(
         id=str(order.id),
@@ -382,7 +362,7 @@ async def create_bot_order(
     """Create an order from the Discord bot."""
     if data.total_gold < 0:
         raise HTTPException(422, "The price cannot be negative")
-    if data.order_id and (made := await _already_made(db, data)):
+    if data.order_id and (made := await made_before(db, UUID(data.order_id), data.discord_id)):
         return _made_order(made, data)
 
     scheduled_for = None
@@ -463,9 +443,13 @@ async def create_bot_order(
 
     if uses_balance:
         user = await _account(db, data.discord_id)
-        _refuse_suspended(user)
     else:
         user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
+    refuse_suspended(user, booked=data.advertiser_discord_id is not None)
+    advertiser = None
+    if data.advertiser_discord_id:
+        advertiser = await db.scalar(select(User).where(User.discord_id == data.advertiser_discord_id))
+        refuse_suspended(advertiser)
 
     total_gold, sale, payment = data.total_gold, None, None
     if from_catalogue:
@@ -498,23 +482,16 @@ async def create_bot_order(
         db.add(user)
         await db.flush()
 
-    # Get advertiser user if advertiser_discord_id provided
-    advertiser = None
-    if data.advertiser_discord_id:
-        advertiser_result = await db.execute(
-            select(User).where(User.discord_id == data.advertiser_discord_id)
+    if data.advertiser_discord_id and not advertiser:
+        # Create advertiser user if doesn't exist
+        advertiser = User(
+            discord_id=data.advertiser_discord_id,
+            discord_username=f"Advertiser-{data.advertiser_discord_id[-4:]}",
+            role=UserRole.ADVERTISER,
+            roles=["customer", "advertiser"],
         )
-        advertiser = advertiser_result.scalar_one_or_none()
-        if not advertiser:
-            # Create advertiser user if doesn't exist
-            advertiser = User(
-                discord_id=data.advertiser_discord_id,
-                discord_username=f"Advertiser-{data.advertiser_discord_id[-4:]}",
-                role=UserRole.ADVERTISER,
-                roles=["customer", "advertiser"],
-            )
-            db.add(advertiser)
-            await db.flush()
+        db.add(advertiser)
+        await db.flush()
 
     # Generate order number (centralised helper, uses MAX to avoid race conditions)
     order_number = await generate_order_number(db)
@@ -881,6 +858,13 @@ async def list_ended_tickets(data: OpenTickets, db: AsyncSession = Depends(get_d
     return {"tickets": ended}
 
 
+def _why(new_status: OrderStatus, notes: str | None) -> str:
+    """For the history of the order. /admin cancel sends the reason in the notes, after "Cancelled:"."""
+    if new_status == OrderStatus.CANCELLED and notes and notes.startswith("Cancelled:"):
+        return notes.removeprefix("Cancelled:").strip() or FROM_DISCORD
+    return FROM_DISCORD
+
+
 @router.patch("/orders/{order_number}")
 async def update_bot_order(
     order_number: str,
@@ -946,7 +930,7 @@ async def update_bot_order(
                 new_status=new_status,
                 actor_type=ActorType.SYSTEM,
                 actor_id=None,
-                reason="Bot order update",
+                reason=_why(new_status, data.notes),
             )
             if new_status == OrderStatus.ROLLING:
                 await reset_round(db, order)

@@ -12,6 +12,7 @@ import BundleForm from './BundleForm'
 import FlashSaleForm from './FlashSaleForm'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { rolesText } from '../../../utils/team'
+import { apiReason } from '../../../utils/apiError'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -120,6 +121,15 @@ export default function ServicesTab() {
     refetchFlashSales,
   })
 
+  // Asked each time: somebody can have bought it since. If it cannot be read, deleting it says why it is refused.
+  const { data: deleteCheck, isFetching: checkingDelete } = useQuery({
+    queryKey: ['service-delete-check', deleteServiceTarget],
+    queryFn: () => servicesApi.checkDelete(deleteServiceTarget!),
+    enabled: !!deleteServiceTarget,
+    gcTime: 0,
+  })
+  const deleteRefusal = deleteCheck?.data.refusal
+
   const handleExportServices = async () => {
     try {
       const response = await servicesApi.exportJson()
@@ -133,7 +143,7 @@ export default function ServicesTab() {
       URL.revokeObjectURL(url)
       addToast({ type: 'success', title: 'Services exported' })
     } catch (err: any) {
-      addToast({ type: 'error', title: 'Export failed', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Export failed', message: apiReason(err, err.message) })
     }
   }
 
@@ -147,6 +157,7 @@ export default function ServicesTab() {
     : gameFilter === 'unassigned'
       ? allServices.filter(s => !s.game_id)
       : allServices.filter(s => s.game_id === gameFilter)
+  const serviceToDelete = allServices.find(s => s.id === deleteServiceTarget)
   const availableGames: Game[] = gamesData?.data || []
   const allBundles = bundlesData?.data?.bundles || []
   const bundles = gameFilter === 'all'
@@ -587,20 +598,39 @@ export default function ServicesTab() {
         setEditingBundle={setEditingBundle}
       />
 
-      {/* Delete Service Confirmation */}
-      <ConfirmAction
-        isOpen={!!deleteServiceTarget}
-        onCancel={() => setDeleteServiceTarget(null)}
-        onConfirm={() => {
-          if (deleteServiceTarget) mutations.deleteServiceMutation.mutate(deleteServiceTarget)
-        }}
-        title="Delete Service"
-        message="Are you sure you want to delete this service? This action cannot be undone."
-        confirmLabel="Delete"
-        variant="danger"
-        requireConfirmText="DELETE"
-        isPending={mutations.deleteServiceMutation.isPending}
-      />
+      {/* Delete Service Confirmation: a service that was sold is only disabled */}
+      {deleteRefusal ? (
+        <ConfirmAction
+          isOpen={!!deleteServiceTarget}
+          onCancel={() => setDeleteServiceTarget(null)}
+          onConfirm={() => {
+            mutations.updateServiceMutation.mutate({ id: deleteServiceTarget!, data: { is_active: false } })
+            setDeleteServiceTarget(null)
+          }}
+          title="This Service Cannot Be Deleted"
+          message={serviceToDelete?.is_active ? deleteRefusal : `${deleteRefusal}. It is disabled already.`}
+          confirmLabel={serviceToDelete?.is_active ? 'Disable' : undefined}
+          cancelLabel={serviceToDelete?.is_active ? 'Cancel' : 'Close'}
+          isNotice={!serviceToDelete?.is_active}
+          variant="warning"
+        />
+      ) : (
+        <ConfirmAction
+          isOpen={!!deleteServiceTarget}
+          onCancel={() => setDeleteServiceTarget(null)}
+          onConfirm={() => {
+            if (deleteServiceTarget) mutations.deleteServiceMutation.mutate(deleteServiceTarget)
+          }}
+          title="Delete Service"
+          message={checkingDelete
+            ? 'Checking whether anybody bought it...'
+            : 'Are you sure you want to delete this service? This action cannot be undone.'}
+          confirmLabel="Delete"
+          variant="danger"
+          requireConfirmText="DELETE"
+          isPending={checkingDelete || mutations.deleteServiceMutation.isPending}
+        />
+      )}
 
       {/* Delete Bundle Confirmation */}
       <ConfirmAction

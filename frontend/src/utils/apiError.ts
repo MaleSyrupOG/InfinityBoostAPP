@@ -14,10 +14,20 @@ export function fieldReasons(fields: FieldReason[]): string {
   }).filter(Boolean).join('. ')
 }
 
-/** Why the API refused something: a text, or a list with one reason for each field with a wrong value.
- *  Never show `detail` as it comes: a list of objects breaks the page. */
+interface NamedReason {
+  message?: unknown
+  /** The other sale that a flash sale overlaps. */
+  conflicting_sale?: { name: string }
+}
+
+/** Why the API refused something: a text, a list with one reason for each field with a wrong value, or an object with
+ *  the reason and what it is about. Never show `detail` as it comes: a list of objects breaks the page. */
 export function apiReason(error: unknown, fallback: string): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail
-  const reasons = Array.isArray(detail) ? fieldReasons(detail) : detail
-  return typeof reasons === 'string' && reasons ? reasons : fallback
+  let reason = Array.isArray(detail) ? fieldReasons(detail) : detail
+  if (reason && typeof reason === 'object') {
+    const { message, conflicting_sale: sale } = reason as NamedReason
+    reason = message && sale ? `${message}: ${sale.name}` : message
+  }
+  return typeof reason === 'string' && reason ? reason : fallback
 }

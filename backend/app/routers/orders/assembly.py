@@ -13,13 +13,13 @@ from app.models.order import Order, OrderStatus, OrderBooster, FORMER_BOOSTER_ST
 from app.models.user import User
 from app.schemas.order import (
     OrderResponse,
-    OrderBoosterResponse, OrderPlace, OrderTransitionHistoryResponse,
+    OrderBoosterResponse, OrderChange, OrderPlace, OrderTransitionHistoryResponse,
     AssemblyStateResponse, RoleSlotInfo, SlotBoosterInfo,
 )
 from app.services.auth import get_current_user, has_role
 from app.services.assembly_service import assembly_service as _assembly_svc, filled_team_slots
 from app.services.assignment_service import refuse_unless_follows
-from app.services.state_machine import get_transition_history
+from app.services.state_machine import get_transition_history, why_cancelled
 
 from app.routers.orders._helpers import _verify_bot_key
 
@@ -121,16 +121,15 @@ async def get_order_boosters(
     )
 
 
-@router.get("/{order_id}/history", response_model=list[OrderTransitionHistoryResponse])
+@router.get("/{order_id}/history", response_model=list[OrderTransitionHistoryResponse | OrderChange])
 async def get_order_history(
     order_id: UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return the complete transition history for an order.
+    """Every change of an order, the oldest first, for whoever is in it.
 
-    Auth: Customer can view own orders, booster can view assigned orders, admin can view all.
-    Returns transitions ordered by created_at ascending.
+    Only the admins read who made each one and what they wrote about it.
     """
     result = await db.execute(select(Order).where(Order.id == order_id))
     order = result.scalar_one_or_none()
@@ -141,10 +140,12 @@ async def get_order_history(
     if order.advertiser_id != user.id:
         await refuse_unless_follows(db, order, user)
 
-    from app.models.order import OrderTransitionHistory
     history = await get_transition_history(db, order_id)
-
-    return [OrderTransitionHistoryResponse.model_validate(record) for record in history]
+    if has_role(user, "admin"):
+        return [OrderTransitionHistoryResponse.model_validate(change) for change in history]
+    return [
+        OrderChange.model_validate(change).model_copy(update={"reason": why_cancelled(change)}) for change in history
+    ]
 
 
 @router.post("/{order_id}/mark-cancellation-dm-sent")

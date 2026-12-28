@@ -569,16 +569,15 @@ function Services() {
         </div>{/* End tabpanel */}
       </div>
 
-      {/* Order Modal */}
+      {/* Order Modal. Closed, it stays: opened again, it asks for the same order until the API answers. Each service has
+          its own, or one would show the order of another. */}
       {selectedService && (
         <OrderModal
+          key={selectedService.id}
           service={selectedService}
           region={selectedRegion}
           isOpen={isOrderModalOpen}
-          onClose={() => {
-            setIsOrderModalOpen(false)
-            setSelectedService(null)
-          }}
+          onClose={() => setIsOrderModalOpen(false)}
         />
       )}
       </div>

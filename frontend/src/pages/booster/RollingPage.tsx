@@ -13,6 +13,7 @@ import OrderDetailPanel from './shared/OrderDetailPanel'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
 import { GAME_ROLE_LABELS, GameRole } from '../../utils/wow-constants'
+import { apiReason } from '../../utils/apiError'
 
 export default function RollingPage() {
   const { user, isAuthenticated } = useAuth()
@@ -53,10 +54,7 @@ export default function RollingPage() {
       queryClient.invalidateQueries({ queryKey: ['rolls', orderId] })
       queryClient.invalidateQueries({ queryKey: ['rolling-orders'] })
     },
-    onError: (error: any) => {
-      const msg = error.response?.data?.detail || 'Failed to roll'
-      toast.error(msg)
-    },
+    onError: (error) => toast.error(apiReason(error, 'Failed to roll')),
   })
 
   // Rolls query for selected order

@@ -5,6 +5,7 @@ import { api } from '../../../services/api/client'
 import { DataTable, type Column } from '../../../components/admin/shared/DataTable'
 import { SlidePanel } from '../../../components/admin/shared/SlidePanel'
 import { Copy, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { apiReason } from '../../../utils/apiError'
 
 interface Partner {
   id: string
@@ -44,7 +45,7 @@ export default function PartnersTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-partners'] })
       toast.success(`Partner "${res.data.name}" created`)
     },
-    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to create partner'),
+    onError: (err: any) => toast.error(apiReason(err, 'Failed to create partner')),
   })
 
   const updateMutation = useMutation({
@@ -55,7 +56,7 @@ export default function PartnersTab() {
       setEditingPartner(null)
       toast.success('Partner updated')
     },
-    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to update'),
+    onError: (err: any) => toast.error(apiReason(err, 'Failed to update')),
   })
 
   const revokeMutation = useMutation({
@@ -64,7 +65,7 @@ export default function PartnersTab() {
       queryClient.invalidateQueries({ queryKey: ['admin-partners'] })
       toast.success('Partner revoked')
     },
-    onError: (err: any) => toast.error(err.response?.data?.detail || 'Failed to revoke'),
+    onError: (err: any) => toast.error(apiReason(err, 'Failed to revoke')),
   })
 
   const handleCreate = (e: React.FormEvent<HTMLFormElement>) => {

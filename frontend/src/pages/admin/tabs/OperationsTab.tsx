@@ -5,6 +5,8 @@ import { operationsApi, SLAConfig, SLABreach, Dispute, BoosterShift } from '../.
 import { deadline } from '../../booster/shared/RollCountdown'
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { GAME_ROLE_LABELS } from '../../../utils/wow-constants'
+import DisputeEvidence from '../../../components/DisputeEvidence'
+import { apiReason } from '../../../utils/apiError'
 
 const TEAM_STATES = { leader: 'Leader', member: null, former: 'Former member' }
 
@@ -82,7 +84,7 @@ export default function OperationsTab() {
       addToast({ type: 'success', title: 'SLA rule created' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create SLA rule', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to create SLA rule', message: apiReason(err, err.message) })
     },
   })
 
@@ -96,7 +98,7 @@ export default function OperationsTab() {
       addToast({ type: 'success', title: 'SLA rule updated' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update SLA rule', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to update SLA rule', message: apiReason(err, err.message) })
     },
   })
 
@@ -108,7 +110,7 @@ export default function OperationsTab() {
       addToast({ type: 'success', title: 'SLA rule deleted' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to delete SLA rule', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to delete SLA rule', message: apiReason(err, err.message) })
     },
   })
 
@@ -121,7 +123,7 @@ export default function OperationsTab() {
       addToast({ type: 'success', title: 'Dispute status updated' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update dispute', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to update dispute', message: apiReason(err, err.message) })
     },
   })
 
@@ -135,7 +137,7 @@ export default function OperationsTab() {
       addToast({ type: 'success', title: 'Dispute resolved' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to resolve dispute', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to resolve dispute', message: apiReason(err, err.message) })
     },
   })
 
@@ -704,6 +706,8 @@ export default function OperationsTab() {
                 </ul>
               </div>
             )}
+
+            <DisputeEvidence disputeId={selectedDispute.id} />
 
             {selectedDispute.status !== 'resolved' && (
               <div className="border-t border-gray-700 pt-4 mt-4">

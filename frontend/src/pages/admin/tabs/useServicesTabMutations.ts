@@ -3,13 +3,6 @@ import { servicesApi, marketingApi, CreateServiceData, FlashSale } from '../../.
 import type { Toast } from '../../../components/admin/shared'
 import { apiReason } from '../../../utils/apiError'
 
-/** Why the API refuses a sale: also the other sale that it overlaps. */
-export function flashSaleError(err: any): string {
-  const detail = err.response?.data?.detail
-  if (detail?.conflicting_sale) return `${detail.message}: ${detail.conflicting_sale.name}`
-  return apiReason(err, err.message)
-}
-
 interface UseServicesTabMutationsParams {
   addToast: (toast: Omit<Toast, 'id'>) => void
   setIsCreatingService: (v: boolean) => void
@@ -54,8 +47,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Service created' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to create service', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to create service', message: apiReason(error, 'Unknown error') })
     },
   })
 
@@ -63,8 +55,7 @@ export function useServicesTabMutations({
     mutationFn: ({ id, data }: { id: string; data: Partial<CreateServiceData> }) =>
       servicesApi.update(id, data),
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to update service', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to update service', message: apiReason(error, 'Unknown error') })
     },
     onSuccess: async (response) => {
       setEditingService(null)
@@ -88,8 +79,7 @@ export function useServicesTabMutations({
   const deleteServiceMutation = useMutation({
     mutationFn: (id: string) => servicesApi.delete(id),
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to delete service', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to delete service', message: apiReason(error, 'Unknown error') })
     },
     onSuccess: async () => {
       setDeleteServiceTarget(null)
@@ -107,7 +97,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Image uploaded' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to upload image', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to upload image', message: apiReason(err, err.message) })
     },
   })
 
@@ -127,7 +117,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Import complete' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Import failed', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Import failed', message: apiReason(err, err.message) })
     },
   })
 
@@ -144,7 +134,7 @@ export function useServicesTabMutations({
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create bundle', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to create bundle', message: apiReason(err, err.message) })
     },
   })
 
@@ -162,7 +152,7 @@ export function useServicesTabMutations({
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update bundle', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to update bundle', message: apiReason(err, err.message) })
     },
   })
 
@@ -175,8 +165,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Bundle deleted' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to delete bundle', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to delete bundle', message: apiReason(error, 'Unknown error') })
     },
   })
 
@@ -188,7 +177,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Bundle image uploaded' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to upload image', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to upload image', message: apiReason(err, err.message) })
     },
   })
 
@@ -210,7 +199,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Flash sale created' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create flash sale', message: flashSaleError(err) })
+      addToast({ type: 'error', title: 'Failed to create flash sale', message: apiReason(err, err.message) })
     },
   })
 
@@ -224,7 +213,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Flash sale updated' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update flash sale', message: flashSaleError(err) })
+      addToast({ type: 'error', title: 'Failed to update flash sale', message: apiReason(err, err.message) })
     },
   })
 
@@ -237,8 +226,7 @@ export function useServicesTabMutations({
       addToast({ type: 'success', title: 'Flash sale deleted' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to delete flash sale', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to delete flash sale', message: apiReason(error, 'Unknown error') })
     },
   })
 

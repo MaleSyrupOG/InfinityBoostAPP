@@ -27,10 +27,12 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 from app.models.service import MAX_BOOSTERS, Service, ServiceOption, ServiceCategory, OptionType
 from app.models.audit import AuditLog, AuditAction
 from app.models.game import Game
+from app.models.marketing import Bundle, BundleItem
+from app.models.order import Order
 from app.services.marketing_service import marketing_service
 from app.services.order_service import calculate_order_total
 from app.schemas.service import (
-    CategoryResponse, PriceRequest, PriceResponse,
+    CategoryResponse, DeleteCheck, PriceRequest, PriceResponse,
     ServiceCreate, ServiceUpdate, ServiceResponse,
     ServiceOptionCreate, ServiceOptionResponse
 )
@@ -238,6 +240,12 @@ async def get_service_price(service_id: UUID, data: PriceRequest, db: AsyncSessi
     )
 
 
+async def _refuse_without_game(db: AsyncSession, game_id: UUID | None) -> None:
+    """Somebody can delete the game of a service while its form is open."""
+    if game_id and not await db.get(Game, game_id):
+        raise HTTPException(400, "The game of this service no longer exists. Load the page again to see the ones that do")
+
+
 @router.post("", response_model=ServiceResponse)
 async def create_service(
     data: ServiceCreate,
@@ -245,6 +253,7 @@ async def create_service(
     db: AsyncSession = Depends(get_db)
 ):
     """Create a new service (admin only)."""
+    await _refuse_without_game(db, data.game_id)
     service = Service(
         name=data.name,
         category=data.category,
@@ -334,6 +343,7 @@ async def update_service(
 
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
+    await _refuse_without_game(db, data.game_id)
 
     # Capture changes for audit log before applying updates
     update_data = data.model_dump(exclude_unset=True)
@@ -422,44 +432,50 @@ async def update_service(
     return response
 
 
+async def _why_not_deleted(db: AsyncSession, service_id: UUID) -> str | None:
+    """What would be left without this service. None if it can be deleted: what customers and admins saved for it, such
+    as a favourite or its SLA rule, goes with it. All of it stays when the service is disabled."""
+    bundles = (await db.execute(
+        select(Bundle.id, Bundle.name).where(Bundle.id.in_(
+            select(BundleItem.bundle_id).where(BundleItem.service_id == service_id)
+        )).order_by(Bundle.name)
+    )).all()
+    # The order of a bundle only keeps the first of its services.
+    sold = or_(Order.service_id == service_id, Order.bundle_id.in_([bundle.id for bundle in bundles]))
+    if await db.scalar(select(Order.id).where(sold).limit(1)):
+        return "This service was sold, and its orders take their name from it. Disable the service instead"
+    if bundles:
+        # They would go on sale with less inside, at the same price.
+        names = ", ".join(bundle.name for bundle in bundles)
+        return f"These bundles include this service: {names}. Take it out of them first, or disable the service instead"
+    return None
+
+
+@router.get("/{service_id}/delete-check", response_model=DeleteCheck)
+async def check_service_deletion(
+    service_id: UUID,
+    admin: User = require_permission(MANAGE_CATALOG),
+    db: AsyncSession = Depends(get_db)
+):
+    """Whether a service can be deleted, for the panel to say it before the admin confirms."""
+    if not await db.scalar(select(Service.id).where(Service.id == service_id)):
+        raise HTTPException(status_code=404, detail="Service not found")
+    return DeleteCheck(refusal=await _why_not_deleted(db, service_id))
+
+
 @router.delete("/{service_id}")
 async def delete_service(
     service_id: UUID,
     admin: User = require_permission(MANAGE_CATALOG),
     db: AsyncSession = Depends(get_db)
 ):
-    """Delete a service (admin only). Will fail only if there are active (non-completed) orders."""
-    from app.models.order import Order, OrderStatus
-
-    result = await db.execute(select(Service).where(Service.id == service_id))
-    service = result.scalar_one_or_none()
-
+    """Delete a service that nobody bought (admin only). One that was sold is disabled."""
+    # Locked: an order that is being saved with this service holds it, so it is seen here.
+    service = await db.scalar(select(Service).where(Service.id == service_id).with_for_update())
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
-
-    # Only check for ACTIVE orders: the rest would lose their name, duration and category
-    # Completed and cancelled orders should NOT block deletion
-    active_statuses = [OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.ROLLING, OrderStatus.IN_PROGRESS]
-    active_order_count_result = await db.execute(
-        select(func.count()).where(
-            Order.service_id == service_id,
-            Order.status.in_(active_statuses)
-        )
-    )
-    active_order_count = active_order_count_result.scalar() or 0
-
-    if active_order_count > 0:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot delete service: {active_order_count} active order(s) are in progress. Complete or cancel them first."
-        )
-
-    # Safe to delete - set service_id to NULL on completed/cancelled orders first
-    await db.execute(
-        Order.__table__.update()
-        .where(Order.service_id == service_id)
-        .values(service_id=None)
-    )
+    if why := await _why_not_deleted(db, service_id):
+        raise HTTPException(status_code=409, detail=why)
 
     # Audit log: service deleted (add before delete so name is still accessible)
     db.add(AuditLog(

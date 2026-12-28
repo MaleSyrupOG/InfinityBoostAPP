@@ -62,7 +62,14 @@ def reservations(payments: list[BoosterPayment]) -> dict[tuple[UUID, UUID], Boos
 
 
 async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
-    """Which of these orders have every payout confirmed. One without payouts is not: nobody confirmed anything."""
+    """Which of these completed orders have every payout confirmed, or none to make: a sale can take the whole price off.
+
+    One that costs gold and has no payouts is not: nobody confirmed anything.
+    """
+    order_ids = list(order_ids)
+    free = await db.scalars(select(Order.id).where(
+        Order.id.in_(order_ids), Order.total_gold + Order.affiliate_balance_used + Order.loyalty_balance_used == 0,
+    ))
     rows = (await db.execute(
         select(OrderBooster.order_id, OrderBooster.payment_status).where(
             OrderBooster.order_id.in_(order_ids),
@@ -70,7 +77,7 @@ async def paid_orders(db: AsyncSession, order_ids: Iterable[UUID]) -> set[UUID]:
             OrderBooster.payout_amount > 0,
         )
     )).all()
-    return {order_id for order_id, _ in rows} - {
+    return {order_id for order_id, _ in rows}.union(free) - {
         order_id for order_id, status in rows if status != SharePaymentStatus.PAID
     }
 

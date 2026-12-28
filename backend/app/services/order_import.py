@@ -14,6 +14,7 @@ from functools import partial
 from itertools import zip_longest
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -58,8 +59,8 @@ class ImportFileError(Exception):
     """The file cannot be imported. The text is for whoever chose it."""
 
 
-class _NoPriceNow(Exception):
-    """This customer cannot have the price of now. The text is for whoever chose the file."""
+class _Refused(Exception):
+    """This customer cannot have this order now. The text is for whoever chose the file."""
 
 
 @dataclass
@@ -275,9 +276,12 @@ def _check_row(values: dict[str, str], services: dict[str, list[Service]], known
 async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> None:
     """An order that waits for its payment, like one bought on the web. Its deadline is a default of the column.
 
-    Raises _NoPriceNow if the row has no price and the customer cannot have the one of now.
+    Raises _Refused if the account is suspended, or if the row has no price and the customer cannot have the one of now.
     """
-    customer = await find_or_create_customer(db, new.customer_discord_id, new.customer_name)
+    try:
+        customer = await find_or_create_customer(db, new.customer_discord_id, new.customer_name)
+    except HTTPException as refusal:
+        raise _Refused(f"customer_discord_id: {refusal.detail}") from None
     team = team_for(new.service)
     total_gold, sale = new.total_gold, None
     if total_gold is None:
@@ -286,7 +290,7 @@ async def _create_order(db: AsyncSession, new: _NewOrder, admin_id: UUID) -> Non
                 db, new.service, new.region.value, None, customer_id=customer.id, by_import=True,
             )
         except ValueError as problem:
-            raise _NoPriceNow(str(problem)) from None
+            raise _Refused(str(problem)) from None
         total_gold, sale = price.total, price.sale
     order = Order(
         order_number=await generate_order_number(db),
@@ -341,7 +345,7 @@ async def import_orders(db: AsyncSession, rows: list[ImportRow], admin: User) ->
         try:
             async with db.begin_nested():
                 await _create_order(db, new, admin_id)
-        except _NoPriceNow as problem:
+        except _Refused as problem:
             errors.append({"row": row.number, "error": str(problem)})
         except Exception as error:  # Intentionally broad: whatever happened to this row, the others go on
             # Without its text: an error of the database carries the character and the Discord ID.

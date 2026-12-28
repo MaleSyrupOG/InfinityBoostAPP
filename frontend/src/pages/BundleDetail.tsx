@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { marketingApi, ordersApi, API_URL } from '../services/api'
 import { customerApi } from '../services/api/customer'
 import { useAuth } from '../context/AuthContext'
+import { useOrderId } from '../hooks/useOrderId'
 import { useRegion } from '../hooks/useRegion'
 import { apiReason } from '../utils/apiError'
 import InfinityLoader from '../components/InfinityLoader'
@@ -51,6 +52,7 @@ function BundleDetail() {
   const loyaltyTierDisplay = discountPreviewData?.data?.tier_display || ''
   const loyaltyTierColor = discountPreviewData?.data?.color || ''
 
+  const { orderId, orderMade } = useOrderId(id)
   const createOrderMutation = useMutation({
     mutationFn: (orderData: {
       bundle_id: string
@@ -60,8 +62,10 @@ function BundleDetail() {
       faction: 'horde' | 'alliance'
       notes?: string
       expected_price: number
+      order_id?: string
     }) => ordersApi.create(orderData),
     onSuccess: (response) => {
+      orderMade()
       navigate(`/dashboard?order=${response.data.order_number}`)
     },
     onError: (error: any) => {
@@ -96,6 +100,7 @@ function BundleDetail() {
       faction: faction,
       notes: notes || undefined,
       expected_price: bundle.price,
+      order_id: orderId,
     })
   }
 

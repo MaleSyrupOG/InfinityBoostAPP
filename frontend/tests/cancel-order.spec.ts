@@ -112,6 +112,27 @@ test('order lookup shows confirmed team places without booster payouts', async (
   await expect(group).not.toContainText('Payout');
 });
 
+for (const [name, reason, shown] of [
+  ['says why', 'The raid is closed this week', 'Reason: The raid is closed this week'],
+  ['says nothing else if nobody wrote it', null, null],
+  ['does not give what the bot writes by itself as the reason', 'Bot order update', null],
+] as const) {
+  test(`an order that was cancelled ${name}`, async ({ page }) => {
+    await setupOrderLookup(page, { ...MOCK_PENDING_ORDER, status: 'cancelled' });
+    const change = { order_id: MOCK_PENDING_ORDER.id, transition_type: 'status', created_at: '2026-03-01T01:00:00' };
+    await page.route('**/orders/*/history', (route) => route.fulfill({ json: [
+      { ...change, id: 'h1', from_value: null, to_value: 'pending', actor_type: 'customer', reason: null },
+      { ...change, id: 'h2', from_value: 'pending', to_value: 'cancelled', actor_type: 'admin', reason },
+    ] }));
+
+    await lookupOrder(page);
+
+    await expect(page.getByText('Order Cancelled').first()).toBeVisible();
+    if (shown) await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    else await expect(page.getByText('Reason:')).toHaveCount(0);
+  });
+}
+
 test.describe('Cancel order (Story 2.8)', () => {
   test('customer confirms a refund only after acknowledging receipt', async ({ page }) => {
     const refund = { status: 'awaiting_confirmation', amount: 50000 };

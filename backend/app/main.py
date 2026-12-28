@@ -1,4 +1,4 @@
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Response, Query
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request, Response, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +22,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.logging_config import PIIRedactionFilter, setup_logging
 from app.errors import register_exception_handlers
+from app.validation import refuse_unsavable_text
 from app.middleware import BoundedRateLimiter, BoundedLoginTracker, _extract_client_ip
 from app.metrics import REQUEST_COUNT, REQUEST_DURATION, ACTIVE_CONNECTIONS, generate_latest, CONTENT_TYPE_LATEST
 
@@ -1397,6 +1398,7 @@ app = FastAPI(
     docs_url="/docs" if settings.debug else None,
     redoc_url="/redoc" if settings.debug else None,
     openapi_url="/openapi.json" if settings.debug else None,
+    dependencies=[Depends(refuse_unsavable_text)],
 )
 
 # Register global exception handlers (structured JSON error responses)

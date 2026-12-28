@@ -3,6 +3,7 @@ import { ordersApi, adminApi, customerExperienceApi } from '../../services/api'
 import type { OrderPayment } from '../../services/api'
 import type { Toast } from '../../components/admin/shared'
 import type { Team } from '../../utils/team'
+import { apiReason } from '../../utils/apiError'
 
 interface UseOrderDetailMutationsParams {
   orderId: string | undefined
@@ -59,7 +60,7 @@ export function useOrderDetailMutations({
 
   /** The reason of the API. Only a change that crossed with the one of somebody else has words of its own. */
   function refused(title: string, error: any) {
-    const reason = error.response?.data?.detail || error.message
+    const reason = apiReason(error, error.message)
     const isCrossed = error.response?.status === 409 && String(reason).includes('modified concurrently')
     addToast(isCrossed
       ? { type: 'error', title: 'Conflict', message: 'This order was modified by another admin. Refreshing data.' }
@@ -74,7 +75,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Order completed' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Complete failed', message: error.message })
+      addToast({ type: 'error', title: 'Complete failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -86,7 +87,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // its leader may have moved it meanwhile
-      addToast({ type: 'error', title: 'Stage not updated', message: error.response?.data?.detail || error.message })
+      addToast({ type: 'error', title: 'Stage not updated', message: apiReason(error, error.message) })
     },
   })
 
@@ -99,7 +100,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // the team goes first and can be saved already
-      addToast({ type: 'error', title: 'Payment failed', message: error.response?.data?.detail || error.message })
+      addToast({ type: 'error', title: 'Payment failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -112,7 +113,7 @@ export function useOrderDetailMutations({
     },
     onError: (error: any) => {
       invalidateAll()  // the order may have gone on meanwhile
-      addToast({ type: 'error', title: 'Update failed', message: error.response?.data?.detail || error.message })
+      addToast({ type: 'error', title: 'Update failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -150,7 +151,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Payment confirmed', message: 'Order advanced to CONFIRMED' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Confirm payment failed', message: error.message })
+      addToast({ type: 'error', title: 'Confirm payment failed', message: apiReason(error, error.message) })
     },
   })
 
@@ -164,7 +165,7 @@ export function useOrderDetailMutations({
       addToast({ type: 'success', title: 'Payment rejected', message: 'Customer will be notified' })
     },
     onError: (error: Error) => {
-      addToast({ type: 'error', title: 'Reject payment failed', message: error.message })
+      addToast({ type: 'error', title: 'Reject payment failed', message: apiReason(error, error.message) })
     },
   })
 

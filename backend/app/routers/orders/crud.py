@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, R
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, func, select, or_
 from sqlalchemy.orm import selectinload
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import datetime, timedelta
 
 from app.middleware import rate_limit_orders, _extract_client_ip
@@ -32,7 +32,8 @@ from app.services.notification_service import (
     STATUS_MESSAGES, notify_order_status_change, send_discord_notification,
 )
 from app.services.order_service import (
-    bundle_contents, charge_order_total, generate_order_number, pay_with_balance, refuse_another_price, sell_bundle, team_for,
+    bundle_contents, charge_order_total, generate_order_number, made_before, pay_with_balance, refuse_another_price,
+    sell_bundle, team_for,
 )
 from app.services.assignment_service import log_assignment, refuse_unfit_booster
 from app.services.booster_payouts import refuse_if_paid
@@ -282,6 +283,25 @@ async def lookup_order(
     return response
 
 
+# The notes of a bundle say what it includes, and after this what the customer wrote.
+_CUSTOMER_NOTES = "\n\nCustomer notes: "
+
+
+def _asks_for(data: OrderCreate, order: Order) -> bool:
+    """Is this the same order? Not the price nor the balances: the page reads them again once the order took some."""
+    same = ("bundle_id", "character_name", "character_realm", "character_class", "faction", "region")
+    notes = order.notes or ""
+    if order.bundle_id:
+        notes = notes.partition(_CUSTOMER_NOTES)[2]
+    # A bundle saves the first of its services.
+    return (
+        all(getattr(data, field) == getattr(order, field) for field in same)
+        and (data.service_id == order.service_id or (data.bundle_id is not None and data.service_id is None))
+        and (data.selected_options or {}) == (order.selected_options or {})
+        and notes == (data.notes or "")
+    )
+
+
 @router.post("/", response_model=CheckoutOrderResponse)
 async def create_order(
     data: OrderCreate,
@@ -292,6 +312,20 @@ async def create_order(
     _rl=Depends(rate_limit_orders)
 ):
     """Create a new order."""
+    if data.order_id and (made := await made_before(db, data.order_id, user.discord_id)):
+        if made.status == OrderStatus.CANCELLED:
+            # As a new one, the page would ask for its gold.
+            raise HTTPException(
+                409, f"Your order {made.order_number} was created, and it is cancelled now. To order again, load the page "
+                     "again",
+            )
+        if not _asks_for(data, made):
+            raise HTTPException(
+                409, f"Your order {made.order_number} was already created with what you sent before. You have it in "
+                     "your dashboard. To order something else, load the page again",
+            )
+        return CheckoutOrderResponse.model_validate(made)
+
     service = None
     bundle = None
     sale = None
@@ -324,7 +358,7 @@ async def create_order(
 
         bundle_note = f"[BUNDLE ORDER: {bundle.name}]\n\n{bundle_contents(bundle)}"
         if data.notes:
-            data.notes = f"{bundle_note}\n\nCustomer notes: {data.notes}"
+            data.notes = f"{bundle_note}{_CUSTOMER_NOTES}{data.notes}"
         else:
             data.notes = bundle_note
 
@@ -412,6 +446,7 @@ async def create_order(
         raise HTTPException(status_code=500, detail="Failed to generate unique verification code")
 
     order = Order(
+        id=data.order_id or uuid4(),
         order_number=order_number,
         verification_code=verification_code,
         customer_id=user.id,

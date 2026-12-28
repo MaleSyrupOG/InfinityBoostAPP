@@ -170,6 +170,10 @@ class PriceResponse(BaseModel):
     sale_name: str | None = None
 
 
+class DeleteCheck(BaseModel):
+    refusal: str | None  # why the service cannot be deleted, as whoever tries would read it
+
+
 class GameBrief(BaseModel):
     """Minimal game info embedded in service responses."""
     model_config = ConfigDict(from_attributes=True)

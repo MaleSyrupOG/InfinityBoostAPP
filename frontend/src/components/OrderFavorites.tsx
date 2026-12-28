@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { customerExperienceApi, OrderFavorite } from '../services/api'
+import { apiReason } from '../utils/apiError'
 import TeamNotice from './TeamNotice'
 
 export default function OrderFavorites() {
@@ -29,10 +30,9 @@ export default function OrderFavorites() {
       // Show success message or redirect
       toast.success(`Order ${response.data.order_number} created! Total: ${formatGold(response.data.total_gold)}`)
     },
-    onError: (error: { response?: { data?: { detail?: unknown } } }) => {
+    onError: (error) => {
       setReorderingId(null)
-      const detail = error.response?.data?.detail
-      toast.error(typeof detail === 'string' ? detail : 'Failed to create the order. Please try again.')
+      toast.error(apiReason(error, 'Failed to create the order. Please try again.'))
     },
   })
 

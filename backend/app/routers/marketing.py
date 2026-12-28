@@ -5,7 +5,7 @@ from typing import Annotated, Optional
 import uuid
 from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +76,13 @@ class BundleUpdate(BaseModel):
     ends_at: Optional[UtcDateTime] = None
     max_purchases: PurchaseLimit = None
     game_id: Optional[uuid.UUID] = None
+
+    @field_validator("service_items")
+    @classmethod
+    def validate_service_items(cls, items):
+        if items is not None and not items:
+            raise ValueError("A bundle needs at least one service")
+        return items
 
 
 class BundleItemResponse(BaseModel):

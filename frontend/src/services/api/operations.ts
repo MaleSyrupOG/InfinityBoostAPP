@@ -47,6 +47,16 @@ export interface Dispute {
   message_count: number
 }
 
+export interface DisputeEvidenceFile {
+  id: string
+  /** It opens the file for some minutes: the dispute is read again to get another. */
+  file_url: string
+  file_type: string
+  description: string | null
+  uploaded_by: string
+  uploaded_at: string
+}
+
 export interface DisputeStats {
   total: number
   open: number

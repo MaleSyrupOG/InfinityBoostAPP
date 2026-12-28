@@ -73,7 +73,7 @@ async def test_the_bot_has_no_other_cleanup_of_quiet_tickets():
 
 
 @pytest.mark.parametrize("ended, seconds, title", [
-    (ENDED, 30, "🔒 All Payouts Confirmed"), (CANCELLED, 60, "Order Cancelled"),
+    (ENDED, 30, "🔒 Order Completed"), (CANCELLED, 60, "Order Cancelled"),
 ])
 async def test_a_ticket_left_open_is_closed_as_always(
     ended, seconds, title, ticket, api_says, one_pass, fake_api, no_sleep,
@@ -85,6 +85,7 @@ async def test_a_ticket_left_open_is_closed_as_always(
 
     (notice,) = ticket.sent
     assert notice.embed.title == title and f"{seconds} seconds" in notice.embed.description
+    assert "ayout" not in notice.embed.description  # an order of 0g ends here too, and nobody was paid
     assert ticket.deleted and no_sleep == [seconds]
     assert fake_api.called("update_order") == [forgets(ticket)]
 
@@ -271,5 +272,5 @@ async def test_the_button_of_the_last_payout_closes_it_in_the_same_way(
         await task
 
     assert ticket.deleted is not keeps
-    assert [message.embed.title for message in ticket.sent][1:] == ([] if keeps else ["🔒 All Payouts Confirmed"])
+    assert [message.embed.title for message in ticket.sent][1:] == ([] if keeps else ["🔒 Order Completed"])
     assert fake_api.called("update_order") == ([] if keeps else [forgets(ticket)])

@@ -116,11 +116,12 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
         # Legacy detail: sanitized error list for backward compatibility.
         # Pydantic v2 errors() may contain non-serializable objects (e.g.
-        # ValueError instances in the 'ctx' dict), so we strip the 'ctx'
-        # key to guarantee JSON serializability.
+        # ValueError instances in the 'ctx' dict, or bytes in 'input', which
+        # repeats what was sent), so we strip those keys to guarantee JSON
+        # serializability.
         sanitized_errors = []
         for err in exc.errors():
-            sanitized = {k: v for k, v in err.items() if k != "ctx"}
+            sanitized = {k: v for k, v in err.items() if k not in ("ctx", "input")}
             sanitized_errors.append(sanitized)
         body["detail"] = sanitized_errors
         return JSONResponse(status_code=422, content=body)

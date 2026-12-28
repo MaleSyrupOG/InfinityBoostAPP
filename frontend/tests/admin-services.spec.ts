@@ -191,6 +191,72 @@ async function setupAdminAuth(page: Page) {
 }
 
 
+/** The panel, with what the API says about deleting its first service. Returns what the page asks to change. */
+async function openToDelete(page: Page, refusal: string | null, service: object = {}) {
+  const asked: string[] = [];
+  await setupAdminAuth(page);
+  await mockAdminApis(page, [{ ...MOCK_ACTIVE_SERVICE, ...service }]);
+  await page.route((url) => url.pathname.endsWith('/delete-check'), (route) => route.fulfill({ json: { refusal } }));
+  page.on('request', (request) => {
+    if (['PUT', 'DELETE'].includes(request.method())) asked.push(`${request.method()} ${request.postData() ?? ''}`.trim());
+  });
+  await page.goto('/admin/catalog/services');
+  await page.getByRole('button', { name: 'Delete' }).click();
+  return asked;
+}
+
+test.describe('Deleting a service', () => {
+  const SOLD = 'This service was sold, and its orders take their name from it. Disable the service instead';
+
+  test('that was sold offers to disable it before anybody confirms', async ({ page }) => {
+    const asked = await openToDelete(page, SOLD);
+    const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
+    await expect(question).toContainText(SOLD);
+    await expect(question.getByText('to confirm')).toHaveCount(0);  // it is easy to undo: nothing to type
+
+    await question.getByRole('button', { name: 'Disable' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual(['PUT {"is_active":false}']);
+  });
+
+  test('that was sold and is disabled only says it', async ({ page }) => {
+    const asked = await openToDelete(page, SOLD, { is_active: false });
+    const question = page.getByRole('alertdialog', { name: 'This Service Cannot Be Deleted' });
+    await expect(question).toContainText('It is disabled already');
+
+    await expect(question.getByRole('button')).toHaveText(['Close']);
+    await question.getByRole('button', { name: 'Close' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+
+  test('that nobody bought deletes it', async ({ page }) => {
+    const asked = await openToDelete(page, null);
+    const question = page.getByRole('alertdialog', { name: 'Delete Service' });
+    await question.getByRole('textbox').fill('DELETE');
+
+    await question.getByRole('button', { name: 'Delete' }).click();
+
+    await expect(question).toHaveCount(0);
+    expect(asked).toEqual(['DELETE']);
+  });
+
+  test('that is sold while they decide says why it stays', async ({ page }) => {
+    await openToDelete(page, null);
+    await page.route((url) => /\/services\/[0-9a-f-]+$/.test(url.pathname), (route) => (
+      route.request().method() === 'DELETE' ? route.fulfill({ status: 409, json: { detail: SOLD } }) : route.fallback()
+    ));
+    const question = page.getByRole('alertdialog', { name: 'Delete Service' });
+    await question.getByRole('textbox').fill('DELETE');
+
+    await question.getByRole('button', { name: 'Delete' }).click();
+
+    await expect(page.getByText(SOLD)).toBeVisible();
+  });
+});
+
 test.describe('Admin Services Tab (Story 1.5)', () => {
 
   test('services tab loads with service list', async ({ page }) => {

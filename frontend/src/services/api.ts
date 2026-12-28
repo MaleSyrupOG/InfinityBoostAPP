@@ -102,6 +102,7 @@ export { operationsApi } from './api/operations'
 export type {
   BoosterShift,
   Dispute,
+  DisputeEvidenceFile,
   DisputeStats,
   ServiceCapacity,
   SLAConfig,

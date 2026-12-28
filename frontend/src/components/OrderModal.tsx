@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Service, ordersApi, servicesApi, marketingApi, customerApi, CreateOrderData, SavedCharacter, UpdateCharacterData } from '../services/api'
 import { getStoredReferralCode } from '../hooks/useReferral'
+import { useOrderId } from '../hooks/useOrderId'
 import { useAuth } from '../context/AuthContext'
 import type { Region } from '../types/region'
 import { AxiosError } from 'axios'
@@ -113,7 +114,6 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
   })
   const isCheckingPrice = isFetching || pricedOptions !== formData.selected_options
   const price = priceError ? undefined : priceData?.data
-  const priceErrorDetail = (priceError as AxiosError<{ detail?: unknown }> | null)?.response?.data?.detail
 
   useEffect(() => {
     const storedCode = getStoredReferralCode()
@@ -176,15 +176,18 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
     return () => unlockScroll()
   }, [isOpen])
 
+  const { orderId, orderMade } = useOrderId(service.id)
   const createOrder = useMutation({
     mutationFn: (data: CreateOrderData) => ordersApi.create(data),
-    onSuccess: (response) => {
+    // With what was sent: the window can be closed before the answer, and that empties the form.
+    onSuccess: (response, sent) => {
+      orderMade()
       setOrderNumber(response.data.order_number)
       setVerificationCode(response.data.verification_code)
       setOrderDetails({
-        character_name: formData.character_name,
-        character_realm: formData.character_realm,
-        faction: formData.faction,
+        character_name: sent.character_name,
+        character_realm: sent.character_realm,
+        faction: sent.faction,
         total_gold: response.data.total_gold,
         needs_price: response.data.needs_price,
         paid_with_balance: response.data.paid_with_balance,
@@ -213,9 +216,9 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
 
       // Auto-save character if new (AC #1)
       if (isAuthenticated && savedCharacters.length < 10 && !selectedCharacterId) {
-        const submittedName = formData.character_name.trim().toLowerCase()
-        const submittedRealm = formData.character_realm.trim().toLowerCase()
-        const submittedRegion = region.toLowerCase()
+        const submittedName = sent.character_name.toLowerCase()
+        const submittedRealm = sent.character_realm.toLowerCase()
+        const submittedRegion = sent.region.toLowerCase()
         const alreadyExists = savedCharacters.some(
           c => c.name.toLowerCase() === submittedName
             && c.realm.toLowerCase() === submittedRealm
@@ -223,11 +226,11 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
         )
         if (!alreadyExists) {
           customerApi.createCharacter({
-            name: formData.character_name.trim(),
-            realm: formData.character_realm.trim(),
-            region: region,
-            faction: formData.faction,
-            character_class: formData.character_class || undefined,
+            name: sent.character_name,
+            realm: sent.character_realm,
+            region: sent.region,
+            faction: sent.faction,
+            character_class: sent.character_class,
           }).then(() => {
             queryClient.invalidateQueries({ queryKey: ['saved-characters'] })
           }).catch((err) => {
@@ -330,6 +333,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
       reorder_from_id: reorderData?.reorder_from_id,
       expected_price: price.total_gold,
       expected_to_pay: finalPrice,
+      order_id: orderId,
     })
   }
 
@@ -485,9 +489,7 @@ function OrderModal({ service, region, isOpen, onClose, reorderData }: OrderModa
                 service={service}
                 region={region}
                 price={price}
-                priceError={priceError
-                  ? (typeof priceErrorDetail === 'string' ? priceErrorDetail : 'The price could not be loaded.')
-                  : null}
+                priceError={priceError ? apiReason(priceError, 'The price could not be loaded.') : null}
                 onRetryPrice={() => refetchPrice()}
                 finalPrice={finalPrice}
                 formatGold={formatGold}

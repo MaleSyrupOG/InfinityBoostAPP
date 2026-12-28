@@ -102,6 +102,8 @@ export const servicesApi = {
   listAll: (category?: string, game_id?: string) =>
     api.get('/services', { params: { category, game_id, active_only: false } }),
   get: (id: string) => api.get(`/services/${id}`),
+  /** Why a service cannot be deleted. Null if it can. */
+  checkDelete: (id: string) => api.get<{ refusal: string | null }>(`/services/${id}/delete-check`),
   getPrice: (id: string, region: string, selected_options: Record<string, unknown>) =>
     api.post<ServicePrice>(`/services/${id}/price`, { region, selected_options }),
   create: (data: CreateServiceData) => api.post('/services', data),

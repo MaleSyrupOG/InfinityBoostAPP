@@ -9,6 +9,7 @@ import { hasRole } from '../../services/api/auth'
 import type { AdvertiserPayment } from '../../services/api'
 import EmptyState from '../../components/EmptyState'
 import { SEO } from '../../components/SEO'
+import { apiReason } from '../../utils/apiError'
 
 function PaymentsPage() {
   const { isAuthenticated, user } = useAuth()
@@ -38,7 +39,7 @@ function PaymentsPage() {
       toast.success('Payment confirmed successfully!')
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.detail || 'Failed to confirm payment')
+      toast.error(apiReason(error, 'Failed to confirm payment'))
     },
   })
 

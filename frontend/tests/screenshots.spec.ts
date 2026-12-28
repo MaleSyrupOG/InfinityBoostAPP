@@ -247,10 +247,25 @@ const DISPUTE = {
   created_at: '2026-12-26T10:00:00', updated_at: '2026-12-26T10:00:00', resolved_at: null,
 };
 
-/** The page of a dispute with a picture and a PDF. `given` is the signature that the API gives, and a file opens
+/** The panel of the admins needs all of this for the rest of its page. */
+const PANEL = {
+  '/operations/disputes': { disputes: [{
+    ...DISPUTE, customer_id: 'user-1', customer_name: 'Eva', booster_id: 'booster-1', booster_name: 'Ana', assigned_to: null,
+    assigned_name: null, evidence_count: 2, message_count: 0, team: null,
+  }] },
+  '/operations/disputes/stats': { total: 1, open: 1, resolved: 0, resolution_rate: 0, by_category: {} },
+  '/operations/auto-assign/config': {
+    is_enabled: false, weights: { specialty: 20, rating: 20, workload: 20, availability: 20, response_time: 20 },
+    min_rating: 4, max_concurrent_orders: 5, fallback_to_roll: true, updated_at: null,
+  },
+};
+
+/** A dispute with a picture and a PDF. `given` is the signature that the API gives, and a file opens
  *  with `files.signature`. */
-async function showEvidence(page: Page) {
-  const { files } = await show(page, 'customer', '/disputes', [], playing, { '/operations/disputes/my': { disputes: [DISPUTE] } });
+async function showEvidence(page: Page, who: 'customer' | 'admin' = 'customer') {
+  const { files } = who === 'admin'
+    ? await show(page, 'admin', '/admin/analytics/operations', [], playing, PANEL)
+    : await show(page, 'customer', '/disputes', [], playing, { '/operations/disputes/my': { disputes: [DISPUTE] } });
   const evidence = { given: 'one', files };
   const one = (id: string, kind: string, type: string) => ({
     id, file_url: `/uploads/disputes/${id}.${kind}?expires=1&signature=${evidence.given}`, file_type: type, description: null,
@@ -265,9 +280,9 @@ const opensWith = (page: Page, signature: string) =>
   expect(page.getByRole('link', { name: 'log.pdf', exact: true }))
     .toHaveAttribute('href', `http://localhost:8000/uploads/disputes/log.pdf?expires=1&signature=${signature}`);
 
-test('the evidence of a dispute opens with its link', async ({ page }) => {
-  await showEvidence(page);
-  await page.getByText('Late').first().click();
+for (const who of ['customer', 'admin'] as const) test(`the evidence of a dispute opens with its link: ${who}`, async ({ page }) => {
+  await showEvidence(page, who);
+  await page.getByText('Late', { exact: true }).first().click();
 
   await painted(page.getByRole('img', { name: 'one.png' }));
   // On the address of the API: the one of the web has no files. And its text does not tell the signature.
@@ -275,10 +290,10 @@ test('the evidence of a dispute opens with its link', async ({ page }) => {
   await expect(page.getByText('signature')).toHaveCount(0);
 });
 
-test('the evidence gets new links before the ones it has end', async ({ page }) => {
+for (const who of ['customer', 'admin'] as const) test(`the evidence gets new links before the ones it has end: ${who}`, async ({ page }) => {
   await page.clock.install();
-  const evidence = await showEvidence(page);
-  await page.getByText('Late').first().click();
+  const evidence = await showEvidence(page, who);
+  await page.getByText('Late', { exact: true }).first().click();
   await opensWith(page, 'one');
   const look = (state: string) => page.evaluate((visibility) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
@@ -302,16 +317,50 @@ test('a picture of the evidence asks for a new link, and an icon says that it is
     evidence.given = 'two';  // from now on: the first one had ended
     await route.fallback();
   });
-  await page.getByText('Late').first().click();
+  await page.getByText('Late', { exact: true }).first().click();
   await painted(page.getByRole('img', { name: 'one.png' }));
 
   await page.route((url) => url.pathname.startsWith('/uploads/'), (route) => route.fulfill({ status: 404, json: { detail: 'File not found' } }));
   await page.reload();
-  await page.getByText('Late').first().click();
+  await page.getByText('Late', { exact: true }).first().click();
 
   const lost = page.getByRole('img', { name: 'This picture cannot be shown' });
   await expect(lost).toBeVisible();
   await expect(page.getByText('This picture cannot be shown')).toHaveCount(0);  // it does not fit in so small a place
   const { width, height } = (await lost.boundingBox())!;
   expect(Math.max(width, height)).toBeLessThanOrEqual(32);
+});
+
+test('the admins read what each file is, also when the dispute is over, and that there is none', async ({ page }) => {
+  const over = { ...PANEL['/operations/disputes'].disputes[0], status: 'resolved', resolution_type: 'no_action', resolved_at: '2026-12-27T10:00:00' };
+  await show(page, 'admin', '/admin/analytics/operations', [], playing, { ...PANEL, '/operations/disputes': { disputes: [over] } });
+  const files = [{
+    id: 'one', file_url: '/uploads/disputes/one.png?expires=1&signature=one', file_type: 'image', description: 'The boss at 40%',
+    uploaded_by: 'user-1', uploaded_at: '2026-12-26T10:00:00',
+  }];
+  await page.route((url) => url.pathname === '/operations/disputes/dispute-1', (route) => route.fulfill({
+    json: { ...DISPUTE, evidence: files, messages: [] },
+  }));
+  await page.getByText('Late', { exact: true }).first().click();
+  const panel = page.getByRole('dialog', { name: 'Late' });
+  await expect(panel.getByText('Evidence (1)')).toBeVisible();
+  await expect(panel.getByText('The boss at 40%')).toBeVisible();
+  await expect(panel.getByRole('button', { name: /Add Evidence/ })).toHaveCount(0);
+
+  files.length = 0;
+  await page.reload();
+  await page.getByText('Late', { exact: true }).first().click();
+
+  await expect(panel.getByText('No evidence uploaded yet')).toBeVisible();
+});
+
+test('the panel says that the evidence could not be read, and not that there is none', async ({ page }) => {
+  await show(page, 'admin', '/admin/analytics/operations', [], playing, PANEL);
+  await page.route((url) => url.pathname === '/operations/disputes/dispute-1', (route) => route.fulfill({ status: 404, json: { detail: 'Gone' } }));
+
+  await page.getByText('Late', { exact: true }).first().click();
+
+  const panel = page.getByRole('dialog', { name: 'Late' });
+  await expect(panel.getByText('The evidence could not be loaded')).toBeVisible();
+  await expect(panel.getByText('No evidence uploaded yet')).toHaveCount(0);
 });

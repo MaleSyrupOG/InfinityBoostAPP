@@ -4,7 +4,7 @@ import { SlidePanel } from '../../../components/admin/shared'
 import { marketingApi } from '../../../services/api'
 import { deadline } from '../../booster/shared/RollCountdown'
 import { fieldTime, readFieldTime } from './fieldTime'
-import { flashSaleError } from './useServicesTabMutations'
+import { apiReason } from '../../../utils/apiError'
 
 const DEFAULT_CATEGORIES = [
   { value: 'MYTHIC_PLUS', label: 'Mythic+' },
@@ -44,7 +44,7 @@ export default function FlashSaleForm({
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setError(null), [isOpen])
   const showsOnHomepage = editingFlashSale?.show_on_homepage ?? true
-  const saveOptions: SaveOptions = { onError: (err) => setError(flashSaleError(err)) }
+  const saveOptions: SaveOptions = { onError: (err) => setError(apiReason(err, (err as Error).message)) }
 
   return (
     <SlidePanel

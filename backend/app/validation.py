@@ -11,7 +11,11 @@ from functools import partial
 from typing import Annotated
 from urllib.parse import urlparse
 
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import AfterValidator, Field
+from starlette.datastructures import UploadFile
+from starlette.requests import HTTPConnection
 
 
 def _to_utc(value: datetime) -> datetime:
@@ -113,3 +117,58 @@ def validate_dict_size(value: dict | None, max_bytes: int = 10240) -> dict | Non
     if len(serialized.encode("utf-8")) > max_bytes:
         raise ValueError(f"Data too large (max {max_bytes} bytes)")
     return value
+
+
+# A null character, and half of one that is written with two, such as an emoji that was cut.
+_UNSAVABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def _unsavable(sent: object) -> list[str] | None:
+    """The names that lead to the first text that cannot be saved, in what somebody sent. None if all of it can."""
+    left: list[tuple[list[str], object]] = [([], sent)]
+    while left:
+        names, value = left.pop()
+        if isinstance(value, str):
+            if _UNSAVABLE.search(value):
+                return names
+        elif isinstance(value, UploadFile):
+            left.append((names, value.filename))
+        elif isinstance(value, dict):
+            if any(map(_UNSAVABLE.search, value)):
+                return names
+            left.extend(([*names, key], inside) for key, inside in value.items())
+        elif isinstance(value, (list, tuple)):
+            left.extend((names, inside) for inside in value)
+    return None
+
+
+async def refuse_unsavable_text(connection: HTTPConnection) -> None:
+    """PostgreSQL has no way to save some characters, so no route takes them. It is a dependency of the whole app: a
+    new field has the rule without asking for it.
+    """
+    if not isinstance(connection, Request):
+        return  # the live connection saves nothing of what it is sent
+    body: object = None
+    # FastAPI has read it already, and gives it again. One that the route does not take is not read for this.
+    if getattr(connection.scope.get("route"), "body_field", None):
+        if "form" in connection.headers.get("content-type", ""):
+            form = await connection.form()
+            body = {name: form.getlist(name) for name in form}
+        else:
+            try:
+                body = await connection.json()
+            except (ValueError, RecursionError):  # broken, or with too many lists inside others
+                pass  # its route says what is wrong with it
+    parts = {
+        "path": connection.path_params,
+        "query": {name: connection.query_params.getlist(name) for name in connection.query_params},
+        "body": body,
+    }
+    for part, sent in parts.items():
+        names = _unsavable(sent)
+        if names is not None:
+            text = f"The text in {'.'.join(names)}" if names else "A text"
+            raise RequestValidationError([{
+                "type": "value_error", "loc": (part, *names),
+                "msg": f"{text} has a character that cannot be saved. Write it again",
+            }])

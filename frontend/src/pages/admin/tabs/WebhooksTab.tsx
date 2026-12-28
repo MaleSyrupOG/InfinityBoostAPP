@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
 import { useAuth } from '../../../context/AuthContext'
+import { apiReason } from '../../../utils/apiError'
 
 export default function WebhooksTab() {
   const queryClient = useQueryClient()
@@ -41,7 +42,7 @@ export default function WebhooksTab() {
       addToast({ type: 'success', title: 'Webhook created' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to create webhook', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to create webhook', message: apiReason(err, err.message) })
     },
   })
 
@@ -54,7 +55,7 @@ export default function WebhooksTab() {
       addToast({ type: 'success', title: 'Webhook updated' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to update webhook', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to update webhook', message: apiReason(err, err.message) })
     },
   })
 
@@ -66,7 +67,7 @@ export default function WebhooksTab() {
       addToast({ type: 'success', title: 'Webhook deleted' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to delete webhook', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to delete webhook', message: apiReason(err, err.message) })
     },
   })
 
@@ -80,7 +81,7 @@ export default function WebhooksTab() {
       })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Test request failed', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Test request failed', message: apiReason(err, err.message) })
     },
   })
 

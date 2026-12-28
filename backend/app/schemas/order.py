@@ -60,6 +60,8 @@ class OrderCreate(OrderInput):
     expected_to_pay: int | None = Field(None, ge=0)
     reorder_from_id: UUID | None = None  # Original order ID for one-click reorder tracking
     expected_price: int | None = Field(None, ge=0)  # The price the customer saw, before balances and loyalty
+    # The page names the order before it asks for it. Asking again with the same one gives the order that was made.
+    order_id: UUID | None = None
 
     @field_validator('referral_code')
     @classmethod
@@ -178,8 +180,8 @@ class PartialCompletionReviewRequest(BaseModel):
         return v
 
 
-class OrderTransitionHistoryResponse(BaseModel):
-    """Response schema for a single transition history record."""
+class OrderChange(BaseModel):
+    """What everybody in an order reads of each change: what happened, when, and why it was cancelled."""
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -188,11 +190,15 @@ class OrderTransitionHistoryResponse(BaseModel):
     from_value: str | None = None
     to_value: str
     actor_type: ActorType
+    reason: str | None = None
+    created_at: datetime
+
+
+class OrderTransitionHistoryResponse(OrderChange):
+    """The whole record, for the admins: who made the change and what they wrote about it."""
     actor_id: UUID | None = None
     actor_display_name: str | None = None
-    reason: str | None = None
     is_override: bool = False
-    created_at: datetime
 
 
 class OrderRollResponse(BaseModel):

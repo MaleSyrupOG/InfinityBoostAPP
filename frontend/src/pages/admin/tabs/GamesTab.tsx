@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../../context/AuthContext'
 import { gamesApi, Game, CreateGameData, API_URL } from '../../../services/api'
 import { SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { apiReason } from '../../../utils/apiError'
 
 function CardGridSkeleton({ count }: { count: number }) {
   return (
@@ -50,8 +51,7 @@ export default function GamesTab() {
       addToast({ type: 'success', title: 'Game created' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to create game', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to create game', message: apiReason(error, 'Unknown error') })
     },
   })
 
@@ -65,8 +65,7 @@ export default function GamesTab() {
       addToast({ type: 'success', title: 'Game updated' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to update game', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to update game', message: apiReason(error, 'Unknown error') })
     },
   })
 
@@ -79,8 +78,7 @@ export default function GamesTab() {
       addToast({ type: 'success', title: 'Game deleted' })
     },
     onError: (error: unknown) => {
-      const axiosError = error as { response?: { data?: { detail?: string } } }
-      addToast({ type: 'error', title: 'Failed to delete game', message: axiosError.response?.data?.detail || 'Unknown error' })
+      addToast({ type: 'error', title: 'Failed to delete game', message: apiReason(error, 'Unknown error') })
     },
   })
 
@@ -92,7 +90,7 @@ export default function GamesTab() {
       addToast({ type: 'success', title: 'Image uploaded' })
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Failed to upload image', message: err.response?.data?.detail || err.message })
+      addToast({ type: 'error', title: 'Failed to upload image', message: apiReason(err, err.message) })
     },
   })
 

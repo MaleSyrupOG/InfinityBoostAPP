@@ -16,6 +16,7 @@ const ALL_PERMISSIONS = [
   { key: 'MANAGE_CATALOG', label: 'Manage Catalog' },
 ]
 import { DataTable, type Column, SlidePanel, ConfirmAction, useToast } from '../../../components/admin/shared'
+import { apiReason } from '../../../utils/apiError'
 const ROLE_BADGE: Record<string, string> = {
   admin: 'bg-red-500/20 text-red-400',
   booster: 'bg-blue-500/20 text-blue-400',
@@ -118,7 +119,7 @@ export default function UsersTab() {
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Update failed', message: err?.response?.data?.detail || 'Could not update advertiser tier.' })
+      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update advertiser tier.') })
     },
   })
 
@@ -135,7 +136,7 @@ export default function UsersTab() {
       }
     },
     onError: (err: any) => {
-      addToast({ type: 'error', title: 'Update failed', message: err?.response?.data?.detail || 'Could not update permissions.' })
+      addToast({ type: 'error', title: 'Update failed', message: apiReason(err, 'Could not update permissions.') })
     },
   })
 

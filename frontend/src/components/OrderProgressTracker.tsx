@@ -23,6 +23,9 @@ const STAGES: { key: string; label: string; matchStatus?: string; matchStep?: st
   { key: 'completed', label: orderStatus('completed', 'customer').label, matchStatus: 'completed' },
 ]
 
+// The API saves it for a change made in Discord when nobody wrote why, and an admin gets it as it is.
+const FROM_DISCORD = 'Bot order update'
+
 function getTimestamp(
   stage: typeof STAGES[number],
   history: OrderTransitionHistory[],
@@ -101,9 +104,11 @@ export default function OrderProgressTracker({ order, history, compact }: OrderP
   const isCancelled = order.status === 'cancelled'
 
   if (isCancelled) {
+    const why = history.find((change) => change.transition_type === 'status' && change.to_value === 'cancelled')?.reason
     return (
       <div className="rounded-lg bg-red-900/20 border border-red-500/30 p-4 text-center">
         <span className="text-red-400 font-semibold">Order Cancelled</span>
+        {why && why !== FROM_DISCORD && <p className="text-sm text-gray-300 mt-1 break-words">Reason: {why}</p>}
       </div>
     )
   }

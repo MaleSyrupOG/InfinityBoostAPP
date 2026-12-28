@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../context/AuthContext'
 import { authApi, marketingApi } from '../services/api'
 import { getStoredReferralCode, clearStoredReferralCode } from '../hooks/useReferral'
+import { apiReason } from '../utils/apiError'
 import { validateOAuthState } from '../utils/security'
 import { DISCORD_INVITE_URL } from '../constants'
 
@@ -62,7 +63,7 @@ function AuthCallback() {
       .catch((err) => {
         console.error('Auth error:', err)
         // Check if this is a Discord membership required error
-        if (err.response?.data?.detail === 'DISCORD_MEMBERSHIP_REQUIRED') {
+        if (apiReason(err, '') === 'DISCORD_MEMBERSHIP_REQUIRED') {
           setRequiresDiscord(true)
         } else {
           setError('Failed to authenticate with Discord. Please try again.')
