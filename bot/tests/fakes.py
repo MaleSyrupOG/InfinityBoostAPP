@@ -109,6 +109,10 @@ class FakeReply:
     async def __aexit__(self, *exc):
         return False
 
+    def __await__(self):
+        """aiohttp lets a request be awaited too, not only entered."""
+        return self.__aenter__().__await__()
+
     async def json(self):
         return self.payload
 

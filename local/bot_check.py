@@ -556,6 +556,8 @@ async def check_team_money():
             await call(boss, "POST", f"/admin/orders/{order_id}/assembly/partial-approve")
             await call(leads, "POST", f"/orders/{order_id}/team/start")
             assert "not completed yet" in await exported()
+            refused = await api.payouts_to_send([number], str(leader.id))
+            assert refused == {"error": "Only an admin who manages payments can do this"}, refused
             share = (await api.get_group(number))["order"]["payout_per_booster"]
             assert 3 * share <= order["total_gold"] * 65 // 100 < 3 * share + 3, share
             await call(boss, "POST", f"/orders/{order_id}/complete")
@@ -624,8 +626,9 @@ async def check_team_money():
             payments[leader.name] = await start_payout(leader)
             for member in (tank, leader):
                 await call(boss, "POST", f"/booster-payments/{payments[member.name]['id']}/mark-sent")
-                receipt = await api.confirm_booster_payment(str(member.id), payments[member.name]["payment_code"])
-                assert receipt["success"], receipt
+                for again in (False, True):  # Discord can lose the first answer: it is confirmed, and paid once
+                    receipt = await api.confirm_booster_payment(str(member.id), payments[member.name]["payment_code"])
+                    assert (receipt["success"], receipt["already_confirmed"], receipt["amount"]) == (True, again, share), receipt
             assert [ended["status"] for ended in await api.ended_tickets(tickets)] == ["completed"]
             said = await exported()
             assert "No payouts to export." in said and "already paid" in said, said
@@ -1119,7 +1122,10 @@ async def check_solo_discord():
 
 
 async def check_advertiser_application():
-    """/apply-advertiser reaches the channel of the staff, who answer it there. Nothing of it is left after."""
+    """An application, from /apply-advertiser and from the web, reaches the channel of the staff, who answer it there.
+    Nothing of it is left after."""
+    from webhook_handlers import handle_new_advertiser_application
+
     channel, admin = FakeChannel(44, "applications"), FakeMember(900000000000000004, "Local Admin", [Config.ADMIN_ROLE_ID])
     guild, path = FakeGuild([channel], [admin]), "/admin/advertiser-applications"
 
@@ -1142,6 +1148,25 @@ async def check_advertiser_application():
                 async with web.delete(f"{path}/{one['id']}", headers=session) as response:
                     response.raise_for_status()
 
+        async def reject():
+            """It is in the channel, the API knows in which message, its button answers it and the applicant hears it."""
+            assert len(channel.sent) == 1, "The application did not reach the channel of the staff"
+            message = channel.sent.pop()
+            (saved,) = await applications()
+            assert (saved["status"], saved["discord_message_id"]) == ("pending", str(message.id)), saved
+            click = interaction()
+            click.user, click.guild, click.message, click.client = admin, guild, message, bot
+            await message.view.children[1].callback(click)
+            form, told = click.response.send_modal.call_args.args[0], FakeMember(applicant().user.id, "Local Applicant")
+            form.admin_notes._value = "Come back with more customers"
+            with patch.object(bot, "fetch_user", AsyncMock(return_value=told)) as found:
+                await form.on_submit(click)
+            found.assert_awaited_once_with(told.id)
+            assert "Come back with more customers" in str(told.dms[0]["embed"].to_dict())
+            assert "REJECTED" in click.followup.send.call_args.args[0] and message.deleted
+            assert [one["status"] for one in await applications()] == ["rejected"]
+            await delete_them()
+
         await delete_them()  # a check that was stopped left it waiting, and nobody can apply twice
         try:
             command, event = bot.tree.get_command("apply-advertiser"), applicant()
@@ -1158,20 +1183,32 @@ async def check_advertiser_application():
             with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id):
                 await modal.on_submit(event)
             assert "Submitted" in event.followup.send.call_args.kwargs["embed"].title, event.followup.send.call_args
-            assert len(channel.sent) == 1, "The application did not reach the channel of the staff"
-            message = channel.sent[0]
-            (saved,) = await applications()
-            assert (saved["status"], saved["discord_message_id"]) == ("pending", str(message.id)), saved
-            click = interaction()
-            click.user, click.guild, click.message, click.client = admin, guild, message, bot
-            reject = message.view.children[1]
-            await reject.callback(click)
-            await click.response.send_modal.call_args.args[0].on_submit(click)
-            assert "REJECTED" in click.followup.send.call_args.args[0] and message.deleted
-            assert [one["status"] for one in await applications()] == ["rejected"]
+            await reject()
+
+            before = await deliveries()
+            async with web.post("/advertiser-applications", json={
+                "discord_id": str(applicant().user.id), "discord_username": "Local Applicant", "region": "EU",
+                "character_name": "Localcheck", "character_realm": "Silvermoon", "experience_level": "some",
+                "languages": ["English"], "availability": "10-20", "why_join": "I know a lot of people who buy",
+            }) as response:
+                response.raise_for_status()
+                sent = await response.json()
+            assert (await deliveries() - before)["/webhook/new-advertiser-application"] == 1
+            # offline_bot.py only counts the notice: this is what it says (submit_application)
+            notice = {key: sent[key] for key in (
+                "discord_id", "discord_username", "character_name", "character_realm", "region", "experience_level",
+                "languages", "availability",
+            )}
+            request = SimpleNamespace(headers={"X-Bot-Key": Config.BOT_API_KEY}, json=AsyncMock(
+                return_value={"application_id": sent["id"], **notice},
+            ))
+            with patch.object(Config, "ADVERTISER_APPLICATIONS_CHANNEL_ID", channel.id), \
+                    patch.object(bot, "get_guild", return_value=guild):
+                assert (await handle_new_advertiser_application(request)).status == 200
+            await reject()
         finally:
             await delete_them()
-    print("OK /apply-advertiser, and its answer in the channel of the staff")
+    print("OK An advertiser applies in Discord and on the web, and the staff answers in their channel")
 
 
 async def main():

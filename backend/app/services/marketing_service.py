@@ -557,61 +557,6 @@ class MarketingService:
         await db.refresh(referral)
         return referral
 
-    async def record_referral_purchase(
-        self, db: AsyncSession, referred_user_id: uuid.UUID,
-        order_id: uuid.UUID, order_gold: int
-    ) -> AffiliateEarning | None:
-        """Record a purchase by a referred user and calculate commission."""
-        # Find the referral
-        result = await db.execute(
-            select(AffiliateReferral)
-            .options(selectinload(AffiliateReferral.affiliate))
-            .where(AffiliateReferral.referred_user_id == referred_user_id)
-        )
-        referral = result.scalar_one_or_none()
-        if not referral:
-            return None
-
-        affiliate = referral.affiliate
-        if not affiliate.is_active:
-            return None
-
-        # Update referral stats
-        if not referral.has_purchased:
-            referral.has_purchased = True
-            referral.first_purchase_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            affiliate.successful_referrals += 1
-
-        referral.total_purchases += 1
-        referral.total_gold_spent += order_gold
-
-        # Calculate commission
-        commission_rate = affiliate.get_commission_rate()
-        commission_gold = int(order_gold * commission_rate / 100)
-
-        # Create earning record
-        earning = AffiliateEarning(
-            affiliate_id=affiliate.id,
-            referral_id=referral.id,
-            order_id=order_id,
-            order_gold=order_gold,
-            commission_rate=commission_rate,
-            commission_gold=commission_gold
-        )
-        db.add(earning)
-
-        # Update affiliate totals
-        affiliate.total_gold_generated += order_gold
-        affiliate.total_earnings += commission_gold
-        affiliate.available_balance += commission_gold
-
-        # Check for tier upgrade
-        await self._check_affiliate_tier_upgrade(db, affiliate)
-
-        await db.commit()
-        await db.refresh(earning)
-        return earning
-
     async def _check_affiliate_tier_upgrade(self, db: AsyncSession, affiliate: Affiliate):
         """Check if affiliate qualifies for tier upgrade."""
         current_tier = affiliate.tier

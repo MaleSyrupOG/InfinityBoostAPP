@@ -24,7 +24,7 @@ def _sale_name(service: dict) -> str:
     return name if len(name) <= 40 else f"{name[:39].rstrip()}…"
 
 
-def _sold_in(service: dict) -> list[str]:
+def sold_in(service: dict) -> list[str]:
     return [region for region in REGIONS if service[f"full_price_{region}"] > 0]
 
 
@@ -71,7 +71,7 @@ def loyalty_notice(services: list[dict]) -> str | None:
 def menu_price(service: dict) -> str:
     """What this customer pays, for the options of a menu, where Discord neither crosses out a price nor shows a
     local time."""
-    regions = _sold_in(service)
+    regions = sold_in(service)
     if not regions:
         return NOT_SOLD
     text = " / ".join(f"{service[f'customer_price_{region}']:,}g {region.upper()}" for region in regions)
@@ -87,7 +87,7 @@ def menu_price(service: dict) -> str:
 def embed_price(service: dict) -> str:
     before = {region: f"~~{service[f'full_price_{region}']:,}g~~ " if service["sale"] else "" for region in REGIONS}
     text = " / ".join(
-        f"{before[region]}**{service[f'price_{region}']:,}g** {region.upper()}" for region in _sold_in(service)
+        f"{before[region]}**{service[f'price_{region}']:,}g** {region.upper()}" for region in sold_in(service)
     ) or NOT_SOLD
     if service["sale"]:
         text += f"\n🔥 {_sale_name(service)}, until {discord.utils.format_dt(_sale_ends(service), 'f')}"

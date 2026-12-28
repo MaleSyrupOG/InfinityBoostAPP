@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
+from sqlalchemy import delete
 
 from app.models.order import (
     Order,
@@ -409,14 +410,7 @@ class TestPerformancePercentiles:
     async def test_single_booster_returns_valid_percentiles(
         self, test_app, db_session, customer_user, test_service, _seed_data,
     ):
-        """7.8: A booster with completions gets valid percentile values.
-
-        Note: The peer_count == 1 branch (returning all 1.0) cannot be reliably
-        tested in a session-scoped DB because earlier tests create other boosters.
-        The branch is verified by code inspection. This test verifies that a newly
-        created booster with 1 completion gets non-null percentile values and a
-        valid peer_count.
-        """
+        """7.8: A booster with completions gets valid percentile values."""
         booster = await _make_booster(db_session, total_completed=1)
 
         now = _utc_now_naive()
@@ -471,6 +465,84 @@ class TestPerformancePercentiles:
         # Fast booster should have higher (or equal) response time percentile
         if fast_pctile is not None and slow_pctile is not None:
             assert fast_pctile >= slow_pctile
+
+    @pytest.mark.parametrize("alone", [True, False], ids=["the only one", "with others"])
+    @pytest.mark.parametrize("reviewed", [False, True], ids=["no reviews", "a review"])
+    async def test_without_reviews_there_is_no_place_among_the_ratings(
+        self, alone, reviewed, test_app, db_session, customer_user, test_service, _seed_data,
+    ):
+        """It said "Top 100%": the same as the worst rating of all. Alone, it said that they were the best."""
+        await db_session.execute(delete(Review))
+        await db_session.execute(delete(OrderBooster))
+        now = _utc_now_naive()
+        booster = await _make_booster(db_session, total_completed=1)
+        for one in [booster] if alone else [booster, await _make_booster(db_session, total_completed=1)]:
+            order, _ = await _create_completed_order(
+                db_session, customer_user.id, one.id, test_service.id,
+                completed_at=now, invited_at=now - timedelta(minutes=5), accepted_at=now,
+            )
+            if one is not booster or reviewed:
+                db_session.add(Review(
+                    order_id=order.id, customer_id=customer_user.id, booster_id=one.id,
+                    rating=5 if one is booster else 3,
+                ))
+        await db_session.commit()
+
+        async with await _make_client(test_app, booster) as client:
+            body = (await client.get("/orders/my-performance/percentiles")).json()
+
+        assert body["rating_percentile"] == (1.0 if reviewed else None)
+        assert body["peer_count"] == (1 if alone else 2)
+        if alone:  # what they do have is still the best one
+            assert (body["completions_percentile"], body["response_time_percentile"]) == (1.0, 1.0)
+
+    async def test_who_has_no_figure_is_not_worse_than_anybody(
+        self, test_app, db_session, customer_user, test_service, _seed_data,
+    ):
+        """The worst rating of all said "Top 33%", above two boosters whom nobody had reviewed or invited."""
+        await db_session.execute(delete(Review))
+        await db_session.execute(delete(OrderBooster))
+        now, boosters = _utc_now_naive(), []
+        for rating, minutes in ((5, 1), (1, 30), (None, None), (None, None)):
+            booster = await _make_booster(db_session, total_completed=1)
+            order, place = await _create_completed_order(
+                db_session, customer_user.id, booster.id, test_service.id,
+                completed_at=now, invited_at=now - timedelta(minutes=minutes or 0), accepted_at=now,
+            )
+            if rating:
+                db_session.add(Review(
+                    order_id=order.id, customer_id=customer_user.id, booster_id=booster.id, rating=rating,
+                ))
+            else:
+                place.delivery = "dm_closed"
+            boosters.append(booster)
+        _, refused = await _create_completed_order(db_session, customer_user.id, boosters[1].id, test_service.id)
+        refused.status = OrderBoosterStatus.DECLINED  # the second one said no to one of their two invitations
+        await db_session.commit()
+
+        places = []
+        for booster in boosters[:3]:
+            async with await _make_client(test_app, booster) as client:
+                places.append((await client.get("/orders/my-performance/percentiles")).json())
+
+        for figure in ("rating_percentile", "response_time_percentile", "acceptance_rate_percentile"):
+            assert [body[figure] for body in places] == [1.0, 0.0, None], figure
+        assert {body["peer_count"] for body in places} == {4}
+
+    async def test_an_acceptance_rate_that_does_not_exist_has_no_place(
+        self, test_app, db_session, customer_user, test_service, _seed_data,
+    ):
+        """The message of their only invitation never arrived, so it does not count (counts_for_acceptance)."""
+        booster = await _make_booster(db_session, total_completed=1)
+        _, place = await _create_completed_order(db_session, customer_user.id, booster.id, test_service.id)
+        place.delivery = "dm_closed"
+        await db_session.commit()
+
+        async with await _make_client(test_app, booster) as client:
+            assert (await client.get("/orders/my-performance")).json()["acceptance_rate"] is None
+            body = (await client.get("/orders/my-performance/percentiles")).json()
+
+        assert body["acceptance_rate_percentile"] is None and body["completions_percentile"] is not None
 
     async def test_zero_completions_excluded(
         self, test_app, db_session, _seed_data,

@@ -583,35 +583,8 @@ async def handle_application_result(request):
                 logger.error("[Webhook] Failed to send welcome DM: %s", e)
 
         elif not approved and discord_id:
-            # Send rejection DM
-            try:
-                user = await _bot.fetch_user(int(discord_id))
-                if user:
-                    reject_embed = discord.Embed(
-                        title="Application Update",
-                        description="Thank you for your interest in joining our boosting team.",
-                        color=discord.Color.orange()
-                    )
-                    reject_embed.add_field(
-                        name="Status",
-                        value="Unfortunately, your application was not approved at this time.",
-                        inline=False
-                    )
-                    if admin_notes:
-                        reject_embed.add_field(name="Feedback", value=admin_notes, inline=False)
-                    reject_embed.add_field(
-                        name="Next Steps",
-                        value="You may reapply in the future. Feel free to gain more experience and try again!",
-                        inline=False
-                    )
-                    reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
-
-                    await user.send(embed=reject_embed)
-                    logger.info("[Webhook] Sent rejection DM to %s", discord_id)
-            except discord.Forbidden:
-                logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to send rejection DM: %s", e)
+            from cogs.applications import tell_rejected
+            await tell_rejected(_bot, discord_id, admin_notes, advertiser=False)
 
         return web.json_response({"success": True})
     except (json.JSONDecodeError, KeyError, ValueError) as e:
@@ -665,7 +638,8 @@ async def handle_new_advertiser_application(request):
                 if member:
                     embed.set_thumbnail(url=member.display_avatar.url)
 
-                embed.add_field(name="Discord", value=f"<@{discord_id}>", inline=True)
+                # The answer of the staff reads the second line: it says who gets the role and the welcome
+                embed.add_field(name="Discord", value=f"<@{discord_id}>\n`{discord_id}`", inline=True)
                 embed.add_field(name="Character", value=f"{character_name}-{character_realm}", inline=True)
                 embed.add_field(name="Region", value=region.upper(), inline=True)
                 embed.add_field(name="Experience", value=(experience_level or "Unknown").replace('_', ' ').title(), inline=True)
@@ -675,9 +649,8 @@ async def handle_new_advertiser_application(request):
                 embed.set_footer(text=f"Application ID: {application_id}")
                 embed.timestamp = discord.utils.utcnow()
 
-                # Create view with approve/reject buttons if we want to handle from Discord
-                # For now just post the embed - admin can review from web dashboard
-                message = await channel.send(embed=embed)
+                from cogs.applications import AdvertiserApplicationReviewView
+                message = await channel.send(embed=embed, view=AdvertiserApplicationReviewView(application_id))
 
                 # Save message ID for later deletion when reviewed
                 try:
@@ -821,35 +794,8 @@ async def handle_advertiser_application_result(request):
                 logger.error("[Webhook] Failed to send advertiser welcome DM: %s", e)
 
         elif not approved and discord_id:
-            # Send rejection DM
-            try:
-                user = await _bot.fetch_user(int(discord_id))
-                if user:
-                    reject_embed = discord.Embed(
-                        title="Advertiser Application Update",
-                        description="Thank you for your interest in joining our advertiser team.",
-                        color=discord.Color.orange()
-                    )
-                    reject_embed.add_field(
-                        name="Status",
-                        value="Unfortunately, your application was not approved at this time.",
-                        inline=False
-                    )
-                    if admin_notes:
-                        reject_embed.add_field(name="Feedback", value=admin_notes, inline=False)
-                    reject_embed.add_field(
-                        name="Next Steps",
-                        value="You may reapply in the future. Feel free to try again!",
-                        inline=False
-                    )
-                    reject_embed.set_footer(text="Thank you for your interest in Infinity Boost")
-
-                    await user.send(embed=reject_embed)
-                    logger.info("[Webhook] Sent advertiser rejection DM to %s", discord_id)
-            except discord.Forbidden:
-                logger.warning("[Webhook] Cannot DM user %s - DMs disabled", discord_id)
-            except discord.HTTPException as e:
-                logger.error("[Webhook] Failed to send advertiser rejection DM: %s", e)
+            from cogs.applications import tell_rejected
+            await tell_rejected(_bot, discord_id, admin_notes, advertiser=True)
 
         return web.json_response({"success": True})
     except (json.JSONDecodeError, KeyError, ValueError) as e:

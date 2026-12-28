@@ -21,6 +21,7 @@ from app.models.order import (
 from app.models.service import Service
 from app.models.user import User
 from app.services.booster_stats import minutes_to_answer
+from app.services.operations_service import current_orders_of
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -216,7 +217,7 @@ async def _get_booster_profile(
     db: AsyncSession,
     booster_id,
 ) -> tuple[dict[str, int], int, int, float | None]:
-    """Fetch aggregated booster data in two SQL queries.
+    """Fetch aggregated booster data in three SQL queries.
 
     Returns:
         (category_counts, total_completions, active_count, avg_response_minutes)
@@ -244,20 +245,8 @@ async def _get_booster_profile(
         category_counts[cat_value] = row.cnt
         total_completions += row.cnt
 
-    # 2. Active count + avg response time in a single query
-    active_count_stmt = (
-        select(func.count())
-        .select_from(OrderBooster)
-        .where(
-            OrderBooster.booster_id == booster_id,
-            OrderBooster.status.in_([
-                OrderBoosterStatus.ACCEPTED,
-                OrderBoosterStatus.ACTIVE,
-            ]),
-        )
-    )
-    active_result = await db.execute(active_count_stmt)
-    active_count = active_result.scalar() or 0
+    # 2. How busy they are. Not their places alone: the ones of a cancelled order stay as they were
+    active_count = await current_orders_of(db, booster_id)
 
     # 3. Average response time
     minutes = await db.scalar(select(minutes_to_answer()).where(OrderBooster.booster_id == booster_id))

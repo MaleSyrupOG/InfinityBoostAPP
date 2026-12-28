@@ -213,6 +213,16 @@ def has_role(user: User, role: str) -> bool:
     return role in (user.roles or [])
 
 
+async def discord_account(db: AsyncSession, discord_id: str) -> User:
+    """Whoever uses a command of the bot. What they can do depends on their account, as on the web."""
+    user = await db.scalar(select(User).where(User.discord_id == discord_id))
+    if not user:
+        raise HTTPException(
+            403, "Your Discord account has no profile on the website. Sign in there once and try again"
+        )
+    return user
+
+
 def refuse_unless_booster(user: User) -> None:
     """Who boosts, or manages who does. The routes of the bot call it too: no session stops the others in Discord."""
     if user.is_banned:

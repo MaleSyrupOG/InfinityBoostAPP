@@ -99,6 +99,63 @@ async def test_the_button_of_the_channel_shows_the_sales_too(sells, fake_bot, in
     assert "80,000g EU" in event.said[0]["view"].children[0].options[0].description
 
 
+@pytest.fixture
+def turn():
+    """Press one of the buttons of a menu with several pages."""
+    async def press(menu, label):
+        edited = []
+
+        async def edit_message(**kwargs):
+            edited.append(kwargs)
+
+        button = next(item for item in menu.children[1:] if item.label == label)
+        assert not button.disabled
+        await button.callback(SimpleNamespace(response=SimpleNamespace(edit_message=edit_message)))
+        assert edited == [{"view": menu}]  # the same message
+    return press
+
+
+@pytest.mark.parametrize("sold, pages", [(1, [1]), (25, [25]), (26, [25, 1]), (60, [25, 25, 10])])
+@pytest.mark.parametrize("command", [OrdersCog.create_order, OrdersCog.schedule_boost])
+async def test_every_service_can_be_reached_from_the_menu(sells, open_menu, turn, command, sold, pages):
+    """Discord takes 25 options in a menu. The others were not there, and nothing said so."""
+    sells(*(listed_service(id=f"s-{n}", name=f"Key {n}") for n in range(sold)))
+    menu, _ = await open_menu(command)
+
+    seen, first = [], 1
+    for number, size in enumerate(pages):
+        if number:
+            await turn(menu, "Next")
+        select, *buttons = menu.children
+        assert len(select.options) == size
+        seen += [option.value for option in select.options]
+        if len(pages) == 1:
+            assert (select.placeholder, buttons) == ("Choose a service...", [])
+        else:
+            assert select.placeholder == f"Choose a service... ({first}-{first + size - 1} of {sold})"
+            assert [(button.label, button.disabled) for button in buttons] == [
+                ("Previous", number == 0), ("Next", number == len(pages) - 1),
+            ]
+        first += size
+    assert seen == [f"s-{n}" for n in range(sold)]
+
+
+@pytest.mark.parametrize("command, title", [
+    (OrdersCog.create_order, "Order: Key 40"), (OrdersCog.schedule_boost, "Schedule: Key 40"),
+])
+async def test_a_service_of_another_page_is_ordered_as_the_first_ones(sells, open_menu, turn, command, title):
+    sells(*(listed_service(id=f"s-{n}", name=f"Key {n}") for n in range(60)))
+    menu, event = await open_menu(command)
+    for label in ("Next", "Next", "Previous"):
+        await turn(menu, label)
+    assert "s-40" in [option.value for option in menu.children[0].options]
+
+    event.data = {"values": ["s-40"]}
+    await menu.children[0].callback(event)
+
+    assert event.forms[0].title == title
+
+
 # ----------------------------------------------------------------------------------------- the order
 
 
@@ -406,6 +463,45 @@ async def test_the_export_says_when_its_sales_end(fake_bot, sells, staff):
         "WTS [M+] Mythic+ 10! EU: 80kg | US: 72kg | Fast & Safe! discord.gg/infinityboost Whisper ..pname.. on ..realm..!"
     )
     assert embed_fields(embed)["Sales in These Prices"] == NOTICE  # once, though two services have it
+
+
+NOWHERE = {"price_eu": 0, "full_price_eu": 0, "price_us": 0, "full_price_us": 0}
+
+
+@pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
+@pytest.mark.parametrize("service, prices", [
+    ({}, "EU: 100kg | US: 90kg"),
+    ({"price_us": 0, "full_price_us": 0}, "EU: 100kg"),
+    ({"price_eu": 0, "full_price_eu": 0}, "US: 90kg"),
+    ({**NOWHERE, **IN_ASIA}, "KR: 70kg | TW: 60kg"),
+    ({**ON_SALE, "price_eu": 0}, "EU: 0g | US: 72kg"),  # it is sold there, and the sale takes the whole price off
+], ids=["everywhere", "only in Europe", "only in America", "only in Asia", "free in a sale"])
+async def test_a_region_where_it_is_not_sold_has_no_price(fake_bot, sells, staff, command, service, prices):
+    """It said "EU: 0g", and somebody pasted it in the chat of the game."""
+    sells(listed_service(**service))
+
+    private, channel = await staff(command, fake_bot)
+
+    (macro,) = _macros(channel[0].embed if channel else private[0])
+    assert macro == (
+        f"WTS [M+] Mythic+ 10! {prices} | Fast & Safe! discord.gg/infinityboost Whisper ..pname.. on ..realm..!"
+    )
+
+
+@pytest.mark.parametrize("command", [MacroExportCog.macro_export, MacroExportCog.announce_prices], ids=lambda command: command.name)
+async def test_a_service_that_is_sold_nowhere_is_not_announced(fake_bot, sells, staff, command):
+    sells(listed_service(**NOWHERE, sale={**WEEKEND, "name": "Of nothing"}), listed_service(**RAID))
+
+    private, channel = await staff(command, fake_bot)
+
+    embed = channel[0].embed if channel else private[0]
+    assert ["Heroic Raid" in macro for macro in _macros(embed)] == [True]
+    assert "**1**" in embed.description
+    assert "Of nothing" not in str([message if isinstance(message, str) else message.to_dict() for message in private])
+
+    sells(listed_service(**NOWHERE))
+    private, channel = await staff(command, fake_bot)
+    assert (private, channel) == (["No active services found."], [])
 
 
 async def test_the_export_names_the_first_sales_to_end_and_counts_the_rest(fake_bot, sells, staff):

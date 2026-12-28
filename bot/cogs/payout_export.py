@@ -13,13 +13,13 @@ from io import BytesIO
 
 import discord
 from discord.ext import commands
+from addon_text import FIELD
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
 
 logger = logging.getLogger(__name__)
 
-FIELD = 1024  # what Discord takes in a field. With more, it refuses the whole message
 DETAILS = "ib_payouts_details.txt"
 
 
@@ -100,7 +100,7 @@ class PayoutExportCog(BaseCog):
             return
 
         # Booster Pays knows who is owed what: the share that was saved, and not the ones paid or on their way
-        owed = await self.bot.shared_api.payouts_to_send(order_numbers)
+        owed = await self.bot.shared_api.payouts_to_send(order_numbers, str(interaction.user.id))
         if not owed or "error" in owed:
             reason = owed["error"] if owed else "I could not read the payouts. Try again later."
             await interaction.followup.send(f"Nothing was exported. {reason}", ephemeral=True)

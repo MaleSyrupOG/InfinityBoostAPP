@@ -8,11 +8,11 @@ import asyncio
 import base64
 import json
 import logging
-from io import BytesIO
 
 import aiohttp
 import discord
 from discord.ext import commands
+from addon_text import FIELD, add_import_text
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
@@ -23,6 +23,17 @@ logger = logging.getLogger(__name__)
 def _encode(prefix: str, payload: dict) -> str:
     raw = json.dumps(payload, separators=(",", ":"))
     return f"[{prefix}:1]{base64.b64encode(raw.encode()).decode()}"
+
+
+def _listed(names: list[str], limit: int = FIELD) -> str:
+    """As many as Discord takes, and how many more there are. An order that does not exist comes as it was typed, and
+    somebody can type anything."""
+    shown = [name[:40] for name in names]
+    text = ", ".join(shown)
+    while len(text) > limit:
+        shown.pop()
+        text = f"{', '.join(shown)} and {len(names) - len(shown)} more"
+    return text
 
 
 class OrderExportCog(BaseCog):
@@ -155,7 +166,7 @@ class OrderExportCog(BaseCog):
         if not all_buyers:
             msg = "No orders found."
             if not_found:
-                msg += f" Not found: {', '.join(not_found)}"
+                msg += f" Not found: {_listed(not_found)}"
             await interaction.followup.send(msg, ephemeral=True)
             return
 
@@ -176,21 +187,17 @@ class OrderExportCog(BaseCog):
         embed = discord.Embed(title="Order Export", color=discord.Color.blue())
         embed.add_field(
             name="Orders",
-            value=", ".join(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
+            value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
             inline=False,
         )
         embed.add_field(name="Buyers", value=str(len(all_buyers)), inline=True)
         embed.add_field(name="Boosters", value=str(len(all_boosters)), inline=True)
         if not_found:
-            embed.add_field(name="Not Found", value=", ".join(not_found), inline=False)
+            embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib order` and paste below.", inline=False)
 
-        if len(encoded) <= 1900:
-            embed.add_field(name="String", value=f"```\n{encoded}\n```", inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            file = discord.File(BytesIO(encoded.encode()), filename="ib_order.txt")
-            await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+        attached = add_import_text(embed, "String", encoded, "ib_order.txt")
+        await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
     # /roster-export — supports comma-separated order numbers
@@ -260,7 +267,7 @@ class OrderExportCog(BaseCog):
 
         if unlinked:
             await interaction.followup.send(
-                "Cannot export roster. Unlinked boosters: " + ", ".join(unlinked) +
+                "Cannot export roster. Unlinked boosters: " + _listed(unlinked, 1800) +
                 "\nThey need to run `/link-character` first.",
                 ephemeral=True,
             )
@@ -269,7 +276,7 @@ class OrderExportCog(BaseCog):
         if not all_players:
             msg = "No players to export."
             if not_found:
-                msg += f" Orders not found: {', '.join(not_found)}"
+                msg += f" Orders not found: {_listed(not_found)}"
             await interaction.followup.send(msg, ephemeral=True)
             return
 
@@ -283,20 +290,16 @@ class OrderExportCog(BaseCog):
         embed = discord.Embed(title="Roster Export", color=discord.Color.green())
         embed.add_field(
             name="Orders",
-            value=", ".join(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
+            value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
             inline=False,
         )
         embed.add_field(name="Players", value=str(len(all_players)), inline=True)
         if not_found:
-            embed.add_field(name="Not Found", value=", ".join(not_found), inline=False)
+            embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib roster`", inline=False)
 
-        if len(encoded) <= 1900:
-            embed.add_field(name="String", value=f"```\n{encoded}\n```", inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            file = discord.File(BytesIO(encoded.encode()), filename="ib_roster.txt")
-            await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+        attached = add_import_text(embed, "String", encoded, "ib_roster.txt")
+        await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     # ------------------------------------------------------------------
     # /whisper-export — supports comma-separated order numbers
@@ -355,7 +358,7 @@ class OrderExportCog(BaseCog):
         if not targets:
             msg = "No whisper targets found."
             if not_found:
-                msg += f" Orders not found: {', '.join(not_found)}"
+                msg += f" Orders not found: {_listed(not_found)}"
             await interaction.followup.send(msg, ephemeral=True)
             return
 
@@ -365,20 +368,16 @@ class OrderExportCog(BaseCog):
         embed = discord.Embed(title="Whisper Export", color=discord.Color.purple())
         embed.add_field(
             name="Orders",
-            value=", ".join(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
+            value=_listed(order_numbers[:10]) + ("..." if len(order_numbers) > 10 else ""),
             inline=False,
         )
         embed.add_field(name="Targets", value=str(len(targets)), inline=True)
         if not_found:
-            embed.add_field(name="Not Found", value=", ".join(not_found), inline=False)
+            embed.add_field(name="Not Found", value=_listed(not_found), inline=False)
         embed.add_field(name="Import", value="In WoW: `/ib import` and paste below.", inline=False)
 
-        if len(encoded) <= 1900:
-            embed.add_field(name="String", value=f"```\n{encoded}\n```", inline=False)
-            await interaction.followup.send(embed=embed, ephemeral=True)
-        else:
-            file = discord.File(BytesIO(encoded.encode()), filename="ib_whisper.txt")
-            await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+        attached = add_import_text(embed, "String", encoded, "ib_whisper.txt")
+        await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
 
 async def setup(bot):

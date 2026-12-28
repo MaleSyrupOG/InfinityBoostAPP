@@ -44,12 +44,23 @@ class PaymentsCog(BaseCog):
             embed.add_field(name="Amount", value=f"{amount:,}g", inline=True)
             embed.add_field(name="Orders Updated", value=str(orders_updated), inline=True)
             embed.set_footer(text="Thank you for boosting with Infinity Boost!")
-            await interaction.followup.send(embed=embed, ephemeral=True)
+            try:
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            except Exception as e:
+                # It is saved. An error that leaves the command, also a lost connection, says that something went wrong.
+                logger.warning("[Payout] Could not show the confirmation of a payout: %s", e)
+                try:
+                    await interaction.followup.send(f"Payment confirmed successfully! {amount:,}g", ephemeral=True)
+                except Exception as again:
+                    logger.error("[Payout] %s confirmed a payout and could not be told: %s", interaction.user.id, again)
         else:
+            # Without `success` it is not about the code: the API refused, and trying again later changes nothing
+            reason = ("Invalid or expired payment code. Please check your code and try again." if "success" in result
+                      else result["error"])
             await interaction.followup.send(
                 embed=discord.Embed(
                     title="Confirmation Failed",
-                    description="Invalid or expired payment code. Please check your code and try again.",
+                    description=reason,
                     color=discord.Color.red(),
                 ),
                 ephemeral=True,

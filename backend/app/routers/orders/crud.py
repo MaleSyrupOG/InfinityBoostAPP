@@ -71,29 +71,23 @@ async def get_recent_purchases(
     Returns up to 20 recent completed orders for social proof display.
     Customer names are truncated to first 3 chars + '***' for privacy.
     """
+    # Only what the catalogue sells: the name of a custom request is what its customer wrote.
     result = await db.execute(
-        select(
-            Order.id,
-            Order.completed_at,
-            Service.name.label("service_name"),
-            User.discord_username,
-        )
+        select(Order, Service, User.discord_username)
         .join(Service, Order.service_id == Service.id)
         .join(User, Order.customer_id == User.id)
         .where(Order.status == OrderStatus.COMPLETED)
-        .where(Order.service_id.isnot(None))
         .order_by(Order.completed_at.desc().nullslast())
         .limit(20)
     )
-    rows = result.all()
 
     purchases = []
-    for row in rows:
-        username = row.discord_username or "User"
+    for order, service, username in result.all():
+        username = username or "User"
         anonymized = username[:3] + "***" if len(username) > 3 else username[0] + "***"
         purchases.append({
             "name": anonymized,
-            "service": row.service_name,
+            "service": order.sold_as(service),
         })
     return purchases
 

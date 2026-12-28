@@ -282,8 +282,9 @@ async def review_application(
     db: AsyncSession = Depends(get_db)
 ):
     """Review (approve/reject) an advertiser application (admin only)."""
+    # Another admin can be answering it at this moment, here or in Discord: only the first answer counts
     result = await db.execute(
-        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id)
+        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id).with_for_update()
     )
     application = result.scalar_one_or_none()
 
@@ -413,8 +414,9 @@ async def review_bot_application(
     _: bool = Depends(verify_bot_key)
 ):
     """Review an advertiser application from Discord bot."""
+    # Another admin can be answering it at this moment, here or on the web: only the first answer counts
     result = await db.execute(
-        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id)
+        select(AdvertiserApplication).where(AdvertiserApplication.id == app_id).with_for_update()
     )
     application = result.scalar_one_or_none()
 

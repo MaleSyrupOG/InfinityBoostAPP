@@ -20,8 +20,8 @@ from app.services.booster_payouts import (
     OWED, open_payout_filter, open_payouts, owed_places, paid_orders, payout_order_ids, payouts_to_send, reservations,
 )
 from app.middleware import rate_limit_payment_mutations
-from app.services.auth import get_current_user, get_admin_user, has_role
-from app.permissions import require_permission, MANAGE_PAYMENTS
+from app.services.auth import discord_account, get_current_user, get_admin_user, has_role
+from app.permissions import has_permission, require_permission, MANAGE_PAYMENTS
 from app.services.audit_service import log_audit_event
 from app.models.audit import AuditAction, AuditLog
 from app.models.user import User, UserRole
@@ -1164,6 +1164,19 @@ async def bot_confirm_payment(
     if payment.booster_id != user.id:
         return {"success": False, "error": "Invalid request"}
 
+    if payment.status == PaymentStatus.CONFIRMED:
+        # They ask again because the first answer never reached them. It is saved: say so, and write nothing else.
+        paid = payout_order_ids(payment)
+        return {
+            "success": True,
+            "message": "Payment already confirmed",
+            "amount": payment.amount,
+            "orders_updated": len(paid),
+            "all_confirmed": await _all_participations_paid(db, paid),
+            "team_orders": [],
+            "already_confirmed": True,
+        }
+
     # Check expiry
     if payment.is_expired and payment.status not in [PaymentStatus.CONFIRMED, PaymentStatus.CANCELLED, PaymentStatus.EXPIRED]:
         payment.expire()
@@ -1201,16 +1214,27 @@ async def bot_confirm_payment(
         "orders_updated": len(order_numbers),
         "all_confirmed": all_confirmed,
         "team_orders": team_orders,
+        "already_confirmed": False,
     }
 
 
 @router.get("/bot/to-send")
 async def bot_payouts_to_send(
     orders: list[str] = Query(..., max_length=1000),
+    admin_discord_id: str = Query(..., max_length=50),
     db: AsyncSession = Depends(get_db),
     _: bool = Depends(_verify_bot_key),
 ):
-    """What /payout-export sends for these orders: what Booster Pays owes and nobody has paid or reserved."""
+    """What /payout-export sends for these orders: what Booster Pays owes and nobody has paid or reserved.
+
+    For the admins who open Booster Pays on the web: the role of Discord says nothing about their permissions.
+    """
+    admin = await discord_account(db, admin_discord_id)
+    if admin.is_banned:
+        raise HTTPException(403, "Your account has been suspended")
+    if not has_permission(admin, MANAGE_PAYMENTS):
+        raise HTTPException(403, "Your admin account has no permission to manage payments" if has_role(admin, "admin")
+                            else "Only an admin who manages payments can do this")
     return await payouts_to_send(db, orders)
 
 

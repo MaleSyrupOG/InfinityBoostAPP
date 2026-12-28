@@ -111,29 +111,7 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
 
                 result = await resp.json()
                 if resp.status == 200 and result.get("success"):
-                    amount = result.get("amount", 0)
-
-                    # Post confirmation embed in ticket
-                    of_a_team = {f"order-{number.lower()}" for number in result.get("team_orders", [])}
-                    await interaction.channel.send(embed=receipt_embed(
-                        discord_id, amount, self.payment_code, team=getattr(interaction.channel, "name", None) in of_a_team,
-                    ))
-
-                    # Disable the button — reconstruct view for DynamicItem compatibility
-                    self.item.disabled = True
-                    self.item.label = "Payment Confirmed"
-                    self.item.emoji = None
-                    new_view = discord.ui.View(timeout=None)
-                    new_view.add_item(self.item)
-                    await interaction.edit_original_response(view=new_view)  # also a message that only they see
-
-                    await interaction.followup.send("Payment confirmed successfully!", ephemeral=True)
-                    logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
-
-                    # The last payout of an order ends its ticket, unless the order has something else open
-                    guild, cog = _bot.get_guild(Config.GUILD_ID), _bot.get_cog("BoosterCog")
-                    if result.get("all_confirmed") and guild and cog:
-                        cog.close_ended_tickets_soon(guild)
+                    await self._confirmed(interaction, result)
                 else:
                     error_msg = result.get("error") or result.get("detail") or "Unknown error"
                     await interaction.followup.send(f"Confirmation failed: {error_msg}", ephemeral=True)
@@ -146,6 +124,41 @@ class PayoutConfirmButton(discord.ui.DynamicItem[discord.ui.Button],
         except Exception as e:
             logger.error("[Payout] Confirm button error: %s", e, exc_info=True)
             await interaction.followup.send("An error occurred. Please try `/confirm-payout` instead.", ephemeral=True)
+
+    async def _confirmed(self, interaction: discord.Interaction, result: dict) -> None:
+        """Tell it. The payout is already saved, so each message goes on its own: if Discord refuses one, the others
+        still say that it is confirmed, and none says that there was an error."""
+        discord_id = self.booster_discord_id
+        logger.info("[Payout] Booster %s confirmed payout %s in ticket", discord_id, self.payment_code)
+        of_a_team = {f"order-{number.lower()}" for number in result.get("team_orders", [])}
+        receipt = receipt_embed(
+            discord_id, result.get("amount", 0), self.payment_code,
+            team=getattr(interaction.channel, "name", None) in of_a_team,
+        )
+
+        # Disable the button — reconstruct view for DynamicItem compatibility
+        self.item.disabled = True
+        self.item.label = "Payment Confirmed"
+        self.item.emoji = None
+        new_view = discord.ui.View(timeout=None)
+        new_view.add_item(self.item)
+
+        messages = [
+            lambda: interaction.followup.send("Payment confirmed successfully!", ephemeral=True),
+            lambda: interaction.edit_original_response(view=new_view),  # also a message that only they see
+        ]
+        if not result.get("already_confirmed"):  # they pressed again, and the ticket does not need another receipt
+            messages.insert(1, lambda: interaction.channel.send(embed=receipt))
+        for tell in messages:
+            try:
+                await tell()
+            except Exception as e:
+                logger.warning("[Payout] Payout %s is confirmed, and Discord refused a message: %s", self.payment_code, e)
+
+        # The last payout of an order ends its ticket, unless the order has something else open
+        guild, cog = _bot.get_guild(Config.GUILD_ID), _bot.get_cog("BoosterCog")
+        if result.get("all_confirmed") and guild and cog:
+            cog.close_ended_tickets_soon(guild)
 
 
 class PayoutShowButton(discord.ui.DynamicItem[discord.ui.Button],

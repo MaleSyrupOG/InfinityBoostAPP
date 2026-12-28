@@ -3,12 +3,41 @@ from urllib.parse import urlparse
 
 import discord
 from discord.ext import commands
+from addon_text import FIELD
 from cogs.base import BaseCog
 from discord import app_commands, ui
 from config import Config
 from shared_api import ApplicationsAPIClient
 
 logger = logging.getLogger(__name__)
+
+
+async def tell_rejected(client: discord.Client, discord_id: str, notes: str | None, *, advertiser: bool) -> None:
+    """The private message of a rejection, the same from the web and from the buttons of the staff.
+
+    The answer is already saved, so a message that cannot be sent stops nothing: their private messages can be closed.
+    """
+    embed = discord.Embed(
+        title="Advertiser Application Update" if advertiser else "Application Update",
+        description=f"Thank you for your interest in joining our {'advertiser' if advertiser else 'boosting'} team.",
+        color=discord.Color.orange(),
+    )
+    embed.add_field(name="Status", value="Unfortunately, your application was not approved at this time.", inline=False)
+    if notes:
+        embed.add_field(name="Feedback", value=notes if len(notes) <= FIELD else f"{notes[:FIELD - 1]}…", inline=False)
+    embed.add_field(
+        name="Next Steps",
+        value="You may reapply in the future. Feel free to "
+              + ("try again!" if advertiser else "gain more experience and try again!"),
+        inline=False,
+    )
+    embed.set_footer(text="Thank you for your interest in Infinity Boost")
+    try:
+        user = await client.fetch_user(int(discord_id))
+        await user.send(embed=embed)
+        logger.info("[Applications] Told %s that they were rejected", discord_id)
+    except Exception as e:
+        logger.warning("[Applications] Could not tell %s that they were rejected: %s", discord_id, e)
 
 
 class BoosterApplicationModal(ui.Modal, title="Booster Application"):
@@ -240,6 +269,8 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
         self.application_id = application_id
         self.api = api
         self.approved = approved
+        if not approved:
+            self.admin_notes.placeholder = "The applicant reads these notes"
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -326,6 +357,8 @@ class ReviewNotesModal(ui.Modal, title="Review Application"):
                     logger.error("[Applications] Discord error assigning role/sending DM: %s", e)
                 except Exception as e:
                     logger.error("[Applications] Error assigning role/sending DM: %s", e)
+            elif not self.approved and applicant_discord_id:
+                await tell_rejected(interaction.client, applicant_discord_id, self.admin_notes.value, advertiser=False)
 
             # Delete the application message
             try:
@@ -733,6 +766,8 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
         self.application_id = application_id
         self.api = api
         self.approved = approved
+        if not approved:
+            self.admin_notes.placeholder = "The applicant reads these notes"
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -815,6 +850,8 @@ class AdvertiserReviewNotesModal(ui.Modal, title="Review Advertiser Application"
                     logger.error("[AdvertiserApplications] Discord error assigning role/sending DM: %s", e)
                 except Exception as e:
                     logger.error("[AdvertiserApplications] Error assigning role/sending DM: %s", e)
+            elif not self.approved and applicant_discord_id:
+                await tell_rejected(interaction.client, applicant_discord_id, self.admin_notes.value, advertiser=True)
 
             try:
                 await interaction.message.delete()

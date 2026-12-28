@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Response, type Route } from '@playwright/test';
 
 const MOCK_ADMIN = {
   id: 'admin-001',
@@ -107,8 +107,8 @@ const TABS: Tab[] = [
   },
 ];
 
-function isApiRequest(route: Route): boolean {
-  const type = route.request().resourceType();
+function isApiRequest(of: Route | Response): boolean {
+  const type = of.request().resourceType();
   return type === 'fetch' || type === 'xhr';
 }
 
@@ -116,7 +116,14 @@ function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-/** Opens an admin tab whose main query answers with whatever `status()` returns at that moment. */
+/**
+ * Opens an admin tab whose main query answers with whatever `status()` returns at that moment.
+ *
+ * It comes back when that query has its first answer, not when the page has loaded: the layout, the session and the
+ * tab come after that, one behind another. This is the first file of the suite, so its pages open while every browser
+ * starts, and one of them can stay frozen for several seconds. An assertion that also waited for all of that ran out of
+ * time with the right message about to appear. From here on, each one only waits for what it checks.
+ */
 async function openTab(page: Page, tab: Tab, status: () => number) {
   await page.routeWebSocket('**/ws/orders', () => {});
   await page.addInitScript(() => {
@@ -135,7 +142,10 @@ async function openTab(page: Page, tab: Tab, status: () => number) {
     const code = status();
     await json(route, code === 200 ? tab.okBody : { detail: 'Request failed' }, code);
   });
-  await page.goto(tab.path);
+  await Promise.all([
+    page.waitForResponse((response) => tab.api.test(response.url()) && isApiRequest(response)),
+    page.goto(tab.path),
+  ]);
 }
 
 for (const tab of TABS) {

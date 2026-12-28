@@ -369,48 +369,40 @@ class SharedAPIClient:
 
     # ======================== Payments ========================
 
-    async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict:
-        """POST /booster-payments/bot/confirm"""
+    async def confirm_booster_payment(self, discord_id: str, payment_code: str) -> dict | None:
+        """POST /booster-payments/bot/confirm. {"success": False} for a wrong code, {"error": reason} if the API refuses
+        the payout, and None if it fails: that says nothing about the code."""
         try:
             async with self._session.post(
                 "/booster-payments/bot/confirm",
                 params={"discord_id": discord_id, "payment_code": payment_code},
             ) as resp:
-                return await resp.json()
+                return await self._answer_or_reason(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             logger.warning("API connection error (confirm_booster_payment): %s", e)
-            return {"success": False, "error": str(e)}
+            return None
         except Exception as e:
             logger.error("API connection error (confirm_booster_payment): %s", e)
-            return {"success": False, "error": str(e)}
+            return None
 
-    async def get_pending_payments(self, discord_id: str) -> dict:
-        """GET /booster-payments/bot/pending/{discord_id}"""
-        try:
-            async with self._session.get(
-                f"/booster-payments/bot/pending/{discord_id}"
-            ) as resp:
-                if resp.status == 200:
-                    return await resp.json()
-                return {"pending": []}
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            logger.warning("API connection error (get_pending_payments): %s", e)
-            return {"pending": []}
-        except Exception as e:
-            logger.error("API connection error (get_pending_payments): %s", e)
-            return {"pending": []}
+    async def get_pending_payments(self, discord_id: str) -> list[dict] | None:
+        """GET /booster-payments/bot/pending/{discord_id}: the payouts that wait for this booster, with their codes,
+        which only they read. None if the API fails: it is not that there are none."""
+        answer = await self._ask("get", f"/booster-payments/bot/pending/{discord_id}")
+        return answer.get("pending") if answer else None
 
     async def get_payout(self, discord_id: str, payment_id: str) -> dict | None:
-        """One of the payouts that wait for this booster, with its code: only they read it. {} if it does not wait
-        any more, None if the API fails."""
-        answer = await self._ask("get", f"/booster-payments/bot/pending/{discord_id}")
-        if not answer or "pending" not in answer:
+        """One of them. {} if it does not wait any more, None if the API fails."""
+        pending = await self.get_pending_payments(discord_id)
+        if pending is None:
             return None
-        return next((payment for payment in answer["pending"] if payment["id"] == payment_id), {})
+        return next((payment for payment in pending if payment["id"] == payment_id), {})
 
-    async def payouts_to_send(self, order_numbers: list[str]) -> dict | None:
-        """GET /booster-payments/bot/to-send: what is owed for these orders, and what is left out and why."""
-        return await self._ask("get", f"/booster-payments/bot/to-send?{urlencode([('orders', n) for n in order_numbers])}")
+    async def payouts_to_send(self, order_numbers: list[str], admin_discord_id: str) -> dict | None:
+        """GET /booster-payments/bot/to-send: what is owed for these orders, and what is left out and why. The API
+        decides if this admin manages payments."""
+        asked = [*(("orders", number) for number in order_numbers), ("admin_discord_id", admin_discord_id)]
+        return await self._ask("get", f"/booster-payments/bot/to-send?{urlencode(asked)}")
 
     # ======================== Rolls ========================
 

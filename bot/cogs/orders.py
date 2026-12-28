@@ -2,6 +2,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
+from functools import partial
 
 import aiohttp
 import discord
@@ -702,8 +703,10 @@ class OrdersCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        result = await self.api.get_pending_payments(str(interaction.user.id))
-        pending = result.get("pending", [])
+        pending = await self.api.get_pending_payments(str(interaction.user.id))
+        if pending is None:
+            await interaction.followup.send("Your payments could not be read. Please try again later.", ephemeral=True)
+            return
 
         embed = discord.Embed(
             title="Your Earnings",
@@ -1086,18 +1089,25 @@ def service_menu(cog, services: list, *, scheduled: bool = False) -> dict:
     return {"embed": embed, "view": ServiceSelectView(cog, services, scheduled=scheduled)}
 
 
+MENU = 25  # the options that Discord takes in a menu
+
+
 class ServiceSelectView(discord.ui.View):
-    """View with service selection dropdown."""
+    """View with service selection dropdown. With more services than it takes, two buttons show the rest."""
 
     def __init__(self, cog, services: list, *, scheduled: bool = False):
         self.scheduled = scheduled
         super().__init__(timeout=300)
         self.cog = cog
         self.services = {s["id"]: s for s in services}
+        self.show_from(0)
 
-        # Create select options (max 25)
+    def show_from(self, first: int) -> None:
+        self.clear_items()
+        services = list(self.services.values())
+        shown = services[first:first + MENU]
         options = []
-        for service in services[:25]:
+        for service in shown:
             options.append(
                 discord.SelectOption(
                     label=with_team(service["name"], service, limit=100),
@@ -1106,13 +1116,24 @@ class ServiceSelectView(discord.ui.View):
                 )
             )
 
+        several = len(services) > MENU
+        where = f" ({first + 1}-{first + len(shown)} of {len(services)})" if several else ""
         select = discord.ui.Select(
-            placeholder="Choose a service...",
+            placeholder=f"Choose a service...{where}",
             options=options,
-            custom_id="scheduled_service_select" if scheduled else "service_select"
+            custom_id="scheduled_service_select" if self.scheduled else "service_select"
         )
         select.callback = self.service_selected
         self.add_item(select)
+        if several:
+            for label, start in (("Previous", first - MENU), ("Next", first + MENU)):
+                button = discord.ui.Button(label=label, disabled=not 0 <= start < len(services))
+                button.callback = partial(self.turn_page, start)
+                self.add_item(button)
+
+    async def turn_page(self, first: int, interaction: discord.Interaction) -> None:
+        self.show_from(first)
+        await interaction.response.edit_message(view=self)
 
     async def service_selected(self, interaction: discord.Interaction):
         service_id = interaction.data["values"][0]

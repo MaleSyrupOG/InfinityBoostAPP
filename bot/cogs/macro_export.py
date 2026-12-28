@@ -6,14 +6,14 @@ that boosters can import into the WoW addon.
 
 import base64
 import json
-from io import BytesIO
 
 import discord
 from discord.ext import commands
+from addon_text import add_import_text
 from cogs.base import BaseCog
 from discord import app_commands
 from config import Config
-from service_prices import sale_ends_notice
+from service_prices import sale_ends_notice, sold_in
 
 
 def _format_gold(amount: int) -> str:
@@ -31,16 +31,6 @@ def _encode_payload(payload: dict) -> str:
     raw = json.dumps(payload, separators=(",", ":"))
     encoded = base64.b64encode(raw.encode()).decode()
     return f"[IBDiscord:1]{encoded}"
-
-
-def _add_import_string(embed: discord.Embed, encoded: str) -> dict:
-    """The text to import, in the message or in a file: a field takes 1,024 characters. Returns what to send with it."""
-    text = f"```\n{encoded}\n```"
-    fits = len(text) <= 1024
-    embed.add_field(
-        name="Import String", value=text if fits else "String too long for message — see attached file.", inline=False,
-    )
-    return {} if fits else {"file": discord.File(BytesIO(encoded.encode()), filename="ib_macros.txt")}
 
 
 # Default localvars for macro templates
@@ -68,19 +58,21 @@ class MacroExportCog(BaseCog):
             for role in member.roles
         )
 
+    async def _for_sale(self) -> list:
+        """The services to announce: one without a price in any region has nothing to say."""
+        return [service for service in await self.bot.shared_api.fetch_services() if sold_in(service)]
+
     def _build_macro_templates(self, services: list) -> list:
         """Convert services to addon macro template dicts."""
         macros = []
         for svc in services:
             name = svc.get("name", "Unknown Service")
             category = svc.get("category", "OTHER")
-            price_eu = svc.get("price_eu", 0)
-            price_us = svc.get("price_us", 0)
+            prices = "".join(f"{region.upper()}: {_format_gold(svc[f'price_{region}'])}g | " for region in sold_in(svc))
             cat_label = _CATEGORY_LABELS.get(category, category.title())
 
             macrotext = (
-                f"WTS [{cat_label}] {name}! "
-                f"EU: {_format_gold(price_eu)}g | US: {_format_gold(price_us)}g | "
+                f"WTS [{cat_label}] {name}! {prices}"
                 "Fast & Safe! discord.gg/infinityboost "
                 "Whisper ..pname.. on ..realm..!"
             )
@@ -117,7 +109,7 @@ class MacroExportCog(BaseCog):
             if not char:
                 return
 
-        services = await self.bot.shared_api.fetch_services()
+        services = await self._for_sale()
         if not services:
             await interaction.followup.send(
                 "No active services found.", ephemeral=True
@@ -146,7 +138,7 @@ class MacroExportCog(BaseCog):
         if notice:
             embed.add_field(name="Sales in These Prices", value=notice, inline=False)
 
-        attached = _add_import_string(embed, encoded)
+        attached = add_import_text(embed, "Import String", encoded, "ib_macros.txt")
         await interaction.followup.send(embed=embed, ephemeral=True, **attached)
 
     @app_commands.command(
@@ -164,7 +156,7 @@ class MacroExportCog(BaseCog):
 
         await interaction.response.defer(ephemeral=True)
 
-        services = await self.bot.shared_api.fetch_services()
+        services = await self._for_sale()
         if not services:
             await interaction.followup.send(
                 "No active services found.", ephemeral=True
@@ -189,7 +181,7 @@ class MacroExportCog(BaseCog):
         )
 
         # Post in the current channel (non-ephemeral)
-        attached = _add_import_string(embed, encoded)
+        attached = add_import_text(embed, "Import String", encoded, "ib_macros.txt")
         await interaction.channel.send(embed=embed, **attached)
 
         notice = sale_ends_notice(services)

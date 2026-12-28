@@ -444,7 +444,7 @@ async def get_performance_percentiles(
     user: User = Depends(get_booster_or_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get the current booster's percentile rankings relative to all active peers.
+    """Get the current booster's percentile rankings relative to the active peers who have each figure.
 
     Uses PERCENT_RANK() window functions across all boosters with at least 1
     completed order. Returns percentile values (0.0-1.0) where 1.0 = best.
@@ -494,26 +494,27 @@ async def get_performance_percentiles(
         .cte("booster_acceptance")
     )
 
+    def place(figure, worst_first):
+        """The place of each booster among the ones who have the figure. Without it (nobody reviewed them, or ever asked
+        them) there is no place, and it is not that they are worse than somebody."""
+        return case(
+            (figure.is_(None), None),
+            (func.count(figure).over() == 1, 1.0),  # PERCENT_RANK says 0.0 of the only one, who is the best
+            else_=func.percent_rank().over(partition_by=figure.is_(None), order_by=worst_first),
+        )
+
     # Main query: compute PERCENT_RANK for the target booster across all peers
     ranked = (
         select(
             booster_agg.c.booster_id,
-            booster_agg.c.completions,
-            booster_agg.c.avg_response_minutes,
-            booster_ratings.c.avg_rating,
-            booster_acceptance.c.acceptance_rate,
-            func.percent_rank().over(
-                order_by=booster_agg.c.completions.asc()
-            ).label("completions_pctile"),
-            func.percent_rank().over(
-                order_by=booster_ratings.c.avg_rating.asc().nulls_first()
-            ).label("rating_pctile"),
+            place(booster_agg.c.completions, booster_agg.c.completions.asc()).label("completions_pctile"),
+            place(booster_ratings.c.avg_rating, booster_ratings.c.avg_rating.asc()).label("rating_pctile"),
             # Response time: lower is better, so ORDER BY DESC (fastest = highest rank)
-            func.percent_rank().over(
-                order_by=booster_agg.c.avg_response_minutes.desc().nulls_first()
+            place(
+                booster_agg.c.avg_response_minutes, booster_agg.c.avg_response_minutes.desc()
             ).label("response_time_pctile"),
-            func.percent_rank().over(
-                order_by=booster_acceptance.c.acceptance_rate.asc().nulls_first()
+            place(
+                booster_acceptance.c.acceptance_rate, booster_acceptance.c.acceptance_rate.asc()
             ).label("acceptance_rate_pctile"),
         )
         .select_from(booster_agg)
@@ -527,25 +528,6 @@ async def get_performance_percentiles(
     )
     peer_count = int(peer_count_result.scalar_one())
 
-    if peer_count == 0:
-        return BoosterPercentilesResponse(peer_count=0)
-
-    # Single booster edge case: PERCENT_RANK returns 0.0 for 1 row; override to 1.0
-    if peer_count == 1:
-        # Check if the single booster is the requesting user
-        single_id, single_minutes = (await db.execute(
-            select(booster_agg.c.booster_id, booster_agg.c.avg_response_minutes).limit(1)
-        )).one()
-        if single_id == user.id:
-            return BoosterPercentilesResponse(
-                completions_percentile=1.0,
-                rating_percentile=1.0,
-                response_time_percentile=1.0 if single_minutes is not None else None,
-                acceptance_rate_percentile=1.0,
-                peer_count=1,
-            )
-        return BoosterPercentilesResponse(peer_count=1)
-
     # Fetch the requesting booster's percentile row
     result = await db.execute(
         select(ranked).where(ranked.c.booster_id == user.id)
@@ -555,12 +537,14 @@ async def get_performance_percentiles(
     if row is None:
         return BoosterPercentilesResponse(peer_count=peer_count)
 
+    def rounded(percentile: float | None) -> float | None:
+        return None if percentile is None else round(float(percentile), 3)
+
     return BoosterPercentilesResponse(
-        completions_percentile=round(float(row.completions_pctile), 3) if row.completions_pctile is not None else None,
-        rating_percentile=round(float(row.rating_pctile), 3) if row.rating_pctile is not None else None,
-        # Nobody ever asked them: it is not that they are the slowest
-        response_time_percentile=round(float(row.response_time_pctile), 3) if row.avg_response_minutes is not None else None,
-        acceptance_rate_percentile=round(float(row.acceptance_rate_pctile), 3) if row.acceptance_rate_pctile is not None else None,
+        completions_percentile=rounded(row.completions_pctile),
+        rating_percentile=rounded(row.rating_pctile),
+        response_time_percentile=rounded(row.response_time_pctile),
+        acceptance_rate_percentile=rounded(row.acceptance_rate_pctile),
         peer_count=peer_count,
     )
 

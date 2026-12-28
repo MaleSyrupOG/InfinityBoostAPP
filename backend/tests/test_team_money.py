@@ -92,11 +92,11 @@ def solo(db_session, customer_user, test_service):
 
 
 @pytest.fixture
-def exported(bot_client):
+def exported(bot_client, admin_user):
     """What /payout-export is told to send for these orders."""
     async def ask(*orders: Order | str) -> dict:
         numbers = [order if isinstance(order, str) else order.order_number for order in orders]
-        return await _ok(bot_client.get(EXPORT, params={"orders": numbers}))
+        return await _ok(bot_client.get(EXPORT, params={"orders": numbers, "admin_discord_id": admin_user.discord_id}))
     return ask
 
 
@@ -249,8 +249,35 @@ async def test_an_order_written_twice_is_sent_once(finished, exported):
     assert len(_due(answer)) == 3 and len(answer["orders"]) == 1
 
 
-async def test_only_the_bot_reads_what_is_owed(admin_client):
-    assert (await admin_client.get(EXPORT, params={"orders": ["WOW-1"]})).status_code == 401
+async def test_only_the_bot_reads_what_is_owed(admin_client, admin_user):
+    asked = {"orders": ["WOW-1"], "admin_discord_id": admin_user.discord_id}
+    assert (await admin_client.get(EXPORT, params=asked)).status_code == 401
+
+
+@pytest.mark.parametrize("roles, values, reason", [
+    (["admin"], {"admin_permissions": ["*"]}, None),
+    (["admin"], {"admin_permissions": ["MANAGE_ORDERS", "MANAGE_PAYMENTS"]}, None),
+    (["admin"], {"admin_permissions": ["MANAGE_ORDERS"]}, "Your admin account has no permission to manage payments"),
+    (["admin"], {"admin_permissions": None}, "Your admin account has no permission to manage payments"),
+    # A permission without the role is nothing, and neither is the one of a suspended account: as on the web.
+    (["booster"], {"admin_permissions": ["MANAGE_PAYMENTS"]}, "Only an admin who manages payments can do this"),
+    (["admin"], {"admin_permissions": ["*"], "is_banned": True}, "Your account has been suspended"),
+], ids=["all of them", "payments", "only orders", "none", "not an admin", "suspended"])
+async def test_the_export_needs_the_permission_of_booster_pays(roles, values, reason, person, bot_client, as_user):  # noqa: F811
+    who = await person("Boss", *roles, **values)
+
+    answer = await bot_client.get(EXPORT, params={"orders": ["WOW-1"], "admin_discord_id": who.discord_id})
+
+    assert (answer.status_code, answer.json().get("detail")) == ((403, reason) if reason else (200, None))
+    assert ((await as_user(who).get("/booster-payments/queue")).status_code == 200) is (reason is None)
+
+
+async def test_the_export_needs_an_account_on_the_web(bot_client):
+    """The role of Discord is not enough: nobody gave that person any permission."""
+    asked = {"orders": ["WOW-1"], "admin_discord_id": "900000000000999999"}
+
+    assert _refusal(await bot_client.get(EXPORT, params=asked))[0] == 403
+    assert (await bot_client.get(EXPORT, params={"orders": ["WOW-1"]})).status_code == 422  # it has to say who asks
 
 
 # ------------------------------------------------------------------- the same with real transactions
@@ -313,7 +340,7 @@ class Books:
 
     def __init__(self, web, bot, sessions, admin, orders, boosters):
         self.web, self.bot, self.sessions, self.orders, self.boosters = web, bot, sessions, orders, boosters
-        self.admin = self.signed(admin)
+        self.admin, self.admin_discord_id = self.signed(admin), admin.discord_id
 
     @staticmethod
     def signed(user: User) -> dict:
@@ -321,7 +348,8 @@ class Books:
 
     async def exported(self) -> dict[tuple[str, str], int]:
         numbers = [order.order_number for order in self.orders]
-        return _due(await _ok(self.web.get(EXPORT, params={"orders": numbers}, headers=self.bot)))
+        asked = {"orders": numbers, "admin_discord_id": self.admin_discord_id}
+        return _due(await _ok(self.web.get(EXPORT, params=asked, headers=self.bot)))
 
     async def queue(self) -> dict[tuple[str, str], int]:
         """The same from the queue of Booster Pays."""
@@ -439,6 +467,43 @@ async def test_discord_knows_which_tickets_are_of_a_team(finished, solo, pay, to
 
     assert [sorted(body["order_numbers"]) for body in second] == [sorted([order.order_number, alone.order_number])]
     assert second[0]["team_orders"] == [order.order_number] == answer["team_orders"]
+
+
+@pytest.mark.parametrize("where", ["Discord", "the web"])
+async def test_a_payout_confirmed_twice_says_that_it_is_confirmed(
+    where, finished, solo, pay, told, booster_user, booster2_user, bot_client, db_session,  # noqa: F811
+):
+    """Discord failed and told them nothing, so they press again. They read "Invalid request" about their own gold."""
+    order, *_ = await finished()
+    alone = await solo(booster_user, payout_amount=65000)
+    payment = await pay(
+        booster_user, order, alone, until="sent" if where == "Discord" else "confirmed", amount=SHARE + 65000,
+    )
+
+    async def confirm(who: User) -> dict:
+        return await _ok(bot_client.post("/booster-payments/bot/confirm", params={
+            "discord_id": who.discord_id, "payment_code": payment["payment_code"],
+        }))
+
+    async def written() -> tuple[int, int]:
+        return (
+            await db_session.scalar(select(func.count(Transaction.id)).where(
+                Transaction.order_id.in_([order.id, alone.id]), Transaction.type == TransactionType.PAYOUT,
+            )),
+            await db_session.scalar(select(func.count(AuditLog.id)).where(AuditLog.resource_id == payment["id"])),
+        )
+
+    if where == "Discord":
+        assert not (await confirm(booster_user))["already_confirmed"]
+    before, notices = await written(), len(told)
+    assert before[0] == 2
+
+    again = await confirm(booster_user)
+
+    assert (again["success"], again["already_confirmed"]) == (True, True)
+    assert (again["amount"], again["orders_updated"], again["all_confirmed"]) == (SHARE + 65000, 2, False)
+    assert (await written(), len(told)) == (before, notices)  # nothing else is written, and nobody hears it again
+    assert await confirm(booster2_user) == {"success": False, "error": "Invalid request"}  # it is not theirs
 
 
 async def test_so_it_does_when_it_is_confirmed_on_the_web(finished, pay, told, booster_user):  # noqa: F811

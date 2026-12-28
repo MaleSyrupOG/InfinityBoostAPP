@@ -198,6 +198,17 @@ test.describe('PerformancePage — Trends Tab', () => {
     expect(errors).toEqual([]);
   });
 
+  test('a booster without reviews has no place in the ratings', async ({ page }) => {
+    await setupTrendsMocks(page, { percentiles: { ...MOCK_PERCENTILES, rating_percentile: null } });
+
+    await page.goto('/booster/performance?tab=trends');
+    await page.waitForSelector('text=Your Rankings');
+
+    const card = page.getByRole('heading', { name: 'Your Rankings' }).locator('xpath=../..');
+    await expect(card.getByText('Average Rating').locator('..')).toContainText('N/A');
+    await expect(card.getByText('Completion Rate').locator('..')).toContainText('Top 18%');
+  });
+
   test('empty trends state displays call-to-action', async ({ page }) => {
     await setupTrendsMocks(page, { trends: MOCK_TRENDS_EMPTY });
     const errors = collectErrors(page);

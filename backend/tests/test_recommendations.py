@@ -41,6 +41,7 @@ from app.services.recommendation_service import (
     SLOW_RESPONSE_MINUTES,
     WEIGHT_SPECIALTY,
     WEIGHT_ROLE_MATCH,
+    WEIGHT_WORKLOAD,
 )
 from app.utils.code_generation import generate_payment_code
 
@@ -555,6 +556,39 @@ class TestRecommendedEndpoint:
             assert 0 <= rec["match_score"] <= 100
 
         await client.aclose()
+
+    @pytest.mark.parametrize("status, busy", [
+        (OrderStatus.IN_PROGRESS, True), (OrderStatus.CONFIRMED, True), (OrderStatus.CANCELLED, False),
+        (OrderStatus.COMPLETED, False),
+    ])
+    @pytest.mark.parametrize("leads", [True, False], ids=["their own orders", "the team of somebody else"])
+    async def test_only_the_orders_that_go_on_are_work(
+        self, status, busy, leads, test_app, db_session, customer_user, _seed_data,
+    ):
+        """A cancelled order leaves the places as they were. They took "Low Workload" from the booster for ever."""
+        svc = await _make_service(db_session, category=ServiceCategory.PVP)
+        booster = await _make_booster(db_session, total_completed=5, average_rating=4.0)
+        leader = booster if leads else await _make_booster(db_session)
+        await _create_queue_order(db_session, customer_user.id, svc.id)
+
+        async def scores() -> dict[str, int]:
+            await db_session.commit()
+            client = await _make_client(test_app, booster)
+            try:
+                return {row["id"]: row["match_score"] for row in (await client.get("/orders/recommended?limit=20")).json()}
+            finally:
+                await client.aclose()
+
+        free = await scores()
+        for _ in range(HIGH_WORKLOAD_THRESHOLD):
+            order = await _create_queue_order(db_session, customer_user.id, svc.id)
+            order.status, order.booster_id = status, leader.id
+            await _create_active_ob(db_session, order.id, booster.id)
+        after = await scores()
+
+        assert free and after.keys() == free.keys()
+        lost = {free[one] - after[one] for one in free}
+        assert lost == ({round(WEIGHT_WORKLOAD * 100)} if busy else {0})
 
     async def test_unauthenticated_returns_401(self, test_app, _seed_data):
         """5.6: Unauthenticated request returns 401."""

@@ -144,7 +144,8 @@ async def test_roll_invites_start_and_four_receipts(
             params = {**codes[i], "discord_id": players[i].discord_id}
             receipt = await post(bot_client, bp + "/bot/confirm", params=params)
             assert receipt["success"] and receipt["all_confirmed"] == (len(paid) == 3)
-            assert not (await post(bot_client, bp + "/bot/confirm", params=params))["success"]
+            again = await post(bot_client, bp + "/bot/confirm", params=params)  # it is not paid twice: see txs below
+            assert again["success"] and again["already_confirmed"]
         paid.add(i)
         for j, player in enumerate(players):
             earnings = (await client.get("/orders/my-earnings", headers=auth(player))).json()

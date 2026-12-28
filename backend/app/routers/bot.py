@@ -38,7 +38,7 @@ from app.services.assembly_service import (
 from sqlalchemy.orm import selectinload, joinedload
 from uuid import UUID, uuid4
 from app.models.user import User, UserRole
-from app.services.auth import has_role, refuse_unless_booster
+from app.services.auth import discord_account, has_role, refuse_unless_booster
 from app.models.service import Service, ServiceCategory
 from app.models.customer import OrderProgress, Referral
 from app.models.customer_experience import OrderScreenshot
@@ -96,16 +96,6 @@ def verify_bot_key(request: Request):
     if previous_key and secrets.compare_digest(x_bot_key, previous_key):
         return True
     raise HTTPException(status_code=401, detail="Not authenticated")
-
-
-async def _account(db: AsyncSession, discord_id: str) -> User:
-    """Whoever uses a command. What they can do depends on their account, as on the web."""
-    user = await db.scalar(select(User).where(User.discord_id == discord_id))
-    if not user:
-        raise HTTPException(
-            403, "Your Discord account has no profile on the website. Sign in there once and try again"
-        )
-    return user
 
 
 @router.post("/orders/{order_number}/refund/confirm", response_model=RefundSummary,
@@ -442,7 +432,7 @@ async def create_bot_order(
         raise HTTPException(422, "Using balance needs what the customer confirmed and the id of the order")
 
     if uses_balance:
-        user = await _account(db, data.discord_id)
+        user = await discord_account(db, data.discord_id)
     else:
         user = await db.scalar(select(User).where(User.discord_id == data.discord_id))
     refuse_suspended(user, booked=data.advertiser_discord_id is not None)
@@ -1157,7 +1147,7 @@ async def create_order_progress_with_picture(
     order = await db.scalar(select(Order).where(Order.order_number == order_number.upper()))
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    user = await _account(db, booster_discord_id)
+    user = await discord_account(db, booster_discord_id)
     refuse_unless_booster(user)
 
     await add_screenshot(db, order, user, file, message[:CAPTION_LENGTH])
@@ -1545,7 +1535,7 @@ async def update_bot_order_tracking(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    user = await _account(db, data.discord_id)
+    user = await discord_account(db, data.discord_id)
     await refuse_unless_doing(db, order, user)
 
     if order.status != OrderStatus.IN_PROGRESS:
@@ -2275,7 +2265,7 @@ async def _team_for(
     # The booster of a solo order is changed in another way: what they were paid counts there.
     if not order or order.required_boosters < 2:
         raise HTTPException(status_code=404, detail="Group order not found")
-    user = await _account(db, discord_id)
+    user = await discord_account(db, discord_id)
     refuse_unless(order, user)
     if order.status not in statuses:
         raise HTTPException(409, "Group assembly is closed")
@@ -2692,7 +2682,7 @@ async def bot_start_order(
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    lead_user = await _account(db, data.lead_discord_id)
+    lead_user = await discord_account(db, data.lead_discord_id)
     refuse_unless_leader(order, lead_user)
 
     try:

@@ -16,6 +16,7 @@ import views
 import webhook_handlers
 from cogs.admin import AdminCog
 from cogs.orders import OrdersCog
+from cogs.payments import PaymentsCog
 from cogs.payout_export import PayoutExportCog
 from config import Config
 from shared_api import SharedAPIClient
@@ -126,7 +127,9 @@ async def test_each_one_gets_what_the_api_says_for_all_their_orders(export, api)
         due(NUMBER, 111, 21666), due(NUMBER, 333, 21666, "Bea"), due("WOW-0002", 111, 65000),
     ])
 
-    assert api.asked[0] == ("get", "/booster-payments/bot/to-send", None, {"orders": ["WOW-0001", "WOW-0002"]})
+    assert api.asked[0] == (
+        "get", "/booster-payments/bot/to-send", None, {"orders": ["WOW-0001", "WOW-0002"], "admin_discord_id": ["888"]},
+    )
     assert sent.payload == {"version": 1, "orders": [NUMBER, "WOW-0002"], "payouts": [
         {"name": "Char111", "realm": "Draenor", "amount": 86666}, {"name": "Char333", "realm": "Draenor", "amount": 21666},
     ]}
@@ -168,7 +171,9 @@ async def test_nothing_to_export_says_why(export):
     (DOWN, "I could not read the payouts. Try again later."),
     ((409, {"detail": "Invalid payment allocation. Review the payout record before continuing."}),
      "Invalid payment allocation. Review the payout record before continuing."),
-])
+    ((403, {"detail": "Your admin account has no permission to manage payments"}),
+     "Your admin account has no permission to manage payments"),
+], ids=["no connection", "refused", "no permission"])
 async def test_without_the_api_nobody_says_that_nothing_is_owed(answer, reason, export, api, fake_bot, fake_guild):
     api.answers["/booster-payments/bot/to-send"] = answer
 
@@ -467,6 +472,141 @@ async def test_my_earnings_says_which_code_has_expired(api, fake_bot, fake_guild
     fields = embed_fields(click.said[0]["embed"])
     assert fields["86,666g"].split("\n")[0] == "Status: Code expired. Ask an admin for a new one"
     assert fields["500g"].split("\n")[0] == "Status: Enter Code"
+
+
+@pytest.mark.parametrize("answer", [DOWN, (500, {"detail": "Internal error"})], ids=["no connection", "error"])
+async def test_my_earnings_does_not_say_that_there_are_none_when_it_could_not_read_them(
+    answer, api, fake_bot, fake_guild, booster_member,
+):
+    api.answers["/booster-payments/bot/pending/111"] = answer
+    click = Click(booster_member, guild=fake_guild)
+
+    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+
+    assert [(said["content"], "embed" in said) for said in click.said] == [
+        ("Your payments could not be read. Please try again later.", False),
+    ]
+
+
+async def test_my_earnings_says_that_there_are_none(api, fake_bot, fake_guild, booster_member):
+    api.answers["/booster-payments/bot/pending/111"] = (200, {"pending": []})
+    click = Click(booster_member, guild=fake_guild)
+
+    await OrdersCog.my_earnings.callback(OrdersCog(fake_bot), click)
+
+    assert "No Pending Payments" in embed_fields(click.said[0]["embed"])
+
+
+PAID = (200, {"success": True, "amount": 86666, "orders_updated": 1, "all_confirmed": True, "team_orders": []})
+
+
+REFUSALS = pytest.mark.parametrize(
+    "error", [discord_down, forbidden, lambda: aiohttp.ClientConnectionError("no route")],
+    ids=["down", "not allowed", "no connection"],
+)
+
+
+@pytest.mark.parametrize("broken", ["the private answer", "the ticket", "the button"])
+@REFUSALS
+async def test_a_confirmed_payout_is_told_whatever_discord_refuses(
+    broken, error, api, fake_bot, fake_guild, tickets, booster_member, monkeypatch,
+):
+    """It is saved. They read that there was an error and to use /confirm-payout, which said that the code was wrong."""
+    solo, closing = tickets[1], []
+    fake_bot.cogs["BoosterCog"] = SimpleNamespace(close_ended_tickets_soon=closing.append)
+    await start_payout()
+    api.answers["/booster-payments/bot/confirm"] = PAID
+    click = Click(booster_member, solo)
+
+    async def refuse(*args, **kwargs):
+        raise error()
+
+    what, name = {
+        "the private answer": (click.followup, "send"), "the ticket": (solo, "send"),
+        "the button": (click, "edit_original_response"),
+    }[broken]
+    monkeypatch.setattr(what, name, refuse)
+
+    await solo.sent[0].components[0].children[0].callback(click)
+
+    told = [said["content"] for said in click.said]
+    assert told == ([] if broken == "the private answer" else ["Payment confirmed successfully!"])
+    receipts = [message.embed.title for message in solo.sent[1:]]
+    assert receipts == ([] if broken == "the ticket" else ["✅ Payout Confirmed"])
+    assert [edit["view"].children[0].label for edit in click.edits] == (
+        [] if broken == "the button" else ["Payment Confirmed"]
+    )
+    assert closing == [fake_guild]  # it was the last payout of the order: its ticket ends all the same
+
+
+async def test_pressing_again_says_that_it_is_confirmed_and_repeats_nothing_in_the_ticket(
+    api, fake_bot, fake_guild, tickets, booster_member,
+):
+    """Two quick presses, or Discord refused the first answer. The rest of the ticket already read the receipt."""
+    solo, closing = tickets[1], []
+    fake_bot.cogs["BoosterCog"] = SimpleNamespace(close_ended_tickets_soon=closing.append)
+    await start_payout()
+    api.answers["/booster-payments/bot/confirm"] = (200, {**PAID[1], "already_confirmed": True})
+    click = Click(booster_member, solo)
+
+    await solo.sent[0].components[0].children[0].callback(click)
+
+    assert [said["content"] for said in click.said] == ["Payment confirmed successfully!"]
+    assert click.edits[0]["view"].children[0].disabled and len(solo.sent) == 1
+    assert closing == [fake_guild]
+
+
+@pytest.fixture
+def confirm_payout(api, fake_bot, fake_guild, booster_member):
+    """/confirm-payout. Discord refuses the first messages of the answer that the case says."""
+    async def run(refused=0, error=discord_down) -> Click:
+        click = Click(booster_member, guild=fake_guild)
+        send, tries = click.followup.send, []
+
+        async def followup(*args, **kwargs):
+            tries.append(kwargs)
+            if len(tries) <= refused:
+                raise error()
+            await send(*args, **kwargs)
+
+        click.followup.send = followup
+        await PaymentsCog.confirm_payout.callback(PaymentsCog(fake_bot), click, CODE)
+        return click
+    return run
+
+
+@REFUSALS
+async def test_the_command_says_that_it_is_confirmed_when_discord_refuses_the_first_answer(error, api, confirm_payout):
+    api.answers["/booster-payments/bot/confirm"] = PAID
+
+    click = await confirm_payout(1, error)
+
+    assert [said["content"] for said in click.said] == ["Payment confirmed successfully! 86,666g"]
+
+
+@REFUSALS
+async def test_the_command_does_not_ask_to_try_again_what_is_done(error, api, confirm_payout):
+    """An error that leaves the command makes the bot say "Something went wrong. Please try again."."""
+    api.answers["/booster-payments/bot/confirm"] = PAID
+
+    assert (await confirm_payout(2, error)).said == []
+
+
+MISMATCH = "Payment no longer matches unpaid completed participations"
+
+
+@pytest.mark.parametrize("answer, title, text", [
+    (DOWN, "Error", "Could not reach the server. Please try again later."),
+    ((500, {"detail": "Internal error"}), "Error", "Could not reach the server. Please try again later."),
+    ((200, {"success": False, "error": "Invalid request"}), "Confirmation Failed",
+     "Invalid or expired payment code. Please check your code and try again."),
+    ((409, {"detail": MISMATCH}), "Confirmation Failed", MISMATCH),  # trying again later changes nothing
+    (PAID, "Payment Confirmed!", "Your payout has been verified and recorded."),
+], ids=["no connection", "error", "a wrong code", "refused with a reason", "confirmed"])
+async def test_the_command_says_what_went_wrong(answer, title, text, api, confirm_payout):
+    api.answers["/booster-payments/bot/confirm"] = answer
+
+    assert [(said["embed"].title, said["embed"].description) for said in (await confirm_payout()).said] == [(title, text)]
 
 
 @pytest.mark.parametrize("where, says", [
